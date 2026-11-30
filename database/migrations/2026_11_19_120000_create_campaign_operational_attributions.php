@@ -25,22 +25,23 @@ return new class extends Migration
                 $table->unsignedBigInteger('interest_run_id');
                 $table->string('projection_key', 64);
                 $table->unsignedTinyInteger('utm_contract_version');
-                $table->timestamp('interest_cutoff_at');
-                $table->timestamp('interest_observed_at');
+                // Avoid implicit zero-date defaults on MariaDB 10.6 strict mode.
+                $table->dateTime('interest_cutoff_at');
+                $table->dateTime('interest_observed_at');
                 $table->string('economic_fingerprint', 64);
                 $table->json('economic_evidence');
                 $table->unsignedBigInteger('opportunity_sync_run_id')->nullable();
-                $table->timestamp('opportunity_sync_cutoff_at')->nullable();
+                $table->dateTime('opportunity_sync_cutoff_at')->nullable();
                 $table->unsignedBigInteger('direct_relationship_run_id')->nullable();
-                $table->timestamp('direct_relationship_cutoff_at')->nullable();
+                $table->dateTime('direct_relationship_cutoff_at')->nullable();
                 $table->string('relationship_fingerprint', 64);
                 $table->boolean('opportunity_coverage_complete')->default(false);
                 $table->string('status', 20);
                 $table->unsignedInteger('interests_processed')->default(0);
                 $table->unsignedInteger('attributions_count')->default(0);
                 $table->unsignedInteger('incidents_count')->default(0);
-                $table->timestamp('completed_at')->nullable();
-                $table->timestamp('activated_at')->nullable();
+                $table->dateTime('completed_at')->nullable();
+                $table->dateTime('activated_at')->nullable();
                 $table->timestamps();
                 $table->foreign('interest_run_id', 'camp_op_runs_interest_fk')->references('id')->on('salesforce_interest_operational_runs');
             });
@@ -73,7 +74,7 @@ return new class extends Migration
                 $table->boolean('has_sale')->nullable();
                 $table->boolean('has_purchase')->nullable();
                 $table->decimal('sale_amount', 16, 2)->nullable();
-                $table->timestamp('interest_functional_created_at');
+                $table->dateTime('interest_functional_created_at');
                 $table->timestamps();
                 $table->unique(['run_id', 'interest_key'], 'camp_op_attr_interest_uq');
                 $table->unique(['run_id', 'opportunity_key'], 'camp_op_attr_opp_uq');

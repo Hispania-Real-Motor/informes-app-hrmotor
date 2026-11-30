@@ -309,6 +309,16 @@ class IntegrityTests(unittest.TestCase):
         self.assertLess(workflow.index("Verify validator entry points"),
                         workflow.index("Test documentation validator"))
         self.assertIn("git ls-files -s -z", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("pr_number:", workflow)
+        self.assertIn("pull-requests: read", workflow)
+        self.assertIn("--pr-body-file", workflow)
+
+        ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("stock-mariadb-10-6:", ci_workflow)
+        self.assertIn("STOCK_MARIADB_TEST", ci_workflow)
+        self.assertIn("log_bin_trust_function_creators", ci_workflow)
+        self.assertNotIn("git rev-list --max-parents=0 HEAD", ci_workflow)
 
     def test_control_changes_require_guide_and_validator_tests(self) -> None:
         change = checker.Change("M", "scripts/check_documentation_integrity.py")

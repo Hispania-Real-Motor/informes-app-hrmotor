@@ -977,6 +977,27 @@ extiende `InterestGenerationReader`: una generación publicada conserva
 precedencia, y la proyección no se convierte en publicación ni en fuente de
 otros informes.
 
+## Integridad de identidades de delegación de Stock (2026-11-16)
+
+`stock_delegations` distingue raíces operativas (`merged_into_id IS NULL`) de
+filas históricas fusionadas. `StockDelegationConsolidationService` es la única
+ruta funcional autorizada para escribir esa relación; conserva las filas y
+reasigna referencias sin cambiar fórmulas de Stock. La FK protege el destino;
+triggers protegen el autoenlace en MySQL/MariaDB/SQLite y PostgreSQL usa
+`CHECK`. Destino raíz y ciclos multirregistro se validan bajo transacción y
+bloqueo de filas. No debe asumirse que SQL impide por sí solo todos los ciclos.
+
+El scope `operational` es explícito, no global, para que reparación y auditoría
+puedan inspeccionar las filas históricas. El resolver sigue la raíz fusionada y,
+en la ventana previa a la reparación, prefiere una fila canónica ya existente
+sin apropiarse silenciosamente del Salesforce ID único del duplicado.
+
+Los escritores de identidad/asociación/capacidad comparten
+`StockDelegationMutex` antes de sus transacciones: vehículos Salesforce,
+snapshots de ventas que resuelven tienda, consolidación, importación y edición
+manual. Requiere un cache lock store compartido entre réplicas y falla cerrado
+con stores locales. El sync diario conserva el orden lock exterior → mutex de
+Stock. Esta convención es propia del dominio y no bloquea el resto de informes.
 ## Plan provisional de jefes de tienda (octubre de 2026)
 
 El plan `october_2026` se construye en
@@ -1025,3 +1046,26 @@ procedencia. La aprobación valida ese contenido contra los objetivos
 autorizados del periodo y, para octubre de 2026, contra el CSV de referencia
 versionado con SHA-256, 34 tiendas y totales 907/499. No se fija 34 para meses
 posteriores: cada mes debe usar su propio conjunto persistido y congelado.
+
+## PR #150 — CI y reparación auditable de identidades Stock (2026-11-30)
+
+`StockDelegationConsolidationService` comparte el análisis entre `dry-run` y
+`--apply`: informa destino, orígenes, conflictos, referencias en las cuatro
+tablas de Stock, alertas operativas y operaciones pendientes sin escribir en
+modo simulación. La aplicación conserva filas históricas, reasigna referencias
+de forma transaccional y reconcilia alertas; no cambia las fórmulas ni los
+consumidores KPI. Rivas y Villarreal siguen las reglas canónicas existentes y
+Málaga Santa Bárbara mantiene su identidad independiente.
+
+Los workflows comparan Pint con referencias válidas específicas del evento y
+rechazan referencias ausentes; el dispatch manual exige un número de PR y
+confirma la cabeza mediante la API. `stock-mariadb-10-6` valida la migración y
+el mutex entre procesos con una base efímera dedicada. La prueba es opt-in
+fuera de CI y no acredita datos productivos. La preparación de esos servicios
+usa root solo dentro del contenedor efímero para crear los triggers; MySQL 8.4
+activa `log_bin_trust_function_creators` únicamente en ese contenedor y las
+pruebas posteriores usan el usuario de aplicación. Producción requiere una
+cuenta de despliegue y privilegios aprobados por DBA. Las fechas obligatorias
+de alertas operativas, histórico de responsables, `campaign_operational_runs`
+y evidencia de entregas usan `DATETIME` explícitos para mantener compatibilidad
+con MariaDB 10.6 estricto.

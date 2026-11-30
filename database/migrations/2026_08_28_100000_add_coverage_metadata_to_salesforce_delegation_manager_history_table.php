@@ -25,10 +25,10 @@ return new class extends Migration
         if ($missing->isNotEmpty()) {
             Schema::table(self::TABLE, function (Blueprint $table) use ($missing): void {
                 if ($missing->contains('coverage_from')) {
-                    $table->timestamp('coverage_from')->nullable();
+                    $table->dateTime('coverage_from')->nullable();
                 }
                 if ($missing->contains('coverage_to')) {
-                    $table->timestamp('coverage_to')->nullable();
+                    $table->dateTime('coverage_to')->nullable();
                 }
                 if ($missing->contains('evidence_reference')) {
                     $table->string('evidence_reference')->nullable();

@@ -1,5 +1,12 @@
 # Informe de Campañas
 
+## Compatibilidad del esquema temporal
+
+Las tablas operativas de campañas usan `DATETIME` para los instantes que no
+deben recibir un valor implícito del motor. Esto permite ejecutar el esquema
+completo en MariaDB 10.6 con modo estricto sin crear fechas cero; no cambia la
+fecha pivote, el universo, las fórmulas ni el contenido económico del informe.
+
 ## Octubre y noviembre de 2026: atribución operativa provisional
 
 El informe original admite una **lectura explícita o inicial** de origen comercial

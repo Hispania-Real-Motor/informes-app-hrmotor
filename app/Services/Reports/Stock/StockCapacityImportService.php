@@ -13,6 +13,7 @@ class StockCapacityImportService
         private readonly CapacityFileReader $reader,
         private readonly StockDelegationService $delegations,
         private readonly StockDelegationNormalizer $normalizer,
+        private readonly StockDelegationMutex $mutex,
     ) {}
 
     public function import(string $path, string $delimiter = ',', ?string $extension = null): array
@@ -38,8 +39,8 @@ class StockCapacityImportService
             throw new RuntimeException('No se encontraron capacidades válidas en la columna Plazas totales.');
         }
 
-        DB::transaction(function () use ($capacities): void {
-            StockDelegation::query()->update([
+        $this->mutex->run(fn () => DB::transaction(function () use ($capacities): void {
+            StockDelegation::query()->operational()->update([
                 'capacity_total' => null,
                 'capacity_source_name' => null,
                 'capacity_updated_at' => null,
@@ -47,13 +48,14 @@ class StockCapacityImportService
             ]);
 
             StockDelegation::query()
+                ->operational()
                 ->whereIn('normalized_key', $this->normalizer->nonCommercialKeys())
                 ->update(['is_commercial' => false]);
 
             foreach ($capacities as $capacity) {
                 $this->delegations->applyCapacity($capacity['name'], $capacity['capacity']);
             }
-        });
+        }));
 
         return [
             'imported' => count($capacities),

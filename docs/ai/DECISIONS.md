@@ -1647,6 +1647,37 @@ desplazar fuentes económicas oficiales. Octubre exige activación operativa
 real y conserva el fallback administrativo previo; ninguna migración activa
 la vista o el scheduler.
 
+## 2026-11-16 — mutex de dominio y raíz única para delegaciones de Stock
+
+Se adopta un único mutex distribuido de dominio en lugar de locks distintos por
+comando. Vehículos, snapshots de venta con resolución de tienda, consolidación,
+importación y edición manual adquieren `stock:delegation-writes` antes de la
+transacción protegida. El comando diario mantiene primero
+`stock-analysis-daily-sync`; no existe adquisición inversa. Producción admite
+solo stores compartidos (`database`, Redis, Memcached o DynamoDB), con espera
+acotada, TTL predeterminado de cuatro horas y mínimo productivo de tres. La
+contención rechaza la operación para reintento; el token de propietario evita
+liberar un lock ajeno y la expiración recupera una terminación fatal. Esta
+elección serializa solo el dominio Stock y evita transacciones largas mientras
+se lee o parsea la fuente.
+
+La relación `merged_into_id` queda fuera de asignación masiva y solo se escribe
+en la consolidación. Bajo el mutex y `lockForUpdate()`, el destino debe ser raíz
+operativa y el grafo existente no puede contener destino ausente o ciclo. La FK
+impide la referencia inexistente. Triggers `BEFORE INSERT/UPDATE` impiden el
+autoenlace en MySQL/MariaDB/SQLite; PostgreSQL conserva `CHECK`. Se usan triggers
+en MariaDB porque el motor rechaza el `CHECK` que referencia la clave
+`AUTO_INCREMENT`. No se atribuye al esquema una garantía imposible sobre ciclos
+multirregistro. Esa garantía reside en aplicación y presupone que SQL
+privilegiado está restringido. Se conservan filas históricas y referencias; no
+se añade borrado ni split automático.
+
+Se mantiene un scope operativo explícito en vez de un global scope: las lecturas
+funcionales excluyen fusionadas, pero reparación y auditoría pueden inspeccionar
+la historia. La consolidación histórica continúa separada del sync ordinario,
+con dry-run predeterminado y reglas cerradas en `config/stock.php`; el coste de
+un rollback mediante backup se acepta para evitar borrado físico o fusiones
+silenciosas durante cada sincronización.
 ## 2026-11-19 — roster histórico separado de las operaciones de tienda
 
 El plan provisional de jefes de tienda no infiere la composición mensual del
@@ -1725,3 +1756,43 @@ y el cierre dejan la liquidación pendiente si falla cualquiera de los ejes,
 conservando las alertas históricas de rotación sin convertirlas en exenciones o
 importes no acreditados. Esta decisión mantiene las reglas previas de julio a
 septiembre y la regla de dos responsables desde octubre.
+
+## 2026-11-30 — comparación CI fail-closed y auditoría de consolidación de Stock
+
+El formato de Pint se compara contra una base dependiente del evento: la base y
+la cabeza de la PR, el `before` de un push, o la base y cabeza obtenidas para un
+`workflow_dispatch` con número de PR obligatorio. Se validan formato, objeto Git
+y correspondencia de la cabeza comprobada; si falta una referencia, el job falla
+en vez de sustituirla por la raíz del repositorio. Esto evita que una ejecución
+manual o un push incompleto certifique un conjunto de archivos equivocado.
+
+La integración de Stock añade un job aislado de MariaDB 10.6 y una prueba
+opt-in que verifica DDL, triggers, reversibilidad y contención entre procesos
+con el store de locks de base de datos. La base de prueba usa un nombre y
+credenciales efímeras de CI y nunca debe apuntar a datos reales. El mutex
+distribuido sigue siendo obligatorio para los escritores del dominio; su TTL de
+14.400 segundos no se renueva automáticamente, por lo que una operación que
+pueda superarlo requiere ajustar la configuración y medir el riesgo antes de
+ejecutarse.
+
+Los triggers de autoenlace no se crean en CI concediendo `SUPER` al usuario de
+la aplicación: la preparación usa root solo dentro del contenedor efímero y
+MySQL 8.4 activa `log_bin_trust_function_creators` únicamente en ese contenedor;
+las pruebas posteriores usan el usuario `informes`. En producción, la cuenta
+de despliegue, el formato de replicación y los privilegios deben ser aprobados
+por DBA antes de migrar. Las fechas de `operational_alerts` usan `DATETIME`
+explícito para no depender del default implícito de una segunda columna
+`TIMESTAMP` no nullable en MariaDB 10.6 bajo SQL estricto.
+
+La misma regla se aplica a los esquemas nuevos de histórico de responsables,
+`campaign_operational_runs` y a la evidencia/reconciliación de entregas de
+Comisiones: varias fechas no nullable se declaran como `DATETIME` explícito,
+manteniendo el instante civil persistido sin depender de la regla histórica de
+primer/segundo `TIMESTAMP` de MariaDB.
+
+El dry-run y el apply de reparación de identidades comparten el mismo análisis
+de candidatos, conflictos de capacidad/identidad, referencias y alertas
+operativas. El dry-run es de solo lectura y declara `writes_performed=false`; el
+apply conserva la fila histórica, reasigna referencias dentro de una
+transacción y reconcilia las alertas abiertas. No se modifican fórmulas,
+universos ni fechas pivote de los informes.

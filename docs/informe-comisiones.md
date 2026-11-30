@@ -1,5 +1,13 @@
 # Informe de Comisiones
 
+## Compatibilidad del esquema temporal
+
+Las tablas de evidencia y reconciliación de entregas usan `DATETIME` para los
+instantes obligatorios que no deben recibir un valor implícito del motor. Esto
+permite ejecutar el esquema completo en MariaDB 10.6 con modo estricto sin
+crear fechas cero; no modifica las reglas de cálculo ni la certificación
+económica de Comisiones.
+
 Actualizado: 2026-11-27.
 
 La guía completa, orientada a presentar y auditar la pestaña **Financieros**, se

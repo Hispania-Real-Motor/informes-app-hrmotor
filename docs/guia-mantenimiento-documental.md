@@ -205,6 +205,12 @@ ejecutar Python, comprueba desde Git que `scripts/`, `tests/` y
 documentales rastreadas son archivos regulares; así no ejecuta un entry point
 convertido en symlink. La comprobación se limita a esas rutas de control.
 
+También admite `workflow_dispatch` con el input obligatorio `pr_number`. Este
+modo consulta únicamente la PR indicada con el token de solo lectura, usa su
+cuerpo como contrato y valida el SHA del dispatch contra `origin/main`. Sirve
+para recuperar una ejecución cuando un evento automático no se programe; no
+edita la PR, no hace push y conserva los disparadores ordinarios.
+
 Cuando la base de una PR apilada se integra en `main`, la PR dependiente debe
 volver a dirigirse a `main`. Si la pila requirió una base temporal en los
 workflows, retírala de CI y Documentation integrity y actualiza la prueba de
@@ -239,6 +245,34 @@ el staging provisional de Campañas, sus índices y relaciones locales. Al tocar
 mantener PHPUnit completo, Pint, build y la validación documental. Ni esta
 suite ni SQLite acreditan la cobertura real de UTM, cierres económicos o
 relaciones Opportunity en producción.
+
+El job aislado `stock-mariadb-10-6` ejerce la migración de identidades de Stock,
+los tests de consolidación/mutex y `tests/Integration/StockDelegationMariaDbTest.php`
+con MariaDB 10.6, `pdo_mysql`, base de pruebas dedicada y `CACHE_STORE=database`.
+La prueba de integración exige `STOCK_MARIADB_TEST=1`, host local y nombre de
+base con prefijo de pruebas; no debe apuntarse a datos reales. Comprueba FK,
+índice, triggers de autoenlace, reversión/reaplicación de la migración y
+contención entre procesos PHP. Este job no sustituye la suite PHP completa,
+Pint, build, tests JS ni una verificación productiva; si Docker o el cliente
+MariaDB no están disponibles localmente, el bloqueo debe registrarse como
+pendiente y dejar la ejecución al check remoto.
+
+El job principal calcula Pint según el evento: usa `pull_request.base.sha` y
+`GITHUB_SHA` en PR, `github.event.before` y `GITHUB_SHA` en `push`, y exige un
+número de PR explícito más la consulta de su base y cabeza mediante la API en
+`workflow_dispatch`. Valida ambos commits y falla cerrado si no puede resolver
+la comparación; no usa la raíz del repositorio como fallback. La misma
+disciplina de checkout y validación se aplica al workflow de integridad
+documental.
+
+Los pasos de preparación de los servicios efímeros MySQL/MariaDB de CI usan el
+usuario root del contenedor únicamente para crear los triggers de integridad;
+en MySQL 8.4 activan `log_bin_trust_function_creators` solo durante la vida del
+contenedor. Las pruebas posteriores mantienen el usuario de aplicación
+`informes`; no se concede `SUPER` a ese usuario ni se cambia la configuración
+productiva de replicación. En producción, la migración debe ejecutarse con una
+cuenta de despliegue autorizada por DBA y con el modo de replicación y
+privilegios revisados previamente.
 
 `StageInterestMonthlyConsolidationCommand.php` y su migración contienen
 `interest` en el nombre y se mapean a Intereses, Reservas/Ventas, Llamadas y

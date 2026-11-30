@@ -381,6 +381,34 @@ Auditoría inicial pendiente. Secciones y KPIs concretos por verificar contra
 la interfaz actual. Referencias: [informe de Stock](informe-stock.md)
 y [documentación general](Documentacion_general_informes_y_contraste_salesforce.md).
 
+#### Impacto focal — identidad operativa de delegaciones (2026-11-16)
+
+No se promueve ninguna ficha a `verificado`: falta la auditoría inicial de 23
+campos y no se han consultado datos productivos. El cambio sí modifica la
+trazabilidad de la dimensión delegación que alimenta stock, capacidad,
+ocupación, filtros, rankings y alertas.
+
+| Contrato contrastado | Evidencia implementada y límites |
+| --- | --- |
+| Identidad y deduplicación | `Product2.PRO_BUS_Delegacion__c` es la identidad externa estable cuando existe; `PRO_BUS_Delegacion__r.Name` se conserva como nombre recibido. `StockDelegationService::resolveSalesforce()` combina Salesforce ID con `StockDelegationNormalizer`/`LeadDelegationNormalizer`, y solo `merged_into_id IS NULL` es operativo. Los aliases actuales de Rivas y Villarreal, incluida la grafía `Villareal`, convergen en `Rivas` y `Villarreal/Almassora`. Málaga Santa Bárbara no se fusiona ni recibe metadatos inferidos. |
+| Persistencia y reparación | La migración añade `stock_delegations.merged_into_id`, FK nullable e índice operativo. El campo queda fuera de `$fillable`. `stock:repair-delegation-identities` es dry-run por defecto; `--apply` usa reglas verificadas, transacción y `lockForUpdate()`, exige destino raíz y rechaza capacidades/IDs incompatibles, destino inexistente o fusionado y ciclos. La FK impide destino ausente; triggers MySQL/MariaDB/SQLite impiden autoenlace y PostgreSQL usa `CHECK`. MariaDB rechazó el `CHECK` sobre la clave `AUTO_INCREMENT`; los ciclos multirregistro se impiden en aplicación, no por SQL. Reasigna `salesforce_vehicles`, `stock_daily_snapshots`, `salesforce_sale_snapshots` y `stock_availability_alerts`; conserva la fila histórica. No modifica Salesforce ni nombres históricos de snapshots. |
+| Serialización de escritores | `StockDelegationMutex` cubre sincronización Product2, captura de snapshots de venta que resuelve tienda, consolidación, importación y edición manual de capacidades antes de sus transacciones. Usa `stock:delegation-writes` en store compartido (`database`, Redis, Memcached o DynamoDB); configuración recomendada `database`, espera 5 s limitada a 30, TTL 14.400 s y mínimo productivo 10.800. El orden es `stock-analysis-daily-sync` → mutex de delegaciones. Contención rechaza la operación para reintento; `finally` y token de propietario evitan liberar un lock ajeno, y el TTL recupera abandono. La prueba usa propietarios independientes del backend `array`, no procesos ni infraestructura distribuida reales. |
+| Cálculos y presentación afectados | Dashboard, pestaña Capacidades, calidad, importador y alertas excluyen filas fusionadas. Stock y capacidad se agregan una sola vez por identidad operativa; una delegación sin capacidad mantiene ocupación no evaluable. Las fórmulas de stock, capacidad libre, ocupación, ventas/stock y recomendaciones no cambian. `StockDelegationIdentityRepairTest`, `LeadDelegationNormalizerTest`, `StockDataFoundationTest`, `StockAvailabilityAlertServiceTest` y `StockDashboardTest` cubren idempotencia, referencias, capacidades, alias e independencia de Málaga Santa Bárbara con datos sintéticos. |
+| Riesgo y verificación pendiente | La ejecución productiva requiere backup de delegaciones, las cuatro tablas referenciantes y `operational_alerts`, migración, store compartido verificado en todas las réplicas, dry-run, revisión de candidatos/recuentos y `--apply` antes del contraste posterior. No se validó MariaDB ni concurrencia multiproceso real. Si una operación puede superar cuatro horas debe elevarse antes el TTL y medirse. SQL privilegiado puede eludir la validación de ciclos multirregistro. Los recuentos de incidencia son un corte, no constantes. Tras `--apply`, el rollback de datos exige backup coherente o plan conjunto revisado; el `down` no separa referencias consolidadas. |
+
+La salida JSON de `stock:repair-delegation-identities` forma parte de la
+evidencia administrativa del procedimiento, no de un KPI publicado. El modo
+`dry-run` es de solo lectura y expone `target_id`, `source_ids`, conflictos de
+capacidad o identidad, recuentos de referencias y operaciones pendientes;
+`--apply` informa las escrituras realizadas y reconcilia las alertas abiertas
+de disponibilidad. La ampliación del análisis evita declarar
+`already_consolidated` mientras queden alertas operativas abiertas. La prueba
+`StockDelegationIdentityRepairTest` cubre estos estados y abortos atómicos con
+datos sintéticos; `StockDelegationMutexTest` cubre propietarios, expiración,
+reintento y rechazo de stores no compartidos. La prueba
+`StockDelegationMariaDbTest` es opt-in para MariaDB 10.6 local aislada y no se
+considera ejecutada en esta revisión.
+
 ## Fichas verificadas
 
 Ninguna todavía. La auditoría inicial de los seis informes es una tarea

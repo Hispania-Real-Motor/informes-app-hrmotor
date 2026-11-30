@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'delegation_mutex' => [
+        'store' => env('STOCK_DELEGATION_LOCK_STORE'),
+        'key' => env('STOCK_DELEGATION_LOCK_KEY', 'stock:delegation-writes'),
+        // Longer than the two-hour daily-sync lock; expiry recovers abandoned locks.
+        'ttl_seconds' => (int) env('STOCK_DELEGATION_LOCK_TTL_SECONDS', 14400),
+        'wait_seconds' => (int) env('STOCK_DELEGATION_LOCK_WAIT_SECONDS', 5),
+    ],
     'recommendation_weights' => [
         'model_sale' => 9.0,
         'brand_sale' => 2.5,
@@ -22,6 +29,24 @@ return [
     'excluded_destination_keys' => [
         'dos hermanas',
         'hr motor dos hermanas',
+    ],
+    'delegation_identity_repairs' => [
+        [
+            'canonical_name' => 'Rivas',
+            'normalized_key' => 'rivas',
+            'salesforce_id' => 'a007R000010UF74QAG',
+            'source_keys' => ['hr motor rivas vaciamadrid'],
+            'commercial_group' => 'Grupo Madrid',
+            'zone' => 'Zona Sur y Centro',
+        ],
+        [
+            'canonical_name' => 'Villarreal/Almassora',
+            'normalized_key' => 'villarreal almassora',
+            'salesforce_id' => 'a00Qx00000ZB5rRIAT',
+            'source_keys' => ['hr motor villarreal'],
+            'commercial_group' => 'Grupo Castellón',
+            'zone' => 'Zona Mediterraneo',
+        ],
     ],
     'expected_signed_stages' => [
         'Contrato',

@@ -1077,6 +1077,33 @@ ORDER BY PRO_BUS_Delegacion__r.Name, PRO_FEC_Fecha_entrada__c, Id
 Cada sincronización marca primero como fuera de stock todos los vehículos locales
 que estaban activos y vuelve a activar únicamente los IDs devueltos por esta query.
 
+Identidad de delegación:
+
+- `PRO_BUS_Delegacion__c` identifica la delegación externa cuando está
+  informado; el nombre relacionado se conserva como valor recibido;
+- el nombre canónico, la clave normalizada, el grupo y la zona proceden del
+  normalizador compartido de delegaciones;
+- `HR Motor Rivas-Vaciamadrid` se agrupa en `Rivas`; `HR Motor Villarreal`,
+  `Villarreal` y la variante histórica `Villareal` se agrupan en
+  `Villarreal/Almassora`;
+- `HR Motor Málaga Santa Bárbara` permanece independiente y sin capacidad,
+  grupo o zona inferidos;
+- solo filas con `stock_delegations.merged_into_id IS NULL` son operativas. Las
+  fusionadas conservan trazabilidad pero no alimentan filtros, capacidades,
+  calidad, recomendaciones ni alertas.
+
+La relación de fusión se escribe únicamente desde la consolidación: el campo no
+está en `$fillable`, las candidatas se bloquean con `lockForUpdate()` y el
+destino debe ser una raíz operativa. Se rechazan destinos inexistentes o ya
+fusionados y ciclos de cualquier longitud detectados por la aplicación. La FK
+cubre existencia. Triggers `BEFORE INSERT/UPDATE` cubren el autoenlace en
+MySQL/MariaDB y SQLite; PostgreSQL usa `CHECK`. MariaDB rechazó en CI el
+`CHECK` que referenciaba la clave `AUTO_INCREMENT`, por lo que no se usa esa
+forma. Ninguna de estas restricciones cubre un ciclo multirregistro, que SQL
+privilegiado podría introducir si elude el servicio. Por ello las escrituras
+directas sobre `merged_into_id` deben quedar fuera de las operaciones
+ordinarias.
+
 Precio efectivo de stock:
 
 - si `Solo_financiado__c = true`, se usa
@@ -1335,7 +1362,8 @@ Normalización y volumen:
   - importación CSV/XLSX;
   - se localiza cabecera `Plazas totales`;
   - si un nombre se repite se conserva la mayor capacidad;
-  - se normalizan alias de delegación.
+  - se normalizan alias de delegación y solo se actualizan identidades
+    operativas.
 - No comerciales: mantenimiento, pendiente de entrar, fuera de stock y clave de
   prueba configurada.
 - Alerta:
@@ -1378,7 +1406,30 @@ Exportación:
 php artisan stock:sync-salesforce-catalog
 php artisan stock:import-capacities ruta/capacidades.xlsx
 php artisan stock:sync-daily --sales-days=180 --logistics-days=365
+php artisan stock:repair-delegation-identities
+php artisan stock:repair-delegation-identities --apply
 ```
+
+El último comando es una reparación local y controlada. El modo predeterminado
+es dry-run. `--apply` consolida en una transacción únicamente las identidades
+verificadas en `stock.delegation_identity_repairs`, rechaza capacidades o IDs
+Salesforce incompatibles, reasigna vehículos, snapshots y alertas, y marca el
+registro duplicado con `merged_into_id` sin borrado físico. No modifica
+Salesforce. Requiere migración previa, backup, revisión del dry-run y contraste
+de recuentos; no existe split automático para rollback.
+
+Sincronización de Product2, captura de snapshots de venta que puede resolver una
+tienda, consolidación, importación y edición manual de capacidades comparten el
+mutex distribuido `stock:delegation-writes`, adquirido antes de las transacciones
+protegidas. El sync diario adquiere primero su lock exterior de dos horas y
+después el mutex de dominio; no hay ruta inversa. Todos los contenedores deben
+usar el mismo store `database`, Redis, Memcached o DynamoDB. Los stores `file` o
+en memoria se rechazan fuera de pruebas. La espera predeterminada es 5 segundos
+(máximo 30) y el TTL 14.400 segundos (mínimo productivo 10.800); al contender se
+rechaza y reintenta la operación completa. La liberación es owner-safe y ocurre
+en `finally`; el TTL recupera locks abandonados. Si la ventana puede superar
+cuatro horas, el TTL debe elevarse antes de ejecutar y contrastarse con duración
+real.
 
 Programación vigente:
 
@@ -1412,6 +1463,8 @@ Código fuente:
 - `app/Services/Reports/Stock/StockCatalogNormalizer.php`
 - `app/Services/Reports/Stock/StockSaleValidityService.php`
 - `app/Services/Reports/Stock/StockAvailabilityAlertService.php`
+- `app/Services/Reports/Stock/StockDelegationService.php`
+- `app/Services/Reports/Stock/StockDelegationConsolidationService.php`
 - `config/stock.php`
 - `database/migrations/2026_07_31_090000_add_sale_validity_and_financed_stock_price.php`
 

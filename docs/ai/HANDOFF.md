@@ -8758,6 +8758,119 @@ La consulta F2 de recuperación comparte la selección de campos de la sincroniz
   productivas no medidas, relaciones Opportunity y readiness de consumidores
   aún sin integrar. No se consultó Salesforce ni producción.
 
+## 2026-11-16 — endurecimiento final de identidades de delegación de Stock
+
+- Rama de integración `codex/fix-stock-delegation-identities-final`, creada
+  desde `origin/main` `460b5e5aff74d089cc46b196e3c56789d09fd3f5`. El commit
+  funcional original `9c417acc554ede1d07ff6f51dbeb9abf11952d2f` se integró
+  como `211921f`; la rama anterior y la modificación local preexistente de
+  `docs/ai/HANDOFF.md` en su worktree no se reescribieron.
+- Resultado: Rivas conserva una única raíz operativa; Villarreal se presenta
+  como `Villarreal/Almassora` y acepta `Villareal`; Málaga Santa Bárbara sigue
+  independiente. La fila histórica no se borra. No cambian recuentos de
+  vehículos, fórmulas, ventas, recomendaciones ni criterios comerciales.
+- Concurrencia: nuevo `StockDelegationMutex` compartido por sincronización de
+  vehículos, captura de snapshots de venta que resuelve tienda, consolidación,
+  importación y edición manual de capacidades. Se adquiere antes de la
+  transacción; el sync diario conserva el orden lock exterior → mutex Stock.
+  Producción admite `database`, Redis, Memcached o DynamoDB y rechaza stores
+  locales. Clave `stock:delegation-writes`, espera 5 s (máximo 30), TTL 14.400 s
+  (mínimo productivo 10.800), liberación owner-safe en `finally` y recuperación
+  por expiración. Contención devuelve error seguro para reintento; no espera de
+  forma indefinida.
+- Integridad: `merged_into_id` sale de `$fillable`. La consolidación bloquea
+  candidatas, exige destino raíz, valida el grafo y rechaza autoenlace, ciclos
+  de dos/tres o más filas, destino inexistente/fusionado y reparentado
+  incompatible. La FK y los triggers MySQL/MariaDB/SQLite o el `CHECK` de
+  PostgreSQL cubren existencia/autoenlace; ningún documento atribuye al SQL la
+  prevención de ciclos multirregistro. Escrituras SQL privilegiadas podrían
+  eludir esta garantía y deben estar restringidas.
+- Base de datos/configuración: la migración aditiva
+  `2026_11_16_090000_add_merge_tracking_to_stock_delegations.php` incorpora la
+  protección de autoenlace. `.env.example` fija store de lock `database`, TTL y
+  espera; las tablas `cache`/`cache_locks` ya existen. `phpunit.xml` fija
+  `APP_KEY` de pruebas y ambos flags opt-in en `(false)`; sus tests habilitados
+  continúan activándolos expresamente. `tests/TestCase.php` restablece el límite
+  de ejecución entre tests para evitar contaminación de procesos PHPUnit.
+- Archivos funcionales principales: modelo `StockDelegation`; servicios
+  `StockDelegationMutex`, `StockDelegationConsolidationService`,
+  `StockDelegationService`, `SalesforceVehicleSyncService`,
+  `SalesforceSaleSnapshotService` y `StockCapacityImportService`; controlador
+  de capacidades, `config/stock.php`, `.env.example`, migración y pruebas de
+  identidad/mutex/foundation. Documentos: informe Stock, documentación general,
+  matriz KPI, `PROJECT_CONTEXT`, `DECISIONS` y este handoff.
+- Pruebas finales comunicadas por el agente principal: suite PHP completa
+  **1.784 pruebas**, **1.783 correctas**, **1 omitida**, **15.805 aserciones**;
+  batería Stock **58/58** con 377 aserciones; flags **33/33** con 192.
+  `Pint --test --dirty` pasó y `git diff --check` estaba correcto. El Pint
+  integral todavía señala formato previo en archivos ajenos al diff; no se
+  reescribieron dentro de esta corrección. Las migraciones SQLite y el rechazo de
+  autoenlace se ejercitaron mediante `RefreshDatabase`. No se ejecutó MariaDB
+  real ni una prueba multiproceso/distribuida: la contención usa propietarios
+  independientes del backend de locks `array`.
+- La primera ejecución de CI quedó bloqueada por el advisory **low**
+  CVE-2026-128083 / GHSA-63hm-g96r-2m2q de Laravel sobre output de tareas
+  `Concurrency` en versiones `<13.40.0`. Aunque no se encontró uso de esa API,
+  se actualizó de forma mínima `laravel/framework` de 13.34.0 a 13.42.0 y
+  `laravel/prompts` de 0.3.17 a 0.3.27; no cambió `composer.json` ni se
+  actualizaron otras dependencias bloqueadas.
+- Despliegue manual: backup restaurable de delegaciones, las cuatro tablas de
+  referencias y `operational_alerts`; confirmar un store compartido en todas
+  las réplicas; aplicar
+  migración; limpiar caché de configuración; ejecutar reparación sin `--apply`;
+  revisar candidatos, capacidades y recuentos; ejecutar `--apply` solo en
+  ventana aprobada y repetir dry-run/idempotencia. No se realizó ninguna de
+  estas acciones ni se consultó Salesforce/producción.
+- Rollback: antes de `--apply`, revertir código/migración es suficiente. Después
+  de mover referencias no existe split automático: restaurar backup coherente
+  o usar un plan conjunto revisado que revierta todas las referencias. No borrar
+  filas históricas ni revertir solo la columna. Riesgos residuales: validar DDL
+  y lock compartido en MariaDB 10.6/infraestructura real; medir duración para
+  elevar TTL antes de cualquier ventana superior a cuatro horas; impedir SQL
+  directo; validar CI del SHA final.
+- Revisión documental delegada a `report_docs_maintainer`, contrastada con el
+  diff funcional. `scripts/check_documentation_integrity.py` no pudo ejecutarse
+  en esta sesión porque el ejecutable `python.exe` de WindowsApps no era
+  accesible; el agente principal debe ejecutar el validador y sus tests tras el
+  commit/PR body definitivo.
+- Corrección documental posterior de CI en PR #150: Documentation integrity
+  ejecutó primero sus **46 tests correctamente** y después falló únicamente por
+  alcance, al requerir `docs/reglas-negocio-leads.md` para el cambio compartido
+  de `LeadDelegationNormalizer`. Se añadió la correspondencia Rivas/Villarreal,
+  incluida `Villareal`, y se acotó su efecto a la procedencia normalizada sin
+  cambiar universos, fórmulas ni fuentes habilitadas. Reejecutar el check sobre
+  el commit documental definitivo.
+- Corrección de compatibilidad detectada por la matriz MariaDB 11.8 de CI: el
+  motor rechaza un `CHECK` que referencia la clave `AUTO_INCREMENT`, por lo que
+  la migración usa triggers `BEFORE INSERT/UPDATE` en MySQL/MariaDB, mantiene
+  triggers en SQLite y reserva el `CHECK` para PostgreSQL. La garantía funcional
+  de rechazo del autoenlace no cambia. La primera preparación de MariaDB falló
+  antes de ejecutar tests; revalidar migración y suite en CI con el SHA final.
+- Validación local posterior a las correcciones de CI: test específico de
+  identidad **11/11**, 44 aserciones; suite PHP completa **1.784 pruebas**,
+  **1.783 correctas**, **1 omitida**, **15.805 aserciones**; `composer validate
+  --no-check-publish --strict`, `composer audit --locked`, sintaxis de la
+  migración, `Pint --test --dirty` y `git diff --check` correctos. La auditoría
+  no informa advisories con el lock actualizado. La validación MariaDB y el
+  validador documental quedan a cargo de los checks remotos del SHA publicado.
+- La credencial de publicación no generó eventos `synchronize` ni `reopened`
+  en GitHub Actions para el SHA publicado. Los dos workflows incorporan
+  `workflow_dispatch` para poder validar explícitamente el mismo SHA sin
+  alterar su comportamiento automático en `pull_request` o `push`. El flujo
+  documental exige `pr_number`, lee el contrato con token de solo lectura y
+  valida `GITHUB_SHA` frente a `origin/main`; no persiste credenciales ni
+  modifica la PR.
+- CI remoto detectó dos aserciones dependientes del mes actual en
+  `StockSaleValidityServiceTest`: los snapshots de julio no entraban en el
+  filtro implícito de noviembre. La prueba fija explícitamente julio de 2026
+  en las tres lecturas del dashboard; no cambia consultas ni cálculo de Stock.
+
+Contrato previsto de PR:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+```
 ## 2026-11-17 — Corrección de comparativa operativa de Campañas
 
 - Alcance: `CampaignDashboardDatasetService` agrega `platform_comparison` de
@@ -10560,3 +10673,204 @@ volvió a quedar bloqueado por `CreateProcessWithLogonW failed: 32`, sin cambios
 se aplicó este registro como fallback del agente principal. La matriz y las
 reglas de negocio no requieren cambios porque ya documentan el aislamiento HMAC
 y la vigencia temporal del roster.
+
+## 2026-11-30 — Revisión documental del PR #150 tras integrar `origin/main`
+
+### Resumen y alcance
+
+- Se revisó el diff completo desde `origin/main` `8f43e9e` hasta el merge local
+  `bce1c53`, además de los cambios sin confirmar del worktree. La rama auxiliar
+  es `codex/audit-pr150-stock`; la rama remota de la PR no se ha sobrescrito,
+  no se ha fusionado y no se ha desplegado.
+  El alcance funcional es Stock: identidad de delegaciones, consolidación,
+  mutex compartido, sincronizadores, normalizadores, migración, configuración,
+  pruebas y el nuevo job aislado MariaDB 10.6. Los assets generados de Vite no
+  forman parte del diff final.
+- La estabilización sin confirmar de
+  `StockDelegationConsolidationService` hace que el dry-run informe destino,
+  orígenes, conflictos de capacidad/identidad, referencias y alertas
+  operativas; no escribe. La consolidación sigue siendo transaccional,
+  idempotente y conservadora con la fila histórica, y reconcilia alertas al
+  aplicar. No cambia fórmulas, universos, fechas pivote, filtros, rankings ni
+  exportaciones de Stock.
+- El informe real afectado es Stock y sus pestañas `Resumen`, `Delegaciones`,
+  `Recomendaciones`, `Vehículos` y `Capacidades`, además del XLSX de calidad y
+  las alertas de disponibilidad. El contrato modificado es la identidad
+  operativa/deduplicación de delegación y su evidencia administrativa; no se
+  modifica ningún KPI económico ni su fórmula, umbral, redondeo o fecha pivote.
+- Se invocó `report_docs_maintainer`, pero no devolvió resultado tras varios
+  intervalos y se cerró. Se aplicó el procedimiento documental como fallback
+  del agente principal; no se afirma que el agente delegado haya completado la
+  revisión. La revisión contrastó código y tests reales con la guía y la matriz.
+
+### Archivos documentales modificados
+
+- `docs/informe-stock.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/guia-mantenimiento-documental.md`
+- `docs/ai/HANDOFF.md`
+
+### Archivos de código, CI y pruebas modificados
+
+- `.github/workflows/ci.yml`
+- `.github/workflows/docs-integrity.yml`
+- `app/Services/Reports/Stock/StockDelegationConsolidationService.php`
+- `database/migrations/2026_08_11_130000_create_operational_alerts_and_retention_indexes.php`
+- `database/migrations/2026_08_28_090000_create_salesforce_delegation_manager_history_table.php`
+- `database/migrations/2026_08_28_100000_add_coverage_metadata_to_salesforce_delegation_manager_history_table.php`
+- `database/migrations/2026_11_19_120000_create_campaign_operational_attributions.php`
+- `tests/Feature/StockDelegationIdentityRepairTest.php`
+- `tests/Integration/StockDelegationMariaDbTest.php`
+
+Además de los documentos de informe y guía, se modificaron workflows, PHP y
+tests. Se añaden entradas específicas en `docs/ai/DECISIONS.md` y
+`docs/ai/PROJECT_CONTEXT.md` para la comparación CI fail-closed y el job
+MariaDB 10.6; `docs/decisiones-negocio-pendientes.md` no cambia porque no se
+ha cerrado ninguna decisión de negocio.
+
+### Evidencias contrastadas
+
+- `Product2.PRO_BUS_Delegacion__c` sigue siendo el identificador externo cuando
+  existe; el nombre relacionado se normaliza mediante
+  `StockDelegationNormalizer` y `LeadDelegationNormalizer`. Rivas y
+  Villarreal/Almassora convergen según la configuración; Málaga Santa Bárbara
+  conserva identidad independiente y no recibe metadatos inferidos.
+- `stock_delegations.merged_into_id` permanece fuera de `$fillable`. La
+  migración `2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`
+  añade FK nullable, índice operativo y protección de autoenlace mediante
+  triggers en SQLite/MySQL/MariaDB y `CHECK` en PostgreSQL. Los ciclos
+  multirregistro se validan en aplicación, no se atribuyen al SQL.
+- La consolidación reasigna referencias en `salesforce_vehicles`,
+  `stock_daily_snapshots`, `salesforce_sale_snapshots` y
+  `stock_availability_alerts`, conserva la fila origen y actualiza la alerta
+  operativa relacionada. El servicio rechaza capacidades o IDs Salesforce
+  incompatibles, destinos inválidos, grafos cíclicos y reparentados. El dry-run
+  informa `writes_performed=false`; `--apply` informa las escrituras.
+- `StockDelegationMutex` protege sincronización Product2, captura de snapshots
+  con tienda, consolidación, importación de capacidades y edición manual. El
+  store productivo debe ser compartido; la configuración por defecto es clave
+  `stock:delegation-writes`, espera de 5 segundos y TTL de 14.400 segundos.
+- La cobertura de pruebas sintéticas incluye aliases, idempotencia,
+  preservación histórica, abortos atómicos, autoenlace, ciclos, identidad no
+  asignable masivamente, mutex y rechazo de stores locales. La integración
+  MariaDB 10.6 queda separada y opt-in.
+
+### Base de datos, seguridad y rendimiento
+
+- La PR contiene la migración aditiva existente
+  `2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`; además se
+  ajusta la migración existente de `operational_alerts` para usar `DATETIME`
+  explícito y evitar el default cero inválido de MariaDB 10.6. No se ejecutó en
+  producción ninguna migración, reparación, importación, sincronización ni
+  consulta a Salesforce. La suite local usa SQLite sintético y no toca datos
+  productivos.
+- No se añadieron secretos, PII ni datos productivos. El comando de reparación
+  es administrativo y su salida local no sustituye autorización, backup ni
+  revisión de recuentos. El rollback posterior a `--apply` requiere restaurar
+  un backup coherente o un plan conjunto; el `down` no separa referencias.
+- El mutex reduce la carrera entre escritores de identidad/capacidad, pero
+  requiere el mismo store compartido en todas las réplicas. El dry-run añade
+  recuentos acotados sobre tablas locales y no introduce consultas Salesforce
+  durante HTTP.
+
+### Pruebas y verificaciones
+
+- Suite PHP completa: **1.897 pruebas**, **1.896 correctas**, **1 omitida** y
+  **16.698 aserciones**. Batería Stock seleccionada: **49/49** y **324
+  aserciones**. Tests JavaScript: **92/92**. `npm ci --ignore-scripts`, `npm run
+  build`, `composer validate --no-check-publish --strict`, `composer audit
+  --locked`, PHP lint y Pint sobre el PHP modificado: correctos.
+- `php artisan test tests/Integration/StockDelegationMariaDbTest.php` se ejecutó
+  sin opt-in y omitió sus 4 pruebas. No fue posible ejecutar el escenario real:
+  Docker no expone su engine local y no hay MariaDB/MySQL instalado; el job
+  `stock-mariadb-10-6` queda pendiente para CI.
+- Los primeros checks remotos detectaron y se corrigieron dos incompatibilidades
+  reales: MariaDB 10.6 rechazaba el default implícito de `last_detected_at` y
+  MySQL 8.4 exigía `SUPER` para crear los triggers con binlog activo. La
+  corrección usa `DATETIME` explícito y prepara el esquema con root solo dentro
+  de los contenedores efímeros de CI; las pruebas usan el usuario `informes` y
+  producción requiere una cuenta de despliegue aprobada por DBA. El mismo
+  patrón se detectó en la migración histórica de responsables y en las fechas
+  no nullable de `campaign_operational_runs`; ambos esquemas nuevos quedan con
+  `DATETIME` explícito para que MariaDB 10.6 pueda aplicar todo el conjunto.
+- El validador documental y sus tests no se pudieron ejecutar localmente porque
+  Windows solo expone el alias de Microsoft Store y no hay intérprete Python
+  disponible. `git diff --check` y la validación remota del cuerpo real de la PR
+  quedan pendientes tras publicar el SHA final.
+
+### Pendientes y contrato de PR
+
+- En CI, ejecutar la suite PHP completa, foco Stock, JS, build, Composer audit,
+  Pint y el job MariaDB 10.6 sobre el diff final; revisar especialmente DDL,
+  triggers, lock distribuido y la prueba multiproceso.
+- Ejecutar `scripts/check_documentation_integrity.py` y
+  `python -m unittest discover -s tests/documentation -p "test_*.py"` con la
+  descripción final de PR. El cambio de workflows exige que estas pruebas
+  cubran checkout, permisos, dispatch manual y comparación de commits.
+- Mantener pendientes la auditoría integral de los 23 campos de la matriz,
+  los recuentos productivos y cualquier validación real de Salesforce. No se
+  promovieron fichas KPI a `verificado`.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: stock` y `Docs-Matrix-Evidence` con
+  `app/Services/Reports/Stock/StockDelegationConsolidationService.php`,
+  `config/stock.php`, la migración y `tests/Integration/StockDelegationMariaDbTest.php`.
+
+### Corrección posterior de CI — 2026-11-30
+
+- El job remoto `stock-mariadb-10-6` reveló después otra incompatibilidad real:
+  `commercial_commission_delivery_evidence_tables` declaraba tres instantes
+  `TIMESTAMP` obligatorios sin default explícito. Se sustituyeron por
+  `DATETIME` para que MariaDB 10.6 estricto pueda crear las tablas sin fechas
+  cero; no cambia ninguna fórmula ni dato del informe.
+- El validador documental detectó que la migración
+  `2026_11_19_120000_create_campaign_operational_attributions.php` está mapeada
+  al dominio Campañas y que las migraciones transversales de alertas e historial
+  siguen siendo excepciones `Docs-Outside`. Se actualizan `docs/informe-campanas.md`
+  y `docs/informe-comisiones.md`, y el cuerpo de la PR debe declarar el alcance
+  `stock,campaigns,outside-reports` con exactamente las tres rutas transversales
+  ajenas al mapa.
+- La corrección se validará en el siguiente ciclo remoto. La PR permanece
+  abierta, sin merge, despliegue, migración productiva ni force-push.
+
+### Segundo ciclo de corrección CI — 2026-11-30
+
+- El esquema MariaDB 10.6 ya finaliza todas las migraciones; su fallo siguiente
+  era de portabilidad del test, porque `SUM()` devuelve texto en MariaDB. La
+  aserción de capacidad convierte explícitamente el agregado a entero.
+- MySQL 8.4 ejecuta `RefreshDatabase` con el usuario `informes` y vuelve a crear
+  los triggers con binlog activo. El job activa
+  `log_bin_trust_function_creators` con root solo en el contenedor efímero,
+  antes de migrar; las pruebas posteriores siguen usando el usuario de
+  aplicación y no se concede `SUPER`.
+- La regresión documental cubre ahora la presencia del job MariaDB, la bandera
+  opt-in de integración y la configuración temporal de MySQL. La PR continúa
+  abierta y no se ha fusionado ni desplegado; falta observar el ciclo remoto
+  del commit de esta corrección.
+
+### Tercer ciclo de corrección CI — 2026-11-30
+
+- MariaDB 10.6 confirmó la migración y los tests de identidad/mutex; el fallo
+  estaba en la reversión de `2026_11_16_090000...`, que intentaba eliminar el
+  índice todavía requerido por la FK. `down()` elimina ahora FK, índice y
+  columna en ese orden.
+- La prueba multiproceso retenía el lock 0,8 segundos, insuficiente frente al
+  arranque de un segundo proceso PHP en CI. Se amplía a 3 segundos para probar
+  contención real y conservar el mismo contrato de liberación/reintento.
+- El ciclo confirmó después que la reversión ya pasaba, pero el worker hijo no
+  fijaba de forma explícita la misma clave/store del mutex. El test los inyecta
+  ahora en cada proceso para que la comprobación sea determinista y no dependa
+  de la herencia de variables de entorno.
+- El último fallo fue un falso negativo del test: `tempnam()` dejaba creado el
+  archivo de reintento antes de comenzar, haciendo fallar la comprobación de
+  ausencia pese a que el segundo worker era rechazado. El test elimina los
+  temporales iniciales antes de lanzar los procesos.
+
+### Cierre remoto verificado — 2026-11-30
+
+- El commit `e4a57e2` obtuvo los cinco checks verdes: `test`,
+  `stock-mariadb-10-6`, `october-provisional-mysql`,
+  `october-provisional-mariadb` y `docs-integrity`. El job Stock confirmó DDL,
+  rollback/reaplicación y contención multiproceso en MariaDB 10.6.
+- El SHA documental resultante `0d7b5b6` volvió a obtener los cinco checks
+  verdes, por lo que el cierre técnico queda verificado. La PR #150 permanece
+  abierta y sin merge, despliegue, migración productiva ni force-push.

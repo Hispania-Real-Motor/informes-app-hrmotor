@@ -29,11 +29,13 @@ return new class extends Migration
             $table->text('message');
             $table->string('technical_identifier', 190);
             $table->json('context')->nullable();
-            $table->timestamp('first_detected_at');
-            $table->timestamp('last_detected_at');
+            // DATETIME avoids MariaDB 10.6's implicit zero-date default for a
+            // second non-null TIMESTAMP column under strict SQL modes.
+            $table->dateTime('first_detected_at');
+            $table->dateTime('last_detected_at');
             $table->unsignedInteger('occurrences')->default(1);
             $table->text('resolution')->nullable();
-            $table->timestamp('resolved_at')->nullable();
+            $table->dateTime('resolved_at')->nullable();
             $table->timestamps();
 
             $table->index(['state', 'severity', 'last_detected_at'], 'operational_alerts_panel_idx');
