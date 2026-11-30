@@ -547,8 +547,7 @@ class CallCenterCommissionDashboardService
         SalesforceTasacion $tasacion,
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd
-    ): bool
-    {
+    ): bool {
         return $this->isGermanName($this->tasacionTrackingName($tasacion))
             && filled($this->tasacionNegotiationValue($tasacion, 1))
             && $this->tasacionFallsWithinPeriod($tasacion, $periodStart, $periodEnd)
@@ -829,8 +828,7 @@ class CallCenterCommissionDashboardService
         SalesforceTasacion $tasacion,
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd
-    ): bool
-    {
+    ): bool {
         $effectiveDate = $this->tasacionEffectiveDate($tasacion);
 
         if (! $effectiveDate) {
