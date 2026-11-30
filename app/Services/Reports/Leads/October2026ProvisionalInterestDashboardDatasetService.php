@@ -23,6 +23,9 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @var array<string, list<string>> */
     private array $technicalOwnerKeysByScope = [];
 
+    /** @var array<string, array<string, string>> */
+    private array $ownerLabelsByProjection = [];
+
     /** @var array<string, array<string, array{delegation:string,group:string,zone:string,team:string}>> */
     private array $observedDelegationsByScope = [];
 
@@ -475,8 +478,13 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @return array<string, string> */
     private function ownerLabels(array $snapshot): array
     {
+        $projectionKey = (string) $snapshot['projection_key'];
+        if (array_key_exists($projectionKey, $this->ownerLabelsByProjection)) {
+            return $this->ownerLabelsByProjection[$projectionKey];
+        }
+
         try {
-            return DB::table('salesforce_interest_october_provisional_owners')
+            return $this->ownerLabelsByProjection[$projectionKey] = DB::table('salesforce_interest_october_provisional_owners')
                 ->where('projection_key', $snapshot['projection_key'])
                 ->get(['owner_key', 'name_ciphertext'])
                 ->mapWithKeys(fn (object $row): array => [
@@ -536,36 +544,26 @@ final class October2026ProvisionalInterestDashboardDatasetService
     private function ownerFilterOptions(array $snapshot, Request $request): array
     {
         try {
-            $owners = DB::table('salesforce_interest_october_provisional_owners as owner')
-                ->join('salesforce_interest_october_provisional_projection_rows as row', function ($join): void {
-                    $join->on('row.projection_key', '=', 'owner.projection_key')
-                        ->on('row.owner_key', '=', 'owner.owner_key');
-                })
-                ->where('owner.projection_key', $snapshot['projection_key'])
-                ->where('row.scope', $snapshot['scope'] ?? self::SCOPE)
-                ->where('row.integrity_revision', $snapshot['integrity_revision'])
-                ->where('row.owner_is_technical', false)
-                ->whereNotNull('row.owner_key')
-                ->where('row.owner_key', '<>', 'missing')
-                ->when(ReportUserAccess::isCommercial($request), function (Builder $query) use ($request): void {
-                    $query->where('row.owner_key', ReportUserAccess::interestOwnerKey($request) ?? '__missing__');
-                })
+            $labels = $this->ownerLabels($snapshot);
+            $ownerKeys = $this->projectionRows($snapshot, $request)
+                ->where('owner_is_technical', false)
+                ->whereNotNull('owner_key')
+                ->where('owner_key', '<>', 'missing')
                 ->distinct()
-                ->get(['owner.owner_key', 'owner.name_ciphertext']);
+                ->pluck('owner_key');
 
             $technicalOwnerKeys = [];
-            $options = $owners->map(function (object $row) use (&$technicalOwnerKeys): ?array {
-                $name = $row->name_ciphertext === null
-                    ? 'Sin propietario observado'
-                    : Crypt::decryptString($row->name_ciphertext);
+            $options = $ownerKeys->map(function (mixed $ownerKey) use ($labels, &$technicalOwnerKeys): ?array {
+                $ownerKey = (string) $ownerKey;
+                $name = $labels[$ownerKey] ?? 'Sin propietario observado';
 
                 if (InterestTechnicalOwnerClassifier::isTechnical(null, $name)) {
-                    $technicalOwnerKeys[] = (string) $row->owner_key;
+                    $technicalOwnerKeys[] = $ownerKey;
 
                     return null;
                 }
 
-                return ['id' => (string) $row->owner_key, 'name' => $name ?: 'Comercial sin nombre'];
+                return ['id' => $ownerKey, 'name' => $name ?: 'Comercial sin nombre'];
             })->filter()->values()->all();
             $this->technicalOwnerKeysByScope[$this->ownerScopeCacheKey($snapshot, $request)] = array_values(array_unique($technicalOwnerKeys));
         } catch (\Throwable) {
