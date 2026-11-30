@@ -1125,3 +1125,9 @@ La PR 158 no modifica las reglas, fuentes, atribución ni exportaciones de Campa
 - Cuando el summary operacional es válido y contiene evidencia utilizable, la interfaz de Dirección oculta los mensajes genéricos de provisionalidad. Los errores, bloqueos, fallback y avisos de cobertura incompleta permanecen visibles. Administración conserva su presentación anterior.
 - La sección **Evolución mensual** se oculta para Dirección únicamente cuando no existe ninguna serie con valor numérico utilizable; los ceros numéricos reales siguen siendo datos válidos. Administración conserva el estado vacío existente.
 - La bandera de Dirección se usa solo para presentación en la respuesta HTML. El servidor mantiene la comprobación `isAdmin() || isDirector()` al autorizar la lectura y clasificación operacional.
+
+### Revisión de autorización compartida — 2026-11-30
+
+La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
+modifica la fuente, filtros, atribución, cálculos, cierres ni exportaciones de
+Campañas.

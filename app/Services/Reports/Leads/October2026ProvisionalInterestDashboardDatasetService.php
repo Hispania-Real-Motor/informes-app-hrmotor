@@ -465,19 +465,33 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @return list<array{id:string,name:string}> */
     private function ownerFilterOptions(array $snapshot, Request $request): array
     {
-        $ownerKeys = $this->projectionRows($snapshot, $request)
-            ->where('owner_is_technical', false)
-            ->whereNotNull('owner_key')
-            ->where('owner_key', '<>', 'missing')
-            ->distinct()
-            ->pluck('owner_key')
-            ->all();
-        $options = [];
-        foreach ($this->ownerLabels($snapshot) as $key => $name) {
-            if (! in_array($key, $ownerKeys, true)) {
-                continue;
-            }
-            $options[] = ['id' => $key, 'name' => $name ?: 'Comercial sin nombre'];
+        try {
+            $owners = DB::table('salesforce_interest_october_provisional_owners as owner')
+                ->join('salesforce_interest_october_provisional_projection_rows as row', function ($join): void {
+                    $join->on('row.projection_key', '=', 'owner.projection_key')
+                        ->on('row.owner_key', '=', 'owner.owner_key');
+                })
+                ->where('owner.projection_key', $snapshot['projection_key'])
+                ->where('row.scope', $snapshot['scope'] ?? self::SCOPE)
+                ->where('row.integrity_revision', $snapshot['integrity_revision'])
+                ->where('row.owner_is_technical', false)
+                ->whereNotNull('row.owner_key')
+                ->where('row.owner_key', '<>', 'missing')
+                ->when(ReportUserAccess::isCommercial($request), function (Builder $query) use ($request): void {
+                    $query->where('row.owner_key', ReportUserAccess::interestOwnerKey($request) ?? '__missing__');
+                })
+                ->distinct()
+                ->get(['owner.owner_key', 'owner.name_ciphertext']);
+
+            $options = $owners->map(function (object $row): array {
+                $name = $row->name_ciphertext === null
+                    ? 'Sin propietario observado'
+                    : Crypt::decryptString($row->name_ciphertext);
+
+                return ['id' => (string) $row->owner_key, 'name' => $name ?: 'Comercial sin nombre'];
+            })->all();
+        } catch (\Throwable) {
+            throw new ProvisionalInterestSourceUnavailable;
         }
         usort($options, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
