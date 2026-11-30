@@ -30,10 +30,10 @@ class SalesforceInterestDashboardDatasetService extends SalesforceLeadDashboardD
     public function __construct(
         private readonly LeadDelegationNormalizer $interestDelegationNormalizer,
         private readonly LeadRecordTypeNormalizer $interestRecordTypeNormalizer,
-        private readonly ObservedInterestDelegationResolver $observedDelegations,
         LeadDashboardAiInsightsService $aiInsights,
         LeadPortalResolver $portalResolver,
         ?LeadClassificationResolver $classificationResolver = null,
+        private ?ObservedInterestDelegationResolver $observedDelegations = null,
     ) {
         parent::__construct(
             $interestDelegationNormalizer,
@@ -259,7 +259,8 @@ class SalesforceInterestDashboardDatasetService extends SalesforceLeadDashboardD
         if (str_ends_with($commercialDelegation['delegation'], ' General')) {
             $commercialDelegation = $this->interestDelegationNormalizer->normalize(null);
         }
-        $observedDelegation = $this->observedDelegations->resolve($ownerId, $ownerName, $referenceDate);
+        $observedDelegation = ($this->observedDelegations ??= app(ObservedInterestDelegationResolver::class))
+            ->resolve($ownerId, $ownerName, $referenceDate);
         if ($observedDelegation !== null) {
             $commercialDelegation = [
                 'raw' => $observedDelegation['delegation'],
