@@ -93,7 +93,6 @@ class StockDelegationMariaDbTest extends TestCase
     public function test_merge_migration_can_be_reverted_and_reapplied(): void
     {
         $migration = require database_path('migrations/2026_11_16_090000_add_merge_tracking_to_stock_delegations.php');
-        fwrite(STDERR, 'STOCK_COLUMN_METADATA='.json_encode(Schema::getColumn('stock_delegations', 'merged_into_id')).PHP_EOL);
 
         $migration->down();
         $this->assertFalse(Schema::hasColumn('stock_delegations', 'merged_into_id'));

@@ -181,11 +181,14 @@ return new class extends Migration
             'mysql', 'mariadb', 'pgsql' => ['bigint'],
             default => [],
         };
+        $default = $column['default'] ?? null;
+        $hasDefault = $default !== null
+            && ! (is_string($default) && strtoupper(trim($default)) === 'NULL');
 
         if (! in_array($typeName, $allowedTypes, true)
             || ! ($column['nullable'] ?? false)
             || ($column['auto_increment'] ?? false)
-            || ($column['default'] ?? null) !== null) {
+            || $hasDefault) {
             return false;
         }
 
