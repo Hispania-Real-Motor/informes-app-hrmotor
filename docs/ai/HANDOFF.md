@@ -10527,6 +10527,11 @@ migraciones, sincronizaciones, reconstrucciones ni cambios de fórmulas. El agen
 creación de procesos (`CreateProcessWithLogonW failed: 32`); este registro es el
 fallback documental del agente principal.
 
+La descripción vigente del PR declara `Docs-Impact`, la excepción transversal
+del Resumen y la evidencia de matriz necesarias para el validador; el job MySQL
+estricto queda documentado como control de compatibilidad, no como cambio de
+datos ni de lógica económica.
+
 ## 2026-11-30 — Correcciones HMAC y normalización del PR #166
 
 `ObservedInterestDelegationResolver::resolveOwnerLabels` indexa por lotes los
