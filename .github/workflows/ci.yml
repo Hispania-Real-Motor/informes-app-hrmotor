@@ -317,7 +317,16 @@ jobs:
       - name: Prepare Stock MariaDB 10.6 database
         run: |
           touch .env
-          php artisan migrate --force --no-interaction
+          set +e
+          output="$(php artisan migrate --force --no-interaction 2>&1)"
+          status=$?
+          printf '%s\n' "$output"
+          if (( status != 0 )); then
+            while IFS= read -r line; do
+              [[ -n "$line" ]] && echo "::error file=.github/workflows/ci.yml,line=324::$line"
+            done < <(printf '%s\n' "$output" | tail -n 40)
+          fi
+          exit "$status"
 
       - name: Stock identity repair on MariaDB 10.6
         run: php artisan test --filter=StockDelegationIdentityRepairTest
@@ -381,7 +390,16 @@ jobs:
       - name: Prepare MySQL test database
         run: |
           touch .env
-          php artisan migrate --force --no-interaction
+          set +e
+          output="$(php artisan migrate --force --no-interaction 2>&1)"
+          status=$?
+          printf '%s\n' "$output"
+          if (( status != 0 )); then
+            while IFS= read -r line; do
+              [[ -n "$line" ]] && echo "::error file=.github/workflows/ci.yml,line=384::$line"
+            done < <(printf '%s\n' "$output" | tail -n 40)
+          fi
+          exit "$status"
 
       - name: October provisional MySQL strict-order test
         run: php artisan test --filter=test_october_endpoints_apply_observed_call_and_contact_center_delegations_only_to_accredited_owners
