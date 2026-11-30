@@ -10871,7 +10871,6 @@ ha cerrado ninguna decisión de negocio.
   `stock-mariadb-10-6`, `october-provisional-mysql`,
   `october-provisional-mariadb` y `docs-integrity`. El job Stock confirmó DDL,
   rollback/reaplicación y contención multiproceso en MariaDB 10.6.
-- Este registro documental genera un último SHA de contenido, por lo que los
-  checks deben volver a observarse antes de considerar la PR cerrada. La PR
-  #150 permanece abierta y sin merge, despliegue, migración productiva ni
-  force-push.
+- El SHA documental resultante `0d7b5b6` volvió a obtener los cinco checks
+  verdes, por lo que el cierre técnico queda verificado. La PR #150 permanece
+  abierta y sin merge, despliegue, migración productiva ni force-push.
