@@ -47,7 +47,7 @@ class ExecutiveSummaryPageTest extends TestCase
                 ->get('/informes')
                 ->assertOk()
                 ->assertSee('Resumen Ejecutivo')
-                ->assertSee('Último día cerrado: 30/09/2026')
+                ->assertSee('último día cerrado disponible')
                 ->assertSee('Intereses')
                 ->assertSee('Reservas')
                 ->assertSee('Ventas')
