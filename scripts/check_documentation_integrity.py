@@ -74,6 +74,10 @@ SOURCE_PREFIXES = (
     ("resources/views/reports/summary/", ALL),
 )
 EXACT = {
+    # These changes are scoped to Contact Center commission certification even
+    # though the sync service lives in the shared MonthlyCommercial namespace.
+    "app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyLeadsSyncService.php": {"commissions"},
+    "database/migrations/2026_11_24_120000_add_contact_center_appointment_certification_index_to_salesforce_leads.php": {"commissions"},
     "app/Services/Salesforce/OperationalInterestMonthlySync.php": {"interests"},
     "app/Services/Salesforce/OperationalInterestActivitySync.php": {"interests"},
     "app/Services/Salesforce/InterestMonthlyDifferenceClassifier.php": {"interests"},
@@ -95,7 +99,9 @@ EXACT = {
     "app/Console/Commands/SalesforceSyncOpportunitiesCommand.php": {"reservations", "campaigns", "commissions", "stock"},
     "app/Console/Commands/SalesforceSyncCommercialCommissionAppointmentEvidenceCommand.php": {"commissions"},
     "app/Console/Commands/SalesforceSyncCommercialCommissionProductDeliveriesCommand.php": {"commissions"},
+    "app/Console/Commands/ImportHrEmploymentDates.php": {"commissions"},
     "config/campaign_current_status.php": {"campaigns"},
+    "config/campaign_operational.php": {"campaigns"},
     "config/commercial_commissions.php": {"commissions"},
     "config/stock.php": {"stock"},
     "config/reports.php": ALL,
@@ -119,6 +125,8 @@ EXACT = {
     "app/Models/SalesforceVehicle.php": {"stock"},
     "app/Models/SalesforceUser.php": {"interests", "reservations", "commissions"},
     "app/Models/ReportSyncRun.php": ALL,
+    "app/Models/StoreManagerCommissionTarget.php": {"commissions"},
+    "app/Models/StoreManagerCommissionTargetEvent.php": {"commissions"},
 }
 MODEL_PREFIXES = (
     ("SalesforceInterest", {"interests", "reservations", "calls", "campaigns"}),

@@ -52,6 +52,7 @@ class CallClassificationRules
         'mariavidal' => 'contact_center',
         'mariavidalperez' => 'contact_center',
         'vanesagerman' => 'contact_center',
+        'vanesagermanbielsa' => 'contact_center',
         'joseignaciopalomo' => 'contact_center',
         'josepalomocasas' => 'contact_center',
         'joseignaciopalomocasas' => 'contact_center',

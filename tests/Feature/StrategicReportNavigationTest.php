@@ -21,7 +21,7 @@ class StrategicReportNavigationTest extends TestCase
                 ->get('/informes')
                 ->assertOk()
                 ->assertSee('Resumen Ejecutivo')
-                ->assertSee('Leads')
+                ->assertSee('Intereses')
                 ->assertSee('Reservas')
                 ->assertSee('Ventas')
                 ->assertSee('class="app-nav-link is-active"', false)

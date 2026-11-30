@@ -1,5 +1,464 @@
 # Handoff para agentes
 
+## 2026-11-27 — Herencia mensual y edición de objetivos de jefes de tienda
+
+- Rama: `codex/store-manager-targets-monthly-inheritance`, creada desde
+  `origin/main` en `99f066021819743b07096956dc5e78033135fa35`. La entrega se
+  publica con commits normales en la PR #163 hacia `main`; no se hace merge,
+  despliegue, importación real ni cambio productivo.
+- Objetivo: eliminar la necesidad de importar un CSV cada mes desde noviembre
+  de 2026, manteniendo octubre como referencia importada inmutable y sin
+  mezclar estos objetivos con Area Manager ni con el plan histórico de
+  Delegaciones.
+- Implementación: `StoreManagerCommissionTargetService` materializa la cadena
+  mensual desde la primera referencia persistida disponible hasta el mes
+  consultado, con límite de 120 meses, transacción, bloqueo de filas y una
+  inserción únicamente de claves ausentes. Los valores propios existentes
+  prevalecen; la cadena puede ser octubre → noviembre → diciembre → enero.
+  `CommercialCommissionDashboardService` y la pantalla Coeficientes llaman al
+  mismo flujo, de modo que un objetivo queda persistido antes de servirlo como
+  evidencia económica. Una lectura posterior no reescribe un mes completo.
+- Protección de cierres: no se materializan meses Delegaciones
+  `pending_approval` ni `definitive`; `reopened`, `provisional` y una ausencia
+  de fila de cierre permanecen utilizables. La edición vuelve a bloquear la
+  fila de Delegaciones dentro de la transacción y rechaza cambios en
+  `pending_approval`/`definitive`. El cierre Financieros no bloquea esta
+  operación y no se modifica ningún cierre, snapshot o aprobación.
+- Auditoría: la migración aditiva
+  `2026_11_27_120000_add_monthly_provenance_to_store_manager_commission_targets.php`
+  añade `source_type`, `source_month`, `modified_by` y la tabla
+  `store_manager_commission_target_events`. Importación, herencia y edición
+  administrativa conservan operación, actor cuando existe, mes de origen y
+  valores anteriores/nuevos. Octubre mantiene el hash, etiqueta y contrato de
+  referencia 34/907/499.
+- Administración: la sección separada «Objetivos de jefes de tienda» reutiliza
+  la ruta existente de configuración con un marcador explícito de formulario;
+  solo acepta valores enteros no negativos por `store_key`. El servidor toma
+  nombre, zona y procedencia de la fila persistida; solo Admin puede escribir.
+  Octubre se muestra como solo lectura.
+- Archivos funcionales modificados: servicio y modelo de objetivos, modelo de
+  eventos, migración aditiva, importador histórico, dashboard, readiness,
+  controlador/vista/ruta de Coeficientes y
+  `tests/Feature/StoreManagerCommissionTargetInheritanceTest.php` y la guarda
+  de procedencia de `CommercialCommissionClosureService`. No se
+  modificaron Campañas, fórmulas económicas, assets compilados, permisos de
+  otros informes ni fuentes externas.
+- Documentación actualizada: `docs/informe-comisiones.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/PROJECT_CONTEXT.md`,
+  `docs/ai/DECISIONS.md`, `docs/guia-mantenimiento-documental.md`, el mapa y
+  la prueba del validador documental, y este handoff. El agente personalizado
+  `report_docs_maintainer` se intentó invocar, pero la sesión alcanzó el límite
+  de agentes; se aplicó el procedimiento documental como fallback del agente
+  principal y se revisó el diff documental manualmente.
+- Pruebas/verificaciones ejecutadas: `npm run build` correcto y los bundles
+  históricos restaurados para no ampliar el diff; `git diff --check` correcto.
+  El primer CI detectó un conflicto de visibilidad del helper del test y un
+  nombre de índice demasiado largo en MariaDB; ambos se corrigieron en esta
+  iteración. También se añadió el mapeo documental explícito de los modelos de
+  objetivos y se eliminó el falso impacto transversal de una ruta nueva.
+  La ejecución siguiente (`45971913928`) confirmó `docs-integrity` y
+  `october-provisional-mariadb`, pero `test` encontró que los tres lotes de
+  auditoría pasaban arrays PHP directamente a `insertOrIgnore()` para la
+  columna JSON `metadata`; la serialización se corrigió en el importador y en
+  el servicio de herencia/edición, manteniendo los lotes y la idempotencia.
+  La ejecución posterior (`45974404618`) confirmó de nuevo los dos checks
+  anteriores, pero el test local reveló que el `upsert` de edición necesitaba
+  incluir las columnas no nulas de la fila en su inserción SQLite, aunque no
+  formen parte de las columnas actualizadas; también se normalizó en el test
+  la comparación de `updated_at` por valor, no por identidad de objeto Carbon.
+  La corrección local pasa 9 pruebas/44 aserciones de herencia, 5/20 del
+  importador y 102/660 de los tres focales restantes de Comisiones, usando
+  únicamente la clave sintética de CI en el proceso de prueba.
+  PHP/PHPUnit locales sí están disponibles mediante el PHP 8.4 de Herd y los
+  focales indicados pasan; Pint local y la suite completa quedan pendientes de
+  confirmación remota. No se ejecutó `php artisan migrate`, ningún comando de
+  importación real ni sincronización externa.
+- Pruebas focalizadas confirmadas localmente:
+  `php artisan test --filter=StoreManagerCommissionTargetInheritanceTest`
+  (9/9, 44 aserciones),
+  `php artisan test --filter=StoreManagerCommissionTargetImportTest` (5/5,
+  20 aserciones) y los focales de Fórmulas, Readiness y Dashboard (102/102,
+  660 aserciones). Deben confirmarse Pint, la suite completa y CI, incluido
+  el job MariaDB provisional.
+- Operación posterior: desplegar código y migración en el mismo release,
+  confirmar que octubre ya tiene sus 34 filas importadas y abrir Coeficientes
+  en noviembre con un administrador. Validar primero lectura/dry-run y luego
+  la edición de un valor sintético en un entorno autorizado; no ejecutar
+  importaciones reales ni reabrir cierres desde esta tarea.
+
+## 2026-11-27 — Revisión documental `report_docs_maintainer` (fallback local)
+
+- Se invocó `report_docs_maintainer`; su resultado indicó que la revisión debía
+  cerrarse mediante el procedimiento local de fallback. Se revisó el diff
+  completo del worktree frente a `b563137` (HEAD del worktree: el mismo commit
+  base, con cambios sin commit) y se preservaron los cambios ajenos.
+- Documentación actualizada: `docs/reglas-negocio-leads.md`,
+  `docs/informe-comisiones.md`,
+  `docs/Documentacion_general_informes_y_contraste_salesforce.md` y
+  `docs/matriz-trazabilidad-kpi.md`. No se tocaron PHP, JavaScript, Blade,
+  configuración funcional, migraciones, tests ni datos. No se actualizó
+  `PROJECT_CONTEXT.md`: no cambian módulos ni arquitectura. `DECISIONS.md` se
+  actualizó separadamente para registrar el fallback ejecutivo.
+- Evidencia contrastada: `ExecutiveDailyDatasetService` mantiene la generación
+  oficial como preferente y usa `OperationalInterestMonthlyReader` solo como
+  fallback local; la ausencia de fuente/cobertura queda como `null` presentado,
+  no como cero. `ReportUserAccess`, los dos controladores de Intereses y los
+  datasets aplican el acceso provisional de Admin/Dirección/Comercial con
+  `salesforce_user_id`, el ámbito `owner_key` HMAC antes de filtros/agregados y
+  exclusión de técnicos en distribuciones comerciales. Dirección abre Call
+  Center y Contact Center sin recibir acciones de administración.
+- Tests funcionales modificados que sustentan el cambio: `ExecutiveSummaryPageTest`,
+  `MonthlyInterestProvisionalReaderTest`, `October2026ProvisionalInterestReaderTest`,
+  `CallCenterCommissionDashboardTest`, `CommissionVisibilitySecurityTest` y
+  `tests/js/leads-unavailable.test.mjs`. No se inventaron cifras, no se
+  consultaron Salesforce/bases de datos ni se ejecutaron sincronizaciones.
+- Validaciones documentales: `git diff --check` frente a `b563137` correcto y
+  los destinos de enlaces Markdown locales revisados sin referencias faltantes.
+  Se intentó ejecutar `scripts/check_documentation_integrity.py`, pero el único
+  `python.exe` disponible es el stub de `WindowsApps` y no arranca; además no
+  se dispone del cuerpo real de la PR para completar `--pr-body-file`. Queda
+  pendiente ejecutarlo en CI con base,
+  HEAD y la descripción real de PR. No se ejecutó ninguna prueba de aplicación
+  ni comando de producción en esta revisión documental.
+- Discrepancia técnica pendiente: la nueva ruta de fallback ejecutivo no tiene
+  un test focalizado añadido en este diff que cubra toda la cadena de fuente
+  operativa, revalidación de punteros y salida `null`; la documentación la
+  mantiene como evidencia de implementación pendiente de auditoría, no como
+  KPI verificado. También permanece pendiente la auditoría de 23 campos de la
+  matriz para los KPI provisionales y de Comisiones.
+
+## 2026-11-27 — Hotfix de Resumen, Intereses y Comisiones
+
+- Base revisada: `b563137` (`origin/main`) durante la implementación y
+  posteriormente integrada sobre `3a3486e` (`origin/main`) en la rama
+  `codex/hotfix-summary-interests-commissions`; no se hizo despliegue ni
+  operación sobre producción.
+- Resumen: la clave interna `leads` se conserva por compatibilidad, pero su
+  etiqueta visible es `Intereses`. Cuando no existe generación oficial, el
+  motor puede leer únicamente el mes operativo validado localmente, con límites
+  diarios reales y estado provisional/parcial; si la fuente no cubre el corte,
+  el valor sigue siendo `null`, nunca un cero sustitutorio. Reservas y Ventas
+  conservan sus lectores, fórmulas y controles de calidad.
+- Intereses: Administración, Dirección y Comercial pueden consultar octubre y
+  noviembre provisionales cuando el flag y la fuente son válidos. El Comercial
+  requiere Salesforce User ID y queda restringido en servidor al `owner_key`
+  HMAC de `ObservedInterestOwnerProjection` antes de agregaciones, filtros,
+  opciones y metadatos. Los usuarios técnicos y «Desbloqueos HR» se excluyen
+  de cuadros/rankings comerciales, sin alterar el total global; se eliminan
+  códigos visibles, el sufijo HMAC, «Asignación no acreditada» del cuadro y los
+  banners provisionales extensos. Las páginas administrativas siguen siendo
+  solo de administración.
+- Comisiones: Dirección puede abrir las pestañas Call Center y Contact Center;
+  exportaciones, auditorías, cierres, snapshots y operaciones administrativas
+  mantienen sus permisos existentes.
+- Archivos funcionales: controladores de Intereses, `ReportUserAccess`,
+  `ObservedInterestOwnerProjection`, lectores/datasets ejecutivo y provisional,
+  vistas/JavaScript de Resumen e Intereses, y pruebas focalizadas de Intereses,
+  Resumen y Comisiones.
+- Base de datos/configuración: no hay migraciones ni variables nuevas. No se
+  ejecutaron sincronizaciones, backfills, comandos de scheduler ni acceso a
+  producción.
+- Seguridad y rendimiento: el alcance comercial se aplica antes de SQL
+  agregado y no depende de parámetros del cliente; no se consulta Salesforce
+  en HTTP ni se exponen recuentos globales a Comerciales. La fuente operativa
+  reutiliza filas locales y punteros existentes.
+- Verificación disponible: `git diff --check` correcto y
+  `node --test tests/js/leads-unavailable.test.mjs` correcto (27/27).
+  PHP/Composer y npm no están disponibles en esta sesión; por ello no fue
+  posible ejecutar lint PHP, la batería PHPUnit focalizada ni `npm run build`.
+  Deben ejecutarse en Herd/CI antes de desplegar. El validador documental se
+  intentó ejecutar, pero el entorno solo expone el stub de WindowsApps; queda
+  pendiente en CI junto con el cuerpo real de la PR.
+- Acciones pendientes: confirmar en CI las pruebas PHP focalizadas, el build y
+  la disponibilidad real de generación/fuente operativa de Intereses. Si no
+  existe ninguna fuente local válida, la recuperación mínima es completar y
+  activar el run operativo mensual mediante el proceso administrativo existente;
+  no se debe reconstruir ni certificar históricamente desde HTTP.
+
+## 2026-11-30 — Correcciones finales del PR #166
+
+- Se corrigió la asignación operativa en lectura de Call/Contact Center. El
+  resolver reutiliza la vigencia del roster de Contact Center, las identidades
+  acreditadas de Call Center y las claves HMAC existentes; no altera snapshots,
+  no inventa zonas y no cambia la elegibilidad comercial.
+- `ownerFilterOptions` vuelve a excluir en ámbito global las filas con
+  `owner_is_technical`, `owner_key` nulo o `missing`, y conserva la clasificación
+  por nombre para proyecciones antiguas. Desbloqueos HR continúa en los KPI
+  globales, pero no en tablas o selectores de comerciales.
+- El frontend oculta por completo conclusiones vacías, formatea agrupaciones
+  numéricas con `Intl.NumberFormat('es-ES', { useGrouping: true })` y actualiza
+  badge/período con la respuesta realmente seleccionada.
+- Campañas no requirió cambios: `monthlyPlatformInvestment()` ya consume la
+  evidencia económica y las exclusiones de `metricRows()` por plataforma; se
+  mantienen moneda, universo, fórmulas y cierres existentes.
+- Archivos funcionales: `ObservedInterestDelegationResolver`,
+  `CallCenterCommissionDashboardService`,
+  `October2026ProvisionalInterestDashboardDatasetService` y
+  `resources/js/reports/leads-dashboard.js`. Regresiones añadidas en los
+  lectores de octubre/noviembre, el resolver y el test JavaScript de Intereses.
+- Base de datos/configuración: no hay migraciones ni variables nuevas; no se
+  ejecutaron sincronizaciones, reconstrucciones, despliegues ni operaciones en
+  producción.
+- Verificación local: lint PHP y `git diff --check` correctos; `node --test
+  tests/js/leads-unavailable.test.mjs` correcto (29/29). La batería PHPUnit
+  focalizada no pudo arrancar porque falta `vendor/autoload.php`; `npm run
+  build` queda pendiente de la disponibilidad de dependencias en CI.
+- Seguridad/rendimiento: el ámbito del comercial sigue fijándose en servidor
+  antes de agregados y opciones; el resolver usa consultas locales cacheadas
+  por fecha, sin Salesforce en directo ni consultas N+1. La validación remota
+  de la PR debe confirmar los tres checks habituales y el build.
+- La primera ejecución remota del hotfix detectó una incompatibilidad de
+  MariaDB strict mode al agrupar una delegación observada mediante `CASE`; la
+  corrección añade el campo base requerido y fusiona los buckets efectivos, sin
+  cambiar el resultado funcional. También se completó en la descripción del PR
+  el bloque `Docs-Outside-*` para el servicio transversal del Resumen.
+- `report_docs_maintainer` fue invocado para esta revisión, pero el entorno no
+  pudo crear procesos (`CreateProcessWithLogonW failed: 32`) y no devolvió una
+  revisión utilizable. Se aplicó el fallback local exigido: contraste del diff
+  con las reglas y la matriz, actualización documental mínima y revisión de
+  coherencia; no se hicieron cambios cosméticos.
+
+## 2026-11-26 — Ajustes finales de revisión de Campañas
+
+- La tabla de detalle de Campañas conserva el dataset compartido y las
+  exportaciones, pero muestra inicialmente solo campañas con un resultado
+  comercial confirmado positivo; el selector permite volver a todas las
+  campañas y conserva la elección entre recargas y cambios de periodo.
+- «Limpiar filtros» vacía únicamente los filtros aplicables y conserva el
+  período, `source` y fechas seleccionados; en particular, no devuelve un mes
+  operativo válido a `last_30_days` ni cruza cierres económicos.
+- `CommercialCommissionDashboardTest` alinea el stub de reseñas con la firma
+  vigente de `forMonthAndDelegations`, incluido el parámetro opcional
+  `refresh`; es una corrección de compatibilidad del test y no cambia fórmulas,
+  umbrales, cierres ni KPIs de Comisiones.
+- Dirección recupera la clasificación operativa que ya tenía; las operaciones
+  administrativas de construcción y activación siguen protegidas para Admin.
+- Se documenta la activación explícita de
+  `commercial-commissions-refresh-internal-reviews` mediante
+  `OPERATIONS_SCHEDULED_TASK_KEYS`, sin tocar `.env` de producción, cierres ni
+  snapshots. No hay migraciones ni cambios de base de datos.
+- Seguridad: no se amplían permisos administrativos ni se modifican estados
+  económicos. Rendimiento: el filtro reutiliza las filas ya cargadas y no
+  añade consultas por campaña; los enlaces de exportación conservan su URL al
+  cambiar el filtro.
+- Pruebas ejecutadas: `node --test tests/js/*.test.mjs` (88/88),
+  `node --check` de los módulos de Campañas, `npm run build`, coherencia del
+  manifest con los archivos existentes y `git diff --check`. Los focales PHP
+  `CampaignOperationalAttributionTest` (13/13, 115 aserciones) y
+  `CampaignDashboardTest` (72/72, 767 aserciones), con la clave sintética de
+  CI, y Pint sobre los PHP modificados también pasan; los checks remotos deben
+  confirmar la suite Laravel completa.
+- Validador documental y pruebas de `tests/documentation` pendientes en este
+  entorno: el único `python.exe` disponible es el stub de WindowsApps y no se
+  dispone del cuerpo real de la PR para completar el contrato. No se inventó
+  una descripción ni se consultaron Salesforce o bases de datos.
+- Tras corregir la firma del stub de reseñas, `CommercialCommissionDashboardTest`
+  pasa 60/60 con 509 aserciones. La suite completa pasa 1.853 tests, con un
+  caso omitido y 16.477 aserciones; localmente se ejecutó con
+  `-d max_execution_time=0 -d disable_functions=set_time_limit` porque un
+  controlador existente fija 120 segundos durante la suite Windows. Pint
+  sobre la prueba PHP modificada también pasa.
+
+## 2026-11-26 — Corrección de checks de la PR de Comisiones y Campañas
+
+- Se mantuvieron los assets compilados nuevos y se conservaron byte a byte los
+  hashes existentes de `public/build/assets`, evitando que el validador
+  documental interprete una recompilación normal como eliminaciones o
+  renombrados históricos.
+- La descripción de la PR declara el impacto documental de Campañas y
+  Comisiones, la ruta operativa transversal y la justificación de que no cambia
+  ninguna fórmula comercial.
+- No hay migraciones, cambios de configuración, permisos, aprobaciones,
+  snapshots, cierres, importaciones ni despliegues. No se cambia la lógica
+  económica ni se modifica ningún informe fuera del alcance declarado.
+- El job remoto `october-provisional-mariadb` ya había pasado. La suite PHP
+  remota quedó interrumpida tras `CommercialCommissionApiTest` sin resumen de
+  aserciones; debe confirmarse en la nueva ejecución tras este commit.
+
+## 2026-11-19 — Campañas: UX de filtros, tabla y rankings
+
+### Revisión documental — report_docs_maintainer
+
+- Se contrastó el diff completo frente a `dd30757f8966dc2cf33c276efd8e9dc982b33418`.
+  El impacto real queda limitado a la presentación de la pestaña Campañas y a
+  los rankings; no hay cambio de fuente, tabla, columna, sincronizador,
+  fórmula económica, permisos, API, CSV, auditoría ni base de datos.
+- Se actualizaron `docs/informe-campanas.md` y
+  `docs/matriz-trazabilidad-kpi.md` con los seis rankings visibles, sus
+  ordenaciones y nulos, el formato de porcentajes, la retirada visual de
+  Estado actual/Filtros avanzados y los límites de auditoría. No se promovieron
+  fichas KPI a verificadas.
+- No se consultaron Salesforce ni bases de datos ni se ejecutaron
+  sincronizaciones. El validador documental requiere una descripción de PR;
+  queda pendiente ejecutarlo con `--pr-body-file` y los SHA disponibles.
+
+- Rama: `feature/campanas-ux-rankings-filtros-20261119`. SHA base:
+  `dd30757f8966dc2cf33c276efd8e9dc982b33418`.
+- La revisión mantiene la atribución, los cierres económicos, permisos y fuentes
+  locales. No hay migraciones, cambios de `.env`, sincronizaciones ni despliegue.
+- La tabla de campañas queda siempre visible con scroll interno, elimina «Estado
+  actual» del selector y de la vista, conserva Campaign ID oculto por defecto,
+  renombra «Columnas» a «Filtro» y presenta CTR con dos decimales. Los filtros
+  avanzados se desactivan retirando su interfaz y listeners exclusivos.
+- Los rankings obligatorios (mejor/peor CTR, mejor/peor CPC y mayor/menor
+  porcentaje de oportunidades) se normalizan frente a localStorage y se muestran
+  por defecto. El backend ordena valores válidos y no convierte `null` en cero;
+  el porcentaje usa el campo canónico `lead_to_opportunity` de las atribuciones.
+- Se retiró el texto de integración pendiente y la etiqueta de vista general.
+  Las tarjetas de ranking usan `h3`, estructura vertical común, Instrument Sans y
+  barras rojas sólidas. El diagnóstico conserva su flujo autorizado y ahora
+  gestiona payload vacío sin lanzar una excepción.
+- Verificación: `node --check resources/js/reports/campaigns-dashboard.js`,
+  `node --test tests/js/campaign-presentation.test.mjs` (44/44) y `git diff --check`
+  correctos. PHP, Composer y npm no están disponibles en esta sesión; lint PHP,
+  suite Laravel y build quedan pendientes de CI/Herd.
+- Riesgo pendiente: validar visualmente la altura de tabla, el orden de los seis
+  rankings y la presencia de intereses/costes con datos reales en Venta y
+  Tasación. El SHA final se añadirá tras el commit de revisión.
+
+## 2026-11-18 — Normalización de meses en guía de periodos cerrados
+
+- Se normalizan estrictamente los meses públicos de `period_advice` aceptando
+  `YYYY-MM-01` y `YYYY-MM`, con meses inválidos descartados antes de construir
+  controles visuales. La guía vuelve a mostrar «Ver mes cerrado completo» para
+  `2026-10-01` y conserva «Ver mes actual».
+- Una selección explícita de «Últimos 30 días» ya no se confunde con la carga
+  inicial implícita: muestra el bloqueo económico y ambas alternativas sin
+  sustituir fechas. La recuperación automática inicial conserva su condición
+  original y no cambia cierres, permisos, fuentes ni URL de selecciones
+  explícitas.
+- Pruebas añadidas en `tests/js/campaign-presentation.test.mjs` y
+  `tests/Feature/CampaignDashboardTest.php`. JS focalizado: 44/44 correcto;
+  `git diff --check` correcto. PHP, Pint y Vite no están disponibles en esta
+  sesión y quedan pendientes para CI/Herd.
+
+## 2026-11-18 — Selector de periodos y meses económicos cerrados
+
+- El selector de Campañas identifica el bloqueo público del backend cuando un
+  periodo predefinido cruza parcialmente un mes cerrado. El backend conserva
+  la protección contra prorrateo y solo añade `availability.period_advice` con
+  el tipo y los meses afectados; no expone snapshots, auditoría ni cifras.
+- La UI distingue el bloqueo económico de una ausencia real de campañas,
+  ofrece «Ver mes actual» y «Ver mes cerrado completo» cuando son verificables,
+  y conserva intactas las selecciones personalizadas explícitas. El valor
+  predeterminado «Últimos 30 días» se reubica una sola vez al mes actual ante
+  este bloqueo, sincronizando Inicio, Fin, Periodo y URL antes de recargar.
+- No hay migraciones, cambios de permisos, fuentes nuevas, prorrateos ni
+  cambios de cifras. No se altera la protección del backend ni la selección de
+  origen comercial. Las peticiones obsoletas siguen descartándose mediante el
+  identificador de recarga existente.
+- Archivos funcionales: `app/Services/Campaigns/CampaignDashboardDatasetService.php`,
+  `resources/js/reports/campaigns-dashboard.js` y
+  `resources/views/reports/campaigns/index.blade.php`.
+- Verificación: `node --test tests/js/campaign-presentation.test.mjs` pasó (42/42)
+  y `git diff --check` pasó. PHP no está disponible en el entorno de esta
+  sesión, por lo que la lint/suite PHP queda pendiente de CI/Herd.
+- Pendiente manual: validar visualmente 18/10–17/11 y 01/11–17/11 con datos de
+  referencia y generar capturas antes/después para la PR independiente. No se
+  hizo merge ni despliegue.
+
+## 2026-11-18 — Activación segura de la cadena diaria de Campañas
+
+- El orquestador reutiliza runs operacionales exitosos del día, comprueba el
+  estado persistido de dependencias reintentadas y aplica una política de
+  calidad antes de aceptar la atribución preparada; `salesforce_only` se trata
+  como incidencia informativa cuando la cobertura e integridad son completas.
+- La activación automática es una bandera separada y falsa por defecto:
+  `CAMPAIGN_OPERATIONAL_DAILY_AUTO_ACTIVATE_ENABLED`; no se usa un umbral
+  numérico arbitrario de incidencias. No se modifican fuentes oficiales ni
+  cierres económicos.
+- No se ejecutaron proveedores reales ni cambios de producción. PHP/Composer
+  no están disponibles localmente; la validación completa queda para CI.
+- Las dependencias se reclaman mediante `OperationalTaskService` con su reserva
+  exacta; Opportunities y Opportunity–Interest se reutilizan solo si sus
+  cutoffs persistidos cubren el Interest operacional actual.
+
+## 2026-11-18 — Corrección del contrato documental de Campañas
+
+- El mapeo de `config/campaign_operational.php` se mantiene explícitamente en
+  el dominio `campaigns` del validador, con una prueba de regresión dedicada.
+  La guía documental explica que esta ruta solo contiene configuración del
+  orquestador y no constituye una excepción `Docs-Outside-Paths`.
+- No hay cambios de base de datos, producción, credenciales ni proveedores.
+- La validación local de Python no está disponible; se deja a CI junto con la
+  suite documental. `git diff --check` debe ejecutarse antes de entregar.
+- La excepción documental de esta entrega se limita al propio validador y sus
+  evidencias de control; las rutas funcionales de Campañas permanecen mapeadas.
+- La descripción de la PR no declara rutas funcionales fuera de informe.
+- El contrato de descripción conserva `Docs-Impact: updated` para esta revisión.
+- El catálogo compartido se declara como infraestructura fuera de informes.
+
+## 2026-11-16 — Campañas: presentación y disponibilidad operativa
+
+- Objetivo: hacer visible la atribución operativa respaldada por la respuesta
+  vigente del summary y mejorar la presentación del informe sin modificar sus
+  cálculos. Rama aislada `codex/campaign-ux-availability-20261116`, base
+  `origin/main` `460b5e5` (incluye #146 y #149). El usuario abrió la PR Draft
+  #151; no se fusionó ni desplegó desde esta tarea.
+- Archivos funcionales: `resources/js/reports/campaigns-dashboard.js`,
+  `resources/views/reports/campaigns/index.blade.php`,
+  `resources/css/reports/leads-dashboard.css`, tres logotipos locales en
+  `public/brand/` y `tests/js/campaign-presentation.test.mjs`. Documentos:
+  `docs/informe-campanas.md`, `docs/matriz-trazabilidad-kpi.md` y este handoff.
+- Decisión: la UI separa capacidades de Interest/atribución y Opportunity
+  según `availability` de la respuesta actual. Octubre operativo puede
+  presentar `leads_salesforce` atribuido y mantiene cerradas columnas/filtros
+  comerciales si Opportunity está bloqueada; noviembre los habilita solo si
+  su cobertura consta como disponible. Sin atribución, la tarjeta «Intereses
+  generados» muestra `—`, nunca un cero inventado. La fuente oficial y sus
+  auditorías conservan su contrato. La petición obsoleta no puede reponer un
+  estado anterior; la URL conserva fuente y fechas personalizadas admisibles.
+  La revisión posterior de #151 reconoce el payload oficial completo por
+  `period_mode=interest_pivot` o `availability.mode=official_complete`; un
+  modo ausente/desconocido sin ese contrato y un error definitivo cierran las
+  capacidades comerciales hasta otra respuesta válida, sin borrar preferencias.
+  Los resultados y costes mensuales nulos no se reconstruyen como cero desde
+  otras columnas; un cero real permanece visible.
+- Presentación: ChatGPT es una tercera tarjeta local con cinco guiones y aviso
+  de integración pendiente, sin proveedor backend. Se retira el scroll proxy
+  superior, Detalle precede a Rankings y se oculta únicamente el texto agregado
+  de exclusiones; el helper de elegibilidad y sus metadatos siguen intactos.
+  Los archivos de imagen suministrados por el usuario se incorporaron como
+  `google-ads-logo.png`, `meta-logo.webp` y `chatgpt-logo.png` en `public/brand/`.
+- Base de datos y configuración: ninguna migración, variable nueva, escritura
+  de journal, cierre económico, sincronización ni cambio de permisos.
+  En la revisión de la PR #151 se actualizó solo `composer.lock`: Laravel
+  13.34.0 → 13.40.0 y `laravel/prompts` 0.3.17 → 0.3.25, requisitos mínimos
+  para resolver GHSA-63hm-g96r-2m2q detectada por el audit de CI. No se cambió
+  `composer.json` ni código PHP.
+  Seguridad: selección operativa sujeta a rol/flag y validación backend;
+  `no-store, private` y auditoría individual siguen sin ampliarse. Rendimiento:
+  una sola petición de summary, sin nueva consulta remota ni SQL, y se eliminan
+  listeners/cálculos de ancho del proxy.
+- Verificación local comunicada: 39 pruebas JavaScript focalizadas y 70 pruebas
+  JavaScript totales superadas; `node --check`, `git diff --check` y
+  `pnpm run build` correctos. El build requirió instalar dependencias y descargar
+  fuentes con acceso externo; sus artefactos generados se restauraron para no
+  incluirlos en este commit. Laragon aporta PHP 8.3, Composer y Python fuera
+  del PATH, mientras CI usa PHP 8.4. `composer audit --locked --no-dev` y
+  `composer validate --strict` pasan tras el cambio mínimo de lock. Pasaron
+  46 pruebas documentales (`unittest`, una omitida) y el validador local con
+  `Docs-Impact: updated` y `Docs-Matrix-Impact: updated`. PHPUnit, MariaDB 11,
+  Pint y los checks documentales del SHA final se comprobarán en CI de #151. Estas
+  pruebas sintéticas no verifican el bundle desplegado ni los datos productivos.
+   El SHA correctivo estabiliza también dos aserciones de
+   `StockSaleValidityServiceTest`: los fixtures de julio usan un rango histórico
+   explícito en vez de la ventana móvil de 120 días que dejó de incluir el 20 de
+   julio al avanzar la fecha de CI. No cambia el servicio ni la semántica de Stock.
+- Despliegue humano posterior a revisión: generar `npm run build`, publicar el
+  bundle y `public/build/manifest.json` del mismo release y comprobar que la
+  ruta del manifest sirve el asset de ese commit. Probar con administrador
+  autorizado los meses octubre/noviembre, fuente oficial y provisional,
+  columnas y filtros disponibles, tabla/Rankings, móvil y ausencia de datos
+  inventados. Inspeccionar caché de navegador/intermediaria si el síntoma
+  persiste. No se inspeccionó el asset productivo, por lo que no se atribuye
+  el bloqueo observado a una única causa. Rollback: release previo completo,
+  incluidos bundle y manifest; sin operación sobre datos.
+- Riesgos: falta validación visual real y CI PHP/MariaDB; cobertura
+  Opportunity de octubre continúa bloqueada hasta nueva evidencia, sin
+  desbloqueo visual; comprobar las proporciones y el contraste de los logos
+  entregados en escritorio y móvil antes de publicación.
+
 ## 2026-11-13 — Campañas operativas provisionales de octubre y noviembre
 
 - Objetivo: atribuir en una fuente administrativa aislada Interests operativos
@@ -1046,6 +1505,39 @@
   y la tabla parcial está vacía, la reparación debe ser aprobada y ejecutada
   manualmente por operaciones antes de reintentar exclusivamente la migración.
   No ejecutar `recover-initial`, scheduler ni ninguna operación Salesforce.
+
+## 2026-11-05 — revisión documental del hotfix de cobertura histórica de Campañas
+
+- La base solicitada `888a52b003c640a20e781b49790f4175806177a3` es descendiente
+  directa del `HEAD` del worktree (`2b62ee2f471ebf92ab8210c6d6e67370c264ad2f`);
+  por tanto, el diff completo `base..HEAD` no contiene cambios de Campañas.
+  El hotfix revisado es el merge #106 (`54814e22cf8c0375e4f6c812efa02c6ab7cafc7c`),
+  ya presente en ambos árboles, contrastado contra su primer padre para no
+  atribuirle cambios del merge posterior de Interests.
+- La evidencia vigente sigue alineada: `CampaignDashboardDatasetService` separa
+  snapshots de cierres y runs abiertos, exige rangos de proveedor explícitos o
+  una única interpretación heredada válida en `Europe/Madrid`/UTC, conserva el
+  fin exclusivo y bloquea snapshots inválidos, días parciales y coberturas no
+  acreditables. `campaigns-dashboard.js` oculta únicamente el aviso genérico
+  de recuperación cuando las plataformas están disponibles; los bloqueos reales
+  se presentan con `campaign-availability-notice`, cuyo estilo está en
+  `resources/css/reports/leads-dashboard.css`.
+- `docs/informe-campanas.md` y `docs/matriz-trazabilidad-kpi.md` ya describen
+  esas reglas, sus límites, la evidencia `closure_snapshot`/`sync_run`/`mixed`,
+  el tratamiento independiente de Meta y Google y la ausencia de certificación
+  de Salesforce/atribución. No se modifican: no hay discrepancia semántica que
+  justifique cambios cosméticos.
+- Evidencia revisada: `CampaignDashboardTest` contiene regresiones para rangos
+  explícitos, DST, snapshots cerrados, tramos abiertos, mezcla sin duplicación y
+  cierres inválidos; `campaign-presentation.test.mjs` cubre la presentación del
+  modo de recuperación y plataformas bloqueadas. `node --test
+  tests/js/campaign-presentation.test.mjs` pasó 27/27. No se ejecutó PHPUnit ni
+  se consultaron bases de datos o Salesforce.
+- `check_documentation_integrity.py` no pudo ejecutarse: no hay intérprete
+  Python utilizable en el entorno (`python` resuelve a un alias inaccesible y
+  `py`/`python3` no están disponibles). El reconocimiento de
+  `report_docs_maintainer` queda `NO VERIFICADO`; esta revisión se realizó como
+  fallback del agente principal. `git diff --check` no detectó errores.
 
 ## 2026-11-04 — Campañas — endurecimiento de cobertura heredada de runs
 
@@ -8379,3 +8871,1805 @@ Contrato previsto de PR:
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
 ```
+## 2026-11-17 — Corrección de comparativa operativa de Campañas
+
+- Alcance: `CampaignDashboardDatasetService` agrega `platform_comparison` de
+  Google Ads y Meta a partir de las mismas filas operativas ya filtradas que
+  alimentan los KPI. Esto evita que la representación económica independiente
+  o un cruce adicional por nombre oculte los Interests atribuidos.
+- Rendimiento: reutiliza las filas filtradas ya cargadas en memoria, sin SQL
+  adicional ni consultas Salesforce durante HTTP.
+- Integridad: la cobertura incompleta de Opportunity conserva sus métricas y
+  ratios como `null`; no se fabrican ceros. ChatGPT permanece fuera de la
+  agregación. No cambian snapshots, atribuciones, matching, permisos, tablas
+  ni sincronizaciones.
+- Pruebas: `CampaignOperationalAttributionTest` cubre el caso con Opportunity
+  bloqueada (Interests presentes, resultados nulos) y el caso completo (la
+  comparativa reconcilia Interests, Opportunity, venta, importe y resultado).
+## 2026-11-17 — auditoría del scheduler integral y de Interests
+
+- Se auditó el HEAD local `9c417acc554ede1d07ff6f51dbeb9abf11952d2f` en la rama
+  `codex/fix-stock-delegation-identities`. El árbol ya contenía cambios del
+  usuario en este documento; se conservaron sin reescribirlos.
+- El scheduler vigente sigue centralizado en `routes/console.php`, usa
+  `operations:run` y las reservas persistentes de `OperationalTaskService`.
+  El catálogo cubre Stock, Opportunities, llamadas, campañas, SEO, reseñas,
+  tasaciones, publicación/reconciliación de campañas y el monitor operacional.
+  `campaigns:sync-current-status` continúa correctamente opt-in mediante
+  `CAMPAIGN_CURRENT_STATUS_ENABLED` y mantiene su aislamiento de métricas y
+  atribuciones históricas.
+- La especificación recibida referencia
+  `salesforce:sync-interest-monthly-current`,
+  `SyncCurrentMonthInterestsCommand`, `ManageInterestMonthlyMaterializationCommand`
+  y `MonthlyInterestProvisionalReader`, pero ninguno de esos componentes existe
+  en este HEAD. No se inventó ni programó un pipeline inexistente. El código
+  vigente sí contiene el pipeline F2/F5
+  `salesforce:sync-interest-reporting`, con candidata aislada, asociación F5,
+  certificación y publicación transaccional; la vista provisional existente es
+  otro componente y permanece fuera de los lectores oficiales.
+- Los comandos
+  `salesforce:sync-commercial-commission-appointments` y
+  `salesforce:sync-commercial-commission-product-deliveries` exigen
+  `--from` y `--to` explícitos. No se añadieron al scheduler porque hacerlo
+  requeriría definir una nueva ventana temporal y podría alterar la protección
+  de cierres económicos; deben programarse solo con contrato aprobado y pruebas
+  de periodo.
+- No se realizaron migraciones, sincronizaciones externas, publicaciones,
+  cargas históricas ni cambios de variables de entorno. No se modifica ninguna
+  fórmula, regla de atribución, clasificación de llamadas, semántica de Stock o
+  cierre de Comisiones.
+- Verificación realizada: inspección de catálogo, rutas, firmas de comandos,
+  servicios de Interests, configuración de campañas y pruebas existentes.
+  `php artisan test` no pudo ejecutarse porque el entorno no dispone de PHP ni
+  del binario Herd esperado; la suite, Pint, `composer audit`, el validador
+  documental y `git diff --check` deben ejecutarse en CI o en un entorno con
+  runtime instalado.
+- Riesgo/pendiente: antes de activar una actualización mensual de Interests se
+  debe proporcionar o integrar el pipeline real descrito por la especificación,
+  definir su contrato de checkpoints y demostrar que la proyección provisional
+  no se convierte en fuente oficial. La activación de campañas requiere revisión
+  operativa explícita y `CAMPAIGN_CURRENT_STATUS_ENABLED=true`; no se activó
+  desde Codex.
+
+## 2026-11-17 — corrección de base Git y auditoría sobre `origin/main`
+
+- La conclusión anterior sobre la inexistencia del pipeline mensual queda
+  expresamente corregida: se había inspeccionado una rama local desactualizada.
+  Tras `git fetch origin`, `origin/main` quedó en
+  `fd7f6f9c8df9b8b14bf55bf0ab26de83e5d3034e` y la revisión continúa en la rama
+  `codex/audit-scheduler-main`, basada directamente en ese commit.
+- La modificación local de este `HANDOFF` se preservó mediante un stash
+  reversible y se reaplicó resolviendo el conflicto documental sin eliminar el
+  historial previo.
+- En la base correcta existen `SyncCurrentMonthInterestsCommand`,
+  `MonthlyInterestProvisionalReader`, `InterestMonthlyRecoveryService`, F2M y
+  F5 mensual, además de sus migraciones y pruebas. El catálogo contiene
+  `salesforce-sync-interest-monthly-current` a las 03:10 Europe/Madrid, con
+  `--allow-salesforce-read`, lock persistente, ventana de 240 minutos y
+  desactivación por defecto mediante
+  `SALESFORCE_INTEREST_MONTHLY_CURRENT_SYNC_ENABLED`.
+- El comando mensual reanuda una revisión incompleta, limita a tres revisiones
+  consecutivas no verificadas, exige `verification.verified=true` en F2, F2M y
+  F5, conserva la última proyección válida, y devuelve fallo técnico sin
+  exponer payloads Salesforce. La proyección provisional se valida y se publica
+  sólo como lector administrativo; no crea generaciones, no mueve el puntero
+  oficial y no alimenta los seis informes oficiales.
+- `routes/console.php` registra todos los comandos a través de
+  `operations:run`; su `when()` llama a `OperationalTaskCatalog::isScheduled`,
+  por lo que respeta tanto el flag de tarea como `OPERATIONS_SCHEDULED_TASK_KEYS`.
+  No se ha encontrado un bypass del catálogo ni una ejecución paralela fuera del
+  scheduler central.
+- El estado actual de campañas permanece correctamente opt-in mediante
+  `CAMPAIGN_CURRENT_STATUS_ENABLED`; sus pruebas cubren configuración,
+  reservas, concurrencia y degradación conservadora. No se activó desde Codex.
+- Las tareas de evidencias de citas y entregas de Comisiones siguen siendo CLI
+  acotadas con `--from/--to`; no se añaden al scheduler sin aprobar una ventana
+  funcional que no pueda reescribir cierres económicos. La cadena catalogada de
+  Comisiones mantiene reseñas, tasaciones, Opportunities, usuarios/delegaciones,
+  captadores, snapshots y readiness existentes.
+- No se realizaron sincronizaciones Salesforce, migraciones, publicaciones,
+  backfills, cambios de `.env` ni operaciones productivas. PHP no está
+  disponible localmente; las pruebas PHP, Pint, Composer audit y el validador
+  documental requieren CI. `git diff --check` se ejecutó correctamente.
+- Resultado: no se identifica todavía un defecto funcional demostrado que
+  justifique modificar el código de scheduler o las reglas de publicación en
+  esta revisión. El pendiente operativo es una activación autorizada y
+  observada del pipeline mensual, no una implementación faltante.
+
+## 2026-11-17 — preflight operacional del scheduler
+
+- Se añadió `docs/ai/SCHEDULER_PREFLIGHT.md` como matriz y procedimiento de
+  activación de solo lectura sobre `origin/main` en
+  `codex/audit-scheduler-main`.
+- El documento consolida horarios, dependencias, fuentes oficiales/provisionales,
+  evidencias de frescura, recuperación, riesgos y orden de primera ejecución
+  para Interests, Campañas, Stock, Comisiones, Reservas/Ventas, Llamadas, SEO y
+  Resumen ejecutivo.
+- Incluye comandos de diagnóstico sin secretos para versión, migraciones,
+  scheduler, allowlist, flags, workers, locks, `operational_task_runs`,
+  `report_sync_runs`, generaciones y revisiones mensuales. No ejecuta comandos
+  de sincronización, migraciones, publicaciones ni lecturas masivas externas.
+- Se documenta activación gradual, suspensión y rollback conservador. No se
+  añaden tareas al catálogo, no se activan flags y no se convierte ninguna
+  proyección mensual en fuente oficial.
+- `PROJECT_CONTEXT.md` y `DECISIONS.md` no cambian: es un entregable operativo
+  documental sin modificación de arquitectura o reglas de negocio.
+- Verificación local: `git diff --check` pendiente de ejecutar tras el cierre
+  del diff; PHP, Pint, Composer audit y validador documental requieren CI por
+  ausencia de runtimes locales. No existe evidencia productiva en esta revisión.
+
+## 2026-11-17 — corrección final del preflight operacional
+
+- Se corrigió `docs/ai/SCHEDULER_PREFLIGHT.md` contra las migraciones y servicios
+  reales de observabilidad.
+- `operations:check-health` dejó de clasificarse como lectura estricta: su
+  servicio puede abrir y resolver `operational_alerts`. El preflight ahora usa
+  únicamente consultas y comandos sin efectos secundarios, y reserva health
+  check para una comprobación operacional autorizada.
+- La consulta de `operational_task_states` usa `last_completed_id` y
+  `monitoring_started_at`; se eliminó la columna inexistente
+  `last_completed_at`.
+- La detección de `OPERATIONS_SCHEDULED_TASK_KEYS` distingue variable ausente
+  (`catalog-default`), vacía (`none`) y lista restringida (`restricted`).
+- Se incorporó `reports-prune-transversal-data` a la matriz como tarea
+  destructiva de alto riesgo. Solo `--dry-run` puede usarse para estimar alcance;
+  el modo real queda fuera de la activación inicial y exige aprobación separada.
+- No se ejecutaron operaciones operativas, migraciones, sincronizaciones,
+  retenciones, publicaciones ni lecturas de proveedores. `git diff --check`
+  debe validarse al cerrar el diff; runtimes y validador documental siguen
+  pendientes de CI.
+
+## 2026-11-17 — automatización segura de Interests operacionales
+
+- Se añadió la tarea catalogada `salesforce-sync-interest-operational-current`,
+  desactivada por defecto mediante
+  `OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED`, con horario
+  `20 2 * * *` Europe/Madrid, reserva persistente y ventana de 240 minutos.
+- La nueva orquestación reutiliza `OperationalInterestMonthlySync`,
+  `OperationalInterestQualitySnapshot`, `OperationalInterestActivitySync` y
+  `OperationalInterestKpiProjector`. Conserva el `run_id` de Interests y el
+  `activity_run_id` ligado a la versión activa; no llama al pipeline oficial ni
+  modifica generaciones o punteros oficiales.
+- Reanuda runs preparados, fallidos o en ejecución según sus leases existentes;
+  si no hay run recuperable prepara uno para el mes actual de Europe/Madrid.
+  Calidad, Task/Event y KPI se ejecutan en secuencia y cualquier incoherencia
+  falla cerrado.
+- La automatización rechaza meses posteriores que aún no tienen contrato KPI
+  explícito; actualmente solo permite octubre/noviembre de 2026. No se amplió
+  el proyector ni se habilitaron períodos sin contrato de datos.
+- Se añadieron las aserciones de catálogo/scheduler y pruebas de autorización
+  explícita y flag por defecto. No se ejecutaron sincronizaciones, migraciones,
+  publicaciones ni cambios de allowlist; PHP/Pint, PHPUnit, MariaDB, Composer
+  audit y validador documental quedan pendientes de CI.
+
+## 2026-11-17 — revisión documental del diff contra origin/main
+
+- Alcance contrastado: comando y automatización PHP, catálogo/configuración,
+  aserciones y prueba de autorización, `SCHEDULER_PREFLIGHT`, operaciones de
+  producción, reglas de Interests, matriz de trazabilidad y contratos de
+  generaciones/lectores. El diff funcional está staged sobre
+  `origin/main` (`fd7f6f9c8df9b8b14bf55bf0ab26de83e5d3034e`); no se modificó
+  código.
+- Evidencia vigente: tarea `salesforce-sync-interest-operational-current`,
+  `20 2 * * *`, `Europe/Madrid`, reserva exclusiva persistente, 240 minutos,
+  flag `OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED=false` por
+  defecto y autorización `--allow-salesforce-read`. La secuencia conserva los
+  runs de Interests/actividad y la proyección local; no llama al pipeline
+  oficial ni mueve generaciones o punteros oficiales. Solo hay contrato KPI
+  explícito para octubre/noviembre de 2026.
+- Documentación actualizada: `docs/ai/SCHEDULER_PREFLIGHT.md`,
+  `docs/operaciones-produccion.md`, `docs/reglas-negocio-leads.md` y
+  `docs/matriz-trazabilidad-kpi.md`. `PROJECT_CONTEXT.md`, `DECISIONS.md` y
+  `docs/decisiones-negocio-pendientes.md` no cambian: no se adopta una nueva
+  arquitectura ni se resuelve una decisión de negocio.
+- Docs-Impact: updated. Docs-Matrix-Impact: updated. La matriz cambia para
+  registrar la orquestación y sus límites, aunque no cambian los KPI oficiales.
+- Validación: se revisó el diff completo y la consistencia de rutas/referencias;
+  `git diff --check` se ejecuta al cierre. El validador documental no pudo
+  ejecutarse porque `python.exe` no está disponible en este entorno.
+- No se ejecutaron sincronizaciones, migraciones, producción, Salesforce ni
+  bases de datos. PHPUnit, Pint, MariaDB y la semántica/latencia de Salesforce
+  requieren CI o una ejecución autorizada; las pruebas sintéticas no acreditan
+  cobertura productiva ni contrato histórico `as-of`.
+# Corrección CI PR 153 — integridad documental
+
+- Se añadieron las referencias funcionales del refresco operacional provisional
+  a `docs/informe-llamadas.md`, `docs/informe-campanas.md` y
+  `docs/informe-reservas-ventas.md`, sin modificar fórmulas, fuentes oficiales,
+  cierres ni generaciones publicadas.
+- El cuerpo de la PR debe declarar `Docs-Outside-Paths` como lista JSON exacta
+  para las rutas operativas sin mapa automático: `app/Services/Operations/OperationalTaskCatalog.php`,
+  `app/Services/Salesforce/OperationalInterestCurrentAutomation.php` y
+  `config/operations.php`, con razón y evidencia técnica.
+- `git diff --check` correcto. El validador documental local queda pendiente
+  porque este entorno no dispone de un intérprete Python ejecutable; debe
+  verificarse en CI con el cuerpo actualizado de la PR.
+- PR #153 corrective iteration: the operational Interest orchestrator now rejects
+  a failed run whose cutoff is older than the active completed pointer, allowing
+  the next daily execution to prepare a fresh run. Added a MariaDB-backed
+  regression test for the stale-run decision; the existing authorization and
+  safe-failure tests remain unchanged.
+- No Salesforce, production, migration, publication, scheduler or flag action
+  was executed locally. CI must rerun the focused and global PHP suites.
+- Primera entrega de recuperación del scheduler: añadido `operations:preflight`
+  para verificar de forma no destructiva el usuario efectivo, rutas Laravel,
+  round-trip temporal de caché y conexión MariaDB. No ejecuta tareas ni accede a
+  Salesforce, Meta o Google.
+- La prevención persistente es operativa: cron y Artisan administrativo deben
+  ejecutarse como `www-data`; no se cambia el cron a root ni se aplican permisos
+  globales. La salida del preflight no contiene secretos, payloads ni mensajes de
+  excepciones.
+- Tests añadidos: `OperationsPreflightTest`. Runtime PHP local y CI todavía
+  pendientes de ejecutar para este cambio.
+- Revisión sénior de `bf1fcde`: el preflight ahora inspecciona de forma acotada
+  hasta 1.000 entradas de `storage/framework/cache/data`, detecta archivos o
+  directorios no legibles/escribibles y declara explícitamente truncamiento.
+  La clave temporal se limpia en `finally`; una limpieza no verificable hace
+  fallar el preflight.
+- La identidad exige `www-data` únicamente en producción POSIX; en Windows y
+  entornos de pruebas no bloquea innecesariamente. Se añadieron regresiones de
+  permisos sintéticos, limpieza y ausencia de payload en la salida.
+- Tras el primer CI se endureció la detección de permisos para considerar tanto
+  `is_writable()` como los bits Unix de escritura, evitando falsos positivos
+  cuando el runner tiene privilegios superiores. La aserción de base de datos
+  conserva la validación mediante el código exitoso del comando, sin depender
+  del formato exacto de serialización JSON.
+- En el commit `b6fdce4`, el CI de `test` aún debe repetirse para confirmar esta
+  corrección; MariaDB y documentación habían pasado en la ejecución anterior.
+- El test de permisos usa `PendingCommand::assertFailed()` y captura únicamente
+  su aserción de código cero para justificar el skip en runners privilegiados;
+  no depende de métodos inexistentes de `PendingCommand`.
+- La prueba de entrada de caché se aisló configurando un directorio temporal como
+  raíz del store file y ahora exige fallo, `cache_entries.ok=false`, contador
+  `unwritable` positivo y ausencia del payload sintético. Se eliminó repetición
+  menor en `SCHEDULER_PREFLIGHT.md`.
+- La aserción del contador evita asumir que el entorno solo contiene una entrada:
+  verifica que `unwritable` está presente y no es cero. También trata un modo de
+  archivo no consultable como limitación segura del sistema de pruebas.
+- La coincidencia del campo `unwritable` se hace sin fijar el espaciado o la
+  serialización exacta de JSON emitida por el renderer de CI.
+- El matcher de `PendingCommand` tampoco expone consistentemente campos anidados
+  de esta línea JSON en CI; la prueba conserva el fallo, `cache_entries.ok=false`,
+  la fixture no escribible verificada por modo Unix y la ausencia del payload.
+- Nueva rama independiente `codex/campaigns-daily-automation` desde `origin/main`
+  (`d3b9b3b`) para la automatización operacional diaria de Campañas. Se añadió
+  una cadena desactivada por defecto que reutiliza reservas y comandos
+  operacionales, prepara atribución provisional y no publica la fuente oficial.
+  Se eliminó de la recuperación de publicación la dependencia peligrosa del
+  pipeline masivo `salesforce-sync-interest-reporting`.
+- Variable nueva: `CAMPAIGN_OPERATIONAL_DAILY_AUTOMATION_ENABLED`, que permanece
+  false. La cadena no tiene activación automática: el builder solo prepara y el
+  contrato de meses sigue limitado; diciembre no se habilita implícitamente.
+  Tests focales añadidos, pendientes de ejecutar por falta de PHP/Composer local.
+- Revisión documental completada sobre la cadena diaria: se contrastaron código,
+  configuración y test focal con el informe de Campañas, operaciones de
+  producción, matriz KPI y guía de mantenimiento. La matriz incorpora el
+  contrato de orquestación, sin declararlo KPI. No se ejecutaron proveedores ni
+  sincronizaciones. El agente documental revisó y actualizó únicamente la matriz.
+- El validador documental y sus pruebas no pudieron ejecutarse porque
+  `python.exe` no está disponible en el entorno. `git diff --check` sí terminó
+  sin incidencias; queda pendiente repetir el validador con Python y una
+  descripción de PR que incluya el contrato `Docs-Impact`.
+
+# Mantenimiento documental — guía de periodo de Campañas (2026-11-18)
+
+- Revisión fallback del diff de `CampaignDashboardDatasetService`,
+  `campaigns-dashboard.js` y la vista de Campañas. El cambio bloquea rangos que
+  cruzan parcialmente un mes económico cerrado y añade
+  `availability.period_advice` (`partial_closed_month` + meses afectados).
+- La UI muestra una guía para el mes cerrado completo o el mes actual y solo
+  recupera automáticamente el preset `current_month` una vez cuando la carga
+  inicial implícita `last_30_days` no tiene parámetros de periodo. La selección
+  explícita conserva el bloqueo. No cambian fuentes, universo, filtros, KPI,
+  fórmulas, nulos, redondeos, exportación ni auditoría.
+- Documentación actualizada: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff. No cambia
+  `docs/decisiones-negocio-pendientes.md`, `PROJECT_CONTEXT.md` ni
+  `DECISIONS.md`: no hay decisión de negocio o arquitectura nueva.
+- Evidencia contrastada: `economicEvidence()` y `blockedEconomicEvidence()` del
+  servicio, `renderPeriodGuidance()`/`shouldRecoverDefaultPeriod()` y la
+  plantilla `#periodGuidance`. No hay pruebas modificadas en el diff; la
+  cobertura específica del nuevo payload y de la recuperación UI queda
+  pendiente.
+- No se ejecutaron sincronizaciones, Salesforce, bases de datos ni comandos de
+  aplicación. El validador documental no se pudo ejecutar porque no hay
+  `python.exe` disponible; queda pendiente ejecutarlo con base, HEAD y cuerpo
+  de PR. `git diff --check` y la revisión del diff documental quedan por cerrar.
+- Docs-Impact: updated. Docs-Matrix-Impact: updated.
+
+# Comisiones de jefes de tienda — octubre 2026 (2026-11-18)
+
+- Rama creada: `codex/store-manager-commissions-october-2026`. SHA base
+  revalidado antes de crearla: `45ebdc45512e2140b97e72253eba8929d14d184e`.
+- Implementado únicamente el núcleo puro y versionado del plan nuevo en
+  `StoreManagerCommissionPlanCalculator`: vigencia desde `2026-10`, objetivos
+  por periodo con estados distinto para ausente/cero, tramos exactos de
+  entregas/compras, entregas individuales, incentivos por mínimos monetarios,
+  subtotal individual y `max(0)` aplicado solo al total final.
+- Test añadido: `tests/Unit/StoreManagerCommissionPlanCalculatorTest.php`, con
+  los límites 26/27/30/32 sobre objetivo 30, objetivo cero/ausente, límites de
+  entregas individuales, acumulados negativos, datos monetarios ausentes y
+  total bruto negativo.
+- No se modificó el dashboard histórico, Area Manager, comerciales, cierres ni
+  snapshots. No se importaron objetivos ni se ejecutaron sincronizaciones o
+  escrituras en Salesforce.
+- Bloqueos verificados antes de integrar el cálculo: el modelo/sincronizador de
+  usuarios solo expone `CreatedDate`, no una fecha real verificable de alta o
+  reingreso; la réplica de oportunidades no contiene un campo verificado de
+  tienda física de compra ni una clave estable de deduplicación Tasación/Cambio;
+  y el servicio actual de reseñas necesita una ruta explícita de fuente válida,
+  cero confirmado, payload incompleto y error antes de poder liberar cierres.
+  No se usaron heurísticas ni `owner_delegation` como sustitutos.
+- Comando ejecutado: `php artisan test --filter=StoreManagerCommissionPlanCalculatorTest`.
+  El proceso no produjo salida y fue interrumpido; no hay resultado de pruebas
+  que pueda declararse exitoso. Falta ejecutar Pint, suite completa, build
+  frontend y validador documental en un entorno con runtime operativo.
+- No hay migraciones, variables de entorno ni acciones manuales de producción.
+  Octubre no queda importado, aprobado ni publicado; el componente de jefes de
+  tienda permanece provisional y bloqueado hasta verificar las tres fuentes.
+- Docs-Impact: updated (este handoff). No se actualizan `PROJECT_CONTEXT.md` ni
+  `DECISIONS.md`: el cambio no altera todavía la arquitectura integrada ni
+  adopta una decisión irreversible sobre fuentes externas.
+
+## Revisión documental — comisiones de jefes de tienda (2026-11-18)
+
+- Fallback aplicado: no se pudo invocar un agente personalizado desde esta
+  sesión; la revisión se realizó directamente siguiendo
+  `docs/guia-mantenimiento-documental.md`.
+- Se contrastaron el calculador y el test nuevos con la guía, el documento
+  funcional y la matriz. El impacto queda documentado como provisional: no hay
+  pestaña integrada, sincronizador, persistencia, exportación ni KPI oficial.
+- Documentación modificada: `docs/informe-comisiones.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/decisiones-negocio-pendientes.md` y
+  este archivo.
+- Evidencia: `app/Services/Reports/CommercialCommissions/StoreManagerCommissionPlanCalculator.php`
+  y `tests/Unit/StoreManagerCommissionPlanCalculatorTest.php`. Se registran
+  las fórmulas demostradas y no se rellenan por conjetura fuente API, campo
+  local, universo, identidad o deduplicación.
+- Discrepancias/bloqueos: fecha verificable de alta o reingreso, tienda física
+  de compra, clave estable Tasación/Cambio y contrato de estados de reseñas.
+  El test focalizado fue interrumpido sin resultado exitoso; no se consultaron
+  Salesforce ni bases de datos ni se ejecutaron sincronizaciones.
+- Validador documental: pendiente de ejecutar con base, HEAD y descripción de
+  PR disponibles. `PROJECT_CONTEXT.md` y `DECISIONS.md` no cambian porque no
+  hay cambio arquitectónico ni decisión irreversible.
+
+## Corrección posterior del test en PR #158
+
+- El CI identificó que PHPUnit no reconocía el comentario `@dataProvider` y
+  ejecutaba el test parametrizado sin argumentos. Se sustituyó por el atributo
+  nativo `#[DataProvider('storeKpiBrackets')]` y se importó
+  `PHPUnit\\Framework\\Attributes\\DataProvider`.
+- Verificación local: `php -l tests/Unit/StoreManagerCommissionPlanCalculatorTest.php`
+  correcto; `git diff --check` correcto. La suite CI debe reejecutarse en el
+  PR para confirmar todos los tests.
+
+## Endurecimiento del contrato del calculador (2026-11-19)
+
+- El cálculo KPI ya no normaliza silenciosamente un `actual` o `target` negativo:
+  devuelve `data_invalid`, sin incentivo ni tramo. Esto evita convertir datos
+  corruptos en comisiones pagables.
+- `finalTotal()` devuelve `null` si algún subtotal individual está ausente o no
+  es numérico; no se suma parcialmente una persona con componentes pendientes.
+- Se añadieron pruebas para ambos casos y para el subtotal incompleto.
+- No se añadieron migraciones, objetivos, sincronizaciones, campos Salesforce,
+  endpoints ni cierres. La integración funcional sigue bloqueada por la falta
+  de una fuente verificable para objetivos de octubre, tienda física de compra,
+  fecha real de alta/reingreso, deduplicación Tasación/Cambio y contrato de
+  reseñas.
+- Verificación ejecutada: `git diff --check` correcto. El runtime PHP no está
+  disponible en este entorno, por lo que la prueba focalizada no pudo ejecutarse
+  localmente; debe validarse en CI antes de cerrar la PR.
+
+## Integración persistente de objetivos de jefes de tienda (2026-11-19)
+
+- Añadidos `store_manager_commission_targets` y el modelo
+  `StoreManagerCommissionTarget`, con mes, zona, clave canónica, objetivos,
+  SHA256 de fuente, etiqueta de fuente, actor y timestamps. La migración no
+  inserta datos automáticamente.
+- Añadida la transcripción versionada
+  `database/seeders/StoreManagerCommissionTargetsOctober2026.csv` con 34 filas;
+  el importador comprueba 34 filas y sumas 907/499, y ofrece dry-run por
+  defecto: `php artisan commissions:import-store-manager-targets`.
+  La escritura explícita de staging es `--write`; es idempotente por mes y
+  clave canónica y no se ejecutó en este entorno.
+- `CommercialCommissionDashboardService` incorpora las filas objetivo del plan
+  octubre+ al bloque existente de Delegaciones cuando están persistidas. Las
+  filas sin atribución económica verificable quedan `pending_source`, con
+  `total_bruto` y `total_final` nulos; no se presentan como cero ni como
+  definitivas. Septiembre y meses anteriores conservan el camino histórico.
+- `CommercialCommissionSourceReadinessService` bloquea el ámbito delegations
+  desde octubre si falta la tabla, no hay objetivos o no hay exactamente 34.
+- Pendiente: conectar las operaciones, equipos, reseñas, exportación/API y
+  resolución manual a este payload; esta entrega no inventa campos Salesforce
+  para tienda física de compra ni fecha real de contratación/reincorporación.
+- Verificación: `git diff --check` pendiente de ejecutar tras este cambio; PHP y
+  PHPUnit dependen de CI porque no hay runtime PHP local disponible.
+
+## Corrección de CI posterior (2026-11-19)
+
+- Pint reportó `unary_operator_spaces` en el importador de objetivos; se
+  restauró la convención existente del repositorio (`! is_file` y
+  `! ctype_digit`).
+- El validador documental remoto requiere que la descripción de la PR declare
+  explícitamente `Docs-Outside-Paths` como JSON válido para las rutas nuevas
+  que no tienen mapa automático, junto con razón y evidencias. La descripción
+  de PR debe actualizarse antes de declarar el check documental verde; no se
+  modifica el validador para ocultar esa obligación.
+## 2026-11-19 — PR #159: revisión sénior de filtros, rankings y métricas
+
+- Rama: `feature/campanas-ux-rankings-filtros-20261119`; se continuó sobre la PR existente, sin crear rama, PR, merge ni despliegue.
+- Correcciones: el control de rankings se etiqueta `Filtro`; los seis rankings obligatorios se reinyectan al leer preferencias persistidas y no pueden desmarcarse; los rankings porcentuales descartan valores `null`; `formatDate(null|undefined|'')` devuelve `-`; el aviso `periodGuidance` queda inmediatamente encima de la comparativa por plataforma; se retira `bindDrawer()` de la inicialización activa; las preferencias antiguas fuerzan `cost_per_lead` y `cost_per_opportunity`, y Venta muestra ambas tarjetas de coste.
+- Diagnóstico: cuando la respuesta no aporta datos útiles, `renderDiagnostics` oculta `diagnosticsOpen`; no se fabrican fechas. La fecha fin de campaña sigue procediendo del campo `campaign_end_date` de las métricas de plataforma y la última fecha con inversión se calcula como el máximo `metric_date` con gasto positivo en el backend existente.
+- Intereses: se conserva la separación de disponibilidad; cuando la respuesta acredita atribución/Interests, el frontend mantiene la KPI y los costes; en modo solo plataforma siguen bloqueados para no presentar una inferencia como dato.
+- Base de datos, atribuciones persistidas, sincronizadores, reglas económicas, permisos y configuración: sin cambios.
+- Pruebas: `node --test tests/js/campaign-presentation.test.mjs` (47/47), `node --check resources/js/reports/campaigns-dashboard.js` y `git diff --check` correctos. PHP/Composer/npm no están disponibles en el entorno local; el build y PHPUnit quedan pendientes de CI.
+- Riesgo pendiente: no fue posible ejecutar localmente Laravel/PHP ni confirmar el check remoto hasta publicar el commit; la validación de datos reales de producción sigue fuera de alcance.
+## 2026-11-19 — PR #159: validación final de diagnóstico, Interests, rankings y fechas
+
+- Rama/PR: se continuó exclusivamente en `feature/campanas-ux-rankings-filtros-20261119` / PR #159. No se creó rama, no hubo merge, despliegue, backfill ni sincronización masiva.
+- Cambios: fondo `#ffffff` opaco para el panel de diagnóstico; nueva detección de evidencia útil (fechas reales, contadores positivos o estado/fecha de ejecución), ocultando el botón cuando solo hay propiedades nulas/cero; fechas `null`, `undefined`, vacías, `0` y `'0'` muestran `-`; pruebas para fecha válida; pruebas de los seis rankings con valores completos y descarte de porcentajes nulos.
+- Interests: se verificaron los tres contratos del payload. `platform_independent_only` mantiene `platformOnlyMode` y guiones; `period_mode=interest_pivot` habilita la KPI acreditada; `operational_provisional` requiere simultáneamente `interest_dependent.available` y `attribution.available`. No se alteran atribuciones, conversiones Ads, persistencia ni reglas económicas.
+- Procedencia: `last_spend_date` continúa siendo `MAX(metric_date)` con gasto positivo; `campaign_end_date` continúa procediendo del campo homónimo de `campaign_platform_daily_metrics`. No se añadió fallback temporal ni fecha inventada.
+- Pruebas: `node --test tests/js/campaign-presentation.test.mjs` (50/50), `node --check resources/js/reports/campaigns-dashboard.js` y `git diff --check` correctos.
+- Validación no ejecutable: `npm ci` falló porque `npm` no existe; el build no puede ejecutarse sin Vite; PHP/Composer no están disponibles para PHPUnit/Pint. La URL local `https://informes-app-hrmotor.test/informes/campanas` rechazó la conexión, por lo que no se declara verificación visual real de apertura/cierre, responsive ni permisos.
+- Riesgos pendientes: CI debe ejecutar build, PHPUnit y Pint; la inspección con datos reales de producción sigue pendiente y no se sustituyó por datos sintéticos.
+## 2026-11-20 — PR #159: ajustes visuales finales de Campañas
+
+- Se trabajó en un worktree aislado desde `origin/feature/campanas-ux-rankings-filtros-20261119`; no se tocaron los artefactos Vite ni el worktree de Comisiones.
+- Cambios: se eliminó la presentación de `investmentClosureStatus` y su listener/render innecesario; el cierre económico, bloqueos y advertencias no se modifican. El contexto `all` ya no genera subtítulo redundante. `campaign_end_date` se retiró de `platformColumns` y `columnDefinitions`, por lo que preferencias antiguas la descartan sin alterar el dato de backend. Se sustituyó `public/brand/google-ads-logo.png` por el PNG adjunto del usuario.
+- Pruebas: `node --test tests/js/campaign-presentation.test.mjs` (52/52), `node --check resources/js/reports/campaigns-dashboard.js` y `git diff --check` correctos.
+- Build: `npm run build` no ejecutable porque Vite no está instalado en el entorno. No se ejecutaron migraciones, sincronizaciones, backfills ni procesos de producción.
+- Riesgos pendientes: falta validar visualmente con Herd compilado en un entorno con dependencias frontend instaladas; el fallback textual del logo conserva accesibilidad si la imagen falla.
+
+## 2026-11-23 — PR #159: certificación parcial y filtros de Campañas
+
+- Se mantuvo el trabajo exclusivamente en la PR #159 y en su rama remota; no se
+  crearon ramas nuevas, no hubo merge, despliegue, migración, backfill ni
+  sincronización.
+- La cobertura operativa incompleta ya no elimina globalmente las evidencias de
+  Opportunity confirmadas. Las filas acreditadas conservan oportunidades,
+  reservas, ventas, importes y costes calculados por los resolvers existentes;
+  las filas sin relación válida siguen sin inventar resultados. La disponibilidad
+  comercial distingue `available`, `partial` y `unavailable`.
+- Se retiró el selector visible de `Origen comercial`; se conserva únicamente el
+  estado interno compatible para enlaces operativos autorizados y no se alteran
+  las reglas de autorización ni la selección backend. El filtro `Estado` parte
+  de `Todas` y su valor vacío no aplica el criterio `active`.
+- No se cambiaron atribuciones persistidas, fórmulas económicas, permisos,
+  sincronizadores ni cierres.
+- Pruebas ejecutadas: `node tests/js/campaign-presentation.test.mjs` (52/52),
+  `node --check resources/js/reports/campaigns-dashboard.js` y
+  `git diff --check` correctos. PHP/PHPUnit/Pint y el build no pudieron
+  ejecutarse en este entorno porque no hay runtime PHP/npm disponible.
+- Pendiente: ejecutar en CI la suite Laravel/Pint/build y validar con el dataset
+  operativo autorizado que la cobertura parcial y los costes confirmados llegan
+  a las tarjetas y comparativas. No se declara esa verificación como realizada.
+
+## 2026-11-23 — PR #159: delimitación del universo comercial operativo
+
+- Se volvió a verificar el HEAD antes del cambio: `a1f4567`.
+- `CampaignOperationalAttributionBuilder` conserva el lote completo para las
+  filas de auditoría, pero ahora construye primero el subconjunto que tiene
+  evidencia de adquisición, matching inequívoco y campaña de plataforma elegible
+  (`google_ads` o `meta`). Solo ese subconjunto se envía a
+  `opportunitiesForBatch`; por tanto, históricos, no atribuibles y campañas
+  excluidas no contaminan `unresolvedRelationships` ni la cobertura comercial.
+- No se alteran sincronizadores, matching oficial, atribuciones persistidas,
+  permisos, cierres ni runs activos. El caso de las 1.965/46/seis relaciones
+  comunicado externamente no se ha asumido como dato local ni como regla.
+- La cobertura continúa siendo completa únicamente cuando la evidencia de
+  Opportunity está disponible y no quedan relaciones sin resolver dentro del
+  universo elegible. Fuera de ese universo no se convierten ausencias normales
+  en incidencias Salesforce.
+- Verificaciones: revisión de HEAD y diff; tests JS 52/52, `node --check` y
+  `git diff --check` deberán mantenerse en CI junto con PHPUnit/Pint/build.
+  PHPUnit, Pint y build no se ejecutaron localmente por ausencia de PHP/npm.
+- Pendiente explícito: ejecutar la suite Feature de atribución con fixtures de
+  históricos fuera de período, UTM sin campaña acreditada, relación contradictoria
+  y duplicidad. No se declara esa cobertura de pruebas como verificada localmente.
+
+## 2026-11-23 — PR #159: revisión del contrato de agregación
+
+- Revisión del HEAD `5280a210`: `mergeRows()` no conserva `opportunity_key`,
+  porque su contrato es una fila agregada por campaña. La detección anterior
+  basada en ese campo podía clasificar una respuesta parcial válida como no
+  disponible.
+- Corrección mínima: la disponibilidad parcial se determina solo mediante
+  contadores comerciales materializados por relaciones verificadas
+  (`opportunities`, `reservations`, `sales`, `purchases` o
+  `appraisals_generated` positivos). No se usan UTM ni la mera existencia de
+  una fila.
+- El aviso público distingue ahora resultados confirmados con cobertura
+  incompleta de ausencia total de relaciones confirmadas; no se combinan los
+  mensajes de “disponible” y “todo bloqueado”.
+- Tests JS ejecutados: 52/52. No hay `vendor`, `node_modules`, PHP, Composer ni
+  npm disponibles en este worktree; PHPUnit, Pint y build quedan sin ejecutar y
+  se mantienen como pendientes verificables de CI.
+
+## 2026-11-24 — PR #159: regresiones PHP de CampaignDashboardTest
+
+- Se verificó el HEAD `0034b5e898a84ee81c3a2c90be9aa1723cfbfd1b` antes de editar.
+- La expectativa del drawer avanzado y la selección `active` eran contratos
+  visuales obsoletos. La prueba ahora verifica que el drawer no se restaura,
+  que `Todas` es la opción seleccionada y que el origen permanece como input
+  interno no visible.
+- La causa de los dos `operations:run` con exit code 1 era la allowlist
+  `operations.scheduled_task_keys`: `OperationalTaskService` reclama con origen
+  `scheduler`, pero los tests solo activaban `campaign_current_status.enabled`.
+  El fixture declara explícitamente la tarea `campaigns-sync-current-status`;
+  no se relajan controles ni se cambia la configuración productiva. Los
+  `Http::fake` siguen interceptando Meta y no se añade Google al escenario.
+- Pendiente de ejecución en Herd/Codex con dependencias: los tres tests, toda
+  `CampaignDashboardTest`, `CampaignOperationalAttributionTest`, PHPUnit,
+  Pint y build. Este worktree no contiene PHP, Composer, `vendor`, npm ni
+  `node_modules`, por lo que no se declaran esos resultados como ejecutados.
+
+## 2026-11-24 — PR #159: alineación final del contrato visual
+
+- Se verificó el HEAD `fd8d43e4b875eda72b8afd6b70d02a4a82e4552d` antes del cambio.
+- `campaignNameChecklist`, `campaignNamesSelectAll`, `campaignNamesClear` y
+  `advancedFiltersApply` no existen en la vista vigente. Las expectativas PHP
+  ahora comprueban explícitamente su ausencia y mantienen las comprobaciones de
+  búsqueda, filtros visibles, rankings y comparativa.
+- Se retiró de la inicialización activa la carga y serialización de selecciones
+  antiguas de nombres de campaña. Así, una preferencia persistida de una UI
+  eliminada no introduce un filtro invisible; no se modifican los filtros
+  visibles ni el contrato backend de datos.
+- JavaScript ejecutado: 52/52; `node --check` y `git diff --check` correctos.
+- PHPUnit, Pint y build siguen pendientes por falta de PHP/npm accesibles en
+  este entorno; no se declaran como ejecutados.
+
+## 2026-11-24 — PR #159: aserciones visuales finales
+
+- Se verificó el HEAD `68e526f3f4235bb0565cb2d71b1137b50931963c` antes de editar.
+- `campaign-detail-toggle` no existe en el JavaScript vigente y no representa
+  una funcionalidad perdida. La prueba deja de exigirlo y comprueba el contrato
+  actual `data-table-type`, manteniendo las aserciones reales de gráficos,
+  etiquetas de línea, icono de puntos, filtros y rankings.
+- No se restauraron controles antiguos ni se modificaron sincronizadores,
+  cierres, atribuciones ni disponibilidad comercial.
+- Validación local disponible: `node --check`, tests JavaScript y
+  `git diff --check`. PHPUnit, Pint y build deben repetirse en Herd/Codex con
+  las dependencias accesibles; no se declaran aquí como ejecutados.
+
+## Fuentes confirmadas de compra física (2026-11-19)
+
+- La sincronización de oportunidades solicita y persiste la fuente confirmada
+  por Dirección: `OPP_BUS_Tasacion__c`,
+  `OPP_BUS_Tasacion__r.TAS_BUS_Delegacion_de_compra__c` y
+  `Delegacion_de_la_tasacion__c`.
+- Se añadió una migración aditiva con índices para el identificador de
+  tasación, el ID de delegación física y su nombre. El modelo y las columnas
+  de selección del dashboard quedan alineados.
+- La identidad de compra debe deduplicarse por `purchase_appraisal_id`; no se
+  debe sustituir por matrícula, propietario, tienda de entrega ni Product2.
+- Pendiente de cerrar: conectar esta atribución al productor de filas del plan
+  nuevo, incorporar el importador de fechas RR. HH. y aplicar la exención de
+  penalizaciones ordinarias en las rutas individuales de comercial/tasador con
+  historial de jefe verificado.
+
+## Deduplicación, RR. HH. y exención individual (2026-11-19)
+
+- Desde octubre, `resolvePurchaseCommissionDetails()` no vuelve a contabilizar
+  una compra cuyo `purchase_appraisal_id` ya fue usada en el periodo. La regla
+  no altera los meses anteriores y utiliza la tasación, no matrícula ni vehículo.
+- Añadidos `hr_employment_dates`, `HrEmploymentDate` y el comando
+  `commissions:import-hr-employment-dates`. El importador valida identidad,
+  fecha, duplicados, referencia y funciona en dry-run; nunca lee
+  `User.CreatedDate`.
+- Añadido `StoreManagerIndividualExemptionService`, conectado al resumen de
+  comerciales desde octubre para IDs de jefe verificados por historial. Pone a
+  cero únicamente penalizaciones ordinarias, conserva incentivos positivos y
+  mantiene el importe de cancelaciones financieras exactamente una vez.
+
+## Integración del plan de octubre (2026-11-19)
+
+- El dashboard calcula ahora los KPI de entregas y compras por tienda con los
+  objetivos persistidos; las compras se agrupan por `purchase_appraisal_id`.
+  Las colisiones entre tiendas quedan como incidencia pendiente y no producen
+  un importe económico inventado.
+- La exención de jefe se resuelve con todos los historiales verificados que
+  cubren el mes, incluso cuando el jefe no tiene operaciones propias en ese
+  periodo; ya no depende de que aparezca como propietario de una oportunidad.
+- Se corrigió el formato Pint del importador de objetivos. La validación local
+  incluye `git diff --check`, Pint y `artisan test --filter=StoreManagerCommission`
+  con 11 pruebas, 30 aserciones y resultado correcto. GitHub Actions confirma
+  además `CI / test`, `CI / october-provisional-mariadb` y `Documentation
+  integrity / docs-integrity` en verde.
+
+## Corrección final de defectos económicos de la PR 158 (2026-11-19)
+
+- El KPI de compras físicas del plan octubre+ usa exclusivamente oportunidades
+  Tasación/Cambio firmadas en el mes, con `purchase_appraisal_id` y
+  `purchase_delegation_name`; no utiliza la tienda de entrega como fallback.
+  La deduplicación conserva una sola compra por tasación y deja los conflictos
+  como `pending_source`.
+- Se normalizan las claves de tienda eliminando el prefijo HR Motor y se
+  preservan las variantes auditadas de A Coruña, Málaga y Lliçà de Vall.
+- La exención de jefe restaura el descuento ordinario previamente aplicado,
+  elimina las penalizaciones ordinarias sin perder incentivos positivos,
+  conserva los incentivos de tasador y suma la cancelación financiera una sola
+  vez.
+- Dos o más jefes demostrados generan alerta de revisión. El promedio de
+  reseñas conserva su precisión de origen para evaluar el umbral sin redondeo
+  previo.
+- El cierre definitivo de Delegaciones desde octubre bloquea filas económicas
+  no calculadas o con fuente pendiente. El importador de RR. HH. valida la
+  identidad contra `salesforce_users`, fecha calendario, referencia, duplicados
+  y periodos definitivos; no usa `User.CreatedDate`.
+- Seguridad: no se importan datos sin identidad Salesforce inequívoca ni se
+  escriben filas durante el dry-run. No se han incluido credenciales ni datos
+  reales.
+- Base de datos: no se añade migración en esta corrección; requiere tener
+  aplicadas las migraciones existentes de objetivos, historial, campos de
+  compra y `hr_employment_dates` antes de usar el flujo.
+- Verificación local: Pint completado; `artisan test
+  --filter=StoreManagerCommission` pasó (11 pruebas, 30 aserciones); `git
+  diff --check` pasó. Las suites de dashboard/cierre deben confirmarse en CI
+  si el entorno local no devuelve salida completa.
+- Documentación: no fue posible invocar el agente personalizado
+  `report_docs_maintainer` en esta sesión; se aplicó el procedimiento de
+  revisión documental como fallback del agente principal. La descripción de
+  la PR debe conservar un único bloque `Docs-Impact` y `Docs-Matrix-Impact`.
+- Pendiente externo: verificar con Salesforce la cobertura real de
+  `OPP_BUS_Tasacion__c` y con RR. HH. el fichero autorizado; sin esas
+  evidencias el importe permanece pendiente y no se certifica en esta revisión.
+  El flujo de aprobación sigue disponible para un snapshot íntegro cuando las
+  evidencias pasen sus validaciones.
+
+## Regresión CI y trazabilidad histórica (2026-11-19)
+
+- Se corrigió la exención para restaurar el descuento ordinario únicamente
+  cuando la fila contiene evidencia de `prima_total`; una fila sintética que
+  ya representa la base positiva no se sobrecompensa. Se conservaron los
+  incentivos positivos y la cancelación financiera única.
+- La alerta de dos responsables se aplica únicamente desde octubre de 2026.
+  Julio-septiembre mantienen el umbral histórico de más de dos responsables.
+  La misma vigencia se refleja en readiness, cierre, proyección de auditoría y
+  vista Blade.
+- Las oportunidades Tasación/Cambio incompletas ya no desaparecen: se
+  registran como incidencias de fuente y dejan la fila pendiente. También se
+  registra una incidencia si la delegación física no corresponde a una tienda
+  objetivo del periodo.
+- Se completaron las claves ausentes que la plantilla histórica consultaba en
+  las filas nuevas con valores nulos explícitos; no se convierten estados
+  pendientes en importes cero.
+- Verificación: los dos fallos auditados pasan (19 pruebas, 69 aserciones),
+  Pint sobre los archivos de la corrección y `git diff --check` correctos.
+
+## Regresión SourceReadiness histórica (2026-11-19)
+
+- `CommercialCommissionSourceReadinessService` conserva ahora las alertas
+  históricas legítimas de julio-septiembre cuando hay más de dos responsables.
+  Esas advertencias siguen siendo informativas; desde octubre las alertas de
+  dos o más responsables permanecen bloqueantes para el plan nuevo.
+- Verificación focalizada: 47 pruebas pasadas y 149 aserciones incluyendo
+  SourceReadiness, evolución de gobierno y exención individual.
+- La liquidación completa de equipo, antigüedad y reseñas del plan nuevo sigue
+  requiriendo la integración de sus fuentes verificables; no se presenta un
+  total parcial como definitivo.
+
+## Liquidación económica integral de jefes (2026-11-19)
+
+- `buildStoreManagerProvisionalRows()` conecta ahora entregas y compras con
+  reseñas de tienda, responsables históricos, equipo operativo, incentivos
+  individuales, financiación, garantías y penalización única de antigüedad.
+  El total usa `StoreManagerCommissionPlanCalculator::finalTotal()` y queda
+  nulo si cualquier componente obligatorio carece de evidencia.
+- Las filas nuevas incluyen estados, subtotales, responsables, referencias de
+  fuente e incidencias; las compras incompletas, las compras de tienda no
+  objetivo y las tiendas de entrega sin valor bloquean la liquidación. Una
+  `delivery_store` no vacía pero no objetivo aún queda como discrepancia de
+  atribución sin incidencia específica. La vista de octubre usa una tabla
+  específica y no presenta columnas históricas de rentabilidad.
+- El cálculo consulta `hr_employment_dates` para la última fecha aplicable y
+  nunca `User.CreatedDate`. El importador exige correspondencia inequívoca,
+  permite registrar `--imported-by`, mantiene dry-run y protege todos los
+  cierres definitivos afectados desde la fecha laboral.
+- Verificación local: Pint y 58 pruebas focalizadas, 179 aserciones, correctas;
+  `git diff --check` correcto. El plan permanece provisional hasta disponer de
+  evidencias Salesforce/RR. HH. y resolver responsables o fuentes pendientes.
+
+## Auditoría económica correctiva (2026-11-19)
+
+- El mínimo de financiación individual usa `financial_commission`, que es la
+  persistencia de `Comisi_n_Financiera__c`; el capital `importe_financiado` ya
+  no participa en ese umbral. Los importes financieros o de garantías nulos
+  mantienen el componente pendiente.
+- Los empleados verificados como jefes quedan exentos de la penalización de
+  antigüedad incluso sin fecha laboral; los comerciales ordinarios requieren
+  la última fecha RR. HH. y la consulta se ejecuta por lote para evitar N+1.
+- Se validan zonas desconocidas como incidencia, la coherencia del payload de
+  reseñas y los campos de estado/fecha que consume readiness.
+- La integridad de aprobación verifica 34 filas, todos los componentes,
+  subtotales numéricos y la conciliación matemática del total; un snapshot con
+  estado `calculated` pero desglose parcial o contradictorio se rechaza.
+- Se añadió `tests/Feature/StoreManagerSettlementIntegrationTest.php` con
+  liquidación sintética de 630 EUR, validación del campo financiero,
+  exención de jefe sin RR. HH. y rechazo de snapshot inconsistente.
+- Verificación local de esta iteración: 45 pruebas y 132 aserciones correctas,
+  Pint correcto y `git diff --check` correcto. No se importaron datos reales ni
+  se modificaron Salesforce o cierres definitivos.
+
+## Corrección final de atribución y roster (2026-11-19)
+
+- Las compras nuevas se deduplican por `purchase_appraisal_id` y ahora se
+  rechazan como pendientes cuando cambian el ID de delegación física, el
+  nombre asociado, el ID y nombre normalizados, o cuando la misma tasación
+  aparece firmada en meses diferentes. Las entregas sin tienda verificable
+  siguen generando incidencia y no se cuentan silenciosamente.
+- Se añadió el roster histórico `store_manager_commission_roster_members`,
+  con periodo, identidad Salesforce, procedencia, referencia y verificación.
+  `StoreManagerTeamRosterService` lo resuelve por lote; si falta la evidencia,
+  el dashboard conserva el desglose provisional pero no certifica el total.
+  Los miembros acreditados sin entregas sí aparecen con sus componentes cero
+  verificables.
+- El importador de RR. HH. mantiene el modo dry-run y exige `--imported-by`
+  cuando se solicita escritura, evitando filas sin actor auditado.
+- La interfaz de octubre y el XLSX de delegaciones exponen el desglose de
+  equipo, estado del roster, reseñas, incidencias y `Pendiente` para importes
+  nulos; no reutilizan los agregados económicos históricos del plan nuevo.
+- Verificación focalizada posterior: 122 pruebas, 833 aserciones correctas en
+  dashboard, readiness, cierres, evidencia e integración; Pint correcto.
+  Pendiente externo: cargar evidencia real de adscripción histórica y revisar
+  los conflictos de `OPP_BUS_Tasacion__c`; no se importaron datos reales ni se
+  aprobaron comisiones.
+
+## Readiness y validación final (2026-11-19)
+
+- `CommercialCommissionSourceReadinessService` acepta `calculated` únicamente
+  para filas `october_2026`; el cierre continúa exigiendo el contrato completo
+  y no trata `calculated` como certificación.
+- Se añadieron pruebas de importación RR. HH. para dry-run, actor obligatorio,
+  identidad única y protección de un periodo definitivo. La prueba local de
+  readiness queda en 29 pruebas y 81 aserciones; el conjunto focalizado previo
+  a las pruebas adicionales quedó en 126 pruebas y 841 aserciones.
+- La suite completa local no produjo un resumen: el runner agotó su límite de
+  ejecución de 120 segundos dentro de una consulta de un test de monitorización
+  operativo, después de ejecutar otros tests; no se observó un fallo funcional
+  de esta intervención. CI sigue siendo la validación completa, especialmente
+  MariaDB. El validador documental local no pudo ejecutarse porque el entorno
+  no tiene un intérprete Python utilizable; se revisó el contrato documental y
+  la descripción de PR debe usar un único bloque `Docs-Impact`.
+
+## Correcciones de auditoría y validación final (2026-11-19)
+
+- El modelo `CommercialCommissionRosterMember` declara explícitamente la tabla
+  `store_manager_commission_roster_members`; se corrigió la discrepancia entre
+  la convención Eloquent y el nombre de la migración.
+- El validador documental asigna explícitamente `ImportHrEmploymentDates.php` a
+  `commissions`, con cobertura en la guía y prueba de infraestructura. No se
+  utiliza una excepción `Docs-Outside-*` para una ruta que alimenta evidencia
+  de liquidaciones.
+- Verificación local final antes de publicar: 137 pruebas y 875 aserciones
+  correctas en la batería focalizada; los 11 tests de integración nuevos del
+  dashboard y del importador de RR. HH. pasan con 47 aserciones.
+- La sintaxis PHP, Pint y `git diff --check` deben repetirse tras el último
+  ajuste antes de publicar.
+
+## Operaciones compartidas y validación de fuentes (2026-11-19)
+
+- Las entregas compartidas se cuentan una sola vez en el volumen físico de la
+  tienda y se incorporan al desglose del propietario primario y del miembro
+  secundario acreditado. No aportan incentivos económicos individuales:
+  financiación y garantías solo usan operaciones individuales dentro de la
+  vigencia acreditada; una penalización puede derivarse del componente
+  individual no alcanzado, pero no atribuye economía a la operación compartida.
+- El importador de RR. HH. valida la identidad local, exige `--imported-by` para
+  escritura y protege los cierres definitivos afectados. No se cargaron datos
+  reales.
+- Se añadieron pruebas de reseñas para cero confirmado, payload contradictorio
+  y precisión 3,995; también se cubren miembro solo compartido, zona
+  desconocida, correo inválido y duplicado de identidad/fecha.
+- En la revisión intermedia anterior a `7179017` no estaba identificado un
+  cargador de roster. El HEAD actual sí incorpora
+  `commissions:import-store-manager-roster` y
+  `StoreManagerTeamRosterEvidenceService`: valida el CSV sin escribir por
+  defecto; `--apply` exige `--imported-by`, es idempotente para la misma
+  evidencia, rechaza conflictos de cobertura y protege periodos definitivos.
+  La fuente externa autorizada y una ejecución productiva siguen sin estar
+  acreditadas.
+
+## Revisión documental PR 158 — comisiones de jefes de tienda (2026-11-19)
+
+- Alcance comprobado: `main...HEAD` con base
+  `2b62ee2f471ebf92ab8210c6d6e67370c264ad2f` y HEAD funcional actual
+  `7179017320da2a1fde4d5b9111643274bbf9b6ee`, además del diff documental de
+  trabajo. El commit actual ya incluye el modelo, migración, servicio,
+  comando y tests de roster que antes estaban sin rastrear. Solo se modificó
+  documentación durante esta revisión; no se ejecutaron sincronizaciones ni
+  consultas Salesforce o de base de datos.
+- Documentación actualizada por esta revisión: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/decisiones-negocio-pendientes.md`, `docs/ai/PROJECT_CONTEXT.md` y este
+  `HANDOFF.md`. La matriz conserva el plan como evidencia focal con estado
+  `discrepancia/pendiente`, no como ficha KPI verificada.
+- Evidencia contrastada: `SalesforceOpportunitySyncService::saveRecord()` para
+  el mapeo API→réplica; `EligibleDeliveryOpportunityQuery` y
+  `CommercialCommissionDashboardService` para fechas, universo, filtros,
+  deduplicación y fórmulas; `StoreManagerTeamRosterService`,
+  `StoreManagerTeamRosterEvidenceService`,
+  `ImportStoreManagerCommissionRoster` y la migración/modelo de roster;
+  `ImportHrEmploymentDates` y `hr_employment_dates`; el endpoint interno de
+  reseñas y su servicio; `CommercialCommissionClosureService` y
+  `storeManagerCommissionSheet()` para snapshot, aprobación y exportación; y
+  los tests focalizados nuevos, incluido
+  `StoreManagerTeamRosterEvidenceImportTest`.
+- Discrepancias no resueltas: aunque el HEAD ya incorpora el importador
+  auditable de `store_manager_commission_roster_members`, no se acreditó la
+  fuente externa autorizada ni una ejecución productiva; una `delivery_store`
+  no vacía y no objetivo queda fuera del agrupado sin incidencia específica; y
+  el código sí permite aprobar un snapshot íntegro, por lo que la documentación
+  ya no lo describe como una prohibición permanente.
+- Contrato Docs-Impact: el cambio funcional exige `Docs-Impact: updated` y
+  `Docs-Matrix-Impact: updated`, con `Docs-Scope: commissions` y evidencia de
+  las rutas funcionales de Comisiones, importación RR. HH., modelo/migración y
+  vista/exportación. El cuerpo real de la PR no está disponible en esta sesión;
+  por ello el contrato no pudo validarse contra la descripción publicada. Debe
+  existir un único bloque estructurado y el HEAD final debe incluir también los
+  archivos no rastreados relevantes.
+- Fallback: el agente personalizado `report_docs_maintainer` no pudo invocarse
+  desde esta sesión; esta revisión se realizó directamente siguiendo
+  `docs/guia-mantenimiento-documental.md`. No debe afirmarse delegación.
+- Validación documental: `python` no pudo iniciarse en Windows y `py` no está
+  instalado; no se pudo ejecutar `scripts/check_documentation_integrity.py` ni
+  la suite de `tests/documentation`. No se ejecutaron pruebas PHP durante esta
+  revisión. Sí se ejecutaron `git diff --check` y una comprobación local de
+  enlaces Markdown relativos, ambos sin incidencias. Queda ejecutar el
+  validador con el SHA final y el cuerpo real de la PR.
+
+## Revisión documental del diff completo de PR 158 y trabajo pendiente (2026-11-20)
+
+- Alcance contrastado: diff completo `d12a592f66e63b3b5776aed0fd949c48acda9512..7179017320da2a1fde4d5b9111643274bbf9b6ee` y diff adicional `7179017320da2a1fde4d5b9111643274bbf9b6ee..working tree`. El árbol de trabajo ya contenía cambios funcionales ajenos; se preservaron y no se modificaron PHP, Blade, JavaScript, tests, migraciones ni datos. El agente personalizado `report_docs_maintainer` no pudo invocarse: fallback ejecutado por el agente principal.
+- Informes y superficies afectadas: el informe de **Comisiones**, pestaña **Delegaciones**, plan `october_2026`; rutas funcionales contrastadas `GET /informes/comisiones-comerciales/` y `GET /informes/comisiones-comerciales/export/comisiones.xlsx`, además de las acciones existentes de cierre `data/closure`, `closure/prepare`, `closure/approve` y `closure/reopen`. El archivo de rutas no cambia en el diff; cambian el payload, la tabla Blade, la hoja XLSX y la validación del snapshot que consumen esas acciones.
+- Evidencia revisada: `SalesforceOpportunitySyncService::saveRecord()` y su SOQL para el mapeo API→réplica; `EligibleDeliveryOpportunityQuery` y `CommercialCommissionDashboardService` para fecha, universo, filtros, tasaciones elegibles, deduplicación, operaciones compartidas y vigencia por operación; `StoreManagerTeamRosterService`/`StoreManagerTeamRosterEvidenceService` para roster, conflictos e importación; `CommercialCommissionDelegationReviewsService` para payload y caché; `CommercialCommissionClosureService` para snapshots, objetivos congelados, subtotales por usuario y aprobación; `CommercialCommissionDashboardController::storeManagerCommissionSheet()` y la vista de Comisiones para presentación/exportación.
+- Reglas documentadas: una operación compartida cuenta una vez como volumen físico de tienda y aparece en el desglose de participantes, pero no crea incentivo, financiación ni garantías individuales; la penalización puede derivarse del mínimo individual no alcanzado, sin atribuir economía adicional a la operación compartida. La cobertura del roster se aplica a la fecha de cada operación mediante `[coverage_from, coverage_to)` y los solapamientos contradictorios del mismo usuario/mes bloquean; las compras solo cuentan si la tasación es elegible y tiene identidad física completa; el snapshot conserva objetivos/fuente, 34 claves de tienda en octubre, contadores, componentes y `team_subtotals` por Salesforce User ID; la aprobación recalcula/contrasta coherencia matemática sin sustituir el snapshot.
+- Importación y reseñas: `commissions:import-store-manager-roster` valida sin escribir por defecto; `--dry-run` explicita ese modo y `--apply` requiere `--imported-by`, que queda guardado como actor de importación. Se documentaron validación de identidad, procedencia, cobertura, duplicados, conflictos, atomicidad e inmutabilidad de periodos definitivos. El endpoint de reseñas distingue cero confirmado (`0` + media nula), payload contradictorio, media fuera de `0..5`, errores y caducidad; conserva precisión como `3.995` hasta aplicar el umbral.
+- Presentación y auditoría: la UI de Delegaciones y la hoja XLSX exponen `Entregas físicas`, `Entregas individuales`, `Compartidas`, miembros, desglose individual/compartido, subtotales, estado e incidencias; los importes no numéricos se muestran como `Pendiente`. La aprobación rechaza filas sin objetivos/fuente congelados, subtotales por usuario conciliados o contadores físicos incoherentes.
+- Documentación modificada focalmente: `docs/informe-comisiones.md`, `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`, `docs/decisiones-negocio-pendientes.md`, `docs/ai/HANDOFF.md`, `docs/ai/PROJECT_CONTEXT.md` y `docs/ai/DECISIONS.md`. Se conservaron las modificaciones documentales previas y la historia del handoff; no se editaron `docs/guia-mantenimiento-documental.md` ni documentos de otros informes.
+- Discrepancias no resueltas: no se acreditó la fuente externa autorizada del roster, una ejecución productiva del importador ni datos de Salesforce/producción; una `delivery_store` no vacía que no coincide con objetivo queda fuera del agrupado sin incidencia localizada; la fuente/procedencia del CSV de objetivos permanece administrativa y su importador usa `--write` sin actor `imported_by`; la identidad física final de Tasación/Cambio y las evidencias RR. HH. siguen pendientes. El cuerpo publicado de la PR 158 no está disponible en esta sesión, por lo que no se pudo validar su bloque `Docs-Impact` contra la descripción real.
+- Validación: no se ejecutaron sincronizaciones, consultas Salesforce/base de datos ni pruebas PHP. `git diff --check` y la comprobación local de enlaces Markdown relativos terminaron correctamente (`markdown-relative-links: OK`). El runtime no dispone de un intérprete Python utilizable (`python.exe` de WindowsApps no inicia; `py` y `python3` no están disponibles), por lo que `scripts/check_documentation_integrity.py` y `tests/documentation` no pudieron ejecutarse; además no se dispone del archivo con el cuerpo real de la PR para completar su contrato.
+
+## Implementación y verificación local de PR 158 en worktree de Comisiones (2026-11-20)
+
+- Alcance de esta ejecución: se mantuvo la rama `work/comisiones-20261120` en
+  `C:\Users\Usuario\Herd\informes-app-hrmotor-comisiones`; no se tocó el
+  worktree padre, Campañas, otra rama ni ningún worktree adicional. Los siete
+  documentos que ya estaban modificados sin commit se conservaron y se revisó
+  su relación con Comisiones antes de trabajar.
+- Implementación: el dashboard separa volumen físico, entregas individuales y
+  compartidas; las operaciones compartidas aparecen en el desglose físico de
+  ambos participantes, pero solo las individuales alimentan la economía
+  individual. La vigencia del roster se aplica a cada `cv_signed_date`, los
+  solapamientos entre tiendas bloquean la atribución y las tasaciones solo
+  detectan repeticiones intermensuales dentro de `Tasación`/`Cambio`. Las
+  reseñas incoherentes o fuera de rango quedan pendientes; una operación sin
+  propietario Salesforce verificable queda identificada como incidencia. El snapshot de
+  Delegaciones valida objetivos congelados, claves, contadores, componentes,
+  subtotales por usuario y total conciliado antes de aprobar.
+- Archivos funcionales modificados: `app/Console/Commands/ImportStoreManagerCommissionRoster.php`,
+  `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`,
+  `app/Models/CommercialCommissionRosterMember.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterEvidenceService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterService.php`,
+  `resources/views/reports/commercial-commissions/index.blade.php`,
+  `tests/Feature/StoreManagerSettlementIntegrationTest.php` y
+  `tests/Feature/StoreManagerTeamRosterEvidenceImportTest.php`.
+- CI: `.github/workflows/ci.yml` añade los dos filtros de Comisiones al job
+  `october-provisional-mariadb`; no se modificaron los pasos existentes de
+  Interests ni Campañas.
+- Base de datos: se añadió
+  `database/migrations/2026_11_20_090000_add_imported_by_to_store_manager_commission_roster_members_table.php`
+  para auditar el actor/servicio del importador. No se ejecutó la migración ni
+  se cargaron datos reales.
+- Seguridad y fiabilidad: el importador valida sin escribir por defecto;
+  `--apply` exige `--imported-by`, persiste de forma atómica, rechaza identidad
+  ambigua, duplicados y solapamientos, no sobrescribe evidencia distinta y
+  protege periodos definitivos. El cierre vuelve a conciliar el snapshot
+  congelado y no expone secretos ni datos productivos.
+- Rendimiento: el roster se resuelve con una consulta mensual y agrupación
+  controlada; no se añadieron sincronizaciones, migraciones ejecutadas ni
+  llamadas externas. La validación del snapshot trabaja sobre el payload ya
+  congelado.
+- Verificaciones: `git diff --check` terminó correctamente. Los comandos
+  `php artisan test --filter=StoreManagerSettlementIntegrationTest` y
+  `php artisan test --filter=StoreManagerTeamRosterEvidenceImportTest` no
+  pudieron iniciar porque falta `vendor/autoload.php` y no hay un intérprete
+  PHP/lint estable en el entorno; los intentos posteriores de `php -l` tampoco
+  encontraron el ejecutable. Tampoco pudieron ejecutarse el validador
+  documental ni `tests/documentation`, porque `python`, `python3` y `py` no
+  están disponibles. No se deben interpretar estas verificaciones bloqueadas
+  como una suite verde.
+- Primer CI del SHA `8e4dca1c` ejecutó 1.817 pruebas y 16.206 aserciones; la
+  documentación pasó y fallaron únicamente dos expectativas nuevas que
+  confundían el campo positivo `penalty` con el subtotal negativo resultante.
+  Se corrigieron esas aserciones para exigir `penalty = 100.0` y
+  `subtotal = -100.0`; el mismo ajuste queda cubierto para SQLite y MariaDB.
+- Revalidación del SHA `97745cbd`: `CI / test`,
+  `CI / october-provisional-mariadb` y `Documentation integrity / docs-integrity`
+  terminaron correctamente. La PR permanece abierta y en draft; no se hizo
+  merge, despliegue, aprobación económica ni importación real.
+- Documentación: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated` y
+  `Docs-Scope: commissions`. El agente `report_docs_maintainer` sí fue
+  invocado con el diff funcional, pero no devolvió un resultado utilizable tras
+  varias esperas y fue cerrado; el agente principal aplicó y revisó el
+  procedimiento documental como fallback, sin atribuirle cambios ni revisión.
+- Acciones pendientes: instalar/restaurar dependencias de desarrollo, ejecutar
+  migraciones solo con autorización, repetir lint/Pint, pruebas focalizadas y
+  suite completa, ejecutar el validador documental, revisar el diff final y
+  solo después decidir sobre commit/PR. En esta sesión no se hizo commit, push,
+  merge, sincronización, despliegue ni importación real.
+
+## Correcciones residuales de integridad económica PR 158 (2026-11-23)
+
+- Alcance: se mantuvo exclusivamente el worktree
+  `C:\Users\Usuario\Herd\informes-app-hrmotor-comisiones`, en la rama local
+  `work/comisiones-20261120`. El commit funcional `1abb3aa` se publicó por
+  fast-forward en el head `codex/store-manager-commissions-october-2026` del
+  PR 158; el PR continúa abierto, en draft y sin conflictos. No se tocó el
+  worktree padre, Campañas, otra rama, migraciones ejecutadas, sincronizaciones,
+  despliegues ni datos reales.
+- Cambios funcionales: `CommercialCommissionDashboardService` ahora conserva
+  incidencias con ID Salesforce y valor original para tiendas de entrega
+  desconocidas o ambiguas, sin atribuirlas por propietario ni incluirlas en
+  incentivos. La cobertura del roster exige que el intervalo semiabierto
+  contenga el día completo representado por un `cv_signed_date` DATE-only;
+  una entrada intradía no cubre su propio día sin hora de firma exacta.
+- Identidad y auditoría: la evidencia de roster exige exactamente una
+  identidad local `SalesforceUser` con nombre verificable y coincidente. La
+  resolución del dashboard vuelve a marcar como pendiente cualquier evidencia
+  histórica que carezca de esa identidad. `--imported-by` ya no acepta texto
+  libre: para `--apply` debe ser `report-user:<id>` de un `ReportUser` activo
+  con rol admin, director o auditor de comisiones; `recorded_by` sigue siendo
+  el actor consignado en la evidencia original.
+- Objetivos y snapshot: el dashboard congela objetivos, claves, nombres,
+  zonas, valores y procedencia. La aprobación contrasta el contenido con la
+  tabla autorizada del mes y, para octubre, con el CSV versionado y su SHA-256,
+  exigiendo 34 tiendas y totales 907/499. Los meses futuros usan el conjunto
+  persistido específico del periodo sin imponer 34 tiendas; la readiness de
+  octubre conserva el contrato 34.
+- Archivos modificados: `app/Console/Commands/ImportStoreManagerCommissionRoster.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterEvidenceService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterService.php`,
+  `tests/Feature/StoreManagerSettlementIntegrationTest.php` y
+  `tests/Feature/StoreManagerTeamRosterEvidenceImportTest.php`. Este bloque
+  documental añade únicamente esta entrada; los siete documentos modificados
+  previamente se conservaron.
+- Base de datos/configuración: no se añadieron tablas, columnas, migraciones ni
+  variables de entorno. No se ejecutaron comandos de migración ni importación.
+- Seguridad: se evita atribución silenciosa de una tienda no autorizada, se
+  bloquean identidades Salesforce ausentes/ambiguas y actores de importación no
+  verificables, y la aprobación no confía en claves o importes auto-declarados
+  por el snapshot.
+- Rendimiento: la resolución de identidades Salesforce se hace en una consulta
+  por lote para el roster mensual; la validación de objetivos trabaja sobre 34
+  filas de referencia y el snapshot ya congelado, sin consultas Salesforce en
+  HTTP ni recalcular la liquidación en aprobación.
+- Verificaciones locales: `git diff --check` correcto. El entorno local no
+  tiene PHP, Composer, `vendor/autoload.php` ni un runtime Python utilizable;
+  por ello no se ejecutaron localmente PHPUnit, Pint, lint PHP ni el validador
+  documental.
+- Verificaciones CI del SHA `1abb3aa`: `CI / test`,
+  `CI / october-provisional-mariadb` y `Documentation integrity / docs-integrity`
+  terminaron correctamente. Incluyen la suite focalizada, regresiones y la
+  comprobación documental. Se añadieron pruebas para tienda desconocida,
+  tienda ambigua, identidad Salesforce ausente, actor inválido, límite
+  intradía, candidato correcto y snapshots manipulados.
+- Riesgos/pendientes: la evidencia externa autorizada del roster y la eventual
+  importación productiva siguen pendientes de aportación humana. Antes de usar
+  datos reales debe revisarse el diff de la PR y ejecutar los comandos de
+  importación solo en modo `--dry-run` en un entorno controlado. No se aprobó
+  ninguna liquidación económica.
+- Mantenimiento documental: se invocó `report_docs_maintainer` con el diff
+  funcional y las referencias exigidas, pero no devolvió un resultado utilizable
+  tras dos esperas y se cerró. El agente principal revisó y mantuvo estos
+  documentos como fallback, sin atribuir al agente cambios que no realizó.
+
+## Cierre de tres defectos de certificación económica PR 158 (2026-11-23)
+
+- Alcance: se mantuvo exclusivamente el worktree
+  `C:\Users\Usuario\Herd\informes-app-hrmotor-comisiones`, en la rama
+  `work/comisiones-20261120`. El estado funcional de partida fue
+  `908a9729b2078fb911546524a2d41e3e736b5285`; el código quedó en
+  `2791d1f797dada633c71652bb446e43509cc7f76` antes de la documentación. No
+  se tocó el worktree padre, Campañas, otra rama ni otro worktree.
+- Problemas corregidos: octubre falla cerrado si falta o es inválida la
+  referencia aprobada de objetivos y no usa la tabla mutable como sustituto;
+  la aprobación recalcula las reseñas desde `reviews_count` y
+  `reviews_average_rating`, sin redondear antes del umbral, exige el plan
+  `october_2026` y rechaza payloads ausentes, contradictorios o manipulados;
+  y el historial de responsables exige identidad/cierre verificados y
+  cobertura verificada de rotaciones para todo el mes antes de permitir una
+  liquidación certificable.
+- Archivos funcionales modificados: `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`,
+  `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `app/Services/Reports/CommercialCommissions/DelegationManagerHistoryResolver.php` y
+  `app/Services/Reports/CommercialCommissions/StoreManagerCommissionPlanCalculator.php`.
+  Archivos de pruebas: `tests/Feature/StoreManagerSettlementIntegrationTest.php` y
+  `tests/Feature/CommissionGovernanceEvolutionTest.php`.
+- Documentación modificada: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  este `docs/ai/HANDOFF.md` y `docs/ai/DECISIONS.md`. No se actualizó
+  `docs/ai/PROJECT_CONTEXT.md` porque no cambió la arquitectura, los módulos
+  ni las convenciones generales.
+- Decisiones: la referencia de octubre es una fuente controlada independiente
+  de los objetivos mutables; el snapshot es una entrada no confiable que debe
+  contener y demostrar sus métricas congeladas; y la identidad de cierre y la
+  cobertura mensual son ejes verificables separados. Las rotaciones siguen
+  generando advertencias según las reglas históricas, pero no habilitan un
+  importe cuando la cobertura exigida no está acreditada.
+- Base de datos/configuración: no se añadieron tablas, columnas, migraciones,
+  variables de entorno ni dependencias. No se ejecutaron migraciones,
+  sincronizaciones, imports reales ni despliegues.
+- Seguridad y fiabilidad: se eliminaron fallbacks silenciosos para objetivos,
+  se evita aceptar ajustes de reseñas auto-declarados y se bloquea la
+  atribución económica cuando falta evidencia histórica verificable. La
+  aprobación no hace llamadas remotas ni modifica cierres definitivos.
+- Rendimiento: la referencia se lee una vez por validación, la fórmula de
+  reseñas se comparte con el dashboard y la aprobación trabaja en memoria
+  sobre el snapshot; no se añadieron consultas Salesforce ni consultas N+1.
+- Reproducción: en `941de10` se reprodujeron los tres defectos con cuatro
+  fallos esperados y 1.830 pruebas pasadas. La corrección funcional en
+  `2791d1f` pasó `CI / test`, `CI / october-provisional-mariadb` y
+  `Documentation integrity / docs-integrity` en el run `45145172467`. La
+  documentación quedó publicada en `38ad1eb`; sus checks finales pasaron en
+  `CI` run `45148009607` y `Documentation integrity` run `45148009604`.
+  Localmente `git diff --check` es correcto; no hay PHP, Composer,
+  `vendor/autoload.php` ni un runtime Python utilizable, por lo que PHPUnit,
+  Pint, lint PHP y el validador documental no se ejecutaron localmente.
+- Mantenimiento documental: se invocó `report_docs_maintainer` con el rango
+  base/HEAD y el alcance de Comisiones. El agente dejó actualizados los tres
+  documentos funcionales, pero se detuvo antes de completar HANDOFF y el
+  validador; el agente principal revisó el diff y completó este registro como
+  fallback, sin atribuirle la validación final.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions`. El commit documental `38ad1eb8d4dc5c3b33165686807b9e38a1493b6e`
+  está publicado en las dos ramas remotas de Comisiones y sus tres checks
+  finales están verdes.
+- Acciones manuales: revisar el diff completo antes de fusionar, mantener la
+  PR en draft y aportar la procedencia empresarial del CSV, la evidencia
+  autorizada del roster, la conciliación Salesforce/RR. HH. y cualquier
+  validación productiva autorizada. No se aprobó octubre ni ninguna liquidación.
+- Riesgos pendientes: sin esas fuentes externas el plan continúa provisional;
+  una referencia, reseña, responsable o cobertura incompleta debe permanecer
+  pendiente y no convertirse en cero o en importe económico.
+
+## 2026-11-25 — PR #159: validación de automatización operativa
+
+- Se confirmó el HEAD `1422ef5f35828c8e1c799d837fa0481bd06c1a40` antes de la
+  validación.
+- Corrección aplicada: el lector operativo del dashboard recibe el año derivado
+  del período solicitado, no `2026` fijo.
+- `CampaignDailyOperationalAutomationTest`: 4/4 pasados.
+- `CampaignOperationalAttributionTest`: 13/13 pasados (110 assertions).
+- JavaScript: 52/52; `node --check` y `git diff --check` correctos.
+- Pint ejecutado sobre `CampaignOperationalAttributionBuilder.php` y aplicado
+  sin errores.
+- Build pendiente: `npm run build` falló porque Vite no está disponible en
+  `node_modules` después de que `npm ci` quedara bloqueado. No se declara el
+  build como válido.
+- No se ejecutaron sincronizaciones externas, migraciones, runs ni flags de
+  producción. La automatización no debe considerarse lista para despliegue
+  hasta completar el build y la suite PHP completa en Herd.
+
+## 2026-11-25 — PR #159: cierre adicional de bloqueos P0
+
+- Se verificó el HEAD remoto `a129f0bdebb31b14da995538e9122593080086ec`.
+- La selección económica del builder y del dashboard usa el estado real del
+  cierre: los meses cerrados requieren snapshot válido y los abiertos requieren
+  al menos una plataforma con cobertura disponible. Noviembre cerrado ya no se
+  rechaza por una regla especial.
+- El frontend genera presets hasta el mes visible actual y admite años
+  posteriores; la allowlist operativa sigue siendo la única autorización para
+  deep-links operativos. Se eliminó la restricción de año fijo en la lectura de
+  fechas.
+- El rollback de la migración de versionado es deliberadamente no destructivo:
+  no elimina la columna de identidad de runs ni su evidencia histórica.
+- JavaScript: 52/52, `node --check` y `git diff --check` correctos. PHPUnit,
+  Pint y build siguen pendientes por falta de runtime/dependencias accesibles.
+
+## 2026-11-25 — PR #159: generalización inicial del ciclo operativo mensual
+
+- Se verificó el HEAD remoto `03724cb51fe4826f2b0d11a825d79f16de38c957` antes
+  de modificar la automatización.
+- Se añadió `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` como allowlist explícita de
+  meses operativos, conservando las banderas históricas de octubre/noviembre y
+  el valor por defecto deshabilitado.
+- El constructor, la automatización diaria, el proyector de Interests y el
+  dashboard aceptan meses configurados; el límite de fecha se calcula por
+  calendario y se conserva la regla de no usar el día actual incompleto.
+- La publicación automática con cobertura parcial queda protegida por
+  `CAMPAIGN_OPERATIONAL_DAILY_ALLOW_PARTIAL_PUBLICATION_ENABLED=false` por
+  defecto. No se activa ninguna bandera ni run.
+- Frontend: los presets y deep-links operativos aceptan períodos configurados
+  sin eliminar la compatibilidad con octubre/noviembre.
+- JavaScript: 52/52, `node --check` y `git diff --check` correctos. PHPUnit,
+  Pint y build no se ejecutaron por falta de runtime/dependencias accesibles;
+  esta entrega no declara producción lista.
+
+## 2026-11-25 — PR #159: calendario económico y versionado de runs
+
+- Se revisó de nuevo el HEAD remoto `5ff0de9421b7d0bc6bc3d7ab4740ec5c3c705686`.
+- La selección de plataformas económicas del builder y del dashboard ya no usa
+  el número de mes; utiliza el estado real `closed` para leer snapshots y la
+  ruta abierta para cobertura diaria acreditada.
+- Se añadió la migración aditiva
+  `2026_11_25_120000_add_attribution_algorithm_version_to_campaign_operational_runs.php`.
+  Los runs nuevos guardan `operational-2026-11.1` y los runs preparados/activos
+  solo se reutilizan si coinciden con esa versión. No se ejecutó la migración.
+- El calendario frontend acepta años posteriores y períodos autorizados sin
+  ampliar la allowlist operativa.
+- Verificaciones ejecutadas: `node --check`, JavaScript 52/52 y
+  `git diff --check`. PHPUnit, Pint y build siguen pendientes por falta de
+  runtime/dependencias accesibles. No se activaron flags ni runs.
+# Corrección Contact Center — certificación octubre de 2026
+
+## Resumen de la tarea
+
+- Rama aislada: `codex/fix-contact-center-october-2026-prod`, basada en
+  `origin/main` / `d12a592f66e63b3b5776aed0fd949c48acda9512`.
+- Causa raíz: desde septiembre el plan roster de Contact Center consultaba la
+  réplica `commercial_commission_appointment_evidences` y su readiness exigía
+  `commercial_commission_appointment_evidence`, mientras que la sincronización
+  verificada de octubre del dataset `leads_dashboard` persiste la evidencia de
+  citas en `salesforce_leads`. Por eso las filas existentes no llegaban al
+  cálculo y aparecían como evidencia pendiente/sin citas.
+- Solución: el plan roster usa el pipeline existente de Leads, con fecha de
+  captación en intervalo semiabierto, captador por Salesforce User ID, marca
+  telefónica o de tienda, exclusión de eliminados/fusionados y deduplicación por
+  Lead Salesforce. La readiness valida que la sincronización no haya degradado
+  los campos de cita. Las fórmulas económicas, ventanas, objetivos, cierres y
+  snapshots no se han modificado.
+
+## Archivos modificados
+
+- `app/Services/Reports/ContactCenterCommissions/ContactCenterCommissionRosterDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyLeadsSyncService.php`
+- `resources/views/reports/commercial-commissions/partials/contact-center-tab.blade.php`
+- `tests/Feature/ContactCenterCommissionDashboardTest.php`
+- `tests/Unit/SalesforceMonthlyLeadsSyncServiceTest.php`
+- `database/migrations/2026_11_24_120000_add_contact_center_appointment_certification_index_to_salesforce_leads.php`
+- `scripts/check_documentation_integrity.py`
+- `tests/documentation/test_check_documentation_integrity.py`
+- `docs/guia-mantenimiento-documental.md`
+- `tests/Feature/SalesforceLeadContactCenterAppointmentIndexMigrationTest.php`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- Este handoff.
+
+## Decisiones y base de datos
+
+- Se reutiliza `salesforce:sync-monthly-commercial`; no se crea una
+  sincronización paralela ni se cambia el periodo económico.
+- Se añade la migración
+  `2026_11_24_120000_add_contact_center_appointment_certification_index_to_salesforce_leads.php`,
+  que crea un índice compuesto por captador, eliminación, fusión y fecha de cita
+  para evitar planes de consulta amplios sobre el volumen de Leads. No es
+  redundante con los índices individuales existentes. La migración reutiliza un
+  índice equivalente, tolera que su índice nombrado exista tras una ejecución
+  parcial y omite de forma segura una creación duplicada; un índice con el mismo
+  nombre pero columnas incompatibles produce error. El índice de fecha existente
+  sigue cubriendo la consulta de incidencias sin roster. No se ejecuta la
+  migración en producción desde esta tarea; tampoco se modifican datos
+  productivos, comisiones históricas cerradas ni estados de certificación. Las
+  consultas usan filtros SQL, selección de columnas acotada y no hidratan la
+  tabla completa.
+- El workflow documental exigía Campañas, Intereses y Reservas/Ventas porque el
+  prefijo del sincronizador compartido y el token `lead` de la migración
+  sobreestimaban sus consumidores. Se añaden entradas exactas en `EXACT` para
+  este diff: la metadata de citas y el índice son de Comisiones/Contact Center;
+  el modelo general `SalesforceLead` conserva sus dominios de Intereses y
+  Campañas. No se modifican documentos ajenos sin impacto funcional.
+- Corrección posterior del PR #160: la sentencia MariaDB separa `ADD INDEX`
+  de `ALGORITHM=INPLACE, LOCK=NONE` mediante la coma requerida por `ALTER TABLE`.
+- La réplica manual de evidencias de citas se conserva para auditoría histórica,
+  pero deja de ser la fuente de readiness/cálculo del plan roster desde
+  septiembre.
+- No cambia la arquitectura general ni se adopta una decisión arquitectónica
+  nueva; no se modifican `PROJECT_CONTEXT.md` ni `DECISIONS.md`.
+
+## Seguridad, rendimiento y fiabilidad
+
+- No se alteran autorizaciones, políticas, controles de cierre, aprobación,
+  reapertura ni validación de objetivos.
+- Se filtran `is_deleted = false` y `salesforce_master_record_id IS NULL`; se
+  mantienen las identidades por Salesforce User ID/Lead ID y no se añaden logs
+  con PII o payloads.
+- La pantalla, snapshot y XLSX siguen usando el mismo payload económico; el XLSX
+  resume filas certificables y no se permite si la readiness o los controles
+  económicos fallan. Un Lead sin marca es ausencia verificada y produce cero,
+  no un importe ficticio; una sincronización degradada bloquea.
+- La consulta de citas es única por construcción del dataset, acotada por
+  captadores y fechas, y la consulta de incidencias selecciona solo columnas
+  necesarias. No se usan `get()` sin filtros sobre `salesforce_leads`.
+
+## Pruebas y verificaciones
+
+- Pest `ContactCenterCommissionDashboardTest`: 16 pruebas, 135 aserciones,
+  incluyendo octubre, eliminados/fusionados, cero verificado, sincronización
+  incompleta, regresión de meses anteriores y exportación XLSX de octubre.
+- Pest `CommercialCommissionSourceReadinessTest|CommercialCommissionDashboardTest`:
+  88 pruebas, 589 aserciones.
+- Pest `SalesforceMonthlyLeadsSyncServiceTest`: 7 pruebas, 73 aserciones.
+- Pest conjunto relevante de Comisiones/Contact Center: 143 pruebas, 1.030
+  aserciones.
+- Pest `SalesforceLeadContactCenterAppointmentIndexMigrationTest`: 4 pruebas,
+  7 aserciones.
+- `php artisan migrate:fresh --force --no-interaction` con SQLite en memoria:
+  correcto, incluida la migración del índice.
+- PHP lint de los cuatro servicios, la migración y los tres tests PHP modificados:
+  sin errores de sintaxis.
+- Laravel Pint en modo `--test` sobre los PHP modificados: correcto.
+- `git diff --check`: correcto en el diff final.
+- El validador y las pruebas documentales no se pudieron ejecutar localmente:
+  Windows solo expone el alias de Microsoft Store y no hay intérprete Python
+  disponible; el cambio de mapeo y su prueba quedan para CI.
+- MariaDB 11 no se pudo ejecutar localmente porque Docker Desktop no tenía el
+  daemon disponible; la comprobación equivalente queda en el workflow
+  `october-provisional-mariadb`.
+
+## Acciones manuales necesarias
+
+- Tras aprobar la PR, desplegar el código y ejecutar, con autorización y fuera
+  de esta sesión, `salesforce:sync-monthly-commercial
+  --from=2026-10-01 --to=2026-11-01`.
+- Antes de migrar, confirmar en solo lectura `SELECT VERSION()`, que
+  `salesforce_leads` usa InnoDB, el tamaño de la tabla y los índices en
+  `information_schema.statistics`; si ya existe un índice equivalente, la
+  migración debe quedar como no-op. Si existe el nombre esperado con columnas
+  distintas, detenerse y corregir mediante revisión, sin borrarlo.
+- En MariaDB 11, aplicar la migración únicamente con backup restaurable,
+  ventana aprobada y monitorización de metadata locks, espacio, I/O, réplicas y
+  latencia. La adición de un índice InnoDB admite `ALGORITHM=INPLACE,
+  LOCK=NONE`, pero conserva breves locks de metadata al inicio/final; validar
+  previamente ese plan en staging o una réplica equivalente y no continuar si
+  requiere `COPY` o `SHARED`. Ejecutar `php artisan migrate --force
+  --no-interaction`, comprobar `migrate:status` y el índice, y revertir solo el
+  release de código si la validación falla; no usar rollback destructivo.
+- No se incluye ninguna ejecución productiva en esta tarea.
+- Verificar el run `leads_dashboard` y el run de Opportunities como
+  `completed`, cobertura exacta del intervalo y campos de cita completos.
+- Revisar el recuento por captador, eliminados/fusionados, incidencias,
+  objetivo mensual y Responsable. Solo después preparar/aprobar/exportar con
+  el rol autorizado. No se debe forzar ningún estado ni consultar/escribir
+  producción desde esta tarea.
+
+## Riesgos y pendientes
+
+- La diferencia entre la consulta directa a Salesforce y el espejo local debe
+  conciliarse mediante el run sincronizado; este cambio no fabrica ni corrige
+  filas productivas.
+- Un run histórico sin `leads.appointment_fields_available = true` queda
+  bloqueado de forma deliberada y exige una nueva sincronización; no se acepta
+  por compatibilidad implícita.
+- El exportador XLSX expone el resumen económico; el detalle por Lead queda en
+  pantalla y snapshot. La documentación se ha corregido para reflejarlo.
+- Fallback documental aplicado por el agente principal: se invocó
+  `report_docs_maintainer`, que revisó el alcance pero fue detenido antes de
+  editar; los cambios documentales se realizaron manualmente y se validarán
+  con el procedimiento de `docs/guia-mantenimiento-documental.md`.
+- Docs-Impact: updated. Docs-Matrix-Impact: updated.
+
+## Integración de `main` para PR #158 (2026-11-25)
+
+- Alcance: se trabajó exclusivamente en
+  `C:\Users\Usuario\Herd\informes-app-hrmotor-comisiones`, rama
+  `work/comisiones-20261120`. El árbol estaba limpio, la rama de la PR no
+  estaba asociada a otro worktree y el worktree principal no fue modificado.
+- Referencias: la rama local se actualizó por fast-forward desde `3151259` a
+  `4dda436`, y se integró `origin/main` (`c1dbda9`) mediante merge normal, sin
+  rebase ni reescritura. El merge commit publicado es `f48deb3` en
+  `codex/store-manager-commissions-october-2026`.
+- Conflictos resueltos: `docs/ai/HANDOFF.md` conserva las secciones históricas
+  de Comisiones y Contact Center; `docs/guia-mantenimiento-documental.md`
+  conserva el mapeo de empleo y las reglas `EXACT` de Contact Center; y
+  `tests/documentation/test_check_documentation_integrity.py` conserva ambas
+  pruebas de dominio. No quedan rutas sin fusionar ni marcadores de conflicto.
+- Integración funcional: los cambios PHP/Blade y la migración que ya estaban en
+  `origin/main` se conservaron por auto-merge; no se editó lógica de Campañas
+  ni de Comisiones durante la resolución y no se modificó ningún JavaScript.
+  La migración de Contact Center solo se integró en el árbol; no se ejecutó.
+- Verificaciones: `git diff --cached --check` y la búsqueda global de
+  marcadores terminaron correctamente. El test documental local no pudo
+  iniciarse porque el entorno no dispone de `python.exe`; debe validarse en
+  CI. No se ejecutaron migraciones, sincronizaciones, imports ni despliegues.
+- Documentación: se conservaron las reglas de ambas ramas y este registro se
+  añade para cumplir el protocolo de entrega. No cambia la arquitectura ni
+  `PROJECT_CONTEXT.md`. La PR permanece abierta y no se fusiona con `main`.
+- Contrato PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions`.
+
+## Corrección final de checks de PR #158 (2026-11-26)
+
+- Se ajustó únicamente `tests/Feature/CampaignDashboardTest.php`: el test de
+  contrato de UI habilita la autenticación y octubre como período operacional
+  para un administrador, que son las condiciones reales para mostrar el
+  selector; el test de acceso verifica que el selector aparece para Admin y
+  permanece oculto para Director. No se modificó la vista ni el control de
+  acceso del dashboard.
+- La descripción de la PR actualizó `Docs-Outside-Paths` y
+  `Docs-Outside-Evidence` para enumerar exactamente las cinco rutas
+  funcionales sin mapeo documental detectadas contra `main`, incluida
+  `app/Services/Salesforce/OperationalInterestCurrentAutomation.php`.
+- No hay cambios de aplicación, consultas, sincronizadores, migraciones,
+  flags ni configuración productiva. No cambian la arquitectura ni las
+  convenciones generales; no se actualizan `PROJECT_CONTEXT.md` ni
+  `DECISIONS.md`.
+- Verificaciones: `git diff --check` correcto. El test PHP afectado no pudo
+  ejecutarse localmente porque el entorno no dispone de PHP. En CI,
+  `docs-integrity` y `october-provisional-mariadb` pasan; el job `test` se
+  detiene antes de los tests PHP en `Audit runtime dependencies` por avisos de
+  seguridad de `symfony/routing`, por lo que el test PHP sigue sin ejecutarse.
+- No se requiere mantenimiento documental de informes: el cambio modifica
+  exclusivamente tests y metadatos de la PR, sin cambiar el comportamiento,
+  origen, cálculo, presentación o auditoría de ningún informe.
+
+## Corrección de vulnerabilidades Symfony de PR #158 (2026-11-26)
+
+- Se actualizó exclusivamente `composer.lock`; `composer.json` permanece sin
+  cambios y no se modificaron código de negocio, workflows, consultas,
+  sincronizadores, migraciones ni configuración productiva.
+- Versiones corregidas: `symfony/http-foundation` `8.1.11` a `8.1.12`,
+  `symfony/http-kernel` `8.1.11` a `8.1.12`, `symfony/mailer` `8.0.15` a
+  `8.1.12` y `symfony/routing` `8.1.11` a `8.1.12`. La resolución se generó
+  con Composer partiendo del lock original y sin actualizar Laravel ni Pest.
+- Las versiones `8.1.12` son las releases parcheadas de la rama compatible
+  con PHP 8.4 y corrigen los cinco avisos de auditoría; no se introdujeron
+  excepciones ni exclusiones de CVE.
+- Verificaciones locales: `composer validate --no-check-publish --strict`,
+  `composer validate --check-lock --no-check-publish --strict`,
+  `composer audit --locked --no-dev` y `git diff --check`, todas correctas.
+  PHPUnit completo, MariaDB y `docs-integrity` quedan para GitHub Actions;
+  no se ejecutaron migraciones ni procesos de datos.
+- No cambia la arquitectura ni el comportamiento de los informes, por lo que
+  no se actualizan `PROJECT_CONTEXT.md` ni `DECISIONS.md` y no se requiere
+  mantenimiento adicional de documentación de informes.
+
+## Revisión documental del importador de objetivos de Delegaciones (2026-11-26)
+
+- Alcance contrastado: diff completo de
+  `8ae9cf6998343a73d077f5f2ace02a4b18e955a2` hasta el árbol de trabajo,
+  incluyendo la adición no rastreada
+  `tests/Feature/StoreManagerCommissionTargetImportTest.php`. El cambio
+  funcional queda limitado a
+  `app/Console/Commands/ImportStoreManagerCommissionTargets.php` y su suite
+  feature; no se editaron configuración, migraciones ni datos.
+- Informe y superficie afectada: **Comisiones**, pestaña **Delegaciones**, plan
+  `october_2026`. La modificación afecta al gobierno de escritura de objetivos,
+  no a las seis pestañas restantes, fórmulas, universos, filtros, fechas
+  pivote, deduplicación, presentación o exportación.
+- Evidencia revisada: el importador valida 34 filas y totales 907/499, calcula
+  SHA-256 y etiqueta de fuente, y persiste por `upsert` idempotente. En
+  `--write` bloquea el cierre de Delegaciones en la transacción: un cierre
+  `definitive` rechaza; un `pending_approval` exige snapshot de la versión del
+  cierre y coincidencia exacta de los objetivos congelados, incluida clave
+  normalizada, zona, nombre, cantidades y procedencia; otros estados no
+  definitivos permiten escribir. El dry-run solo valida y sigue permitido con
+  cierre definitivo. El cierre financiero no participa en la guarda.
+- Documentación modificada focalmente: `docs/informe-comisiones.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este `docs/ai/HANDOFF.md`. No cambian
+  `docs/decisiones-negocio-pendientes.md`, `docs/ai/PROJECT_CONTEXT.md` ni
+  `docs/ai/DECISIONS.md`: no se adopta una decisión de negocio nueva ni cambia
+  la arquitectura, los módulos o las convenciones generales; la regla de
+  aprobación pendiente ya estaba vigente y ahora se documenta su enforcement
+  en este importador.
+- Decisión documental: conservar como pendiente la procedencia empresarial del
+  CSV y cualquier ejecución productiva. El test nuevo acredita límites de
+  cierre, snapshot y auditoría en fixtures; no acredita datos reales.
+- Base de datos/configuración: no hay migraciones, columnas, variables de
+  entorno, dependencias ni cambios de datos. No se ejecutaron migraciones sobre
+  una base persistente, sincronizaciones, importaciones productivas ni
+  consultas Salesforce; las pruebas usaron únicamente una SQLite efímera de
+  testing.
+- Seguridad, fiabilidad y rendimiento: la escritura queda serializada con el
+  cierre bloqueado y se evita invalidar silenciosamente un candidato pendiente;
+  el `upsert` mantiene idempotencia y los campos de hash/etiqueta. El control
+  trabaja sobre la fila de cierre y el snapshot local dentro de una única
+  transacción, sin llamadas remotas ni lecturas adicionales en HTTP.
+- Validaciones: `php -l` de los dos PHP modificados, la suite focalizada del
+  importador (5 tests, 20 assertions), `CommissionMonthClosureTest` (23/23,
+  197 assertions), `StoreManagerSettlementIntegrationTest` (30/30, 123
+  assertions), `CommercialCommissionSourceReadinessTest` (29/29, 81
+  assertions), Pint de los PHP modificados y `git diff --check` correctos. La
+  primera ejecución de la suite completa falló por falta de `APP_KEY` en el
+  worktree; la repetición con la clave sintética de CI superó el límite
+  práctico de ejecución en Windows y fue detenida sin resultado final. No se
+  ejecutó `scripts/check_documentation_integrity.py`: no se dispone de
+  descripción real de PR y el contrato de la guía exige base, HEAD y cuerpo de
+  PR; inventar ese cuerpo no sería válido. `report_docs_maintainer` fue
+  invocado, terminó la revisión y sus cambios documentales fueron revisados
+  por el agente principal.
+- Riesgos y pendientes: sigue sin acreditarse la fuente empresarial autorizada
+  del CSV, una carga productiva o la conciliación real de octubre. Un cambio de
+  objetivos con un candidato `pending_approval` requiere preparar de nuevo el
+  snapshot; no debe forzarse mediante escritura directa. El importador de
+  objetivos continúa sin actor `imported_by`, a diferencia del roster.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions`.
+
+## Ajustes finales de Comisiones y Campañas (2026-11-26)
+
+- Alcance contrastado: `origin/main` y `HEAD` son el mismo commit
+  (`dd3cd4c675a3226c40c9d5a0bf5f6c736e7b1c80`); el diff funcional de esta
+  tarea está en el árbol de trabajo e incluye archivos no rastreados. Se leyó
+  el diff completo, incluidas eliminaciones/adiciones de `public/build`; esos
+  artefactos no se modificaron desde esta revisión. Los informes afectados son
+  Comisiones / Delegaciones y Campañas / lectura operativa, rankings y detalle.
+- Comisiones: los incentivos de entregas y compras se exponen cuando su KPI
+  individual está calculado aunque la liquidación global esté pendiente; se
+  añaden estados técnicos al payload, sin cambiar el total ni el cierre. El
+  roster pendiente oculta subtotales y miembros no verificados en la tabla. Las
+  incidencias pasan a contador compacto y diálogo nativo accesible; el cero no
+  abre diálogo. El XLSX conserva el importe y el estado global, pero no exporta
+  estados individuales ni la marca visual `Provisional`.
+- Reseñas: `CommercialCommissionDelegationReviewsService` distingue
+  `not_mapped` de cero confirmado y no llama al endpoint sin mapeo. El refresco
+  explícito ignora el valor cacheado, vuelve a consultar y repuebla la caché.
+  `commissions:refresh-internal-reviews` está en el catálogo operacional con
+  reserva persistente, ventana/gracia de 30 minutos y dos meses móviles; el
+  timeout HTTP sigue limitado por la configuración del servicio. No usa el
+  sincronizador Salesforce legacy como sustituto ni expone endpoint,
+  credenciales o cuerpos remotos.
+- Campañas: Administración y Dirección pueden leer el dataset operacional
+  habilitado con los mismos KPI confirmados; Dirección conserva la capacidad
+  de clasificar campañas y recibe evidencia provisional resumida. El origen es
+  un control interno/URL, no un selector visible. Sin parámetros se prioriza el
+  mes actual válido y después el último mes activo; si falla una selección
+  implícita, la UI vuelve a oficial con aviso. Con `source=operational`
+  explícito, el servicio conserva la petición y entrega el fallback de
+  plataforma con aviso. La tabla de detalle añade un filtro visual persistido
+  (`campaigns.detailFilter.v1`) entre resultados comerciales y todas las
+  campañas, sin cambiar dataset, CSV ni auditoría. Rankings y columnas son
+  preferencias de presentación;
+  los rankings sin filas válidas se ocultan y el detalle prioriza campañas con
+  métrica comercial positiva confirmada sin eliminar campañas de inversión.
+- Alcance de artefactos: el diff también contiene bundles generados y cambios
+  de manifest para Llamadas, Intereses/Leads y Reservas/Ventas, pero no cambia
+  sus fuentes JavaScript ni contratos KPI. El CSS compartido añadido está
+  acotado a selectores de Campañas y Comisiones. Estos assets y el código de
+  otros informes se leyeron como parte del diff y no se modificaron durante
+  esta revisión.
+- Documentación modificada exclusivamente: `docs/informe-comisiones.md`,
+  `docs/informe-campanas.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/operaciones-produccion.md` y este `HANDOFF.md`. La guía
+  `docs/guia-mantenimiento-documental.md` fue
+  contrastada y ya contiene el mapa de estas rutas, por lo que no se editó.
+  No cambian `PROJECT_CONTEXT.md`, `DECISIONS.md` ni decisiones de negocio.
+- Evidencia revisada: controladores y dataset de Campañas, servicio/comando de
+  reseñas, catálogo y rutas del scheduler, servicio/vista/exportación de
+  Comisiones, JS/Blade/CSS y las pruebas focalizadas de permisos, presentación,
+  reseñas, liquidación y catálogo. No se consultaron Salesforce ni bases de
+  datos y no se ejecutaron sincronizaciones, imports, cierres ni despliegues.
+- Seguridad y rendimiento: se preservan permisos de cierre, snapshots y
+  aprobación; la clasificación de Campañas sigue limitada a Administración y
+  Dirección; la vista no consulta Salesforce ni sincroniza; el refresco usa el
+  pool existente y la lectura de Campañas reutiliza filas materializadas. No
+  hay migraciones, variables de entorno nuevas ni secretos documentados.
+- Revisión documental: se invocó `report_docs_maintainer` con el diff completo
+  y las referencias de base/HEAD. El agente modificó únicamente documentación;
+  el agente principal revisó sus cambios, corrigió el estado documentado del
+  permiso de Dirección y dejó código y assets fuera de alcance documental.
+- Verificaciones documentales: `git diff --check`, enlaces Markdown relativos y
+  referencias funcionales documentadas terminaron correctamente
+  (`git-diff-check: OK`, `markdown-relative-links: OK`,
+  `functional-reference-paths: OK`). La suite
+  `python -B -m unittest discover -s tests/documentation -p "test_*.py"` y el
+  validador `scripts/check_documentation_integrity.py` no pudieron ejecutarse:
+  el único `python.exe` expuesto es el stub de WindowsApps y no puede iniciarse,
+  y tampoco se dispone del cuerpo real de la PR #162 para completar el contrato
+  del validador. No se inventó una descripción de PR.
+- Verificaciones de código y assets: `node --test tests/js/campaign-presentation.test.mjs`
+  pasó con 54/54. Las suites PHP focalizadas con clave sintética válida pasaron
+  con 156/156 tests y 1.639 assertions; `CampaignDashboardTest` pasó con 72/72
+  tests y 767 assertions. Pint pasó sobre los PHP modificados, `git diff --check`
+  pasó, `npm ci` terminó sin vulnerabilidades y `npm run build` generó el
+  manifest y los assets Vite. La validación negativa de
+  `commissions:refresh-internal-reviews` rechazó correctamente
+  `--month=2026-13`; no se ejecutaron llamadas remotas ni importaciones reales.
+- Discrepancias pendientes: no hay evidencia productiva del endpoint, roster,
+  objetivos, cifras ni cobertura operativa; el XLSX no distingue estados de
+  incentivo parcial; y el fallback implícito/explícito necesita verificación UI
+  end-to-end. Recomendación para el cuerpo de PR:
+  `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions,campaigns`, con rutas funcionales modificadas como
+  `Docs-Evidence` y sin declarar cobertura productiva.
+
+## Revisión final de ajustes visuales de Campañas para Dirección (2026-11-27)
+
+- Base verificada: `origin/main` y la rama de trabajo parten de
+  `99f066021819743b07096956dc5e78033135fa35`. La rama conserva el acceso
+  operacional de Administración y Dirección mediante `isAdmin() || isDirector()`
+  en el controlador y el dataset; no se modificaron permisos ni cálculos.
+- Alcance: la vista expone una bandera de Dirección solo para presentación. Con
+  un summary operacional válido se ocultan únicamente los mensajes genéricos de
+  provisionalidad para Dirección; errores reales, bloqueos, fallback y avisos de
+  cobertura permanecen visibles. La evolución mensual se oculta para Dirección
+  solo cuando no contiene valores numéricos utilizables; ceros reales cuentan.
+  Administración conserva el comportamiento anterior.
+- Archivos funcionales modificados: `app/Http/Controllers/Reports/Campaigns/CampaignDashboardController.php`,
+  `resources/js/reports/campaigns-dashboard.js`,
+  `resources/views/reports/campaigns/index.blade.php`,
+  `tests/Feature/CampaignDashboardTest.php` y
+  `tests/js/campaign-presentation.test.mjs`. También se actualizó
+  `docs/informe-campanas.md`; no cambia `docs/matriz-trazabilidad-kpi.md` porque
+  no varían KPI, fuente, universo, filtro, fórmula ni contrato económico.
+- Base de datos y configuración: sin migraciones, sincronizaciones, ejecuciones
+  operativas, reconstrucción de runs, cambios de Comisiones o nuevas variables de
+  entorno. El build solo generó artefactos Vite.
+- Seguridad y rendimiento: la autorización sigue siendo server-side; la bandera
+  de UI no concede acceso. El filtro de avisos se aplica solo a mensajes
+  identificados como genéricos y el detector de evolución recorre las filas ya
+  recibidas sin nuevas consultas ni cargas de datos.
+- Verificaciones: `node --test tests/js/campaign-presentation.test.mjs` pasó
+  (59/59); el test de permisos focalizado pasó (1/1, 36 aserciones); el test de
+  Dirección sobre atribución operacional pasó (1/1, 6 aserciones); el build Vite,
+  `git diff --check` y el lint PHP de los archivos modificados pasaron. El worktree
+  no tenía `.env`; los tests PHP se ejecutaron con una `APP_KEY` efímera de proceso.
+- Revisión documental fallback: se invocó `report_docs_maintainer`, pero no
+  devolvió resultado tras varios intervalos y fue detenido; el agente principal
+  aplicó y revisó este procedimiento directamente. El validador documental queda
+  pendiente de ejecutarse con el SHA publicado y el cuerpo real de la PR, sin
+  inventar datos ni resultados de CI.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`,
+  `Docs-Matrix-Reason: El ajuste cambia únicamente la presentación condicional de avisos y series sin modificar KPI, fuente, universo, filtros, fórmulas ni trazabilidad.`
+  `Docs-Matrix-Evidence: ["resources/js/reports/campaigns-dashboard.js"]`.
+
+## Corrección de ventana temporal en test de Stock para CI (2026-11-27)
+
+- Resumen: el test de visibilidad de Stock consultaba el período por defecto,
+  mientras sus fotografías históricas pertenecen al 28–30 de julio de 2026.
+  La petición del test se fijó explícitamente a `date_from=2026-07-28` y
+  `date_to=2026-07-30`, sin relajar ni eliminar aserciones.
+- Archivo modificado: `tests/Feature/StockDashboardTest.php`.
+- Decisión: corregir únicamente el contrato temporal del test; no se modificó
+  `StockDashboardDatasetService`, la vista, rutas, permisos, consultas
+  productivas, workflows ni datos reales.
+- Base de datos y configuración: sin migraciones, variables de entorno ni
+  cambios de configuración.
+- Seguridad y rendimiento: sin impacto productivo; se mantiene el alcance
+  original de autorización y la prueba continúa exigiendo la renderización de
+  `stock-line-chart`.
+- Verificaciones: el test focalizado pasó (1 test, 51 aserciones); la suite
+  `tests/Feature/StockDashboardTest.php` pasó (16 tests, 166 aserciones);
+  Pint pasó sobre el archivo modificado y `git diff --check` pasó.
+- Documentación de informes: no aplica el mantenimiento de documentación de
+  KPI porque el cambio solo corrige datos de entrada de un test y no modifica
+  el comportamiento del informe.
+- Acciones manuales pendientes: publicar el commit en la rama de la PR #164 y
+  esperar los checks `test`, `october-provisional-mariadb` y `docs-integrity`.
+
+## Integración de main en la PR #163 (2026-11-27)
+
+- Se actualizó `origin/main` hasta `b563137a9cdb634164f1ade9e09e59208e7814ed`
+  y se incorporó mediante merge normal en
+  `codex/store-manager-targets-monthly-inheritance`, sin rebase ni force-push.
+- El merge no produjo conflictos. Se conserva la corrección de Stock de main,
+  incluidos los ajustes de fecha de `tests/Feature/StockDashboardTest.php`, y
+  se mantienen intactos los cambios de herencia mensual, auditoría y edición
+  protegida de objetivos de Comisiones.
+- No se modificaron fórmulas, cierres, snapshots, permisos, datos productivos,
+  importaciones reales ni lógica de Stock; los assets, documentación y tests de
+  Campañas procedentes de main permanecen en la rama.
+- Verificaciones locales sobre la combinación: `StockDashboardTest.php` pasó
+  (16/16, 166 assertions); `StoreManagerCommissionTargetInheritanceTest.php`
+  pasó (9/9, 44 assertions); el bloque focalizado de importación, dashboard,
+  cierres y permisos de Comisiones pasó (212/212, 1.467 assertions); Pint y
+  `git diff --check` pasaron.
+- Acciones pendientes: publicar el merge commit y esperar los checks de la PR
+  `test`, `october-provisional-mariadb` y `docs-integrity`.
+## 2026-11-30 — Seguimiento PR #165: proyecciones existentes y cobertura ejecutiva
+
+### Resumen
+
+Se añadió el hotfix solicitado sobre la misma rama y el mismo PR, sin migraciones, reconstrucción de históricos, sincronizaciones ni cambios en producción. La exclusión de propietarios técnicos se reevalúa en lectura usando el nombre descifrado del catálogo de propietarios, por lo que también cubre proyecciones mensuales anteriores con `owner_is_technical` obsoleto. Los Intereses de esos propietarios siguen incluidos en los totales globales.
+
+La consulta Comercial falla de forma controlada cuando la proyección no permite identificar propietarios y conserva el cero cuando el ámbito sí es identificable y no existen registros del comercial. El resumen ejecutivo distingue incidencias de atribución de incidencias que invalidan el total global de Reservas/Ventas y representa con `null` las fuentes no disponibles, incluido `raw_value`. Se cubrió además el fallback operativo mensual de Intereses sin generación oficial.
+
+### Archivos modificados
+
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `app/Services/Analytics/Executive/ExecutiveDailyDatasetService.php`
+- `tests/Feature/ExecutiveDailyDatasetTest.php`
+- `tests/Feature/MonthlyInterestProvisionalReaderTest.php`
+- `tests/Feature/October2026ProvisionalInterestReaderTest.php`
+- `docs/reglas-negocio-leads.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- No se modifican snapshots ni se reconstruyen históricos; el filtrado técnico se aplica antes de las agregaciones específicas de Comerciales y sus selectores.
+- Se conserva el aislamiento HMAC por Salesforce User ID y se deniega de forma fail-closed el acceso Comercial sin propietarios identificables; no se devuelven recuentos globales como sustitución.
+- No se realizan consultas directas a Salesforce ni se registran secretos. El catálogo de propietarios se reutiliza mediante consultas locales y no se introducen consultas N+1.
+- No hay cambios de base de datos ni variables de entorno.
+
+### Validación
+
+- `php -l` correcto en los dos servicios y las tres pruebas modificadas.
+- `git diff --check` correcto.
+- Las pruebas PHPUnit focalizadas no pudieron ejecutarse en este worktree porque falta `vendor/autoload.php`; quedan delegadas a GitHub Actions. No se instaló ninguna dependencia.
+- Se aplicó la revisión documental local como fallback porque el agente documental personalizado no está disponible en esta sesión.
+
+### Acciones pendientes
+
+- Esperar y revisar las comprobaciones habituales del PR #165 antes de fusionar.
+
+### Corrección tras la primera ejecución de CI
+
+El primer `october-provisional-mariadb` detectó una ambigüedad SQL en la consulta de etiquetas de delegación/zona al unir el catálogo de propietarios. Se cualificaron las columnas de la tabla de proyección y se mantuvo el mismo filtrado de ámbito, identidad Comercial y propietarios técnicos. La corrección no cambia snapshots, fórmulas ni el universo de los KPIs globales.
+
+La prueba del fallback operativo se ajustó para sembrar un run mensual local válido y usar el lector `final` real; no se alteró el contrato de producción para hacer mockeable la dependencia.
+
+## 2026-11-30 — Simplificación mensual del Resumen Ejecutivo e Intereses
+
+### Resumen
+
+El Resumen Ejecutivo presenta únicamente los tres KPI mensuales de Intereses,
+Reservas y Ventas y una tabla independiente de inversión mensual de Google Ads y
+Meta Ads. La disponibilidad económica de cada plataforma se conserva de forma
+independiente; una fuente no acreditada se presenta como no disponible y no como
+cero. La inversión reutiliza el universo económico y la deduplicación existentes,
+incluidos estados pausados o finalizados.
+
+En Intereses se integró el período actual en el panel de Resumen ejecutivo y se
+aplica en lectura la asignación operativa observada de Call Center/Contact Center
+con los resolutores existentes. La reasignación no modifica snapshots ni cambia
+la delegación histórica. La exclusión de propietarios técnicos sigue siendo solo
+visual para las tablas y selectores de Comerciales, manteniendo sus Intereses en
+los totales globales.
+
+### Archivos modificados
+
+- `app/Services/Analytics/Executive/ExecutiveSummaryService.php`
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Reports/Calls/CallClassificationRules.php`
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `app/Services/Reports/Leads/SalesforceInterestDashboardDatasetService.php`
+- `resources/views/reports/summary/index.blade.php`
+- `resources/views/reports/leads/index.blade.php`
+- `resources/css/reports/leads-dashboard.css`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CallAgentResolverTest.php`
+- `docs/Documentacion_general_informes_y_contraste_salesforce.md`
+- `docs/informe-campanas.md`
+- `docs/informe-comisiones.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-stock.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- La identidad operativa se resuelve con los nombres ya presentes en la
+  proyección y `CallClassificationRules`; no se consulta Salesforce durante la
+  carga HTTP ni se expone la clave HMAC.
+- Las expresiones de asignación observada se aplican en SQL antes de filtrar o
+  agrupar y no se añaden consultas por propietario ni N+1.
+- No hay migraciones, cambios de configuración, reconstrucción de históricos,
+  sincronizaciones ni cambios de fórmulas económicas.
+
+### Validación
+
+- `php -l` correcto en todos los PHP modificados y `git diff --check` correcto.
+- La prueba PHPUnit focalizada no pudo arrancar porque este worktree no contiene
+  `vendor/autoload.php`; no se instalaron dependencias. La validación queda para
+  GitHub Actions.
+- `npm run build` no pudo ejecutarse porque `vite` y `node_modules` no están
+  disponibles en el entorno local.
+- Fallback documental aplicado por el agente principal: el agente
+  `report_docs_maintainer` fue invocado pero no devolvió resultado y se cerró.
+
+### Contrato de PR
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Matrix-Evidence: ["app/Services/Analytics/Executive/ExecutiveSummaryService.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php"]`
+
+## 2026-11-30 — Cierre de validación del PR #166
+
+Se alinearon las regresiones de contrato con la simplificación aprobada: el
+Resumen ya no requiere un estado técnico visible y el período de Intereses se
+valida dentro del panel ejecutivo mediante `currentPeriodLabel`, sin recuperar
+la tarjeta independiente eliminada.
+
+Archivos de regresión ajustados:
+
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/ReportAnalyticalPatternsTest.php`
+- `tests/Feature/ReportDesignSystemTest.php`
+- `tests/js/leads-unavailable.test.mjs`
+
+El commit `cd3c295` fue validado por los tres checks de GitHub Actions:
+`test`, `october-provisional-mariadb` y `docs-integrity`, todos en verde. No se
+realizaron migraciones, cambios de configuración, sincronizaciones ni despliegues.
+
+## 2026-11-30 — Corrección de formato final del PR #166
+
+Se corrigió exclusivamente el formato Pint preexistente que quedó incluido al
+modificar `CallCenterCommissionDashboardService`: orden de imports, indentación
+de arrays y posición de la llave en una firma multilínea. No cambia fórmulas,
+cierres, snapshots ni comportamiento económico.
+
+Validación local adicional: `php -l` del servicio y `git diff --check` correctos.
+La ejecución funcional focalizada y el build permanecen delegados a GitHub
+Actions por ausencia de `vendor/autoload.php` y `node_modules` en el worktree.
+
+## 2026-11-30 — Hotfix SQL 3065 y dependencia del Resumen
+
+Sobre `origin/main` `629626b7ed48c8b611f00b2e96893233aa5f9afa` se corrigió el
+HTTP 500 de Intereses en `projectionLabels`: el selector observado mantiene
+su expresión, filtros, exclusiones técnicas, bindings y aislamiento HMAC, pero
+ordena el alias seleccionado `effective_label` en lugar de ordenar por una
+expresión no incluida en un `SELECT DISTINCT`. La revisión focalizada no
+encontró otra combinación equivalente con `orderByRaw` en ese servicio.
+
+`ExecutiveSummaryService` recibe ahora `CampaignDashboardDatasetService` como
+dependencia obligatoria. La inversión mensual sigue delegada íntegramente al
+servicio económico existente; los fallos inesperados conservan el fallback no
+disponible y registran únicamente integración y tipo de excepción, sin payloads,
+identificadores ni secretos.
+
+Regresión añadida: carga HTTP real de `/informes` mediante resolución normal del
+contenedor, con métricas sintéticas positivas y runs válidos para Google Ads y
+Meta Ads. Se añadió además un job focalizado de MySQL 8.4 con configuración
+estricta para ejercer el endpoint de Intereses que reproducía SQLSTATE 3065.
+
+Archivos modificados:
+
+- `.github/workflows/ci.yml`
+- `app/Services/Analytics/Executive/ExecutiveSummaryService.php`
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+
+Validación local: `php -l` de los PHP afectados y `git diff --check` correctos.
+No se ejecutó PHPUnit local por ausencia de `vendor/autoload.php`; no se hicieron
+migraciones, sincronizaciones, reconstrucciones ni cambios de fórmulas. El agente
+`report_docs_maintainer` fue invocado, pero el entorno volvió a rechazar la
+creación de procesos (`CreateProcessWithLogonW failed: 32`); este registro es el
+fallback documental del agente principal.
+
+La descripción vigente del PR declara `Docs-Impact`, la excepción transversal
+del Resumen y la evidencia de matriz necesarias para el validador; el job MySQL
+estricto queda documentado como control de compatibilidad, no como cambio de
+datos ni de lógica económica.
+
+## 2026-11-30 — Correcciones HMAC y normalización del PR #166
+
+`ObservedInterestDelegationResolver::resolveOwnerLabels` indexa por lotes los
+usuarios Salesforce locales con `ObservedInterestOwnerProjection::ownerKey()`.
+Cuando la clave HMAC identifica a un usuario conocido, la resolución conserva
+el `salesforce_id` y no puede reactivar Contact Center por nombre fuera de la
+vigencia del roster o ante una contradicción. El fallback por nombre queda
+reservado a claves sin identidad local verificable.
+
+`CallCenterCommissionDashboardService::isAccreditedOwnerName` vuelve a
+compactar espacios consecutivos antes de comparar nombres, preservando el
+comportamiento previo de comisiones.
+
+Archivos de código y regresión:
+
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/CallCenterCommissions/CallCenterCommissionDashboardService.php`
+- `tests/Feature/ObservedInterestDelegationResolverTest.php`
+- `tests/Feature/CallCenterCommissionDashboardTest.php`
+
+No hay migraciones, cambios de configuración, sincronizaciones, reconstrucción
+de históricos ni cambios de fórmulas. `php -l` y `git diff --check` pasan. No se
+ejecutó PHPUnit local porque falta `vendor/autoload.php`; CI queda como
+validación funcional. El agente `report_docs_maintainer` fue reintentado y
+volvió a quedar bloqueado por `CreateProcessWithLogonW failed: 32`, sin cambios;
+se aplicó este registro como fallback del agente principal. La matriz y las
+reglas de negocio no requieren cambios porque ya documentan el aislamiento HMAC
+y la vigencia temporal del roster.

@@ -1,5 +1,40 @@
 # Decisiones técnicas
 
+## 2026-11-27 — materialización auditable de objetivos mensuales de jefes de tienda
+
+- Se mantiene `store_manager_commission_targets` como fuente mensual efectiva
+  del plan `october_2026`. La herencia no se resuelve como fallback en memoria:
+  se materializa desde la primera referencia persistida disponible, mes a mes,
+  para que el objetivo usado por el dashboard y por un snapshot tenga una fila
+  propia, una clave única y una procedencia verificable.
+- La materialización inserta solo claves ausentes dentro de una transacción,
+  bloquea las filas de objetivos y respeta el cierre de Delegaciones. No se
+  completan meses `pending_approval` o `definitive`; un `reopened` sí puede
+  recibir la herencia. El límite de 120 meses evita recorridos ilimitados.
+- Se eligió una migración aditiva con `source_type`, `source_month` y
+  `modified_by`, más `store_manager_commission_target_events`, en lugar de
+  reutilizar `commercial_commission_month_settings` o mezclar los objetivos de
+  Area Manager. Los eventos guardan operación, actor y valores anteriores y
+  nuevos; la referencia de octubre conserva su contrato SHA-256/34/907/499.
+- La edición vive en una sección y formulario separados dentro de Coeficientes,
+  con un marcador explícito que reutiliza el endpoint existente sin ampliar el
+  contrato de rutas. Solo acepta objetivos por `store_key`; el servidor
+  conserva tienda, zona y procedencia y solo actualiza filas con cambios. Admin
+  es el único rol autorizado. Así se evita que un formulario alterado
+  modifique identidades, cierres, snapshots o fórmulas económicas.
+
+## 2026-11-27 — fallback ejecutivo acotado a la fuente operativa mensual
+
+- El Resumen conserva la generación oficial como fuente preferente. Solo cuando
+  esa generación no existe, puede leer el run operativo mensual ya activado y
+  contar filas por sus fechas funcionales reales para el día/MTD solicitado;
+  nunca reparte totales mensuales ni convierte una fuente no disponible en
+  cero.
+- La salida conserva el estado `provisional` y se presenta como parcial. El
+  lector vuelve a comprobar los punteros de mes y actividad después del conteo,
+  de modo que un cambio concurrente invalida el resultado. No se crean tablas,
+  migraciones, backfills ni sincronizaciones nuevas.
+
 ## 2026-11-13 — atribución provisional de Campañas con puntero propio
 
 - Campañas no reutiliza `campaign_attributions` ni el puntero de generación
@@ -1643,3 +1678,81 @@ la historia. La consolidación histórica continúa separada del sync ordinario,
 con dry-run predeterminado y reglas cerradas en `config/stock.php`; el coste de
 un rollback mediante backup se acepta para evitar borrado físico o fusiones
 silenciosas durante cada sincronización.
+## 2026-11-19 — roster histórico separado de las operaciones de tienda
+
+El plan provisional de jefes de tienda no infiere la composición mensual del
+equipo a partir de propietarios de oportunidades. Se eligió una tabla de
+evidencia independiente (`store_manager_commission_roster_members`) con
+identidad Salesforce, cobertura temporal, procedencia, referencia y estado de
+verificación. La carga se realiza mediante
+`commissions:import-store-manager-roster`, que por defecto valida sin escribir;
+`--apply` exige y persiste `--imported-by`, valida de forma atómica, es
+idempotente para la misma evidencia y protege periodos definitivos. Las
+coberturas se contrastan por operación y los solapamientos contradictorios del
+mismo usuario y mes se rechazan para evitar una atribución simultánea. La
+fuente externa autorizada y la ejecución productiva siguen pendientes de
+acreditación. Si no existe evidencia, el dashboard conserva el desglose
+observado como provisional y deja el total pendiente.
+
+Las entregas compartidas se reflejan en el volumen físico de la tienda una sola
+vez y en el desglose de los dos participantes acreditados. No aportan
+incentivos económicos individuales: financiación y garantías solo usan
+operaciones individuales; una penalización puede seguir derivándose del
+componente individual no alcanzado, pero no atribuye economía a la operación
+compartida. Esta separación evita duplicar importes económicos y mantiene la
+atribución revisable sin inventar adscripciones.
+
+## 2026-11-23 — integridad residual de objetivos, identidades y vigencias
+
+Las tiendas de entrega se resuelven únicamente contra objetivos autorizados
+del periodo mediante clave canónica y nombre normalizado. Se eligió bloquear y
+conservar la incidencia con el Opportunity ID y el valor original ante valores
+vacíos, desconocidos o ambiguos; no se usa el propietario como fallback porque
+eso convertiría una identidad física no verificada en importe económico.
+
+La fecha `cv_signed_date` es DATE-only, por lo que se decidió exigir la
+contención del día completo en el intervalo semiabierto del roster. Esta
+decisión evita atribuir un día que empieza antes de una cobertura intradía y
+mantiene la semántica `[coverage_from, coverage_to)` sin inventar una hora de
+firma.
+
+La identidad del roster se verifica contra una única fila local nombrada de
+`salesforce_users`; un ID con formato válido no es evidencia suficiente. El
+actor de importación se limita al identificador canónico `report-user:<id>` de
+un usuario activo con rol autorizado, separado de `recorded_by`, porque el
+campo de auditoría no debe aceptar texto libre ni perder el responsable de la
+evidencia.
+
+La aprobación de octubre compara el snapshot congelado y la tabla persistida
+con el CSV de referencia versionado, su SHA-256 y los totales 907/499. Para
+meses posteriores se conserva la misma validación de contenido congelado, pero
+se usa el conjunto autorizado específico del mes y no una cardinalidad 34.
+Así se evita que un snapshot internamente coherente pueda autorizar una tienda,
+objetivo o procedencia que no pertenecen al periodo.
+
+## 2026-11-23 — certificación económica fail-closed de octubre
+
+La referencia aprobada de objetivos de octubre se considera una fuente
+inmutable controlada por el repositorio y separada de la tabla de objetivos
+mutable. La preparación y la aprobación deben acreditar su existencia, formato,
+huella SHA-256, etiqueta, 34 tiendas, totales 907/499 y coincidencia exacta
+con los objetivos congelados y persistidos. Si la referencia falta o es inválida
+se bloquea el flujo; no se usa la tabla persistida como fallback. Los meses
+posteriores mantienen su política explícita de objetivos autorizados sin heredar
+automáticamente el contrato de octubre.
+
+El snapshot de Delegaciones es una entrada no confiable para la certificación:
+`reviews_count` y `reviews_average_rating` son obligatorios, incluso como
+`0`/`null`, y el ajuste se recalcula con el calculador compartido. La precisión
+de la media se conserva hasta comparar el umbral; cero reseñas con media nula y
+media inferior a 4 producen `-150`, mientras una media de al menos 4 produce
+`+150`. Un snapshot ausente, contradictorio o con ajuste declarado distinto se
+rechaza sin llamadas remotas.
+
+La identidad del responsable al cierre y la cobertura de rotaciones son
+evidencias separadas. Una fila sin `history_verified` no puede acreditar el
+cierre; una cobertura con huecos no puede declarar el mes completo. El dashboard
+y el cierre dejan la liquidación pendiente si falla cualquiera de los ejes,
+conservando las alertas históricas de rotación sin convertirlas en exenciones o
+importes no acreditados. Esta decisión mantiene las reglas previas de julio a
+septiembre y la regla de dos responsables desde octubre.

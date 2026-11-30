@@ -22,6 +22,23 @@ siempre el diff real y declarar `Docs-Impact: updated` y
 dashboard provisional. La documentación de dependencias de otros informes
 puede describir su aislamiento sin tratarlos como consumidores de la fuente.
 
+El comando `ImportHrEmploymentDates.php` está mapeado explícitamente al dominio
+`commissions`: sus fechas históricas de empleo son una evidencia de atribución
+para las liquidaciones de jefes de tienda, aunque el importador no dependa de
+un listado productivo de RR. HH. durante las pruebas.
+
+Cuando un archivo compartido contenga un cambio acotado a un informe, el mapa
+puede usar una entrada exacta en `EXACT`, acompañada de una prueba documental.
+La entrada debe reflejar el comportamiento del diff, no solo el directorio del
+archivo. En particular, la metadata `appointment_fields_available` del
+sincronizador mensual y el índice de citas añadido el 24/11/2026 son evidencia
+técnica de certificación de Comisiones/Contact Center; no cambian los contratos
+de Intereses, Campañas ni Reservas/Ventas. El modelo general `SalesforceLead`
+mantiene sus dominios existentes. Los modelos persistidos
+`StoreManagerCommissionTarget` y `StoreManagerCommissionTargetEvent` pertenecen
+al dominio de Comisiones aunque vivan bajo `app/Models/`; el validador los
+mapea explícitamente para no clasificarlos como rutas ajenas a informes.
+
 ## Instalación y reconocimiento
 
 El agente de proyecto está en `.codex/agents/report_docs_maintainer.toml`,
@@ -269,6 +286,10 @@ entrega; la revisión humana de la PR comprueba su presencia y exactitud.
 
 `config/campaign_current_status.php` se mapea explícitamente al informe `campaigns` en el validador y su prueba de regresión; pertenece al contrato de estado operativo del detalle, aunque no modifica KPIs económicos. Las modificaciones del motor central `OperationalTaskCatalog`, `OperationalTaskService`, `OperationalTaskHealthService` y `routes/console.php` requieren declarar las rutas exactas en `Docs-Outside-Paths` cuando su diff se limita a activación/reserva/supervisión de tareas, además de documentar Campañas por las rutas funcionales mapeadas. La excepción no elimina la revisión humana ni permite omitir cambios reales de informes.
 
+La configuración `config/campaign_operational.php` también se mapea explícitamente a
+`campaigns`, porque contiene únicamente el flag y los parámetros del orquestador
+operacional; su asignación se protege mediante una prueba documental de regresión.
+
 ### Servicios mensuales de Interests
 
 `InterestMonthlyRecoveryService.php`,
@@ -336,3 +357,7 @@ y no conectarse a producción.
 La proyección provisional mensual de Intereses se prueba también en el job
 MariaDB 11 mediante `MonthlyInterestProvisionalReaderTest`; esta comprobación
 cubre la compatibilidad del lector y su evidencia sin ejecutar Salesforce real.
+El job focalizado `october-provisional-mysql` usa MySQL 8.4 con `pdo_mysql` y
+ejecuta el endpoint de octubre bajo el modo SQL estricto para detectar
+incompatibilidades entre `DISTINCT` y `ORDER BY`; no sustituye las pruebas
+MariaDB ni se conecta a producción.

@@ -23,6 +23,9 @@ class CommercialCommissionSourceReadinessService
             ],
             'delegations' => [
                 'sales' => $this->syncRunState('salesforce_opportunities', 'Oportunidades', $period),
+                ...($period->greaterThanOrEqualTo(CarbonImmutable::parse('2026-10-01')) ? [
+                    'store_manager_targets' => $this->storeManagerTargetsState($month),
+                ] : []),
                 'reviews' => $this->delegationReviewsState($dashboard, $period),
             ],
             'area_manager' => [
@@ -38,7 +41,12 @@ class CommercialCommissionSourceReadinessService
                 'tasaciones' => $this->syncRunState('salesforce_tasaciones', 'Tasaciones', $period),
             ],
             'contact_center' => $period->greaterThanOrEqualTo(CarbonImmutable::parse('2026-09-01')) ? [
-                'appointments' => $this->syncRunState('commercial_commission_appointment_evidence', 'Evidencia de citas Contact Center', $period),
+                'appointments' => $this->syncRunState(
+                    'leads_dashboard',
+                    'Leads y citas',
+                    $period,
+                    fn (ReportSyncRun $run): ?string => $this->leadAppointmentSyncIssue($run),
+                ),
                 'sales' => $this->syncRunState('salesforce_opportunities', 'Oportunidades', $period),
             ] : [
                 'leads' => $this->syncRunState('leads_dashboard', 'Leads y citas', $period),
@@ -54,16 +62,41 @@ class CommercialCommissionSourceReadinessService
             $delegationRows = collect($dashboard['delegation_rows'] ?? []);
             $managerAlerts = $delegationRows->pluck('store_manager_alert')->filter();
             $validManagerAlerts = $delegationRows
-                ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) > 2)
+                ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) >= 2)
                 ->pluck('store_manager_alert')
                 ->filter();
+            $effectiveManagerAlerts = $period->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
+                ? $validManagerAlerts
+                : $delegationRows
+                    ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) > 2)
+                    ->pluck('store_manager_alert')
+                    ->filter();
+
+            $pendingRows = $delegationRows->filter(function (array $row) use ($period): bool {
+                if (! isset($row['store_manager_status'])) {
+                    return false;
+                }
+
+                $expectedStatus = $period->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
+                    && ($row['store_manager_plan'] ?? null) === 'october_2026'
+                    ? 'calculated'
+                    : 'ready';
+
+                return $row['store_manager_status'] !== $expectedStatus;
+            });
+            $blocking = collect($blocking)->merge($pendingRows->map(fn (array $row): string => 'La tienda '.($row['delegation_name'] ?? 'desconocida').' tiene componentes económicos pendientes.'));
+            if ($period->greaterThanOrEqualTo(CarbonImmutable::parse('2026-10-01'))) {
+                $blocking = $blocking->merge($validManagerAlerts);
+            }
 
             // Legacy snapshots may retain obsolete coverage warnings. Remove only
             // alerts explicitly linked to manager rows, preserving source warnings.
             $warnings = $warnings
                 ->reject(fn (string $warning): bool => $managerAlerts->contains($warning))
-                ->merge($validManagerAlerts);
+                ->merge($effectiveManagerAlerts);
         }
+
+        $blocking = collect($blocking)->unique()->values()->all();
 
         return [
             'ready' => $blocking === [],
@@ -79,15 +112,15 @@ class CommercialCommissionSourceReadinessService
         ];
     }
 
-    private function syncRunState(string $dataset, string $label, CarbonImmutable $month): array
+    private function syncRunState(string $dataset, string $label, CarbonImmutable $month, ?callable $runValidator = null): array
     {
         if (! Schema::hasTable('report_sync_runs')) {
             return $this->state($label, 'error', true, null, 'No existe metadata de sincronización.');
         }
 
         return $month->isCurrentMonth()
-            ? $this->currentMonthSyncRunState($dataset, $label, $month)
-            : $this->completedFullMonthState($dataset, $label, $month, true);
+            ? $this->currentMonthSyncRunState($dataset, $label, $month, $runValidator)
+            : $this->completedFullMonthState($dataset, $label, $month, true, $runValidator);
     }
 
     /**
@@ -104,7 +137,7 @@ class CommercialCommissionSourceReadinessService
         return $this->completedFullMonthState($dataset, $label, $month, false);
     }
 
-    private function completedFullMonthState(string $dataset, string $label, CarbonImmutable $month, bool $requireFresh): array
+    private function completedFullMonthState(string $dataset, string $label, CarbonImmutable $month, bool $requireFresh, ?callable $runValidator = null): array
     {
         $monthEnd = $month->addMonth();
         $run = ReportSyncRun::query()
@@ -125,10 +158,14 @@ class CommercialCommissionSourceReadinessService
             return $this->state($label, 'stale', true, $run->completed_at->toIso8601String(), 'La sincronización está desactualizada.');
         }
 
+        if ($runValidator !== null && ($message = $runValidator($run)) !== null) {
+            return $this->state($label, 'error', true, $run->completed_at->toIso8601String(), $message);
+        }
+
         return $this->state($label, 'ready', false, $run->completed_at->toIso8601String(), 'Fuente sincronizada correctamente.');
     }
 
-    private function currentMonthSyncRunState(string $dataset, string $label, CarbonImmutable $month): array
+    private function currentMonthSyncRunState(string $dataset, string $label, CarbonImmutable $month, ?callable $runValidator = null): array
     {
         $now = CarbonImmutable::now($month->getTimezone())->min($month->addMonth());
         $runs = ReportSyncRun::query()
@@ -139,7 +176,7 @@ class CommercialCommissionSourceReadinessService
             ->where('period_start_at', '<', $now)
             ->orderBy('period_start_at')
             ->orderBy('period_end_at')
-            ->get(['period_start_at', 'period_end_at', 'completed_at']);
+            ->get(['period_start_at', 'period_end_at', 'completed_at', 'stats']);
 
         if ($runs->isEmpty()) {
             return $this->state($label, 'error', true, null, 'No hay datos completos para el mes seleccionado.');
@@ -164,7 +201,34 @@ class CommercialCommissionSourceReadinessService
             return $this->state($label, 'stale', true, $coveredUntil->toIso8601String(), 'Datos pendientes de actualización.');
         }
 
+        if ($runValidator !== null) {
+            foreach ($runs as $run) {
+                if (($message = $runValidator($run)) !== null) {
+                    return $this->state($label, 'error', true, $run->completed_at->toIso8601String(), $message);
+                }
+            }
+        }
+
         return $this->state($label, 'ready', false, $coveredUntil->toIso8601String(), 'Datos disponibles para el mes seleccionado.');
+    }
+
+    /**
+     * Solo una sincronización nueva que informe true explícitamente es
+     * certificable; los runs históricos sin el indicador quedan bloqueados.
+     */
+    private function leadAppointmentSyncIssue(ReportSyncRun $run): ?string
+    {
+        $appointmentFieldsAvailable = data_get($run->stats, 'leads.appointment_fields_available');
+
+        if ($appointmentFieldsAvailable !== true) {
+            if ($appointmentFieldsAvailable === false) {
+                return 'La sincronización de Leads no contiene todos los campos de citas requeridos.';
+            }
+
+            return 'La sincronización de Leads no certifica los campos de citas requeridos; debe ejecutarse una nueva sincronización.';
+        }
+
+        return null;
     }
 
     private function localTableState(string $table, string $label, ?string $month = null): array
@@ -209,6 +273,34 @@ class CommercialCommissionSourceReadinessService
         }
 
         return $this->state('Reseñas de Delegaciones', 'ready', false, $oldest->toIso8601String(), 'Endpoint interno y caché verificados para '.$month->translatedFormat('F \d\e Y').'.');
+    }
+
+    private function storeManagerTargetsState(string $month): array
+    {
+        if (! Schema::hasTable('store_manager_commission_targets')) {
+            return $this->state('Objetivos de jefes de tienda', 'error', true, null, 'Falta el esquema persistente de objetivos de jefes de tienda.');
+        }
+
+        $count = DB::table('store_manager_commission_targets')->where('month', $month)->count();
+        if ($count === 0) {
+            return $this->state('Objetivos de jefes de tienda', 'pending', true, null, 'No hay objetivos persistidos para el mes seleccionado.');
+        }
+        if ($month === '2026-10' && $count !== 34) {
+            return $this->state('Objetivos de jefes de tienda', 'error', true, null, 'La configuración debe contener exactamente 34 objetivos por tienda.');
+        }
+
+        $invalid = DB::table('store_manager_commission_targets')
+            ->where('month', $month)
+            ->where(function ($query): void {
+                $query->whereNull('delivery_target')
+                    ->orWhereNull('purchase_target');
+            })
+            ->exists();
+        if ($invalid) {
+            return $this->state('Objetivos de jefes de tienda', 'error', true, null, 'Hay objetivos de jefes de tienda incompletos o no verificables.');
+        }
+
+        return $this->state('Objetivos de jefes de tienda', 'ready', false, DB::table('store_manager_commission_targets')->where('month', $month)->max('updated_at'), 'Objetivos persistidos y auditables.');
     }
 
     private function isEconomicallyInertNotApplicableReviewRow(array $row): bool

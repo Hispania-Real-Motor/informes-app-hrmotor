@@ -9,9 +9,10 @@ const dashboardTemplate = readFileSync(new URL('../../resources/views/reports/le
 
 test('October copy stays concise and comparison without a source is hidden', () => {
     assert.match(dashboardTemplate, /value="october_2026"[^>]*>Octubre 2026<\/option>/);
-    assert.match(dashboardTemplate, /Octubre 2026 · datos reconstruidos/);
+    assert.doesNotMatch(dashboardTemplate, /id="octoberProvisionalNotice"/);
     assert.match(dashboardTemplate, /id="comparisonPeriodLabel"/);
-    assert.match(dashboardTemplate, /class="card period-card @if\(\$isOctoberProvisional \?\? false\) is-hidden @endif"/);
+    assert.match(dashboardTemplate, /class="lead-summary-period"[\s\S]*id="currentPeriodLabel"/);
+    assert.doesNotMatch(dashboardTemplate, /class="card period-card/);
     assert.match(dashboardTemplate, /class="card panel @if\(\$isOctoberProvisional \?\? false\) is-hidden @endif"/);
     assert.doesNotMatch(dashboardTemplate, /provisional y no certificado|snapshot histórico|\bF2M?\b|\bF5\b/i);
     assert.match(dashboardScript, /data\.provisional/);
@@ -45,6 +46,36 @@ test('versioned provisional KPI cards distinguish calculated values from partial
     }, { complete: false, quarantined: 1 }, { activity_complete: false })`, context);
     assert.match(partial.find((card) => card.label === 'Gestionados').hint, /parcial/);
     assert.equal(partial.find((card) => card.label === 'Gestionados').value, 'No disponible');
+});
+
+test('empty conclusions stay hidden and dashboard numbers use Spanish grouping', () => {
+    const { context, element } = createDashboardContext(async () => ({ ok: true, json: async () => ({}) }));
+
+    vm.runInContext('renderInsights([])', context);
+
+    assert.equal(element('insights').innerHTML, '');
+    assert.equal(hasClass(element('insights'), 'is-hidden'), true);
+    assert.equal(vm.runInContext('formatNumber(3232)', context), '3.232');
+    assert.equal(vm.runInContext('formatNumber(9968)', context), '9.968');
+    assert.equal(vm.runInContext('formatNumber(8590)', context), '8.590');
+});
+
+test('selected November response updates the period badge instead of retaining October', () => {
+    const { context, element } = createDashboardContext(async () => ({ ok: true, json: async () => ({}) }));
+
+    vm.runInContext('renderKpis = renderComparison = renderInsights = () => {};', context);
+    vm.runInContext(`renderSummary({
+        ok: true,
+        provisional: true,
+        periodo_actual: { inicio: '2026-11-01', fin: '2026-11-30', etiqueta: 'Noviembre 2026' },
+        dataset_generated_at: null,
+        empty: false,
+        kpis: {},
+    })`, context);
+
+    assert.equal(element('updatedBadge').textContent, 'Noviembre 2026 · provisional');
+    assert.equal(element('currentPeriodLabel').textContent, '01/11/2026 a 30/11/2026');
+    assert.doesNotMatch(element('updatedBadge').textContent, /Octubre/);
 });
 
 function createClassList() {

@@ -16,7 +16,7 @@ class CommercialCommissionDelegationReviewsService
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
     ) {}
 
-    public function forMonthAndDelegations(CarbonImmutable $month, Collection $delegationLabels): array
+    public function forMonthAndDelegations(CarbonImmutable $month, Collection $delegationLabels, bool $refresh = false): array
     {
         $normalizedLabels = $delegationLabels
             ->filter()
@@ -47,7 +47,7 @@ class CommercialCommissionDelegationReviewsService
 
         foreach ($normalizedLabels as $delegationLabel) {
             $cacheKey = $this->cacheKey($monthParam, $delegationLabel);
-            $cached = Cache::get($cacheKey);
+            $cached = $refresh ? null : Cache::get($cacheKey);
 
             if (is_array($cached)) {
                 $results[$delegationLabel] = $this->normalizePayload($cached);
@@ -104,7 +104,7 @@ class CommercialCommissionDelegationReviewsService
                 $response = $responses[$delegationLabel] ?? null;
 
                 if (! $response instanceof Response) {
-                    $results[$delegationLabel] = $this->emptyPayload('not_applicable');
+                    $results[$delegationLabel] = $this->emptyPayload('not_mapped');
 
                     continue;
                 }
@@ -147,12 +147,19 @@ class CommercialCommissionDelegationReviewsService
 
     private function normalizePayload(array $payload): array
     {
+        $rawCount = data_get($payload, 'reviews_count');
+        $rawRating = data_get($payload, 'average_rating');
+        $technicalStatus = 'available';
+        if (! is_numeric($rawCount) || ($rawCount < 0) || ($rawCount == 0 && $rawRating !== null) || ($rawCount > 0 && ! is_numeric($rawRating))) {
+            $technicalStatus = 'invalid_payload';
+        }
+
         return [
-            'reviews_count' => max(0, (int) data_get($payload, 'reviews_count', 0)),
-            'average_rating' => is_numeric(data_get($payload, 'average_rating'))
-                ? round((float) data_get($payload, 'average_rating'), 2)
+            'reviews_count' => is_numeric($rawCount) ? max(0, (int) $rawCount) : null,
+            'average_rating' => is_numeric($rawRating)
+                ? (float) $rawRating
                 : null,
-            'technical_status' => 'available',
+            'technical_status' => $technicalStatus,
             'fetched_at' => filled($payload['fetched_at'] ?? null) ? (string) $payload['fetched_at'] : null,
         ];
     }

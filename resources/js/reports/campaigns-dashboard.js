@@ -1,8 +1,8 @@
-import { advertisingEligibility, advertisingDetailRows, detailMoneyPresentation, currentStatusPresentation, costDisplay, costDenominators, costPresentation, contiguousChartSegments } from './campaign-presentation.js';
+import { advertisingEligibility, advertisingDetailRows, commercialResultDetailRows, detailMoneyPresentation, currentStatusPresentation, costDisplay, costDenominators, costPresentation, contiguousChartSegments } from './campaign-presentation.js';
 
 const numberFormatter = new Intl.NumberFormat('es-ES', { useGrouping: true });
 const moneyFormatter = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: true });
-const percentFormatter = new Intl.NumberFormat('es-ES', { useGrouping: true, minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const percentFormatter = new Intl.NumberFormat('es-ES', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const multiplierFormatter = new Intl.NumberFormat('es-ES', { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const columnsStorageKey = 'hrmotor_campaign_columns_v7';
 const legacyColumnsStorageKey = 'hrmotor_campaign_columns_v6';
@@ -15,10 +15,19 @@ const monthlyMetricsStorageKey = 'campaigns.monthlyChart.metrics.v2';
 const monthlyCompareStorageKey = 'campaigns.monthlyChart.compare';
 const campaignNameSelectionStorageKey = 'campaigns.campaignNames.selected';
 const metricChartsVisibilityStorageKey = 'campaigns.metricCharts.visible.v1';
+const campaignDetailFilterStorageKey = 'campaigns.detailFilter.v1';
 const campaignPointIcon = '/brand/campaign-point.svg';
 const monthlyChartEnabled = false;
 const campaignPeriodMinDate = '2026-01-01';
-const campaignPeriodMaxDate = '2026-12-31';
+const campaignPeriodMaxDate = '2099-12-31';
+const platformColumns = new Set(['campaign', 'platform', 'current_status', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'account_id', 'campaign_id', 'campaign_start_date', 'last_spend_date']);
+const interestColumns = new Set(['leads_salesforce', 'cost_per_lead']);
+const officialOnlyColumns = new Set(['source_acquired', 'medium_acquired', 'acquired_id', 'content_acquired']);
+// All rankings are optional and controlled by the user's saved preferences.
+// Keep the compatibility name empty so old local-storage values are not forced
+// back into the presentation.
+const mandatoryRankingKeys = [];
+const mandatoryColumnKeys = ['cost_per_lead', 'cost_per_opportunity'];
 
 let campaignRows = [];
 let currentStatusExpiryTimer = null;
@@ -31,14 +40,14 @@ let tableSort = {
     otros: { key: 'spend', direction: 'desc' },
 };
 let searchTimer = null;
-let syncingTableScroll = false;
 let dailyVisibleSeries = [];
 let dailyChartType = 'lines';
 let currentCharts = {};
+let campaignOperationalFallbackNotice = '';
 let currentRankings = {};
 let currentContext = 'all';
-let campaignDetailsVisible = true;
 let campaignNameSelections = [];
+let campaignDetailFilter = loadCampaignDetailFilter();
 let monthlySelectedMonths = [];
 let monthlyVisibleMetrics = [];
 let monthlyCompareMode = 'none';
@@ -49,9 +58,14 @@ let metricChartsVisible = loadMetricChartsVisible();
 let summaryLoadingController = null;
 let diagnosticsLoadingController = null;
 let latestReloadRequestId = 0;
+let defaultPeriodRecoveryApplied = false;
+let periodPresetExplicitlySelected = false;
 let lastRenderedFilterOptionsKey = '';
 let lastRenderedCampaignNamesKey = '';
 let platformOnlyMode = false;
+let opportunityMetricsAvailable = false;
+let interestMetricsAvailable = false;
+let operationalMetricsMode = false;
 const ventaSubcontexts = ['ventas', 'exposicion', 'branding', 'otros'];
 const ventaContexts = ['venta', ...ventaSubcontexts];
 
@@ -88,14 +102,18 @@ const rankingDefinitions = [
     { key: 'top_spend', title: 'Campañas con más inversión', metric: 'spend', formatter: formatMoney, visible: true },
     { key: 'top_impressions', title: 'Campañas con más impresiones', metric: 'impressions', formatter: formatNumber, visible: false },
     { key: 'top_leads_salesforce', title: 'Más intereses Salesforce', metric: 'leads_salesforce', formatter: formatNumber, visible: true },
-    { key: 'top_opportunities', title: 'Mas oportunidades', metric: 'opportunities', formatter: formatNumber, visible: false },
-    { key: 'top_reservations', title: 'Mas reservas', metric: 'reservations', formatter: formatNumber, visible: false },
-    { key: 'top_sales', title: 'Mas ventas', metric: 'sales', formatter: formatNumber, visible: true },
-    { key: 'top_purchases', title: 'Mas compras', metric: 'purchases', formatter: formatNumber, visible: false },
+    { key: 'top_opportunities', title: 'Más oportunidades', metric: 'opportunities', formatter: formatNumber, visible: false },
+    { key: 'top_reservations', title: 'Más reservas', metric: 'reservations', formatter: formatNumber, visible: false },
+    { key: 'top_sales', title: 'Más ventas', metric: 'sales', formatter: formatNumber, visible: true },
+    { key: 'top_purchases', title: 'Más compras', metric: 'purchases', formatter: formatNumber, visible: false },
     { key: 'top_sale_amount', title: 'Mayor importe vendido', metric: 'sale_amount', formatter: formatMoney, visible: false },
     { key: 'best_roas', title: 'Mejor ROAS', metric: 'roas', formatter: formatMultiplier, visible: false },
-    { key: 'best_ctr', title: 'Mejor CTR', metric: 'ctr', formatter: formatPercentRatio, visible: false },
-    { key: 'best_cpc', title: 'Mejor CPC', metric: 'cpc', formatter: formatMoney, visible: false },
+    { key: 'best_ctr', title: 'Mejor CTR', metric: 'ctr', formatter: formatPercentRatio, visible: true },
+    { key: 'worst_ctr', title: 'Peor CTR', metric: 'ctr', formatter: formatPercentRatio, visible: true },
+    { key: 'best_cpc', title: 'Mejor CPC', metric: 'cpc', formatter: formatMoney, visible: true },
+    { key: 'worst_cpc', title: 'Peor CPC', metric: 'cpc', formatter: formatMoney, visible: true },
+    { key: 'best_lead_to_opportunity', title: 'Mayor porcentaje de oportunidades', metric: 'lead_to_opportunity', formatter: formatPercentRatio, visible: true },
+    { key: 'worst_lead_to_opportunity', title: 'Menor porcentaje de oportunidades', metric: 'lead_to_opportunity', formatter: formatPercentRatio, visible: true },
     { key: 'best_cost_per_sale', title: 'Mejor coste por venta', metric: 'cost_per_sale', formatter: formatMoney, visible: true },
     { key: 'best_cost_per_purchase', title: 'Mejor coste por compra', metric: 'cost_per_purchase', formatter: formatMoney, visible: false },
     { key: 'best_cost_per_lead', title: 'Mejor coste por interés', metric: 'cost_per_lead', formatter: formatMoney, visible: false },
@@ -116,7 +134,6 @@ const rankingDefinitions = [
 const columnDefinitions = [
     { key: 'campaign', label: 'Campaña', visible: true, formatter: (_value, row) => campaignLabel(row) },
     { key: 'platform', label: 'Plataforma', visible: true, formatter: formatPlatform },
-    { key: 'current_status', label: 'Estado actual', visible: true },
     { key: 'spend', label: 'Inversión', visible: true, numeric: true, formatter: formatMoney },
     { key: 'impressions', label: 'Impresiones', visible: true, numeric: true, formatter: formatNumber },
     { key: 'clicks', label: 'Clicks', visible: true, numeric: true, formatter: formatNumber },
@@ -143,7 +160,6 @@ const columnDefinitions = [
     { key: 'content_acquired', label: 'Contenido adquirido', visible: false },
     { key: 'classification', label: 'Clasificación', visible: false },
     { key: 'campaign_start_date', label: 'Fecha inicio de campaña', visible: false, formatter: formatDate },
-    { key: 'campaign_end_date', label: 'Fecha fin de campaña', visible: false, formatter: formatDate },
     { key: 'last_spend_date', label: 'Última fecha con inversión', visible: false, formatter: formatDate },
     { key: 'appraisals_generated', label: 'Tasaciones generadas', visible: false, numeric: true, formatter: formatNumber },
     { key: 'cost_per_appraisal', label: 'Coste por tasación', visible: false, numeric: true, formatter: formatMoney },
@@ -158,7 +174,6 @@ const columnDefinitions = [
 currentContext = loadCampaignContext();
 dailyVisibleSeries = loadDailyVisibleSeries();
 dailyChartType = loadDailyChartType();
-campaignNameSelections = loadCampaignNameSelections();
 monthlyVisibleMetrics = loadMonthlyVisibleMetrics();
 monthlyCompareMode = loadMonthlyCompareMode();
 
@@ -175,15 +190,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindFilters();
     bindResetFilters();
     bindSorting();
-    bindDrawer();
     bindDiagnosticsModal();
-    bindCampaignNameActions();
     bindColumns();
     bindRankingSettings();
     bindMonthlyChartControls();
     bindMetricChartsToggle();
-    bindCampaignTableActions();
-    bindTableScroll();
     syncCampaignTypeSelect();
     syncContextTabs();
     applyColumnVisibility();
@@ -209,7 +220,6 @@ function bindTabs() {
             persistMonthlyMetrics();
             renderRankingsPopover();
             await reloadAllData();
-            syncCampaignTableScrollWidth();
         });
     });
 }
@@ -245,16 +255,21 @@ function bindDiagnosticsModal() {
 
 function bindResetFilters() {
     document.getElementById('resetFilters')?.addEventListener('click', async () => {
+        const periodPreset = document.getElementById('periodPreset');
+        const startDate = document.getElementById('startDate');
+        const endDate = document.getElementById('endDate');
+        const campaignDataSource = document.getElementById('campaignDataSource');
+        const selectedPeriod = periodPreset?.value || 'last_30_days';
+        const selectedStartDate = startDate?.value || '';
+        const selectedEndDate = endDate?.value || '';
+        const selectedSource = campaignDataSource?.value || 'official';
+
         [
             'campaignType',
             'leadType',
             'platform',
             'campaignSearch',
             'campaignStatus',
-            'hasOpportunity',
-            'hasReservation',
-            'hasSale',
-            'classification',
         ].forEach((id) => {
             const element = document.getElementById(id);
 
@@ -263,11 +278,7 @@ function bindResetFilters() {
             }
         });
 
-        document.getElementById('periodPreset').value = 'last_30_days';
-        document.getElementById('campaignStatus').value = 'active';
-        if (document.getElementById('campaignDataSource')) {
-            document.getElementById('campaignDataSource').value = 'official';
-        }
+        document.getElementById('campaignStatus').value = '';
         const saleSubcategory = document.getElementById('saleSubcategory');
         if (saleSubcategory) {
             saleSubcategory.value = 'venta';
@@ -282,7 +293,18 @@ function bindResetFilters() {
         campaignNameSelections = [];
         persistCampaignNameSelections();
         renderCampaignNameChecklist(campaignRows);
-        setDefaultDates();
+        if (periodPreset) {
+            periodPreset.value = selectedPeriod;
+        }
+        if (startDate) {
+            startDate.value = selectedStartDate;
+        }
+        if (endDate) {
+            endDate.value = selectedEndDate;
+        }
+        if (campaignDataSource) {
+            campaignDataSource.value = selectedSource;
+        }
         syncCampaignPeriodUrl();
         await reloadAllData();
     });
@@ -294,28 +316,17 @@ function bindFilters() {
         'endDate',
         'platform',
         'campaignStatus',
-        'hasOpportunity',
-        'hasReservation',
-        'hasSale',
-        'classification',
         'leadType',
     ].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', reloadAllData);
     });
 
     document.getElementById('periodPreset')?.addEventListener('change', async (event) => {
+        periodPresetExplicitlySelected = true;
         applyPeriodPreset(event.target.value);
         syncCampaignPeriodUrl();
         await reloadAllData();
     });
-    document.getElementById('campaignDataSource')?.addEventListener('change', async () => {
-        if (document.getElementById('campaignDataSource')?.value === 'operational') {
-            document.getElementById('campaignStatus').value = '';
-        }
-        syncCampaignPeriodUrl();
-        await reloadAllData();
-    });
-
     ['startDate', 'endDate'].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', () => {
             const preset = document.getElementById('periodPreset');
@@ -524,11 +535,8 @@ function bindRankingSettings() {
             if (!visibleRankings.includes(ranking)) {
                 visibleRankings = [...visibleRankings, ranking];
             }
-        } else if (visibleRankings.length > 1) {
-            visibleRankings = visibleRankings.filter((item) => item !== ranking);
         } else {
-            target.checked = true;
-            return;
+            visibleRankings = visibleRankings.filter((item) => item !== ranking);
         }
 
         persistVisibleRankings();
@@ -568,45 +576,6 @@ function bindDailyChartControls() {
             renderCharts(currentCharts);
         });
     });
-}
-
-function bindTableScroll() {
-    const root = document.getElementById('campaignTables');
-    if (!root) {
-        return;
-    }
-
-    root.addEventListener('scroll', (event) => {
-        const target = event.target;
-        if (!(target instanceof HTMLElement)) {
-            return;
-        }
-
-        const proxy = target.matches('[data-table-scroll-proxy]');
-        const wrap = target.matches('[data-table-wrap]');
-
-        if (!proxy && !wrap) {
-            return;
-        }
-
-        if (syncingTableScroll) {
-            return;
-        }
-
-        syncingTableScroll = true;
-
-        const tableType = target.dataset.tableScrollProxy || target.dataset.tableWrap;
-        const counterpart = [...root.querySelectorAll(proxy ? '[data-table-wrap]' : '[data-table-scroll-proxy]')]
-            .find((element) => element.dataset.tableWrap === tableType || element.dataset.tableScrollProxy === tableType);
-
-        if (counterpart) {
-            counterpart.scrollLeft = target.scrollLeft;
-        }
-
-        syncingTableScroll = false;
-    }, true);
-
-    window.addEventListener('resize', syncCampaignTableScrollWidth);
 }
 
 function bindMonthlyChartControls() {
@@ -706,17 +675,36 @@ async function reloadAllData() {
         }
 
         const campaignItems = Array.isArray(summary?.campaigns) ? summary.campaigns : [];
-        platformOnlyMode = summary?.availability?.mode === 'platform_independent_only';
-
+        if (!defaultPeriodRecoveryApplied && shouldRecoverDefaultPeriod(summary?.availability?.period_advice)) {
+            defaultPeriodRecoveryApplied = true;
+            document.getElementById('periodPreset').value = 'current_month';
+            applyPeriodPreset('current_month');
+            syncCampaignPeriodUrl();
+            await reloadAllData();
+            return;
+        }
         setUpdatedBadge(summary?.datos_actualizados, false, summary);
         renderSummary(summary || {});
+        if (summary?.operational_fallback && document.getElementById('campaignDataSource')?.value === 'operational'
+            && !new URLSearchParams(window.location.search).has('source')) {
+            campaignOperationalFallbackNotice = summary.operational_fallback_reason
+                || 'La atribución operativa no está disponible; se muestran los datos oficiales disponibles.';
+            document.getElementById('campaignDataSource').value = 'official';
+            syncCampaignPeriodUrl();
+            await reloadAllData();
+            return;
+        }
         const operationalNotice = document.getElementById('campaignOperationalNotice');
         if (operationalNotice) {
             const evidence = summary?.operational_evidence;
-            operationalNotice.hidden = !evidence;
+            operationalNotice.hidden = (!evidence && !campaignOperationalFallbackNotice)
+                || shouldSuppressDirectorOperationalNotice(summary);
             operationalNotice.textContent = evidence
-                ? `Campañas ${evidence.month}: atribución operativa provisional, no certificada. Economía ${evidence.economic_state}; versión económica ${evidence.economic_version ?? 'no disponible'}; Interest run ${evidence.interest_run_id}; atribución run ${evidence.attribution_run_id}; corte ${evidence.interest_cutoff_at}; universo activo ${evidence.coverage?.eligible_active_matching ?? 'no disponible'}; incidencias ${evidence.incidents_count}.`
-                : '';
+                ? (window.reportUserIsAdmin
+                    ? `Campañas ${evidence.month}: atribución operativa provisional, no certificada. Economía ${evidence.economic_state}; versión económica ${evidence.economic_version ?? 'no disponible'}; Interest run ${evidence.interest_run_id}; atribución run ${evidence.attribution_run_id}; corte ${evidence.interest_cutoff_at}; universo activo ${evidence.coverage?.eligible_active_matching ?? 'no disponible'}; incidencias ${evidence.incidents_count}.`
+                    : `Campañas ${evidence.month}: datos operativos provisionales; no constituyen una certificación histórica.`)
+                : campaignOperationalFallbackNotice;
+            if (evidence) campaignOperationalFallbackNotice = '';
         }
         renderFilterOptions(summary.filters || {}, campaignItems);
         campaignRows = campaignItems;
@@ -799,16 +787,18 @@ async function loadDiagnostics() {
 }
 
 function renderSummary(data) {
-    platformOnlyMode = data?.availability?.mode === 'platform_independent_only';
+    applyCampaignAvailability(data?.availability || {}, data?.period_mode);
     applyAvailabilityControls();
-    renderWarnings(data.warnings || [], data.availability || {});
-    renderInvestmentClosure(data.investment_closure || null);
+    renderPeriodGuidance(data?.availability?.period_advice || null);
+    renderWarnings(data.warnings || [], data.availability || {}, shouldSuppressDirectorOperationalNotice(data));
     currentContext = data.selected_context || currentContext;
     syncCampaignTypeSelect();
     syncContextTabs();
 
     if (!data.ok) {
-        showStatusMessage('No hay campañas con estos filtros.', 'empty');
+        showStatusMessage(data?.availability?.period_advice?.type === 'partial_closed_month'
+            ? 'El periodo está bloqueado por integridad económica. Consulta una alternativa verificable.'
+            : 'No hay campañas con estos filtros.', 'empty');
         renderKpisState('No hay campañas con estos filtros.');
         renderCharts({});
         renderPlatformComparison([], 'No hay campañas con estos filtros.');
@@ -827,10 +817,87 @@ function renderSummary(data) {
     renderDiagnostics(data.diagnostics || {});
 }
 
+function shouldRecoverDefaultPeriod(advice) {
+    const query = new URLSearchParams(window.location?.search || '');
+    return document.getElementById('periodPreset')?.value === 'last_30_days'
+        && advice?.type === 'partial_closed_month'
+        && !periodPresetExplicitlySelected
+        && !query.has('period') && !query.has('start_date') && !query.has('end_date');
+}
+
+function renderPeriodGuidance(advice) {
+    const root = document.getElementById('periodGuidance');
+    if (!root) return;
+
+    root.classList.add('is-hidden');
+    root.innerHTML = '';
+    const closedMonths = normalizePeriodAdviceMonths(advice);
+    if (advice?.type !== 'partial_closed_month' || closedMonths.length === 0) return;
+
+    const monthOptions = [...document.querySelectorAll('#periodPreset option')]
+        .filter((option) => closedMonths.some((month) => option.value === `month_${month.replace('-', '_')}`));
+    const currentMonth = currentMonthPeriod();
+    const actions = [];
+    if (currentMonth) actions.push(`<button type="button" class="main-tab" data-period-guidance="current">Ver mes actual</button>`);
+    if (monthOptions.some((option) => option.dataset.start && option.dataset.end)) {
+        actions.push(`<button type="button" class="main-tab" data-period-guidance="closed">Ver mes cerrado completo</button>`);
+    }
+    root.innerHTML = `<strong>Periodo bloqueado por integridad económica.</strong> El rango cruza parcialmente un mes cerrado y no puede prorratearse. ${actions.join(' ')}`;
+    root.classList.remove('is-hidden');
+    root.querySelectorAll('[data-period-guidance]').forEach((button) => button.addEventListener('click', () => {
+        if (button.dataset.periodGuidance === 'current') {
+            document.getElementById('periodPreset').value = 'current_month';
+            applyPeriodPreset('current_month');
+        } else {
+            const monthOption = monthOptions.find((option) => option.dataset.start && option.dataset.end);
+            if (!monthOption) return;
+            document.getElementById('periodPreset').value = monthOption.value;
+            applyPeriodPreset(monthOption.value);
+        }
+        syncCampaignPeriodUrl();
+        reloadAllData();
+    }));
+}
+
+function normalizePeriodAdviceMonths(advice) {
+    if (!Array.isArray(advice?.closed_months)) return [];
+
+    return [...new Set(advice.closed_months
+        .filter((month) => typeof month === 'string')
+        .map((month) => month.match(/^(2026)-(0[1-9]|1[0-2])(?:-01)?$/)?.[0])
+        .filter(Boolean)
+        .map((month) => month.slice(0, 7)))];
+}
+
+function currentMonthPeriod() {
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), 1);
+    const end = lastCompleteDay();
+    return end < start ? null : { start: clampCampaignDate(start), end: clampCampaignDate(end) };
+}
+
+function applyCampaignAvailability(availability = {}, periodMode = null) {
+    const mode = typeof availability?.mode === 'string' ? availability.mode : null;
+    // The certified payload predates availability.mode, but explicitly identifies
+    // its complete Interest pivot with period_mode. Do not treat an absent mode on
+    // any other response as permission to render commercial metrics.
+    const officialComplete = mode === 'official_complete' || periodMode === 'interest_pivot';
+    const operational = mode === 'operational_provisional';
+    operationalMetricsMode = operational;
+    const usable = (state) => ['available', 'partial'].includes(state?.status);
+    interestMetricsAvailable = operational
+        ? usable(availability.interest_dependent) && usable(availability.attribution)
+        : officialComplete;
+    opportunityMetricsAvailable = operational
+        ? interestMetricsAvailable && usable(availability.opportunity_dependent)
+        : officialComplete;
+    platformOnlyMode = !interestMetricsAvailable;
+}
+
 function applyAvailabilityControls() {
-    ['leadType', 'hasOpportunity', 'hasReservation', 'hasSale', 'classification'].forEach((id) => {
+    ['leadType'].forEach((id) => {
         const control = document.getElementById(id);
-        if (control) control.disabled = platformOnlyMode;
+        if (control) control.disabled = !interestMetricsAvailable;
     });
     ['exportCsv', 'exportAttributionAudit'].forEach((id) => {
         const exportLink = document.getElementById(id);
@@ -838,31 +905,51 @@ function applyAvailabilityControls() {
     });
 }
 
-function renderInvestmentClosure(closure) {
-    const root = document.getElementById('investmentClosureStatus');
-    if (!root) return;
-
-    if (!closure) {
-        root.textContent = '';
-        return;
-    }
-
-    const investment = closure.investment_status === 'closed' ? 'Cerrada' : 'Abierta';
-    root.textContent = `Inversión: ${investment}. Resultados comerciales: Abiertos.`;
+function isDirectorUser() {
+    return window.reportUserIsDirector === true;
 }
 
-function renderWarnings(warnings, availability = {}) {
+function hasUsableOperationalDataset(data = {}) {
+    const usable = (state) => ['available', 'partial'].includes(state?.status);
+
+    return data?.ok === true
+        && data?.availability?.mode === 'operational_provisional'
+        && usable(data?.availability?.interest_dependent)
+        && usable(data?.availability?.attribution)
+        && data?.operational_evidence != null;
+}
+
+function shouldSuppressDirectorOperationalNotice(data = {}) {
+    return isDirectorUser() && hasUsableOperationalDataset(data);
+}
+
+function isGenericOperationalProvisionalWarning(warning) {
+    const normalized = String(warning || '')
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+    return /^(?:atribucion operativa provisional de \d{4}-\d{2}; no constituye certificacion historica(?: ni sustituye el informe publicado)?|(?:campanas )?\d{4}-\d{2}: datos operativos provisionales; no constituyen una? certificacion historica|datos operativos provisionales de \d{4}-\d{2}; no constituyen una? certificacion historica)\.?$/.test(normalized);
+}
+
+function renderWarnings(warnings, availability = {}, suppressGenericOperationalWarning = false) {
     const root = document.getElementById('warnings');
     if (!root) return;
 
     root.innerHTML = '';
+
+    const candidateWarnings = Array.isArray(warnings) ? warnings : [];
+    const filteredWarnings = suppressGenericOperationalWarning
+        ? candidateWarnings.filter((warning) => !isGenericOperationalProvisionalWarning(warning))
+        : candidateWarnings;
 
     const blockedPlatformWarnings = Object.entries(availability?.platforms || {})
         .filter(([, state]) => state?.status === 'blocked' && state?.reason)
         .map(([platform, state]) => `${platform === 'google_ads' ? 'Google Ads' : 'Meta Ads'}: ${state.reason}`);
     const visibleWarnings = blockedPlatformWarnings.length
         ? blockedPlatformWarnings
-        : warnings.filter((warning) => !String(warning).startsWith('Modo de recuperación:'));
+        : filteredWarnings.filter((warning) => !String(warning).startsWith('Modo de recuperación:'));
 
     visibleWarnings.forEach((warning) => {
         root.insertAdjacentHTML('beforeend', `<div class="notice campaign-availability-notice">${escapeHtml(warning)}</div>`);
@@ -879,6 +966,8 @@ function renderKpis(kpis, context = 'all') {
     root.innerHTML = '';
     const cards = platformOnlyMode ? platformOnlyKpiCards(kpis) : kpiCardsForContext(context, kpis);
     cards.forEach((card) => {
+        const provisionalInterest = interestMetricsAvailable && card.metric === 'leads_salesforce'
+            && new URLSearchParams(currentFilters()).get('source') === 'operational';
         root.insertAdjacentHTML('beforeend', `
             <div class="card kpi campaign-kpi">
                 <div class="kpi-copy">
@@ -887,7 +976,7 @@ function renderKpis(kpis, context = 'all') {
                         ${campaignKpiAuditLinkHtml(card.metric, card.label)}
                     </div>
                     <div class="kpi-value">${escapeHtml(card.value)}</div>
-                    <div class="kpi-hint">${escapeHtml(card.hint || '')}</div>
+                    <div class="kpi-hint">${escapeHtml((card.hint || '') + (provisionalInterest ? ' · Operativo provisional, no certificado' : ''))}</div>
                 </div>
             </div>
         `);
@@ -1155,11 +1244,9 @@ function syncContextTabs() {
 function loadVisibleRankings(context = currentContext) {
     try {
         const saved = JSON.parse(localStorage.getItem(rankingsStorageKey) || 'null');
-        if (Array.isArray(saved) && saved.length) {
+        if (Array.isArray(saved)) {
             const known = saved.filter((key) => rankingDefinitions.some((ranking) => ranking.key === key));
-            if (known.length) {
-                return known.filter((key) => rankingAllowedInContext(key, context));
-            }
+            return [...new Set(known)].filter((key) => rankingAllowedInContext(key, context));
         }
     } catch (error) {
         return defaultRankingKeys(context);
@@ -1169,20 +1256,9 @@ function loadVisibleRankings(context = currentContext) {
 }
 
 function defaultRankingKeys(context = currentContext) {
-    switch (presentationCampaignContext(context)) {
-        case 'venta':
-            return ['best_cost_per_sale', 'review_campaigns', 'top_spend'];
-        case 'tasacion':
-            return ['best_cost_per_purchase', 'review_campaigns', 'top_spend'];
-        case 'exposicion':
-            return ['best_cost_per_opportunity', 'review_campaigns', 'top_spend'];
-        case 'branding':
-            return ['best_cpc', 'review_campaigns', 'top_spend'];
-        case 'otros':
-        case 'all':
-        default:
-            return ['best_cost_per_sale', 'review_campaigns', 'top_spend'];
-    }
+    return rankingDefinitions.filter((ranking) => ranking.visible)
+        .map((ranking) => ranking.key)
+        .filter((key) => rankingAllowedInContext(key, context));
 }
 
 function rankingAllowedInContext(key, context = currentContext) {
@@ -1212,7 +1288,12 @@ function renderCharts(charts) {
         root.innerHTML = '';
         return;
     }
-    root.innerHTML = metricChartsShellHtml(charts.monthly_evolution || []);
+    const monthlyRows = Array.isArray(charts?.monthly_evolution) ? charts.monthly_evolution : [];
+    if (isDirectorUser() && !hasUsableMonthlyEvolution(monthlyRows)) {
+        root.innerHTML = '';
+        return;
+    }
+    root.innerHTML = metricChartsShellHtml(monthlyRows);
 }
 
 function bindMetricChartsToggle() {
@@ -1259,7 +1340,10 @@ function metricChartRows(rows) {
     return (rows || [])
         .slice(-6)
         .map((row) => {
-            const results = numericChartValue(row.result_count) ?? monthlyResultCountForRow(row);
+            const hasResultCount = Object.prototype.hasOwnProperty.call(row, 'result_count');
+            const results = hasResultCount
+                ? numericChartValue(row.result_count)
+                : monthlyResultCountForRow(row);
             const spend = numericChartValue(row.spend);
             const costPerResult = numericChartValue(row.cost_per_result);
 
@@ -1269,6 +1353,18 @@ function metricChartRows(rows) {
                 cost_per_result: costPerResult ?? (results > 0 && spend !== null ? spend / results : null),
             };
         });
+}
+
+function hasUsableMonthlyEvolution(rows) {
+    const definitions = metricChartDefinitions(currentContext);
+
+    return metricChartRows(rows).some((row) => definitions.some((definition) => {
+        if (costDenominators[definition.key]) {
+            return numericChartValue(costPresentation(row[definition.key], row, definition.key, formatMoney).value) !== null;
+        }
+
+        return numericChartValue(row[definition.key]) !== null;
+    }));
 }
 
 function metricChartDefinitions(context = currentContext) {
@@ -1651,7 +1747,9 @@ function renderPlatformComparison(rows, emptyMessage = '') {
 
     if (!Array.isArray(rows) || rows.length === 0) {
         panel.classList.remove('is-hidden');
-        root.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage || 'No hay campañas con estos filtros.')}</div>`;
+        root.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage || 'No hay campañas con estos filtros.')}</div>`
+            + platformComparisonCardHtml({ platform: 'chatgpt' }, 0, 0, 0, 0);
+        bindPlatformLogoFallbacks(root);
         return;
     }
 
@@ -1665,14 +1763,30 @@ function renderPlatformComparison(rows, emptyMessage = '') {
     const maxResult = Math.max(...ordered.map((row) => Number(row.result_count || 0)), 0);
 
     panel.classList.remove('is-hidden');
-    root.innerHTML = ordered.map((row) => platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, maxResult)).join('');
+    root.innerHTML = [...ordered, { platform: 'chatgpt' }]
+        .map((row) => platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, maxResult)).join('');
+    bindPlatformLogoFallbacks(root);
 }
 
 function platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, maxResult) {
+    const platform = row.platform;
+    const logo = platformComparisonLogoHtml(platform);
+    if (platform === 'chatgpt') {
+        const context = presentationCampaignContext(currentContext);
+        const labels = platformOnlyMode ? ['Inversión', 'Impresiones', 'Clicks', 'CTR', 'CPC']
+            : ['Inversión', 'Intereses Salesforce', 'Oportunidades', platformResultLabelForContext(context), {
+                venta: 'Coste por venta', tasacion: 'Coste por compra', exposicion: 'Coste por oportunidad',
+                branding: 'Coste por interés', otros: 'Coste por resultado', all: 'Coste por venta / compra',
+            }[context]];
+        return `<article class="card platform-comparison-card platform-comparison-card--chatgpt">
+            <div class="platform-comparison-head">${logo}<span class="platform-comparison-pending">Pendiente de integración</span></div>
+            <div class="platform-comparison-metrics">${labels.map((label) => platformMetricItemHtml(label, null, () => '—')).join('')}</div>
+        </article>`;
+    }
     if (platformOnlyMode) {
         return `
             <article class="card platform-comparison-card platform-comparison-card--${row.platform === 'meta' ? 'meta' : 'google'}">
-                <div class="platform-comparison-head"><strong>${escapeHtml(formatPlatform(row.platform))}</strong></div>
+                <div class="platform-comparison-head">${logo}</div>
                 <div class="platform-comparison-metrics">
                     ${platformMetricItemHtml('Inversión', row.spend, formatMoney)}
                     ${platformMetricItemHtml('Impresiones', row.impressions, formatNumber)}
@@ -1700,12 +1814,12 @@ function platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, m
     return `
         <article class="card platform-comparison-card platform-comparison-card--${row.platform === 'meta' ? 'meta' : 'google'}">
             <div class="platform-comparison-head">
-                <strong>${escapeHtml(formatPlatform(row.platform))}</strong>
+                ${logo}
             </div>
             <div class="platform-comparison-metrics">
                 ${platformMetricItemHtml('Inversión', row.spend, formatMoney)}
-                ${platformMetricItemHtml('Intereses Salesforce', row.leads_salesforce, formatNumber)}
-                ${platformMetricItemHtml('Oportunidades', row.opportunities, formatNumber)}
+                ${platformMetricItemHtml('Intereses Salesforce', interestMetricsAvailable ? row.leads_salesforce : null, formatNumber)}
+                ${platformMetricItemHtml('Oportunidades', opportunityMetricsAvailable ? row.opportunities : null, formatNumber)}
                 ${platformMetricItemHtml(resultLabel, resultValue, formatNumber)}
                 ${platformMetricItemHtml(costLabel, resultCost, (value) => costDisplay(value, { ...row, result_count: resultValue }, 'cost_per_result', formatMoney))}
             </div>
@@ -1713,11 +1827,32 @@ function platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, m
     `;
 }
 
+function platformComparisonLogoHtml(platform) {
+    const brands = {
+        google_ads: ['/brand/google-ads-logo.png', 'Google Ads'],
+        meta: ['/brand/meta-logo.webp', 'Meta Ads'],
+        chatgpt: ['/brand/chatgpt-logo.png', 'ChatGPT'],
+    };
+    const [path, label] = brands[platform] || ['', formatPlatform(platform)];
+    return `<span class="platform-comparison-brand"><img data-brand-logo src="${escapeHtml(path)}" alt="${escapeHtml(label)}" width="126" height="34"><strong hidden>${escapeHtml(label)}</strong></span>`;
+}
+
+function bindPlatformLogoFallbacks(root) {
+    root.querySelectorAll?.('[data-brand-logo]').forEach((logo) => {
+        const showFallback = () => {
+            logo.hidden = true;
+            if (logo.nextElementSibling) logo.nextElementSibling.hidden = false;
+        };
+        logo.addEventListener('error', showFallback, { once: true });
+        if (logo.complete && logo.naturalWidth === 0) showFallback();
+    });
+}
+
 function platformMetricItemHtml(label, value, formatter) {
     return `
         <div class="platform-metric-item">
             <span>${escapeHtml(label)}</span>
-            <strong>${escapeHtml(formatter(value))}</strong>
+            <strong>${escapeHtml(value === null || value === undefined ? '—' : formatter(value))}</strong>
         </div>
     `;
 }
@@ -1741,26 +1876,32 @@ function platformResultLabelForContext(context) {
 }
 
 function platformResultValueForContext(row, context) {
+    if (!opportunityMetricsAvailable && presentationCampaignContext(context) !== 'branding') return null;
+    if (!interestMetricsAvailable && presentationCampaignContext(context) === 'branding') return null;
     switch (presentationCampaignContext(context)) {
         case 'venta':
-            return Number(row.sales || 0);
+            return row.sales === null || row.sales === undefined ? null : Number(row.sales);
         case 'tasacion':
-            return Number(row.purchases || 0);
+            return row.purchases === null || row.purchases === undefined ? null : Number(row.purchases);
         case 'exposicion':
-            return Number(row.opportunities || 0);
+            return row.opportunities === null || row.opportunities === undefined ? null : Number(row.opportunities);
         case 'branding':
-            return Number(row.leads_salesforce || 0);
+            return row.leads_salesforce === null || row.leads_salesforce === undefined ? null : Number(row.leads_salesforce);
         case 'otros':
-            return Number(row.result_count || 0);
+            return row.result_count === null || row.result_count === undefined ? null : Number(row.result_count);
         case 'all':
         default:
-            return Number(row.sales || 0) + Number(row.purchases || 0);
+            return row.sales === null || row.sales === undefined || row.purchases === null || row.purchases === undefined
+                ? null : Number(row.sales) + Number(row.purchases);
     }
 }
 
 function platformResultCostForContext(row, context) {
+    if (!opportunityMetricsAvailable && presentationCampaignContext(context) !== 'branding') return null;
+    if (!interestMetricsAvailable && presentationCampaignContext(context) === 'branding') return null;
     if (presentationCampaignContext(context) === 'all') {
-        const results = Number(row.sales || 0) + Number(row.purchases || 0);
+        if (row.sales === null || row.sales === undefined || row.purchases === null || row.purchases === undefined) return null;
+        const results = Number(row.sales) + Number(row.purchases);
         return results > 0 && row.spend !== null && row.spend !== undefined ? Number(row.spend) / results : null;
     }
 
@@ -1814,43 +1955,36 @@ function loadCampaignContext() {
 function monthlyResultCountForRow(row) {
     const context = presentationCampaignContext(currentContext);
 
+    const value = (key) => numericChartValue(row[key]);
+
     switch (context) {
         case 'venta':
-            return Number(row.sales || 0);
+            return value('sales');
         case 'tasacion':
-            return Number(row.purchases || 0);
+            return value('purchases');
         case 'exposicion':
-            return Number(row.opportunities || 0);
+            return value('opportunities');
         case 'branding':
-            return Number(row.leads_salesforce || 0);
-        case 'otros':
-            return Math.max(
-                Number(row.sales || 0),
-                Number(row.purchases || 0),
-                Number(row.opportunities || 0),
-                Number(row.leads_salesforce || 0),
-            );
+            return value('leads_salesforce');
+        case 'otros': {
+            const values = ['sales', 'purchases', 'opportunities', 'leads_salesforce'].map(value);
+
+            return values.some((item) => item === null) ? null : Math.max(...values);
+        }
         case 'all':
         default:
-            return Number(row.sales || 0) + Number(row.purchases || 0);
+            const sales = value('sales');
+            const purchases = value('purchases');
+
+            return sales === null || purchases === null ? null : sales + purchases;
     }
 }
 
 function monthlyCostPerResultForRow(row) {
     const resultCount = monthlyResultCountForRow(row);
-    return resultCount > 0 && row.spend !== null && row.spend !== undefined ? Number(row.spend) / resultCount : null;
-}
+    const spend = numericChartValue(row.spend);
 
-function bindCampaignTableActions() {
-    document.getElementById('campaignTables')?.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-toggle-campaign-detail]');
-        if (!button) {
-            return;
-        }
-
-        campaignDetailsVisible = !campaignDetailsVisible;
-        renderCampaignTables(campaignRows);
-    });
+    return resultCount !== null && resultCount > 0 && spend !== null ? spend / resultCount : null;
 }
 
 function kpiCardsForContext(context, kpis) {
@@ -1861,8 +1995,10 @@ function kpiCardsForContext(context, kpis) {
         case 'venta':
             return [
                 { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
-                { label: 'Intereses Salesforce', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+                { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
                 { label: 'Oportunidades', value: formatNumber(kpis.opportunities), hint: `CPO ${costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney)}`, metric: 'opportunities' },
+                { label: 'Coste por interés', value: costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney), hint: `Intereses ${formatNumber(kpis.leads_salesforce)}`, metric: 'leads_salesforce' },
+                { label: 'Coste por oportunidad', value: costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney), hint: `Oportunidades ${formatNumber(kpis.opportunities)}`, metric: 'opportunities' },
                 { label: 'Reservas', value: formatNumber(kpis.reservations), hint: `CPR ${costDisplay(kpis.cost_per_reservation, kpis, 'cost_per_reservation', formatMoney)}`, metric: 'reservations' },
                 { label: 'Ventas', value: formatNumber(kpis.sales), hint: `CPV ${costDisplay(kpis.cost_per_sale, kpis, 'cost_per_sale', formatMoney)}`, metric: 'sales' },
                 { label: 'Importe vendido', value: formatMoney(kpis.sale_amount), hint: `ROAS ${formatMultiplier(kpis.roas)} · ROI ${formatPercentRatio(kpis.estimated_roi)}`, metric: 'sales' },
@@ -1872,7 +2008,7 @@ function kpiCardsForContext(context, kpis) {
         case 'tasacion':
             return [
                 { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
-                { label: 'Intereses Salesforce', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+                { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
                 { label: 'Oportunidades', value: formatNumber(kpis.opportunities), hint: `CPO ${costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney)}`, metric: 'opportunities' },
                 { label: 'Compras', value: formatNumber(kpis.purchases), hint: `CP compra ${costDisplay(kpis.cost_per_purchase, kpis, 'cost_per_purchase', formatMoney)}`, metric: 'purchases' },
                 { label: 'Coste por interés', value: costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney), hint: `Intereses ${formatNumber(kpis.leads_salesforce)}`, metric: 'leads_salesforce' },
@@ -1885,7 +2021,7 @@ function kpiCardsForContext(context, kpis) {
                 { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
                 { label: 'Impresiones', value: formatNumber(kpis.impressions), hint: `CTR ${formatPercentRatio(kpis.ctr)}` },
                 { label: 'Clicks', value: formatNumber(kpis.clicks), hint: `Intereses SF ${formatNumber(kpis.leads_salesforce)}` },
-                { label: 'Intereses Salesforce', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+                { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
                 { label: 'Oportunidades', value: formatNumber(kpis.opportunities), hint: `CPO ${costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney)}`, metric: 'opportunities' },
                 { label: 'Coste por interés', value: costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney), hint: `Intereses ${formatNumber(kpis.leads_salesforce)}`, metric: 'leads_salesforce' },
                 { label: 'Coste por oportunidad', value: costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney), hint: `Oportunidades ${formatNumber(kpis.opportunities)}`, metric: 'opportunities' },
@@ -1898,7 +2034,7 @@ function kpiCardsForContext(context, kpis) {
                 { label: 'Clicks', value: formatNumber(kpis.clicks), hint: `Intereses SF ${formatNumber(kpis.leads_salesforce)}` },
                 { label: 'CTR', value: formatPercentRatio(kpis.ctr), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
                 { label: 'CPC', value: costDisplay(kpis.cpc, kpis, 'cpc', formatMoney), hint: `Clicks ${formatNumber(kpis.clicks)}` },
-                { label: 'Intereses Salesforce', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+                { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
                 { label: 'Coste por interés', value: costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney), hint: `Intereses ${formatNumber(kpis.leads_salesforce)}`, metric: 'leads_salesforce' },
                 { label: 'Oportunidades', value: formatNumber(kpis.opportunities), hint: `Total ${totalResults}`, metric: 'opportunities' },
             ];
@@ -1909,7 +2045,7 @@ function kpiCardsForContext(context, kpis) {
                 { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
                 { label: 'Impresiones', value: formatNumber(kpis.impressions), hint: `CTR ${formatPercentRatio(kpis.ctr)}` },
                 { label: 'Clicks', value: formatNumber(kpis.clicks), hint: `Intereses SF ${formatNumber(kpis.leads_salesforce)}` },
-                { label: 'Intereses Salesforce', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+                { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
                 { label: 'Oportunidades', value: formatNumber(kpis.opportunities), hint: `CPO ${costDisplay(kpis.cost_per_opportunity, kpis, 'cost_per_opportunity', formatMoney)}`, metric: 'opportunities' },
                 { label: 'Reservas', value: formatNumber(kpis.reservations), hint: `CPR ${costDisplay(kpis.cost_per_reservation, kpis, 'cost_per_reservation', formatMoney)}`, metric: 'reservations' },
                 { label: 'Ventas / Compras', value: totalResults, hint: `Ventas ${formatNumber(kpis.sales)} · Compras ${formatNumber(kpis.purchases)}`, metric: 'result_count' },
@@ -1928,7 +2064,7 @@ function platformOnlyKpiCards(kpis) {
         { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${formatMoney(kpis.cpc)}` },
         { label: 'Impresiones', value: formatNumber(kpis.impressions), hint: `CTR ${formatPercentRatio(kpis.ctr)}` },
         { label: 'Clicks', value: formatNumber(kpis.clicks), hint: 'Métrica nativa de plataforma' },
-        { label: 'Leads de plataforma', value: kpis.platform_leads === null ? 'No disponible' : formatNumber(kpis.platform_leads), hint: 'No equivale a Interests Salesforce' },
+        { label: 'Intereses generados', value: '—', hint: 'Sin atribución de Interests disponible para este período' },
     ];
 }
 
@@ -2152,7 +2288,7 @@ function currentFilters() {
     const params = new URLSearchParams();
 
     if (window.reportUserCanViewOperationalCampaigns && document.getElementById('campaignDataSource')?.value === 'operational'
-        && ['month_2026_10', 'month_2026_11'].includes(document.getElementById('periodPreset')?.value)) {
+        && operationalMonthForSelection()) {
         params.set('source', 'operational');
     }
 
@@ -2163,11 +2299,6 @@ function currentFilters() {
     setParam(params, 'lead_type', document.getElementById('leadType')?.value);
     setParam(params, 'campaign_status', document.getElementById('campaignStatus')?.value);
     setParam(params, 'search', document.getElementById('campaignSearch')?.value);
-    appendArrayParam(params, 'campaign_name', campaignNameSelections);
-    setParam(params, 'has_opportunity', document.getElementById('hasOpportunity')?.value);
-    setParam(params, 'has_reservation', document.getElementById('hasReservation')?.value);
-    setParam(params, 'has_sale', document.getElementById('hasSale')?.value);
-    setParam(params, 'classification', document.getElementById('classification')?.value);
 
     return params.toString();
 }
@@ -2480,24 +2611,29 @@ function applyMonthlyRange(value, rows) {
 }
 
 function activeColumns(context = currentContext) {
-    const platformOnlyColumns = ['campaign', 'platform', 'current_status', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'account_id', 'campaign_id', 'campaign_start_date', 'campaign_end_date', 'last_spend_date'];
-
     return columnDefinitions.filter((column) => visibleColumns.includes(column.key)
         && columnAllowedInContext(column.key, context)
-        && (!platformOnlyMode || platformOnlyColumns.includes(column.key)));
+        && columnAllowedByAvailability(column.key));
 }
 
 function columnAllowedInCurrentView(key) {
-    const platformOnlyColumns = ['campaign', 'platform', 'current_status', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'account_id', 'campaign_id', 'campaign_start_date', 'campaign_end_date', 'last_spend_date'];
-
     return columnAllowedInContext(key, currentContext)
-        && (!platformOnlyMode || platformOnlyColumns.includes(key));
+        && columnAllowedByAvailability(key);
+}
+
+function columnAllowedByAvailability(key) {
+    if (platformColumns.has(key)) return true;
+    if (interestColumns.has(key)) return interestMetricsAvailable;
+    if (operationalMetricsMode && officialOnlyColumns.has(key)) return false;
+
+    return opportunityMetricsAvailable;
 }
 
 function applyColumnVisibility() {
     document.querySelectorAll('#campaignTables table[data-table-type] [data-column]').forEach((cell) => {
         const tableType = cell.closest('table')?.dataset.tableType || currentContext;
-        cell.classList.toggle('is-hidden', !visibleColumns.includes(cell.dataset.column) || !columnAllowedInContext(cell.dataset.column, tableType));
+        cell.classList.toggle('is-hidden', !visibleColumns.includes(cell.dataset.column)
+            || !columnAllowedInContext(cell.dataset.column, tableType) || !columnAllowedByAvailability(cell.dataset.column));
     });
 }
 
@@ -2515,37 +2651,14 @@ function columnAllowedInContext(key, context = currentContext) {
     return !(hiddenByContext[presentationCampaignContext(context)] || []).includes(key);
 }
 
-function syncCampaignTableScrollWidth() {
-    document.querySelectorAll('#campaignTables [data-table-scroll-proxy]').forEach((proxy) => {
-        const tableType = proxy.dataset.tableScrollProxy;
-        const wrap = [...document.querySelectorAll('#campaignTables [data-table-wrap]')]
-            .find((element) => element.dataset.tableWrap === tableType);
-        const table = wrap?.querySelector('table');
-        const spacer = proxy.firstElementChild;
-
-        if (spacer && table) {
-            spacer.style.width = `${table.scrollWidth}px`;
-        }
-    });
-}
-
 function captureCampaignTableScrollPositions() {
     const root = document.getElementById('campaignTables');
     if (!root) {
         return new Map();
     }
 
-    const positions = new Map([...root.querySelectorAll('[data-table-wrap]')]
+    return new Map([...root.querySelectorAll('[data-table-wrap]')]
         .map((element) => [element.dataset.tableWrap, element.scrollLeft]));
-
-    root.querySelectorAll('[data-table-scroll-proxy]').forEach((element) => {
-        const key = element.dataset.tableScrollProxy;
-        if (!positions.has(key)) {
-            positions.set(key, element.scrollLeft);
-        }
-    });
-
-    return positions;
 }
 
 function restoreCampaignTableScrollPositions(positions) {
@@ -2554,8 +2667,8 @@ function restoreCampaignTableScrollPositions(positions) {
         return;
     }
 
-    root.querySelectorAll('[data-table-wrap], [data-table-scroll-proxy]').forEach((element) => {
-        const key = element.dataset.tableWrap || element.dataset.tableScrollProxy;
+    root.querySelectorAll('[data-table-wrap]').forEach((element) => {
+        const key = element.dataset.tableWrap;
         if (positions.has(key)) {
             element.scrollLeft = positions.get(key);
         }
@@ -2596,22 +2709,33 @@ function populatePeriodPreset() {
 function applyInitialCampaignPeriod() {
     const query = new URLSearchParams(window.location.search);
     const period = query.get('period');
-    const month = period === 'october_2026' ? 'month_2026_10'
-        : (period === 'november_2026' ? 'month_2026_11' : null);
-    if (!month) {
-        return;
+    const monthMatch = period?.match(/^(\d{4})_(0[1-9]|1[0-2])$/);
+    let month = monthMatch ? `month_${monthMatch[1]}_${monthMatch[2]}`
+        : (period === 'october_2026' ? 'month_2026_10'
+            : (period === 'november_2026' ? 'month_2026_11' : null));
+    const explicitDates = /^\d{4}-\d{2}-\d{2}$/.test(query.get('start_date') || '')
+        && /^\d{4}-\d{2}-\d{2}$/.test(query.get('end_date') || '');
+    if (!month && !explicitDates && !query.has('period') && window.campaignOperationalDefaultMonth) {
+        const defaultMatch = String(window.campaignOperationalDefaultMonth).match(/^(\d{4})-(\d{2})$/);
+        if (defaultMatch) month = `month_${defaultMatch[1]}_${defaultMatch[2]}`;
     }
-
     const select = document.getElementById('periodPreset');
-    if (!select || ![...select.options].some((option) => option.value === month)) {
+    if (!select) {
         return;
     }
-
-    select.value = month;
-    applyPeriodPreset(select.value);
+    if (month && [...select.options].some((option) => option.value === month)) {
+        select.value = month;
+        applyPeriodPreset(select.value);
+    } else if (explicitDates) {
+        select.value = 'custom';
+        document.getElementById('startDate').value = query.get('start_date');
+        document.getElementById('endDate').value = query.get('end_date');
+    }
     const source = document.getElementById('campaignDataSource');
     if (source) {
-        source.value = query.get('source') === 'operational' ? 'operational' : 'official';
+        const requestedOperational = query.get('source') === 'operational'
+            || (!query.has('source') && !query.has('period') && !explicitDates && Boolean(month));
+        source.value = requestedOperational && operationalMonthForSelection() ? 'operational' : 'official';
         if (source.value === 'operational' && document.getElementById('campaignStatus')) {
             document.getElementById('campaignStatus').value = '';
         }
@@ -2622,10 +2746,23 @@ function applyInitialCampaignPeriod() {
 function syncCampaignPeriodUrl() {
     const url = new URL(window.location.href);
     const selected = document.getElementById('periodPreset')?.value;
-    if (selected === 'month_2026_10' || selected === 'month_2026_11') {
-        url.searchParams.set('period', selected === 'month_2026_10' ? 'october_2026' : 'november_2026');
+    if (/^month_\d{4}_\d{2}$/.test(selected || '')) {
+        const [, year, month] = selected.match(/^month_(\d{4})_(\d{2})$/);
+        url.searchParams.set('period', `${year}_${month}`);
+        url.searchParams.delete('start_date');
+        url.searchParams.delete('end_date');
     } else {
         url.searchParams.delete('period');
+        if (selected === 'custom') {
+            ['start_date', 'end_date'].forEach((key) => {
+                const value = document.getElementById(key === 'start_date' ? 'startDate' : 'endDate')?.value;
+                if (value) url.searchParams.set(key, value);
+                else url.searchParams.delete(key);
+            });
+        } else {
+            url.searchParams.delete('start_date');
+            url.searchParams.delete('end_date');
+        }
     }
     syncCampaignOperationalSelector();
     if (document.getElementById('campaignDataSource')?.value === 'operational') {
@@ -2639,11 +2776,25 @@ function syncCampaignPeriodUrl() {
 function syncCampaignOperationalSelector() {
     const group = document.getElementById('campaignDataSourceGroup');
     const source = document.getElementById('campaignDataSource');
-    const selected = document.getElementById('periodPreset')?.value;
-    const visible = (selected === 'month_2026_10' && window.campaignOperationalOctoberEnabled)
-        || (selected === 'month_2026_11' && window.campaignOperationalNovemberEnabled);
+    const visible = window.reportUserCanViewOperationalCampaigns && Boolean(operationalMonthForSelection());
     if (group) group.hidden = !visible;
     if (source && !visible) source.value = 'official';
+}
+
+function operationalMonthForSelection() {
+    const selected = document.getElementById('periodPreset')?.value;
+    const start = document.getElementById('startDate')?.value || '';
+    const end = document.getElementById('endDate')?.value || '';
+    const month = start.slice(0, 7);
+    const validDates = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(start) && end.startsWith(month + '-')
+        && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start;
+    if (!validDates || !['custom', `month_${month.replace('-', '_')}`].includes(selected)) return null;
+    const enabledMonths = window.campaignOperationalEnabledMonths || [];
+    if (enabledMonths.includes(month)) return month;
+    if (window.campaignOperationalEnabledMonths?.includes(month)) return month;
+    if (month === '2026-10' && window.campaignOperationalOctoberEnabled) return month;
+    if (month === '2026-11' && window.campaignOperationalNovemberEnabled) return month;
+    return null;
 }
 
 function monthPresetOptions() {
@@ -2651,8 +2802,9 @@ function monthPresetOptions() {
     const lastVisibleMonth = campaignLastVisibleMonth();
     const months = [];
 
-    for (let monthIndex = lastVisibleMonth.getMonth(); monthIndex >= 0; monthIndex -= 1) {
-        const month = new Date(2026, monthIndex, 1);
+    const firstVisibleMonth = new Date(2026, 0, 1);
+    for (let cursor = new Date(lastVisibleMonth); cursor >= firstVisibleMonth; cursor.setMonth(cursor.getMonth() - 1)) {
+        const month = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
         const end = new Date(month.getFullYear(), month.getMonth() + 1, 0);
         const label = formatter.format(month).replace(/^./, (letter) => letter.toUpperCase());
 
@@ -2721,15 +2873,7 @@ function applyCampaignDateBounds() {
 function campaignLastVisibleMonth() {
     const today = lastCompleteDay();
 
-    if (today.getFullYear() < 2026) {
-        return new Date(2026, 0, 1);
-    }
-
-    if (today.getFullYear() > 2026) {
-        return new Date(2026, 11, 1);
-    }
-
-    return new Date(2026, today.getMonth(), 1);
+    return today < new Date(2026, 0, 1) ? new Date(2026, 0, 1) : new Date(today.getFullYear(), today.getMonth(), 1);
 }
 
 function clampCampaignDate(date) {
@@ -2801,6 +2945,19 @@ function renderLoadFailure(error) {
     currentDiagnostics = {};
     currentDiagnosticsKey = '';
     currentCharts = {};
+
+    // A definitive error invalidates the presentation contract. Keep the user's
+    // selections in localStorage, but fail closed until a complete response
+    // establishes availability again.
+    applyCampaignAvailability({}, null);
+    applyAvailabilityControls();
+    renderColumnsPopover();
+    applyColumnVisibility();
+    const operationalNotice = document.getElementById('campaignOperationalNotice');
+    if (operationalNotice) {
+        operationalNotice.hidden = true;
+        operationalNotice.textContent = '';
+    }
 
     renderWarnings([]);
     renderKpisState('No se han podido cargar los datos de campañas.');
@@ -2963,6 +3120,10 @@ function monthLabel(row) {
 }
 
 function formatDate(value) {
+    if (value === null || value === undefined || value === '' || value === 0 || value === '0') {
+        return '-';
+    }
+
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
         return value || '-';
@@ -3085,6 +3246,13 @@ function sortedCampaignRows(rows, tableType) {
     const direction = sortState.direction === 'asc' ? 1 : -1;
 
     return [...(rows || [])].sort((a, b) => {
+        if (tableType === 'all' && sortState.key === 'spend') {
+            const hasConfirmedCommercialMetric = (row) => ['leads_salesforce', 'opportunities', 'reservations', 'sales', 'purchases']
+                .some((key) => Number(row?.[key] || 0) > 0);
+            const priority = Number(hasConfirmedCommercialMetric(b)) - Number(hasConfirmedCommercialMetric(a));
+            if (priority !== 0) return priority;
+        }
+
         const left = sortState.key === 'current_status' ? currentStatusPresentation(a).text : a[sortState.key];
         const right = sortState.key === 'current_status' ? currentStatusPresentation(b).text : b[sortState.key];
 
@@ -3167,9 +3335,13 @@ function renderRankings(rankings, emptyMessage = '') {
     currentRankings = rankings || {};
     const context = presentationCampaignContext(currentContext);
     const platformOnlyRankings = ['top_spend', 'top_impressions', 'best_ctr', 'best_cpc'];
+    const interestRankings = ['top_leads_salesforce', 'best_cost_per_lead'];
     const visible = rankingDefinitions.filter((ranking) => visibleRankings.includes(ranking.key)
         && rankingAllowedInContext(ranking.key, context)
-        && (!platformOnlyMode || platformOnlyRankings.includes(ranking.key)));
+        && (opportunityMetricsAvailable || platformOnlyRankings.includes(ranking.key)
+            || (interestMetricsAvailable && interestRankings.includes(ranking.key))))
+        .map((ranking) => ({ ranking, rows: rankingRowsForDisplay(currentRankings[ranking.key] || [], ranking) }))
+        .filter(({ rows }) => rows.length > 0);
 
     if (emptyMessage) {
         root.innerHTML = `<div class="empty-state">${escapeHtml(emptyMessage)}</div>`;
@@ -3177,24 +3349,21 @@ function renderRankings(rankings, emptyMessage = '') {
     }
 
     root.innerHTML = visible.length
-        ? visible.map((ranking) => {
-            const rows = rankingRowsForDisplay(currentRankings[ranking.key] || [], ranking);
+        ? visible.map(({ ranking, rows }) => {
             const max = Math.max(...rows.map((row) => Number(row[ranking.metric] || 0)), 0);
-            const body = rows.length
-                ? rows.map((row) => metricBarHtml(
-                    campaignLabel(row),
-                    row[ranking.metric],
-                    max,
-                    ranking.formatter,
-                    rankingTooltip(row, ranking),
-                )).join('')
-                : '<div class="empty-state">Sin datos</div>';
+            const body = rows.map((row) => metricBarHtml(
+                campaignLabel(row),
+                row[ranking.metric],
+                max,
+                ranking.formatter,
+                rankingTooltip(row, ranking),
+            )).join('');
 
             return `
                 <article class="card panel">
                     <div class="panel-title compact">
                         <div>
-                            <h2>${escapeHtml(ranking.title)}</h2>
+                    <h3>${escapeHtml(ranking.title)}</h3>
                         </div>
                     </div>
                     <div class="campaign-bar-list">${body}</div>
@@ -3207,6 +3376,13 @@ function renderRankings(rankings, emptyMessage = '') {
 function rankingRowsForDisplay(rows, ranking) {
     if (!Array.isArray(rows)) {
         return [];
+    }
+
+    if (['best_ctr', 'worst_ctr', 'best_lead_to_opportunity', 'worst_lead_to_opportunity'].includes(ranking.key)) {
+        return rows.filter((row) => row[ranking.metric] !== null
+            && row[ranking.metric] !== undefined
+            && row[ranking.metric] !== ''
+            && Number.isFinite(Number(row[ranking.metric])));
     }
 
     if (ranking.key === 'best_cost_per_sale') {
@@ -3236,6 +3412,14 @@ function renderDiagnostics(diagnostics) {
         return;
     }
 
+    if (!hasUsefulDiagnostics(diagnostics)) {
+        root.innerHTML = '<div class="empty-state">Sin diagnóstico disponible</div>';
+        document.getElementById('diagnosticsOpen')?.classList.add('is-hidden');
+        return;
+    }
+
+    document.getElementById('diagnosticsOpen')?.classList.remove('is-hidden');
+
     const meta = syncOperationPresentation(diagnostics.meta_sync_operation, diagnostics.last_meta_sync);
     const google = syncOperationPresentation(diagnostics.google_sync_operation, diagnostics.last_google_sync);
     const entries = [
@@ -3245,11 +3429,6 @@ function renderDiagnostics(diagnostics) {
         ['Filas Google Ads', formatNumber(diagnostics.google_metric_rows)],
     ];
 
-    if (!diagnostics || Object.keys(diagnostics).length === 0) {
-        root.innerHTML = '<div class="empty-state">Sin diagnóstico disponible</div>';
-        return;
-    }
-
     root.innerHTML = entries.map(([label, value, detail]) => `
         <div class="diagnostic-item">
             <span>${escapeHtml(label)}</span>
@@ -3257,6 +3436,25 @@ function renderDiagnostics(diagnostics) {
             ${detail ? `<small>${escapeHtml(detail)}</small>` : ''}
         </div>
     `).join('');
+}
+
+function hasUsefulDiagnostics(diagnostics = {}) {
+    if (!diagnostics || typeof diagnostics !== 'object') {
+        return false;
+    }
+
+    const hasPositiveCount = ['meta_metric_rows', 'google_metric_rows', 'salesforce_leads_with_campaign_period',
+        'valid_candidate_leads', 'built_attributions', 'platform_campaigns', 'crossed_campaigns']
+        .some((key) => Number.isFinite(Number(diagnostics[key])) && Number(diagnostics[key]) > 0);
+    const hasDate = ['last_meta_sync', 'last_google_sync', 'last_attribution_build']
+        .some((key) => diagnostics[key] !== null && diagnostics[key] !== undefined && diagnostics[key] !== '' && diagnostics[key] !== 0 && diagnostics[key] !== '0');
+    const hasOperationEvidence = ['meta_sync_operation', 'google_sync_operation']
+        .some((key) => ['verified_at', 'last_attempt_status'].some((field) => {
+            const value = diagnostics[key]?.[field];
+            return value !== null && value !== undefined && value !== '';
+        }));
+
+    return hasPositiveCount || hasDate || hasOperationEvidence;
 }
 
 function syncOperationPresentation(operation, metricSyncedAt, now = Date.now()) {
@@ -3288,19 +3486,28 @@ function renderCampaignTables(rows, emptyMessage = null) {
         exposicion: ['Detalle de campañas de exposición', 'Vista detallada de campañas orientadas a exposición'],
         branding: ['Detalle de campañas de branding', 'Vista detallada de campañas orientadas a branding'],
         otros: ['Detalle de campañas', 'Vista general de campañas no clasificadas en un tipo principal'],
-        all: ['Detalle de campañas', 'Vista general por tipos de campaña'],
+        all: ['Detalle de campañas', ''],
     };
     const [title, subtitle] = titleMap[context] || titleMap.all;
 
     const detail = advertisingDetailRows(rows || []);
-    const reasons = { other_platform: 'otra plataforma', unverifiable_source: 'procedencia sin inversión verificable', unknown_spend: 'inversión desconocida', invalid_spend: 'inversión inválida', negative_spend: 'inversión negativa', zero_spend: 'inversión cero' };
-    const counts = Object.entries(detail.excludedByReason).map(([reason, count]) => `${reasons[reason]}: ${formatNumber(count)}`).join(' · ');
-    root.innerHTML = `<div class="small" title="${escapeHtml(counts)}">Filas excluidas del detalle publicitario: ${formatNumber(detail.excludedTotal)}${counts ? ` (${escapeHtml(counts)})` : ''}</div>`
-        + renderCampaignTable(context, title, subtitle, detail.rows, emptyMessage);
+    const visibleRows = campaignDetailFilter === 'all'
+        ? detail.rows
+        : commercialResultDetailRows(detail.rows);
+    const exportHref = root.querySelector?.('#exportCsv')?.getAttribute('href') || null;
+    const attributionAuditHref = root.querySelector?.('#exportAttributionAudit')?.getAttribute('href') || null;
+    root.innerHTML = renderCampaignTable(context, title, subtitle, visibleRows, emptyMessage);
+    if (exportHref) {
+        root.querySelector?.('#exportCsv')?.setAttribute('href', exportHref);
+    }
+    if (attributionAuditHref) {
+        root.querySelector?.('#exportAttributionAudit')?.setAttribute('href', attributionAuditHref);
+    }
+    bindCampaignDetailFilter();
     scheduleCurrentStatusExpiry();
     renderColumnsPopover();
     applyColumnVisibility();
-    syncCampaignTableScrollWidth();
+    applyAvailabilityControls();
 }
 
 function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = null) {
@@ -3345,22 +3552,25 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
             <div class="panel-title compact">
                 <div>
                     <h2>${escapeHtml(title)}</h2>
-                    <div class="small">${escapeHtml(subtitle)}</div>
+                    ${subtitle ? `<div class="small">${escapeHtml(subtitle)}</div>` : ''}
                 </div>
                 <div class="campaign-table-actions">
-                    <button type="button" class="main-tab campaign-detail-toggle" data-toggle-campaign-detail>
-                        ${campaignDetailsVisible ? 'Ocultar detalle de campañas' : 'Mostrar detalle de campañas'}
-                    </button>
+                    <label class="main-tab campaign-detail-filter">
+                        <span>Detalle</span>
+                        <select id="campaignDetailFilter" aria-label="Filtrar detalle por resultados comerciales">
+                            <option value="with_results" ${campaignDetailFilter === 'with_results' ? 'selected' : ''}>Con resultados comerciales</option>
+                            <option value="all" ${campaignDetailFilter === 'all' ? 'selected' : ''}>Todas las campañas</option>
+                        </select>
+                    </label>
                     <div class="columns-menu">
-                        <button type="button" class="main-tab" id="columnsToggle">Columnas</button>
+                        <button type="button" class="main-tab" id="columnsToggle">Filtro</button>
                         <div class="columns-popover card is-hidden" id="columnsPopover"></div>
                     </div>
                     ${window.reportUserCanExport ? '<a class="main-tab" id="exportCsv" href="/informes/campanas/export/campaigns.csv">Export CSV</a>' : ''}
                     ${window.reportUserCanAudit ? '<a class="main-tab" id="exportAttributionAudit" href="/informes/campanas/export/attributions.csv">Auditar atribuciones</a>' : ''}
                 </div>
             </div>
-            <div class="${campaignDetailsVisible ? '' : 'is-hidden'}" id="campaignDetailBody">
-                <div class="table-scroll-proxy" data-table-scroll-proxy="${escapeHtml(tableType)}"><div></div></div>
+            <div id="campaignDetailBody">
                 <div class="table-wrap" data-table-wrap="${escapeHtml(tableType)}">
                     <table data-table-type="${escapeHtml(tableType)}">
                         <thead>
@@ -3376,6 +3586,30 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
     `;
 }
 
+function bindCampaignDetailFilter() {
+    document.getElementById('campaignDetailFilter')?.addEventListener('change', (event) => {
+        campaignDetailFilter = event.target.value === 'all' ? 'all' : 'with_results';
+        persistCampaignDetailFilter();
+        renderCampaignTables(campaignRows);
+    });
+}
+
+function loadCampaignDetailFilter() {
+    try {
+        return localStorage.getItem(campaignDetailFilterStorageKey) === 'all' ? 'all' : 'with_results';
+    } catch {
+        return 'with_results';
+    }
+}
+
+function persistCampaignDetailFilter() {
+    try {
+        localStorage.setItem(campaignDetailFilterStorageKey, campaignDetailFilter);
+    } catch {
+        // Storage may be unavailable.
+    }
+}
+
 function loadVisibleColumns() {
     const defaults = columnDefinitions.filter((column) => column.visible).map((column) => column.key);
     try {
@@ -3385,7 +3619,7 @@ function loadVisibleColumns() {
         if (!Array.isArray(saved) || !saved.length) return defaults;
         const known = [...new Set(saved.map((key) => key === 'campaign_status_label' ? 'current_status' : key).filter((key) => columnDefinitions.some((column) => column.key === key)))];
         if (legacy !== null && localStorage.getItem(legacyColumnsStorageKey) === null && !known.includes('cost_per_purchase')) known.push('cost_per_purchase');
-        const migrated = known.length ? known : defaults;
+        const migrated = [...new Set([...(known.length ? known : defaults), ...mandatoryColumnKeys])];
         if (legacy !== null) {
             try { localStorage.setItem(columnsStorageKey, JSON.stringify(migrated)); } catch { /* Storage may be unavailable. */ }
         }

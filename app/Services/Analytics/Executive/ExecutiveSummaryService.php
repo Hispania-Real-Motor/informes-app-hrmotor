@@ -2,12 +2,15 @@
 
 namespace App\Services\Analytics\Executive;
 
+use App\Services\Campaigns\CampaignDashboardDatasetService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 final class ExecutiveSummaryService
 {
     private const METRIC_LABELS = [
-        'leads' => 'Leads',
+        'leads' => 'Intereses',
         'reservas' => 'Reservas',
         'ventas' => 'Ventas',
     ];
@@ -37,12 +40,17 @@ final class ExecutiveSummaryService
     public function __construct(
         private readonly ExecutiveDailyDatasetService $dailyDataset,
         private readonly ExecutiveMetricRulesEngine $rulesEngine,
+        private readonly CampaignDashboardDatasetService $campaigns,
     ) {}
 
     /** @return array<string, mixed> */
     public function build(): array
     {
-        return $this->compose($this->dailyDataset->build());
+        $dataset = $this->dailyDataset->build();
+        $summary = $this->compose($dataset);
+        $summary['campaign_summary'] = $this->campaignSummary($dataset);
+
+        return $summary;
     }
 
     /**
@@ -106,6 +114,7 @@ final class ExecutiveSummaryService
             'evaluable' => $evaluation['evaluable'],
             'business_alert' => $evaluation['business_alert'],
             'data_incident' => (bool) ($dataset['data_incident'] ?? false),
+            'provisional' => (bool) ($dataset['provisional'] ?? false),
             'day_complete' => (bool) ($dataset['day_complete'] ?? false),
             'status' => $status,
             'direction' => $direction,
@@ -127,6 +136,53 @@ final class ExecutiveSummaryService
                 'references' => collect($dataset['coverage']['references'] ?? [])->map(fn (array $sample): array => $this->coveragePayload($sample))->all(),
                 'mtd' => $this->coveragePayload($dataset['coverage']['mtd'] ?? []),
             ],
+        ];
+    }
+
+    /** @param array<string,mixed> $dataset @return array<string,mixed> */
+    private function campaignSummary(array $dataset): array
+    {
+        $start = $dataset['mtd_period']['start_inclusive'] ?? null;
+        $endExclusive = $dataset['mtd_period']['end_exclusive'] ?? null;
+        if (! is_string($start) || ! is_string($endExclusive)) {
+            return $this->unavailableCampaignSummary($start, $endExclusive);
+        }
+
+        try {
+            $startDate = CarbonImmutable::parse($start, ExecutiveDailyDatasetService::TIMEZONE)->toDateString();
+            $endDate = CarbonImmutable::parse($endExclusive, ExecutiveDailyDatasetService::TIMEZONE)->subDay()->toDateString();
+
+            return $this->campaigns->monthlyPlatformInvestment($startDate, $endDate);
+        } catch (Throwable $exception) {
+            Log::warning('Inversión de campañas no disponible en el resumen ejecutivo.', [
+                'integration' => 'executive_campaign_summary',
+                'exception_type' => $exception::class,
+            ]);
+
+            return $this->unavailableCampaignSummary($start, $endExclusive);
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function unavailableCampaignSummary(mixed $start, mixed $endExclusive): array
+    {
+        $startDate = is_string($start) ? CarbonImmutable::parse($start, ExecutiveDailyDatasetService::TIMEZONE)->toDateString() : null;
+        $endDate = is_string($endExclusive)
+            ? CarbonImmutable::parse($endExclusive, ExecutiveDailyDatasetService::TIMEZONE)->subDay()->toDateString()
+            : null;
+        $state = [
+            'value' => null,
+            'available' => false,
+            'reason' => 'Fuente no disponible.',
+            'synced_at' => null,
+            'evidence' => null,
+            'currency' => null,
+        ];
+
+        return [
+            'period' => ['start' => $startDate, 'end' => $endDate],
+            'platforms' => ['google_ads' => $state, 'meta' => $state],
+            'availability' => [],
         ];
     }
 

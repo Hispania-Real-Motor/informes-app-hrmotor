@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CampaignPlatformDailyMetric;
 use App\Models\ReportSyncRun;
 use App\Models\ReportUser;
 use App\Models\SalesforceInterest;
@@ -47,13 +48,75 @@ class ExecutiveSummaryPageTest extends TestCase
                 ->get('/informes')
                 ->assertOk()
                 ->assertSee('Resumen Ejecutivo')
-                ->assertSee('Último día cerrado: 30/09/2026')
-                ->assertSee('Leads')
+                ->assertSee('último día cerrado disponible')
+                ->assertSee('Intereses')
                 ->assertSee('Reservas')
                 ->assertSee('Ventas')
-                ->assertSee('No hay alertas de negocio activas para el último día evaluable.')
+                ->assertSee('Resultados mensuales')
+                ->assertSee('Resumen de campañas')
+                ->assertDontSee('Estado general de datos')
+                ->assertDontSee('Alertas prioritarias')
+                ->assertDontSee('Cobertura y calidad')
                 ->assertDontSee('Sin datos analíticos en este lote');
         }
+    }
+
+    public function test_summary_http_resolves_campaign_service_from_container_and_renders_both_available_investments(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-30 08:00:00', ExecutiveDailyDatasetService::TIMEZONE));
+        $this->coverInterestSource('2025-09-01', '2026-11-30 00:00:00');
+        $this->coverOpportunitySource('2025-09-01', '2026-11-30 00:00:00', '2026-11-30 00:00:00', mode: 'all_history');
+
+        foreach ([
+            'google_ads' => 487.46,
+            'meta' => 166.0,
+        ] as $platform => $spend) {
+            $attributes = [
+                'platform' => $platform,
+                'metric_date' => '2026-11-15',
+                'account_id' => $platform.'-account',
+                'campaign_id' => $platform.'-campaign',
+                'campaign_name' => ucfirst($platform).' synthetic campaign',
+                'campaign_status' => 'ENABLED',
+                'campaign_effective_status' => 'ACTIVE',
+                'spend' => $spend,
+                'impressions' => 100,
+                'clicks' => 10,
+                'currency' => 'EUR',
+                'raw_payload' => [],
+                'synced_at' => '2026-11-30 01:00:00',
+            ];
+            $attributes['unique_key'] = CampaignPlatformDailyMetric::uniqueKey($attributes);
+            CampaignPlatformDailyMetric::query()->create($attributes);
+
+            DB::table('report_sync_runs')->insert([
+                'dataset' => 'campaign_platform_daily_metrics',
+                'source' => $platform,
+                'status' => 'completed',
+                'period_start_at' => '2026-11-01 00:00:00',
+                'period_end_at' => '2026-11-30 00:00:00',
+                'source_cutoff_at' => '2026-11-30 01:00:00',
+                'started_at' => '2026-11-30 01:00:00',
+                'completed_at' => '2026-11-30 01:01:00',
+                'timezone' => 'Europe/Madrid',
+                'stats' => json_encode([
+                    'range_start' => '2026-11-01',
+                    'range_end_exclusive' => '2026-11-30',
+                ], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $admin = $this->createUser(ReportUser::ROLE_ADMIN);
+
+        $this->withSession($this->sessionFor($admin))
+            ->get('/informes')
+            ->assertOk()
+            ->assertSee('Google Ads')
+            ->assertSee('487,46 €')
+            ->assertSee('Meta Ads')
+            ->assertSee('166,00 €');
     }
 
     public function test_operational_roles_cannot_view_summary(): void

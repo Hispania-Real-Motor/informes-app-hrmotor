@@ -14,7 +14,7 @@ class ReportDesignSystemTest extends TestCase
             ->assertSee('report-ui-page-header', false)
             ->assertSee('report-ui-kpi-strip', false)
             ->assertSee('report-ui-badge', false)
-            ->assertSee('report-ui-status', false)
+            ->assertDontSee('report-ui-status', false)
             ->assertSee('Resumen Ejecutivo')
             ->assertDontSee('Sin datos analíticos en este lote');
 

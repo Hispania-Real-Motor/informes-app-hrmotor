@@ -166,7 +166,7 @@ class OperationalInterestMonthlySyncTest extends TestCase
         config()->set('salesforce.october_2026_provisional_enabled', true);
         $admin = $this->user(ReportUser::ROLE_ADMIN);
         $this->asReportUser($admin)->get('/informes/leads?period=october_2026')
-            ->assertOk()->assertSee('inventario operativo provisional');
+            ->assertOk()->assertDontSee('inventario operativo provisional');
         $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=october_2026')
             ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
         $this->assertSame(0, DB::table('salesforce_interest_generations')->count());

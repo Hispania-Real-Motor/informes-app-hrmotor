@@ -952,3 +952,29 @@ construcción. Una relación ambigua sigue sin atribución: ni UTM ni owner
 actual sustituyen el comercial del evento económico o la generación
 certificada. El procedimiento de staging deberá fallar cerrado si cualquiera
 de esas evidencias cambia antes de activar un dataset dependiente.
+
+### Refresco operacional y límite de Reservas/Ventas
+
+El refresco operacional de Interests puede preparar una fuente provisional para
+el mes vigente, pero Reservas/Ventas continúa leyendo sus fuentes certificadas y
+sus snapshots propios. El scheduler no adopta automáticamente el run provisional
+ni modifica atribución de oportunidades, ventas, portales, cierres o exportaciones.
+La cobertura de Opportunities debe verificarse antes de cualquier futura
+integración consumidora; mientras tanto, una fuente provisional o parcial no se
+presenta como dato oficial.
+
+### Revisión de autorización compartida — 2026-11-30
+
+La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
+modifica la fuente, filtros, atribución, cálculos, cierres ni exportaciones de
+Reservas/Ventas.
+### Alcance de la PR 158
+
+La PR 158 conserva sin cambios el universo, la atribución y las reglas de Reservas/Ventas. La nueva atribución física de compras se persiste en el modelo compartido de oportunidades para el plan de comisiones, pero no cambia este informe ni sus cierres históricos.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+Las tarjetas mensuales de Reservas y Ventas siguen consumiendo este lector y
+su deduplicación vigente. Las incidencias de atribución que solo afectan a
+desgloses permanecen en calidad, pero no invalidan un total global acreditado;
+no se cambian fuentes, cierres ni fórmulas del informe.

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\ReportUser;
 use App\Models\SalesforceUser;
 use App\Services\Reports\Leads\LeadDelegationNormalizer;
@@ -236,12 +237,16 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
         $reader->dashboardProjection(2);
     }
 
-    public function test_only_an_admin_can_read_november_and_http_never_scans_monthly_journal_rows(): void
+    public function test_admin_director_and_scoped_commercial_can_read_november_without_scanning_monthly_journals(): void
     {
         config()->set('services.informes_auth.enabled', true);
-        $this->seedNovember();
+        $ownerId = '005000000000000001';
+        $this->seedNovember($ownerId, 'Comercial observado');
         app(MonthlyInterestProvisionalReader::class)->validate(2);
         $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $director = $this->user(ReportUser::ROLE_DIRECTOR);
+        $commercial = $this->user(ReportUser::ROLE_COMMERCIAL, $ownerId);
+        $commercialWithoutSalesforceId = $this->user(ReportUser::ROLE_COMMERCIAL);
         $viewer = $this->user(ReportUser::ROLE_VIEWER);
 
         $this->asReportUser($admin)->get('/informes/leads?period=november_2026')->assertNotFound();
@@ -253,14 +258,84 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
         });
         $this->asReportUser($admin)->get('/informes/leads?period=november_2026')
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee('Noviembre de 2026')
-            ->assertSee('Actualizado hasta 10/11/2026 11:00');
+            ->assertSee('Noviembre 2026')
+            ->assertDontSee('Actualizado hasta 10/11/2026 11:00')
+            ->assertDontSee('inventario operativo provisional');
         $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=november_2026')
             ->assertOk()->assertJsonPath('kpis.leads_totales', 1)
             ->assertJsonPath('kpis.gestionados', null);
+        $this->asReportUser($director)->get('/informes/leads?period=november_2026')->assertOk();
+        $this->asReportUser($director)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+        $this->asReportUser($commercial)->get('/informes/leads?period=november_2026')->assertOk();
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertOk()
+            ->assertJsonPath('kpis.leads_totales', 1)
+            ->assertJsonPath('filters.commercials.0.id', hash_hmac('sha256', $ownerId, (string) config('app.key')));
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=november_2026&commercial='.hash_hmac('sha256', '005000000000000002', (string) config('app.key')))
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 0);
+        $this->asReportUser($commercialWithoutSalesforceId)->get('/informes/leads?period=november_2026')->assertForbidden();
         $this->assertFalse(collect($queries)->contains(fn (string $sql): bool => str_contains($sql, 'salesforce_interest_monthly_recovery_rows')
             || str_contains($sql, 'salesforce_interest_monthly_materialized_rows')
             || str_contains($sql, 'salesforce_interest_monthly_activity_rows')));
+    }
+
+    public function test_commercial_receives_controlled_unavailable_state_without_identifiable_monthly_owners(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $this->seedNovember();
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        $commercial = $this->user(ReportUser::ROLE_COMMERCIAL, '005000000000000001');
+
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertStatus(503);
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/commercials?period=november_2026')
+            ->assertStatus(503);
+    }
+
+    public function test_november_read_excludes_desbloqueos_hr_from_commercial_rows_when_projection_flag_is_stale(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $this->seedNovember('005000000000000001', 'Desbloqueos HR');
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        DB::table('salesforce_interest_october_provisional_projection_rows')
+            ->where('scope', 'monthly_recovery_2')->update(['owner_is_technical' => false]);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=november_2026')
+            ->assertOk()->assertJsonCount(0, 'commercials')->assertJsonCount(0, 'delegations')->assertJsonCount(0, 'zones');
+        $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1)
+            ->assertJsonMissing(['name' => 'Desbloqueos HR']);
+    }
+
+    public function test_november_endpoints_apply_observed_call_and_contact_center_delegations(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $callOwner = '005-call-center';
+        $contactOwner = '005-contact-center';
+        $this->seedNovember($callOwner, 'Vanessa Sanjuan');
+        $this->appendNovemberOwner($contactOwner, 'Vanesa Germán Bielsa');
+        ContactCenterCommissionRosterMember::query()->create([
+            'salesforce_user_id' => $contactOwner,
+            'display_name' => 'Vanesa Germán Bielsa',
+            'effective_from' => '2026-10-01',
+            'effective_until' => '2026-11-30',
+        ]);
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $commercials = $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=november_2026')->assertOk();
+        $items = collect($commercials->json('commercials'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Call Center')->sum('leads_totales'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Contact Center')->sum('leads_totales'));
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=november_2026&commercial_delegation=Call%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=november_2026&commercial_delegation=Contact%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
     }
 
     private function seedNovember(?string $ownerId = null, ?string $ownerName = null): void
@@ -319,10 +394,47 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
         ]);
     }
 
-    private function user(string $role): ReportUser
+    private function appendNovemberOwner(string $ownerId, string $ownerName): void
+    {
+        $now = now();
+        $id = 'a01000000000000002';
+        $hash = str_repeat('b', 64);
+        $rowId = DB::table('salesforce_interest_monthly_recovery_rows')->insertGetId([
+            'monthly_recovery_id' => 2, 'salesforce_id' => $id, 'content_hash' => $hash,
+            'is_deleted' => false, 'functional_created_at' => '2026-11-02 08:00:00',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('salesforce_interest_monthly_materialized_rows')->insert([
+            'monthly_materialization_id' => 2, 'monthly_recovery_row_id' => $rowId,
+            'salesforce_id' => $id, 'source_content_hash' => $hash, 'content_hash' => $hash,
+            'content_matches_inventory' => true, 'is_deleted' => false,
+            'salesforce_created_at' => '2026-11-02 08:00:00', 'salesforce_last_modified_at' => '2026-11-02 08:00:00',
+            'functional_created_at' => '2026-11-02 08:00:00', 'status' => 'Potencial', 'type' => 'Venta',
+            'source' => 'Web', 'medium' => 'Orgánico', 'channel' => 'Formulario', 'origin_delegation' => 'Madrid',
+            'owner_salesforce_id' => $ownerId, 'owner_name' => $ownerName,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $f2mSource = hash_init('sha256');
+        $f5Source = hash_init('sha256');
+        foreach (DB::table('salesforce_interest_monthly_recovery_rows')->where('monthly_recovery_id', 2)->orderBy('salesforce_id')->get(['salesforce_id', 'content_hash', 'is_deleted']) as $source) {
+            hash_update($f2mSource, $source->salesforce_id.'|'.$source->content_hash.'|'.(int) $source->is_deleted."\n");
+            hash_update($f5Source, $source->salesforce_id.':'.(int) $source->is_deleted."\n");
+        }
+        DB::table('salesforce_interest_monthly_materializations')->where('id', 2)->update([
+            'source_evidence' => json_encode(['source_rows' => 2, 'source_sha256' => hash_final($f2mSource)]),
+            'evidence' => json_encode(['manifest' => app(InterestMonthlyMaterializationService::class)->manifest(2), 'verification' => ['verified' => true]]),
+        ]);
+        DB::table('salesforce_interest_monthly_activity_recoveries')->where('id', 2)->update([
+            'source_evidence' => json_encode(['source_rows' => 2, 'source_sha256' => hash_final($f5Source)]),
+            'evidence' => json_encode(['manifest' => app(MonthlyInterestActivityRecoveryService::class)->manifest(2), 'verification' => ['verified' => true]]),
+        ]);
+    }
+
+    private function user(string $role, ?string $salesforceUserId = null): ReportUser
     {
         return ReportUser::create(['name' => 'Synthetic', 'email' => uniqid('', true).'@example.test',
-            'password' => 'synthetic-password', 'role' => $role, 'is_active' => true]);
+            'password' => 'synthetic-password', 'role' => $role, 'salesforce_user_id' => $salesforceUserId, 'is_active' => true]);
     }
 
     private function readerWithHooks(?\Closure $beforePublication = null, ?\Closure $beforeHttpFinalCheck = null): MonthlyInterestProvisionalReader

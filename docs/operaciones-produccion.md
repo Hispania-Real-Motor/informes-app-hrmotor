@@ -1749,6 +1749,14 @@ los workers con el procedimiento vigente. Comprobar `php artisan schedule:list`
 y los estados persistentes antes de restaurar cron. La lista vacía es también
 el interruptor de nuevas reservas; no borra los mecanismos de integridad.
 
+Para activar el refresco programado de reseñas internas de Comisiones, la
+allowlist debe incluir explícitamente
+`commercial-commissions-refresh-internal-reviews` (por ejemplo,
+`OPERATIONS_SCHEDULED_TASK_KEYS=commercial-commissions-refresh-internal-reviews`).
+La activación requiere autorización operativa y no modifica automáticamente el
+`.env` de producción. La tarea reutiliza el endpoint interno y su caché; no
+altera cierres económicos, snapshots ni atribuciones.
+
 **Preflight de solo lectura, bajo supervisión del operador:** contrastar SHA
 desplegado, `php artisan migrate:status`, `php artisan schedule:list`, proceso
 cron externo, proceso real del worker `operations`, conexión y cola de este,
@@ -2039,3 +2047,74 @@ no repuntar manualmente versiones ni borrar registros. El coste MariaDB de
 las dos DDL, la duración del build con volumen productivo, la actualidad del
 catálogo local `salesforce_users` y la semántica Salesforce de UTM requieren
 medición supervisada; las pruebas sintéticas y CI no certifican esos datos.
+## Automatización operacional mensual de Interests (desactivada por defecto)
+
+La tarea `salesforce-sync-interest-operational-current` orquesta únicamente la
+fuente operacional provisional del mes actual en `Europe/Madrid`. Su horario
+catalogado es `20 2 * * *`, antes de Stock, con ventana operacional de 240 minutos
+y reserva persistente. El catálogo la mantiene deshabilitada mediante
+`OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED=false`.
+
+La secuencia es estricta: reutiliza/reanuda el run de Interests operacional del
+mes, reconstruye su snapshot de calidad, reutiliza/reanuda el run de Task/Event
+ligado al `run_id` activo y construye la proyección KPI local. La tarea conserva
+los identificadores reales entre fases y no invoca el pipeline oficial
+`salesforce:sync-interest-reporting`, el refresco F2/F2M/F5 mensual ni ningún
+comando histórico. También falla cerrado si el mes actual no está incluido en
+el contrato explícito del proyector KPI (actualmente octubre/noviembre de 2026).
+
+Activación gradual, solo con intervención humana:
+
+```env
+OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED=true
+OPERATIONS_SCHEDULED_TASK_KEYS=salesforce-sync-interest-operational-current
+```
+
+La reserva del catálogo invoca `operations:run` con el argumento explícito
+`--allow-salesforce-read`; una ejecución manual sin ese argumento debe fallar
+antes de construir la automatización. La allowlist no sustituye el flag: ambos
+controles deben permitir la tarea.
+
+Después de actualizar la configuración y reiniciar los workers según el
+procedimiento de despliegue, verificar `schedule:list`, la reserva operacional,
+los tres run IDs y la proyección completada. Ampliar la allowlist solo después
+de observar una ejecución íntegra. Para rollback, apagar el flag o retirar la
+clave de la allowlist, conservar todos los runs y evidencias, y no ejecutar
+rollback de migraciones ni borrar punteros.
+### Preflight seguro del scheduler tras un incidente de caché
+
+El cron y los comandos administrativos deben ejecutarse con el mismo principal
+`www-data`. Para comprobar el entorno sin iniciar integraciones:
+
+```bash
+docker exec -u www-data -w /var/www laravel-informes-app \
+  /usr/local/bin/php artisan operations:preflight
+```
+
+El comando verifica exclusivamente usuario efectivo, directorios Laravel,
+round-trip temporal del store de caché, hasta 1.000 entradas existentes de la
+ruta de caché y conexión MariaDB. El valor temporal se elimina incluso si la
+lectura falla; un resultado positivo no acredita ninguna
+sincronización ni fecha de corte. Si falla, detener el diagnóstico de tareas y
+corregir únicamente la ruta concreta mediante el procedimiento del despliegue.
+No usar root permanente, `chmod -R 777`, `chown -R` indiscriminado ni limpiar la
+caché para ocultar una reserva operacional.
+### Cadena diaria operacional de Campañas
+
+La nueva clave `campaigns-sync-daily-operational` y la variable
+`CAMPAIGN_OPERATIONAL_DAILY_AUTOMATION_ENABLED` están desactivadas por defecto.
+La cadena es provisional: actualiza fuentes operacionales y prepara atribución,
+pero no publica generaciones oficiales ni modifica cierres económicos. Antes de
+activar, debe autorizarse la clave y todas sus dependencias en la allowlist,
+validar workers con configuración fresca y comprobar runs, cortes, cobertura e
+incidencias. Una dependencia fallida impide preparar una nueva atribución.
+La activación automática de la atribución operacional de Campañas se controla
+separadamente de la sincronización diaria mediante
+`CAMPAIGN_OPERATIONAL_DAILY_AUTO_ACTIVATE_ENABLED` y exige cobertura completa
+y huellas vigentes. Las incidencias de clasificación `salesforce_only` no son
+bloqueantes por sí mismas; una cobertura insuficiente sí lo es. Sin esa aprobación, el resultado
+queda preparado y pendiente de revisión administrativa.
+La cadena usa las reservas del catálogo directamente, por lo que no debe
+añadirse un segundo cron para sus dependencias; las tareas individuales
+mantienen sus ventanas ordinarias y se reutilizan únicamente si la evidencia
+persistida sigue siendo compatible con el Interest actual.

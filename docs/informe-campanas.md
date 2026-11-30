@@ -2,20 +2,87 @@
 
 ## Octubre y noviembre de 2026: atribución operativa provisional
 
-El informe original admite una **selección explícita** de origen comercial
-«Operativo provisional» para administradores, limitada a octubre y noviembre
-de 2026 y condicionada al flag propio de Campañas del mes
-(`CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` o
-`CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED`, ambos desactivados por
-defecto). Los flags de Interests no habilitan Campañas. El parámetro
-`source=operational` no cambia la fuente oficial predeterminada ni
-`CampaignPublicationReadiness`. La vista y el JSON muestran mes, cierre
-económico abierto/cerrado, versión del cierre, run de Interests, run de
-atribución, cutoff, cobertura e incidencias. No constituyen certificación
-histórica. Sin run provisional activo, ante versión obsoleta o ante fallo de
-integridad se conservan solo los indicadores económicos nativos cuya cobertura
-esté acreditada por plataforma (`platform_independent_only`); no se convierte
-la ausencia comercial en cero.
+El informe original admite una **lectura explícita o inicial** de origen comercial
+«Operativo provisional» para administradores y Dirección, condicionada al mes
+presente en `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o a los flags heredados
+`CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED`/
+`CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED` (todos desactivados por defecto).
+Los flags de Interests no habilitan Campañas. Para un usuario
+autorizado, la vista sin periodo explícito prioriza el mes actual si existe una
+atribución activa y completada; si no, usa el último mes habilitado válido. Esto
+evita que «Últimos 30 días» cruce un cierre económico. Una selección explícita
+de URL conserva periodo y origen. El parámetro `source=operational` no cambia
+`CampaignPublicationReadiness`. Dirección recibe los mismos KPI comerciales
+confirmados que Administración, pero no recibe identificadores de runs,
+cutoffs, cobertura o incidencias técnicas. Sin run provisional activo, ante
+versión obsoleta o ante fallo de integridad la selección implícita vuelve al
+dataset oficial con un aviso conciso; una petición explícita puede devolver el
+fallback de plataforma descrito abajo. No se convierte la ausencia comercial
+en cero.
+
+### Presentación y disponibilidad de la atribución operativa
+
+El origen no se presenta como un selector visible en el Blade actual:
+`campaignDataSource` es un control interno oculto y la elección se materializa
+por `source=operational` en la URL. Solo Administración o Dirección pueden
+activar esa lectura, siempre que el mes esté habilitado y el rango empiece el
+día 1 y termine dentro del mismo mes. Los alias de octubre/noviembre conservan
+sus flags históricos; los demás meses dependen de la lista configurada.
+Una URL con `period=october_2026` o `period=november_2026` conserva la selección
+mensual; las fechas personalizadas válidas se reflejan en la URL. Fuera del mes
+admitido la fuente vuelve a `official`. El servidor vuelve a comprobar permisos,
+período y vigencia del run; el control interno no autoriza por sí solo una
+lectura provisional. La respuesta vigente del summary, no el período por sí
+solo, determina las capacidades de la pantalla. Una respuesta anterior de red
+no puede sustituir la más reciente.
+
+Si la vista se abre sin `period`, fechas ni `source`, el controlador busca un
+mes habilitado con run activo `completed`: prioriza el mes actual de
+`Europe/Madrid` y, si no existe, el más reciente. Si no encuentra ninguno, la
+interfaz conserva el periodo oficial por defecto. Ante un bloqueo de la lectura
+operativa, la recuperación automática a `official` solo se aplica cuando la
+selección operativa era implícita; con `source=operational` explícito el servicio
+devuelve el payload de fallback de métricas de plataforma y un aviso público,
+sin presentarlo como atribución comercial certificada.
+
+Con `availability.mode=operational_provisional`, las columnas, el filtro de tipo
+y la tarjeta **Intereses generados** se habilitan solo si
+`interest_dependent` y `attribution` están `available`. El número usa el
+`leads_salesforce` atribuido a campañas del run activo y se marca como
+operativo provisional, no certificado. No equivale a leads nativos de
+Meta/Google ni al total mensual de Interests. Las columnas y filtros de
+Opportunity, reservas, ventas, compras, importes y ratios dependientes se
+habilitan solo si `opportunity_dependent` también está `available`. Así,
+octubre puede mostrar Intereses con Opportunity bloqueada; noviembre puede
+mostrar ambas familias cuando su respuesta acredita cobertura completa. Si
+falta atribución o la fuente oficial carece de generación certificada, la
+tarjeta de Intereses muestra `—` con motivo, no cero, y las columnas
+dependientes permanecen cerradas. La fuente oficial completa conserva sus
+contratos originales; no cambia `CampaignPublicationReadiness` ni se abren
+auditorías individuales de la fuente operativa.
+
+El payload oficial anterior no incluye siempre `availability.mode`: la UI
+reconoce su contrato completo mediante `period_mode=interest_pivot` (o
+`availability.mode=official_complete` cuando se declara expresamente). Una
+respuesta sin ninguno de esos contratos o con error definitivo mantiene
+cerradas las capacidades comerciales hasta recibir una respuesta
+completa válida; al fallar se retiran además el aviso operativo y los datos
+anteriores sin borrar las preferencias de columnas. Un `null` de resultados,
+ventas, compras o costes mensuales permanece ausente en los gráficos y en la
+comparativa, aunque otra métrica de la misma fila sea un cero acreditado.
+
+En la comparativa visual aparecen Google Ads y Meta Ads únicamente cuando
+existen en la respuesta, seguidos de una tarjeta ChatGPT **pendiente de
+integración** con todos sus valores en `—`. Los tres encabezados usan los
+logotipos aportados para Google Ads, Meta Ads y ChatGPT, servidos como recursos
+locales con texto alternativo y fallback textual; ChatGPT no participa
+en sincronización, atribución, filtros, exportaciones, rankings ni totales.
+El detalle de campañas usa solo el desplazamiento horizontal natural de su
+tabla, conserva la posición al cambiar columnas y precede a Rankings. Ya no
+muestra el contador ni el desglose agregado de filas excluidas; los criterios
+de `advertisingDetailRows()`, sus metadatos y las auditorías permanecen.
+Esta mejora es de presentación y disponibilidad; no modifica fórmulas,
+fuentes económicas, cierres, snapshots, JSON ni CSV.
 
 `campaigns:build-operational-attribution 2026-10|2026-11 --confirm` usa
 `OperationalInterestSourceReader::open(year, month, true)`: fija mes, run,
@@ -90,6 +157,17 @@ nativos de Meta/Google son distintos de
 Interests de Salesforce y no se suman entre sí. Las series temporales de
 atribución provisional y una auditoría individual siguen pendientes;
 los gráficos económicos conservan su contrato de plataforma.
+
+La **Comparativa por plataforma** de la fuente operativa se agrega a partir de
+las mismas filas de campaña, filtros y contexto que los KPI provisionales. Por
+tanto, Google Ads y Meta muestran sus Interests atribuidos y, solo con
+`opportunity_dependent.status=available`, Opportunities, reservas, ventas, compras,
+importes y ratios correspondientes. Si Opportunity no tiene cobertura, esas
+métricas permanecen `null` (no cero), aun cuando el Interest atribuido sí se
+pueda mostrar. La agregación reutiliza las filas en memoria sin consultas SQL
+ni Salesforce adicionales y no vuelve a aplicar
+matching por nombre y no incorpora ChatGPT: esa tarjeta sigue «Pendiente de
+integración» sin participar en sumas ni ratios.
 
 La activación requiere la migración aditiva, preparación, revisión y comando
 administrativo supervisado por separado; véase
@@ -201,7 +279,19 @@ corrección aislada y autorizada.
 Los rangos mixtos agregan snapshots de meses cerrados completos y métricas
 diarias únicamente de sus tramos abiertos, sin solapar días ni sustituir
 importes cerrados. Un rango que tome días parciales de un mes cerrado se
-bloquea: el snapshot mensual no se prorratea. Varios meses cerrados completos
+bloquea: el snapshot mensual no se prorratea. En ese caso el summary conserva
+`ok=false` y expone `availability.period_advice.type=partial_closed_month` con
+los meses cerrados afectados; no se sustituyen silenciosamente las fechas
+solicitadas ni se convierten los KPI en cero. La interfaz muestra una guía
+para ir al mes cerrado completo o al mes actual. Solo cuando la petición no
+incluye `period`, `start_date` ni `end_date` y el preset implícito es
+`last_30_days`, el primer bloqueo recupera automáticamente el preset
+`current_month` una sola vez; una selección explícita del usuario conserva el
+bloqueo y la guía. Los meses recibidos por la interfaz se validan como
+`YYYY-MM-01` o `YYYY-MM`, se normalizan a `YYYY-MM` y los valores inválidos se
+descartan antes de enlazar el selector mensual. Por ello el caso 18/10–17/11
+mantiene el bloqueo y ofrece las dos acciones verificables, mientras que
+01/11–17/11 puede mostrar sus métricas disponibles. Varios meses cerrados completos
 pueden agregarse si cada snapshot vigente es válido. La cobertura de Meta y
 Google se evalúa independientemente; no se inventan proveedores, campañas,
 inversión, clics ni impresiones ausentes. La evidencia económica no certifica
@@ -240,7 +330,109 @@ mensuales o la proyección provisional de Interests. La regresión JavaScript
 cubre la selección y la retirada del parámetro con DOM sintético; no acredita
 cobertura de octubre en proveedores, Salesforce ni producción.
 
-Actualizado: 2026-11-12. URL: `/informes/campanas`.
+Actualizado: 2026-11-18. URL: `/informes/campanas`.
+
+## Iteración UX de rankings y filtros — 2026-11-19
+
+La pestaña de Campañas mantiene el mismo dataset, periodo, filtros de servidor,
+fuentes locales, atribución, auditoría y exportaciones. El cambio es de
+presentación: la tabla de detalle permanece abierta y usa desplazamiento
+interno; el control que antes decía «Columnas» se presenta como «Filtro» y
+continúa gestionando la visibilidad de columnas. La columna **Estado actual**
+deja de estar disponible en el selector y en la tabla de esta vista. El estado
+histórico/operativo documentado en las secciones anteriores no se recalcula ni
+se borra de persistencia; simplemente ya no se muestra aquí.
+
+El cajón de **Filtros avanzados** se retira de la interfaz. No se modifican los
+parámetros ni el filtrado que el servicio PHP admite: nombre, oportunidad,
+reserva, venta y clasificación siguen siendo contratos de backend/exportación
+cuando se reciben por las vías existentes, pero esta iteración no ofrece sus
+controles avanzados en el DOM. El botón de limpieza general permanece.
+Al pulsarlo, solo se limpian esos filtros aplicables: se conserva el período
+que el usuario está consultando, junto con `source` y sus fechas compatibles.
+En particular, un mes operativo válido no vuelve a `last_30_days` ni cruza
+meses económicos cerrados; tampoco cambia el dataset, los KPI ni las
+exportaciones.
+
+La tabla de detalle incorpora además el filtro visual **Detalle**, con las
+opciones **Con resultados comerciales** (predeterminada) y **Todas las
+campañas**. La primera aplica en el navegador `commercialResultDetailRows()`
+después de `advertisingDetailRows()` y conserva solo filas con un valor
+numérico positivo confirmado en alguna métrica comercial (`leads_salesforce`,
+`interests_salesforce`, `opportunities`, `reservations`, `sales` o
+`purchases`); la segunda vuelve a mostrar todas las filas publicitarias
+elegibles. La preferencia se guarda en `localStorage` bajo
+`campaigns.detailFilter.v1`. Es una regla de presentación: no cambia la
+petición PHP, el dataset en memoria, la exportación CSV ni la auditoría.
+
+### Rankings visibles y formato
+
+Todos los rankings son opcionales: no existe una clave obligatoria y el usuario
+puede marcar o desmarcar cada ficha. Las selecciones, incluido el estado vacío,
+se conservan en `localStorage`; si no hay una preferencia utilizable, la
+interfaz vuelve a las definiciones con `visible: true`. La vista oculta las fichas cuya
+fuente no aporta datos válidos, sin crear filas nulas. El detalle inicial ordena
+primero las campañas con al menos un interés, oportunidad, reserva, venta o
+compra atribuida y confirmada, pero mantiene todas las campañas consultables
+mediante la vista general.
+
+Los títulos de las fichas usan `h3`, son menores que el encabezado principal y
+mantienen separación horizontal/vertical uniforme y comportamiento responsive.
+Las columnas Cuenta, Fecha inicio y Última fecha con inversión comienzan ocultas
+pero siguen disponibles individualmente desde el filtro de columnas. Limpiar
+filtros permanece alineado a la derecha en escritorio, tablet y móvil.
+
+Cada ranking toma como máximo cinco filas y excluye valores `null` cuando el
+backend exige valor. `lead_to_opportunity` es la razón existente de
+`opportunities / leads_salesforce`; en el contrato ROT-4, `leads_salesforce`
+representa Interests, no una entidad Salesforce Lead. El servicio no convierte
+ausencias en cero ni cambia el universo, deduplicación o fórmula económica.
+Los porcentajes de la presentación usan agrupación española y dos decimales;
+el valor JSON y la ordenación numérica no se alteran. Los demás rankings
+existentes siguen sujetos a la configuración de visibilidad y a la
+disponibilidad de sus métricas.
+
+La regresión JavaScript cubre el formato, la exclusión visual de Estado actual,
+la compatibilidad de identificadores legacy, la disponibilidad parcial y los
+rankings/renderizadores reales. No acredita cobertura de proveedores,
+Salesforce ni producción. Evidencia funcional: `CampaignDashboardDatasetService::platformOnlyRankings()`;
+evidencia de presentación: `campaigns-dashboard.js`, la vista Blade y
+`tests/js/campaign-presentation.test.mjs`. No se promueve ninguna ficha KPI a
+auditada: la trazabilidad completa de fuentes y campos API continúa pendiente.
+
+## Lectura operativa para Dirección y fallback — 2026-11-26
+
+Administración y Dirección pueden leer el dataset operativo habilitado. La
+clasificación de campañas (`POST /informes/campanas/classifications`) continúa
+siendo una mutación permitida a Administración y Dirección; Dirección conserva
+la clasificación, aunque no recibe la evidencia técnica completa. Esto no cambia
+activación, publicación, cierres ni snapshots. El
+payload de Administración conserva `interest_run_id`, `attribution_run_id`,
+cutoffs, cobertura e incidencias técnicas. Dirección recibe los KPI comerciales
+confirmados del mismo run, pero solo la evidencia resumida (`month`,
+`economic_state`, `provisional`) y un aviso público no técnico.
+
+El periodo inicial y el fallback no cambian el universo ni las fórmulas. La
+selección inicial se resuelve con `CampaignDashboardController::operationalDefaultMonth()`
+y el estado local de `campaign_operational_months`/`campaign_operational_runs`;
+la UI fija el periodo mensual y solicita el origen operativo solo para un mes
+habilitado. Si la lectura implícita queda obsoleta o falla la integridad, el
+cliente cambia a `official` y recarga con un aviso. Una URL que pidió
+`source=operational` de forma explícita conserva la petición, pero el servicio
+devuelve el fallback de plataforma y su advertencia, no una atribución parcial
+presentada como certificada. No se ejecuta Salesforce ni una sincronización
+desde la vista.
+
+Los rankings y las columnas siguen siendo preferencias de presentación. No hay
+rankings obligatorios; las fichas sin filas con valores válidos se ocultan y el
+detalle general prioriza filas con alguna métrica comercial positiva confirmada
+sin eliminar campañas que solo tengan inversión. La prueba
+`CampaignOperationalAttributionTest::test_director_can_read_provisional_attribution_and_classify_without_technical_evidence`
+contrasta lectura resumida y clasificación permitida de Dirección; las pruebas
+de `CampaignDashboardTest` contrastan vista, permisos y exportación, mientras
+`tests/js/campaign-presentation.test.mjs` contrasta el periodo inicial y la
+selección/ocultamiento de rankings. Son pruebas sintéticas: no acreditan
+cobertura productiva ni cifras reales.
 
 ## Contrato funcional ROT-4
 
@@ -625,11 +817,11 @@ Esta sección reemplaza, únicamente para el detalle publicitario, las reglas an
 
 advertisingEligibility() y advertisingDetailRows(), en resources/js/reports/campaign-presentation.js, admiten exclusivamente filas meta o google_ads, sin procedencia salesforce_campaign_without_spend ni salesforce_origin, con spend numérico decimal finito estrictamente mayor que cero en el período y después de los filtros funcionales existentes. Se admiten números o cadenas decimales, incluida notación exponencial; booleanos, hexadecimal, objetos, vacíos y valores no finitos no constituyen evidencia. La verificación se limita al dato local recibido, sin nueva certificación externa del gasto.
 
-Inversión cero, negativa, ausente o inválida excluye visualmente la fila aunque tenga intereses, oportunidades o ventas. Gasto positivo sin conversiones o con datos parciales conserva la fila. No se infiere inversión desde actividad CRM. Los intereses Salesforce atribuidos a campañas publicitarias siguen siendo métricas de esas campañas. El detalle muestra un conteo agregado de exclusiones por motivo (otra plataforma, procedencia no verificable, inversión desconocida, inválida, negativa o cero), solo en el DOM: no crea registros, logs ni métricas persistidas. Es un conteo del conjunto recibido tras los filtros, no del total de la base de datos. Los gastos negativos quedan disponibles en respuestas y auditorías para diagnóstico; no se corrigen importes.
+Inversión cero, negativa, ausente o inválida excluye visualmente la fila aunque tenga intereses, oportunidades o ventas. Gasto positivo sin conversiones o con datos parciales conserva la fila. No se infiere inversión desde actividad CRM. Los intereses Salesforce atribuidos a campañas publicitarias siguen siendo métricas de esas campañas. La Fase A mostraba en el DOM un conteo agregado de exclusiones por motivo (otra plataforma, procedencia no verificable, inversión desconocida, inválida, negativa o cero), calculado sobre el conjunto recibido tras los filtros. La presentación actual retira ese contador; el helper conserva las exclusiones y sus metadatos, sin crear registros, logs ni métricas persistidas. Los gastos negativos quedan disponibles en respuestas y auditorías para diagnóstico; no se corrigen importes.
 
 Se retiran result_count (Resultados) y cost_per_result (Coste por resultado) del detalle y su selector. Permanecen en backend, API/CSV, rankings, tarjetas y gráficos donde ya se utilizan. La única columna Coste por compra utiliza cost_per_purchase: inversión dividida entre compras según el backend. No se renombra el resultado funcional. Está disponible en Todos, Tasación y Otros; se conservan las restricciones de Venta, Exposición y Branding y sus subcontextos. Una selección v6 explícita puede ocultarla voluntariamente.
 
-El selector de Columnas regenera inmediatamente el encabezado y las celdas del detalle con los datos ya cargados en memoria; no realiza una nueva petición de datos y conserva abierta la selección al activar varias columnas. Las columnas no aplicables al contexto actual se muestran deshabilitadas y no se presentan como activas, aunque la preferencia global se conserva para contextos donde sí sean válidas. El proxy superior y el contenedor de tabla mantienen sincronizado el desplazamiento horizontal; las tablas anchas usan su anchura intrínseca para que la última columna siga siendo accesible.
+El selector de Columnas regenera inmediatamente el encabezado y las celdas del detalle con los datos ya cargados en memoria; no realiza una nueva petición de datos y conserva abierta la selección al activar varias columnas. Las columnas no aplicables al contexto actual se muestran deshabilitadas y no se presentan como activas, aunque la preferencia global se conserva para contextos donde sí sean válidas. La Fase A sincronizaba un proxy superior y el contenedor de tabla; la presentación actual retiró el proxy y conserva únicamente el desplazamiento horizontal natural de la tabla, incluida su posición al cambiar columnas. Las tablas anchas mantienen su anchura intrínseca para que la última columna siga siendo accesible.
 
 Las preferencias de columnas migran de hrmotor_campaign_columns_v5 a hrmotor_campaign_columns_v6: se descartan claves no definidas, se deduplican y se añade Coste por compra una sola vez en la migración. Si v6 ya existe se respeta. No se borran preferencias ajenas, de rankings, contexto o gráficos; la clave anterior se conserva para compatibilidad de rollback.
 
@@ -876,3 +1068,73 @@ trata la fuente como no disponible sin adoptar legacy. No convierte un nuevo
 intento F2 iniciado/fallido en una invalidación del snapshot publicado y fijado.
 Las pruebas compartidas incorporan generaciones sintéticas explícitas para
 representar estos estados, sin autorizar importaciones de datos vivos.
+
+### Refresco operacional de Interests
+
+La tarea operacional diaria puede actualizar localmente el mes vigente y su
+proyección de calidad, actividades y KPI sin ejecutar el pipeline oficial F2/F5.
+El resultado permanece provisional y no cambia atribución, readiness, snapshot,
+detalle, ratios, CSV ni generaciones publicadas de Campañas. Si el run Interest,
+la cobertura de actividades o la proyección no son compatibles, el lector
+mantiene el último estado válido y falla cerrado, sin adoptar una fuente parcial.
+### Automatización diaria operacional
+
+La tarea `campaigns-sync-daily-operational` permanece desactivada por defecto
+mediante `CAMPAIGN_OPERATIONAL_DAILY_AUTOMATION_ENABLED=false`. Cuando se
+autoriza explícitamente, reserva una ejecución operacional y ejecuta en orden
+Meta, Google, Interests operacional, Opportunities, relación directa
+Opportunity–Interest y estados actuales mediante sus contratos existentes. Solo
+después prepara la atribución provisional del mes vigente. Una dependencia
+fallida detiene la cadena y conserva la atribución activa anterior.
+
+La tarea no invoca `salesforce:sync-interest-reporting`, no publica la fuente
+oficial y no activa automáticamente una atribución preparada. Diciembre de 2026
+y meses posteriores siguen bloqueados por el contrato vigente del builder hasta
+una ampliación explícita y probada. La activación requiere además incluir la
+clave de la tarea y sus dependencias en `OPERATIONS_SCHEDULED_TASK_KEYS`; añadir
+solo la clave del orquestador no ejecuta una cadena incompleta.
+La tarea diaria operacional reutiliza ejecuciones exitosas del día antes de
+reintentar una dependencia, verifica el estado persistido y solo prepara una
+atribución con cobertura Opportunity completa y el límite de incidencias
+configurado. La activación automática requiere explícitamente
+`CAMPAIGN_OPERATIONAL_DAILY_AUTO_ACTIVATE_ENABLED=true`; permanece deshabilitada
+por defecto y no modifica la atribución oficial. Las incidencias `salesforce_only`
+son informativas cuando la cobertura de Opportunities y la integridad de fuentes
+son completas; no se invalidan mediante un umbral numérico arbitrario.
+Las tareas de Opportunities y Opportunity–Interest solo se reutilizan cuando su
+evidencia persistida cubre el cutoff del Interest operacional seleccionado.
+## Revisión final de presentación — 2026-11-19
+
+- El diagnóstico de sincronización solo se considera disponible cuando contiene evidencia útil: una fecha real, una ejecución con estado/fecha o un contador positivo. Objetos vacíos, contadores cero y propiedades nulas no habilitan el botón. El panel lateral usa fondo blanco opaco, conserva apertura/cierre y no cambia autorización.
+- La presentación distingue el payload certificado `period_mode=interest_pivot`, el payload provisional `operational_provisional` con `availability.attribution.status=available` y el modo `platform_independent_only`. Solo los dos primeros acreditan Interests; el último muestra guiones y no sustituye Interests por conversiones nativas de Ads.
+- Los seis rankings obligatorios permanecen visibles con datos o con estado vacío. Los porcentajes de oportunidades excluyen valores nulos; no se inventan ceros ni resultados cuando faltan atribuciones.
+- Las fechas ausentes (`null`, cero numérico, cadena `0` o cadena vacía) se muestran como `-`. `last_spend_date` mantiene la procedencia backend de la última fecha diaria con gasto positivo; `campaign_end_date` mantiene el campo de campaña recibido desde las métricas de plataforma.
+## Ajustes visuales finales de Campañas — 2026-11-20
+
+- La etiqueta informativa de cierre «Inversión: Abierta. Resultados comerciales: Abiertos.» deja de generarse en la vista. El estado económico y sus reglas de bloqueo permanecen en el payload y en las advertencias de integridad.
+- El contexto `Todos` muestra un único H2 «Detalle de campañas»; no se renderiza un subtítulo idéntico. Los contextos con descripciones específicas conservan sus subtítulos útiles.
+- `campaign_end_date` permanece en backend, métricas y contratos, pero se elimina de la configuración visual, del selector y de la migración de preferencias antiguas.
+- La comparativa por plataforma usa el PNG facilitado para Google Ads en `/brand/google-ads-logo.png`, manteniendo `alt="Google Ads"`, dimensiones explícitas y fallback textual si la imagen falla.
+### Alcance de la PR 158
+
+La PR 158 no modifica las reglas, fuentes, atribución ni exportaciones de Campañas. Sus cambios de comisiones de jefes de tienda permanecen aislados del universo de campañas y no alteran sus snapshots ni sus KPIs.
+
+## Revisión final de presentación para Dirección — 2026-11-27
+
+- Dirección mantiene la lectura operacional habilitada y los mismos KPI comerciales confirmados que Administración. Este ajuste no modifica autorización, consultas, atribución, contratos económicos ni exportaciones.
+- Cuando el summary operacional es válido y contiene evidencia utilizable, la interfaz de Dirección oculta los mensajes genéricos de provisionalidad. Los errores, bloqueos, fallback y avisos de cobertura incompleta permanecen visibles. Administración conserva su presentación anterior.
+- La sección **Evolución mensual** se oculta para Dirección únicamente cuando no existe ninguna serie con valor numérico utilizable; los ceros numéricos reales siguen siendo datos válidos. Administración conserva el estado vacío existente.
+- La bandera de Dirección se usa solo para presentación en la respuesta HTML. El servidor mantiene la comprobación `isAdmin() || isDirector()` al autorizar la lectura y clasificación operacional.
+
+### Revisión de autorización compartida — 2026-11-30
+
+La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
+modifica la fuente, filtros, atribución, cálculos, cierres ni exportaciones de
+Campañas.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El Resumen Ejecutivo solo reutiliza la inversión económica mensual de Google Ads
+y Meta Ads mediante la evidencia y deduplicación ya vigentes. No modifica el
+detalle, rankings, atribución, filtros ni exportaciones de este informe; una
+fuente de plataforma sin cobertura se mantiene como no disponible.

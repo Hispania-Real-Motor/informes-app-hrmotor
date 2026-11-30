@@ -385,3 +385,17 @@ La recuperación diagnóstica por períodos de Interests no modifica cálculos,
 filtros, antigüedad, universo ni resultados oficiales de Stock. Sus diferencias
 y vista provisional permanecen aisladas; una fuente no certificada continúa
 bloqueada y no puede sustituir la generación Interest publicada.
+
+### Revisión de autorización compartida — 2026-11-30
+
+La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
+modifica la fuente, filtros, cálculos, snapshots ni exportaciones de Stock.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El hotfix no modifica la fuente Opportunity, cálculos, filtros, snapshots,
+cierres ni exportaciones de Stock. La inversión de campañas y las métricas
+mensuales del resumen permanecen separadas del universo de este informe.
+### Alcance de la PR 158
+
+La PR 158 no cambia los cálculos, filtros, atribución, snapshots ni exportaciones de Stock. Las columnas de procedencia física añadidas a Oportunidades solo sirven para trazabilidad de comisiones y no modifican los resultados publicados de este informe.

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\ReportUser;
 use App\Models\SalesforceUser;
 use App\Services\Reports\Leads\LeadDelegationNormalizer;
@@ -336,7 +337,7 @@ class October2026ProvisionalInterestReaderTest extends TestCase
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('Octubre 2026')
             ->assertSee('id="leadReportContent"', false)
-            ->assertSee('Octubre 2026 · datos reconstruidos')
+            ->assertDontSee('id="octoberProvisionalNotice"', false)
             ->assertDontSee('provisional y no certificado históricamente')
             ->assertDontSee('Explorar agregados provisionales');
         $this->asReportUser($viewer)->get('/informes/leads')->assertDontSee('value="october_2026"', false);
@@ -351,12 +352,39 @@ class October2026ProvisionalInterestReaderTest extends TestCase
             ->assertHeader('Cache-Control', 'no-store, private')
             ->assertSee('id="leadReportContent"', false)
             ->assertSee('Grupo de procedencia')
-            ->assertSee('Algunas métricas comerciales y de actividad todavía no tienen datos suficientes.')
+            ->assertDontSee('Algunas métricas comerciales y de actividad todavía no tienen datos suficientes.')
             ->assertSee('window.initialLeadPeriod = "october_2026";', false)
             ->assertSee('<div class="is-hidden" id="leadUnavailableState">', false);
 
         $this->authorisedChange(fn () => DB::table('salesforce_interest_monthly_activity_recoveries')->where('id', 1)->update(['phase' => 'verify_task']));
         $this->asReportUser($admin)->get('/informes/leads?period=october_2026')->assertStatus(503);
+    }
+
+    public function test_director_and_scoped_commercial_can_read_october_without_global_metadata(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.october_2026_provisional_enabled', true);
+        $this->seedValidJournals();
+        $ownerId = '005000000000000001';
+        $otherOwnerId = '005000000000000002';
+        $this->appendEligibleRows([
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $ownerId, 'Comercial octubre'],
+            ['Convertido', 'Tasacion', 'Portal alternativo', 'Organico', 'Llamada', 'Barcelona', $otherOwnerId, 'Otro comercial'],
+        ]);
+        app(October2026ProvisionalInterestReader::class)->validate();
+        $director = $this->user(ReportUser::ROLE_DIRECTOR);
+        $commercial = $this->user(ReportUser::ROLE_COMMERCIAL, $ownerId);
+
+        $this->asReportUser($director)->get('/informes/leads?period=october_2026')->assertOk();
+        $this->asReportUser($commercial)->get('/informes/leads?period=october_2026')->assertOk();
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=october_2026')
+            ->assertOk()
+            ->assertJsonPath('kpis.leads_totales', 1)
+            ->assertJsonPath('coverage.scope', 'authenticated_commercial')
+            ->assertJsonCount(1, 'filters.commercials')
+            ->assertJsonPath('filters.commercials.0.id', hash_hmac('sha256', $ownerId, (string) config('app.key')));
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=october_2026&commercial='.hash_hmac('sha256', '005000000000000002', (string) config('app.key')))
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 0);
     }
 
     public function test_october_dashboard_filters_use_the_versioned_projection_and_reconcile_combined_dimensions(): void
@@ -401,6 +429,46 @@ class October2026ProvisionalInterestReaderTest extends TestCase
         $this->assertStringNotContainsString('salesforce_interest_monthly_activity_rows', $queries);
     }
 
+    public function test_october_endpoints_apply_observed_call_and_contact_center_delegations_only_to_accredited_owners(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.october_2026_provisional_enabled', true);
+        $this->seedValidJournals();
+        $callOwner = $this->id(3);
+        $contactOwner = $this->id(4);
+        $otherOwner = $this->id(5);
+        $this->appendEligibleRows([
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $callOwner, 'Vanessa Sanjuan'],
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $contactOwner, 'Vanesa Germán Bielsa'],
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $otherOwner, 'Comercial Uno'],
+        ]);
+        ContactCenterCommissionRosterMember::query()->create([
+            'salesforce_user_id' => $contactOwner,
+            'display_name' => 'Vanesa Germán Bielsa',
+            'effective_from' => '2026-10-01',
+            'effective_until' => '2026-11-30',
+        ]);
+        SalesforceUser::query()->insert([
+            ['salesforce_id' => $callOwner, 'name' => 'Vanessa Sanjuan', 'profile_name' => 'Standard User', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['salesforce_id' => $contactOwner, 'name' => 'Vanesa Germán Bielsa', 'profile_name' => 'Standard User', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        app(October2026ProvisionalInterestReader::class)->validate();
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $commercials = $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=october_2026')->assertOk();
+        $items = collect($commercials->json('commercials'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Call Center')->sum('leads_totales'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Contact Center')->sum('leads_totales'));
+        $other = $items->firstWhere('comercial', 'Comercial Uno');
+        $this->assertNotSame('Call Center', $other['commercial_delegation']);
+        $this->assertNotSame('Contact Center', $other['commercial_delegation']);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026&commercial_delegation=Call%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026&commercial_delegation=Contact%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+    }
+
     public function test_october_dashboard_rejects_a_projection_invalidated_between_query_and_response(): void
     {
         $this->seedValidJournals();
@@ -439,11 +507,11 @@ class October2026ProvisionalInterestReaderTest extends TestCase
         $commercials = $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=october_2026');
         $commercials->assertOk();
         $items = $commercials->json('commercials');
-        $this->assertSame(4, collect($items)->sum('leads_totales'));
-        $this->assertCount(4, $items);
+        $this->assertSame(2, collect($items)->sum('leads_totales'));
+        $this->assertCount(2, $items);
         $this->assertCount(2, collect($items)->filter(fn (array $item): bool => str_contains($item['comercial'], 'Nombre repetido')));
-        $this->assertSame(4, collect($commercials->json('delegations'))->sum('leads_totales'));
-        $this->assertSame(4, collect($commercials->json('zones'))->sum('leads_totales'));
+        $this->assertSame(2, collect($commercials->json('delegations'))->sum('leads_totales'));
+        $this->assertSame(2, collect($commercials->json('zones'))->sum('leads_totales'));
         $this->assertDatabaseCount('salesforce_interest_october_provisional_owners', 4);
         $this->assertDatabaseMissing('salesforce_interest_october_provisional_owners', ['name_ciphertext' => 'Nombre repetido']);
 
@@ -451,6 +519,23 @@ class October2026ProvisionalInterestReaderTest extends TestCase
         $this->assertContains($ownerKey, collect($summary->json('filters.commercials'))->pluck('id')->all());
         $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026&commercial='.$ownerKey.'&channel=Formulario')
             ->assertOk()->assertJsonPath('kpis.leads_totales', 1)->assertJsonPath('kpis.formularios', 1);
+    }
+
+    public function test_october_read_excludes_desbloqueos_hr_from_commercial_rows_when_projection_flag_is_stale(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.october_2026_provisional_enabled', true);
+        $this->seedValidJournals();
+        $this->appendEligibleRows([['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', '005000000000000001', 'Desbloqueos HR']]);
+        app(October2026ProvisionalInterestReader::class)->validate();
+        DB::table('salesforce_interest_october_provisional_projection_rows')
+            ->where('scope', 'october_2026_provisional')->update(['owner_is_technical' => false]);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=october_2026')
+            ->assertOk()->assertJsonMissing(['name' => 'Desbloqueos HR']);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 2);
     }
 
     public function test_commercial_snapshot_change_invalidates_owner_projection_and_rollback_restores_it(): void
@@ -803,9 +888,9 @@ class October2026ProvisionalInterestReaderTest extends TestCase
         return 'a01'.str_pad((string) $number, 15, '0', STR_PAD_LEFT);
     }
 
-    private function user(string $role): ReportUser
+    private function user(string $role, ?string $salesforceUserId = null): ReportUser
     {
-        return ReportUser::create(['name' => 'Synthetic', 'email' => uniqid('', true).'@example.test', 'password' => 'synthetic-password', 'role' => $role, 'is_active' => true]);
+        return ReportUser::create(['name' => 'Synthetic', 'email' => uniqid('', true).'@example.test', 'password' => 'synthetic-password', 'role' => $role, 'salesforce_user_id' => $salesforceUserId, 'is_active' => true]);
     }
 
     private function asReportUser(ReportUser $user): static

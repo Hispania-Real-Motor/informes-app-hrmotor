@@ -116,6 +116,61 @@ class CampaignDashboardDatasetService
         ];
     }
 
+    /**
+     * Return only the monthly platform investment used by the executive
+     * summary. It deliberately keeps campaign status empty so paused and
+     * finalized campaigns remain part of the economic universe, while the
+     * economic evidence layer still prevents live/closed double counting.
+     *
+     * @return array{period:array<string,mixed>,platforms:array<string,array<string,mixed>>,availability:array<string,mixed>}
+     */
+    public function monthlyPlatformInvestment(string $startDate, string $endDate): array
+    {
+        $request = Request::create('/informes/campanas', 'GET', [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'campaign_status' => '',
+            'context' => 'all',
+        ]);
+        $filters = $this->filters($request);
+        $filters['campaign_status'] = '';
+        $period = $this->period($filters);
+        $evidence = $this->economicEvidence($period);
+        $availability = $this->platformAvailability($evidence);
+        $rows = $this->metricRows($filters, $evidence);
+
+        $platforms = [];
+        foreach (['google_ads', 'meta'] as $platform) {
+            $state = $availability['platforms'][$platform] ?? [
+                'status' => 'blocked',
+                'reason' => 'No existe evidencia de sincronización para esta plataforma.',
+                'synced_at' => null,
+                'run_id' => null,
+                'evidence' => null,
+            ];
+            $available = ($state['status'] ?? null) === 'available';
+            $platformRows = array_filter($rows, static fn (array $row): bool => ($row['platform'] ?? null) === $platform);
+
+            $platforms[$platform] = [
+                'value' => $available ? round((float) array_sum(array_map(
+                    static fn (array $row): float => (float) ($row['spend'] ?? 0),
+                    $platformRows,
+                )), 2) : null,
+                'available' => $available,
+                'reason' => $available ? null : ($state['reason'] ?? 'Fuente no disponible.'),
+                'synced_at' => $state['synced_at'] ?? null,
+                'evidence' => $state['evidence'] ?? null,
+                'currency' => $available ? 'EUR' : null,
+            ];
+        }
+
+        return [
+            'period' => ['start' => $period['start'], 'end' => $period['end']],
+            'platforms' => $platforms,
+            'availability' => $availability,
+        ];
+    }
+
     public function exportRows(Request $request): array
     {
         if ($request->query('source') === 'operational') {
@@ -472,12 +527,16 @@ class CampaignDashboardDatasetService
     /** The same dashboard presentation over a pinned provisional month. */
     private function operationalPayload(Request $request): array
     {
-        abort_unless(ReportUserAccess::isAdmin($request), 403);
+        abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
         $filters = $this->filters($request);
         $month = substr($filters['start_date'], 0, 7);
-        abort_unless(in_array($month, ['2026-10', '2026-11'], true)
-            && $filters['start_date'] === $month.'-01'
-            && config($month === '2026-10' ? 'campaign_operational.october_2026_enabled' : 'campaign_operational.november_2026_enabled') === true, 404);
+        $legacyEnabled = match ($month) {
+            '2026-10' => config('campaign_operational.october_2026_enabled', false),
+            '2026-11' => config('campaign_operational.november_2026_enabled', false),
+            default => false,
+        };
+        abort_unless($filters['start_date'] === $month.'-01'
+            && (in_array($month, config('campaign_operational.enabled_months', []), true) || $legacyEnabled), 404);
 
         $run = DB::table('campaign_operational_months as m')
             ->join('campaign_operational_runs as r', 'r.id', '=', 'm.active_run_id')
@@ -488,12 +547,13 @@ class CampaignDashboardDatasetService
         }
         $evidence = json_decode($run->economic_evidence, true);
         $endDate = $evidence['end_date'] ?? null;
-        if (! is_string($endDate) || $endDate < $month.'-01' || $endDate > ($month === '2026-10' ? '2026-10-31' : '2026-11-30')
+        $monthEnd = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01', 'Europe/Madrid')->endOfMonth()->toDateString();
+        if (! is_string($endDate) || $endDate < $month.'-01' || $endDate > $monthEnd
             || ($filters['end_date'] !== '' && $filters['end_date'] < $endDate)) {
             return $this->operationalBlockedPayload($request, 'El rango solicitado no coincide con la cobertura de la atribución operativa.');
         }
         try {
-            $source = app(OperationalInterestSourceReader::class)->open(2026, (int) substr($month, 5, 2), true);
+            $source = app(OperationalInterestSourceReader::class)->open((int) substr($month, 0, 4), (int) substr($month, 5, 2), true);
             $economic = $this->operationalEconomicContext($month, $endDate);
             if ($source['run_id'] !== (int) $run->interest_run_id || $source['projection_key'] !== $run->projection_key
                 || $source['utm_contract_version'] !== (int) $run->utm_contract_version
@@ -511,7 +571,7 @@ class CampaignDashboardDatasetService
             }
             $base = $this->platformOnlySummary($renderRequest);
             $period = $this->period($renderFilters);
-            $availablePlatforms = $month === '2026-10'
+            $availablePlatforms = $economic['closure_status'] === 'closed'
                 ? array_values(array_unique(array_column($economic['snapshot_rows'], 'platform')))
                 : array_keys(array_filter($base['availability']['platforms'], static fn (array $state): bool => $state['status'] === 'available'));
             $metricRows = array_values(array_filter(
@@ -524,9 +584,19 @@ class CampaignDashboardDatasetService
                 ->contains(static fn (string $field): bool => filled($renderFilters[$field] ?? null)), 422,
                 'La evidencia de Opportunity no admite ese filtro.');
             $allRows = $this->applyOperationalClassifications($this->mergeRows($metricRows, $attributions, $renderFilters));
+            // mergeRows() deliberately exposes campaign aggregates, not
+            // individual opportunity identities. Use only materialized,
+            // relationship-derived counters; never infer confirmation from
+            // UTM fields or from the presence of an aggregate row.
+            $confirmedOpportunityEvidence = collect($allRows)->contains(
+                static fn (array $row): bool => collect([
+                    $row['opportunities'] ?? 0, $row['reservations'] ?? 0,
+                    $row['sales'] ?? 0, $row['purchases'] ?? 0,
+                    $row['appraisals_generated'] ?? 0,
+                ])->contains(static fn ($value): bool => (int) $value > 0)
+            );
             if (! $opportunityComplete) {
-                $allRows = array_map(function (array $row): array {
-                    $row = $this->withoutOpportunityMetrics($row);
+                $allRows = array_map(static function (array $row): array {
                     $row['classification'] = 'Sin datos suficientes';
 
                     return $row;
@@ -549,42 +619,56 @@ class CampaignDashboardDatasetService
                     ? array_sum(array_map(static fn (array $row): int => (int) ($row['platform_leads'] ?? 0), $rows)) : null,
                 'platform_conversions' => array_sum(array_column($rows, 'platform_conversions')),
                 'leads_salesforce' => array_sum(array_column($rows, 'leads_salesforce')),
-                'opportunities' => $opportunityComplete ? array_sum(array_column($rows, 'opportunities')) : null,
-                'reservations' => $opportunityComplete ? array_sum(array_column($rows, 'reservations')) : null,
-                'live_reservations' => $opportunityComplete ? array_sum(array_column($rows, 'live_reservations')) : null,
-                'fallen_reservations' => $opportunityComplete ? array_sum(array_column($rows, 'fallen_reservations')) : null,
-                'sales' => $opportunityComplete ? array_sum(array_column($rows, 'sales')) : null,
-                'sale_amount' => $opportunityComplete && collect($rows)->contains(static fn (array $row): bool => $row['sale_amount'] !== null)
+                'opportunities' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'opportunities')) : null,
+                'reservations' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'reservations')) : null,
+                'live_reservations' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'live_reservations')) : null,
+                'fallen_reservations' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'fallen_reservations')) : null,
+                'sales' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'sales')) : null,
+                'sale_amount' => $confirmedOpportunityEvidence && collect($rows)->contains(static fn (array $row): bool => $row['sale_amount'] !== null)
                     ? array_sum(array_map(static fn (array $row): float => (float) ($row['sale_amount'] ?? 0), $rows)) : null,
-                'appraisals_generated' => $opportunityComplete ? array_sum(array_column($rows, 'appraisals_generated')) : null,
-                'purchases' => $opportunityComplete ? array_sum(array_column($rows, 'purchases')) : null,
+                'appraisals_generated' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'appraisals_generated')) : null,
+                'purchases' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'purchases')) : null,
             ]));
             $totals['interests_salesforce'] = $totals['leads_salesforce'];
-            $totals['result_count'] = $opportunityComplete ? $this->resultCountForTotals($totals, $renderFilters['context']) : null;
-            $totals['cost_per_result'] = $opportunityComplete ? $this->divide($totals['spend'], $totals['result_count']) : null;
-            if (! $opportunityComplete) {
-                $totals = $this->withoutOpportunityMetrics($totals);
-            }
+            $totals['result_count'] = $confirmedOpportunityEvidence ? $this->resultCountForTotals($totals, $renderFilters['context']) : null;
+            $totals['cost_per_result'] = $confirmedOpportunityEvidence ? $this->divide($totals['spend'], $totals['result_count']) : null;
             $base['period_mode'] = 'operational_provisional';
             $base['periodo_actual']['fin'] = $endDate;
             $base['availability']['mode'] = 'operational_provisional';
             $base['availability']['interest_dependent'] = ['status' => 'available', 'source' => 'operational_provisional'];
             $base['availability']['attribution'] = ['status' => 'available', 'run_id' => (int) $run->id];
             $base['availability']['opportunity_dependent'] = [
-                'status' => $opportunityComplete ? 'available' : 'blocked',
-                'reason' => $opportunityComplete ? null : 'Snapshots de Opportunity y relación directa incompletos, obsoletos o contradictorios.',
+                'status' => $opportunityComplete ? 'available' : ($confirmedOpportunityEvidence ? 'partial' : 'unavailable'),
+                'reason' => $opportunityComplete ? null : ($confirmedOpportunityEvidence
+                    ? 'Se muestran únicamente oportunidades confirmadas; la cobertura restante sigue pendiente.'
+                    : 'No hay oportunidades confirmadas para este período.'),
             ];
-            $base['operational_evidence'] = [
+            $operationalEvidence = [
                 'month' => $month, 'economic_state' => $evidence['closure_status'],
                 'economic_version' => $evidence['closure_version'], 'interest_run_id' => (int) $run->interest_run_id,
                 'attribution_run_id' => (int) $run->id, 'interest_cutoff_at' => $run->interest_cutoff_at,
                 'interest_observed_at' => $run->interest_observed_at,
                 'coverage' => $source['coverage'], 'incidents_count' => (int) $run->incidents_count,
             ];
+            $base['operational_evidence'] = ReportUserAccess::isAdmin($request)
+                ? $operationalEvidence
+                : [
+                    'month' => $month,
+                    'economic_state' => $evidence['closure_status'],
+                    'provisional' => true,
+                ];
             $base['kpis'] = $totals;
             $base['campaigns'] = $campaigns;
+            // The platform comparison must use the same already-filtered campaign
+            // universe as the operational KPIs.  The platform-only summary is only
+            // economic evidence and deliberately has no Salesforce attribution.
+            $base['platform_comparison'] = $this->operationalPlatformBars(
+                $rows,
+                $opportunityComplete || $confirmedOpportunityEvidence,
+                $renderFilters['context'],
+            );
             $base['rankings'] = $this->rankingsFromRows($campaigns, $renderFilters);
-            if (! $opportunityComplete) {
+            if (! $opportunityComplete && ! $confirmedOpportunityEvidence) {
                 foreach (['top_opportunities', 'top_reservations', 'top_sales', 'top_purchases', 'top_sale_amount', 'best_roas', 'best_cost_per_sale', 'best_cost_per_purchase'] as $key) {
                     $base['rankings'][$key] = [];
                 }
@@ -595,8 +679,16 @@ class CampaignDashboardDatasetService
             $base['dataset_freshness_reason'] = 'Intereses operativos provisionales; cierre económico y fuentes comerciales versionados por separado.';
             $base['warnings'] = [
                 'Atribución operativa provisional de '.$month.'; no constituye certificación histórica ni sustituye el informe publicado.',
-                ...($opportunityComplete ? [] : ['Opportunity, reservas, ventas e importes no disponibles hasta acreditar snapshots compatibles.']),
+                ...($opportunityComplete ? [] : [$confirmedOpportunityEvidence
+                    ? 'Resultados comerciales confirmados con cobertura incompleta; las relaciones pendientes no se presentan como válidas.'
+                    : 'Resultados comerciales no disponibles: no hay relaciones confirmadas en el universo atribuible.']),
             ];
+            if (! ReportUserAccess::isAdmin($request)) {
+                $base['warnings'] = [
+                    'Datos operativos provisionales de '.$month.'; no constituyen una certificación histórica.',
+                    ...($opportunityComplete ? [] : ['La cobertura de resultados comerciales puede estar incompleta.']),
+                ];
+            }
             $base['public_warnings'] = $base['warnings'];
             $base['filters']['lead_types'] = [
                 ['value' => 'venta', 'label' => 'Venta'],
@@ -625,7 +717,11 @@ class CampaignDashboardDatasetService
     private function operationalBlockedPayload(Request $request, string $reason): array
     {
         $summary = $this->platformOnlySummary($request);
-        $summary['warnings'][] = $reason;
+        $summary['operational_fallback'] = true;
+        $summary['operational_fallback_reason'] = ReportUserAccess::isAdmin($request)
+            ? $reason
+            : 'La atribución operativa no está disponible; se muestran los datos oficiales disponibles.';
+        $summary['warnings'][] = $summary['operational_fallback_reason'];
         $summary['public_warnings'] = $summary['warnings'];
 
         return ['summary' => $summary, 'campaigns' => $summary['campaigns'], 'rankings' => $summary['rankings']];
@@ -793,6 +889,7 @@ class CampaignDashboardDatasetService
         return [
             'platforms' => $states,
             'latest_synced_at' => $latest?->toDateTimeString(),
+            'period_advice' => $economicEvidence['period_advice'] ?? null,
         ];
     }
 
@@ -868,7 +965,11 @@ class CampaignDashboardDatasetService
             'top_spend' => $this->top(array_values(array_filter($rows, static fn (array $row): bool => (float) ($row['spend'] ?? 0) > 0)), 'spend'),
             'top_impressions' => $this->top($rows, 'impressions'),
             'best_ctr' => $this->top($rows, 'ctr', requireValue: true),
+            'worst_ctr' => $this->top($rows, 'ctr', ascending: true, requireValue: true),
             'best_cpc' => $this->top($rows, 'cpc', ascending: true, requireValue: true),
+            'worst_cpc' => $this->top($rows, 'cpc', requireValue: true),
+            'best_lead_to_opportunity' => $this->top($rows, 'lead_to_opportunity', requireValue: true),
+            'worst_lead_to_opportunity' => $this->top($rows, 'lead_to_opportunity', ascending: true, requireValue: true),
         ];
     }
 
@@ -1258,7 +1359,7 @@ class CampaignDashboardDatasetService
             if ($closure === null) {
                 $openSegments[] = ['start' => $segmentStart->toDateString(), 'end_exclusive' => $segmentEnd->toDateString()];
             } elseif (! $segmentStart->equalTo($cursor) || ! $segmentEnd->equalTo($monthEnd)) {
-                return $this->blockedEconomicEvidence('El período incluye días parciales de un mes económico cerrado; el snapshot mensual no puede prorratearse de forma verificable.');
+                return $this->blockedEconomicEvidence('El período incluye días parciales de un mes económico cerrado; el snapshot mensual no puede prorratearse de forma verificable.', [$month]);
             } else {
                 $rows = $this->validSnapshotRows($closure->economic_rows);
                 if ($rows === null) {
@@ -1283,11 +1384,12 @@ class CampaignDashboardDatasetService
             'closure_months_by_platform' => $closureMonthsByPlatform,
             'open_segments' => $openSegments,
             'blocked_reason' => null,
+            'period_advice' => null,
         ];
     }
 
     /** @return array{snapshot_rows: array<int, array<string, mixed>>, closed_months: array<int, string>, closure_months_by_platform: array<string, array<int, string>>, open_segments: array<int, array{start:string, end_exclusive:string}>, blocked_reason: string} */
-    private function blockedEconomicEvidence(string $reason): array
+    private function blockedEconomicEvidence(string $reason, array $partialClosedMonths = []): array
     {
         return [
             'snapshot_rows' => [],
@@ -1295,6 +1397,10 @@ class CampaignDashboardDatasetService
             'closure_months_by_platform' => ['meta' => [], 'google_ads' => []],
             'open_segments' => [],
             'blocked_reason' => $reason,
+            'period_advice' => $partialClosedMonths === [] ? null : [
+                'type' => 'partial_closed_month',
+                'closed_months' => array_values(array_unique($partialClosedMonths)),
+            ],
         ];
     }
 
@@ -2245,6 +2351,85 @@ class CampaignDashboardDatasetService
     private function platformRows(array $rows): array
     {
         return array_values(array_filter($rows, fn (array $row): bool => in_array(($row['platform'] ?? null), ['google_ads', 'meta'], true)));
+    }
+
+    /**
+     * Aggregate the operational comparison from the rendered campaign rows.
+     *
+     * Attribution has already been grouped by canonical platform/campaign and
+     * all request filters have already been applied at this point.  Keeping the
+     * aggregation here therefore prevents a second dataset (or a name-based
+     * campaign match) from changing the KPI universe.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function operationalPlatformBars(array $rows, bool $opportunityComplete, ?string $context): array
+    {
+        return collect($this->platformRows($rows))
+            ->groupBy('platform')
+            ->map(function (Collection $items, string $platform) use ($opportunityComplete, $context): array {
+                $rows = $items->all();
+                $platformLeadsAvailable = collect($rows)->contains(
+                    static fn (array $row): bool => $row['platform_leads'] !== null
+                );
+                $saleAmountAvailable = collect($rows)->contains(
+                    static fn (array $row): bool => $row['sale_amount'] !== null
+                );
+                $appraisalAmountAvailable = collect($rows)->contains(
+                    static fn (array $row): bool => $row['appraisal_amount'] !== null
+                );
+
+                $totals = $this->withRatios([
+                    'platform' => $platform,
+                    'account_id' => null,
+                    'account_name' => null,
+                    'source_acquired' => null,
+                    'medium_acquired' => null,
+                    'campaign_acquired' => null,
+                    'campaign_id' => null,
+                    'campaign_name' => null,
+                    'spend' => round((float) array_sum(array_column($rows, 'spend')), 2),
+                    'impressions' => (int) array_sum(array_column($rows, 'impressions')),
+                    'clicks' => (int) array_sum(array_column($rows, 'clicks')),
+                    'platform_leads' => $platformLeadsAvailable
+                        ? (int) array_sum(array_map(static fn (array $row): int => (int) ($row['platform_leads'] ?? 0), $rows))
+                        : null,
+                    'platform_conversions' => collect($rows)->contains(
+                        static fn (array $row): bool => $row['platform_conversions'] !== null
+                    )
+                        ? (float) array_sum(array_map(static fn (array $row): float => (float) ($row['platform_conversions'] ?? 0), $rows))
+                        : null,
+                    'leads_salesforce' => (int) array_sum(array_column($rows, 'leads_salesforce')),
+                    'opportunities' => (int) array_sum(array_column($rows, 'opportunities')),
+                    'reservations' => (int) array_sum(array_column($rows, 'reservations')),
+                    'live_reservations' => (int) array_sum(array_column($rows, 'live_reservations')),
+                    'fallen_reservations' => (int) array_sum(array_column($rows, 'fallen_reservations')),
+                    'sales' => (int) array_sum(array_column($rows, 'sales')),
+                    'sale_amount' => $saleAmountAvailable
+                        ? (float) array_sum(array_map(static fn (array $row): float => (float) ($row['sale_amount'] ?? 0), $rows))
+                        : null,
+                    'appraisals_generated' => (int) array_sum(array_column($rows, 'appraisals_generated')),
+                    'purchases' => (int) array_sum(array_column($rows, 'purchases')),
+                    'appraisal_amount' => $appraisalAmountAvailable
+                        ? (float) array_sum(array_map(static fn (array $row): float => (float) ($row['appraisal_amount'] ?? 0), $rows))
+                        : null,
+                ]);
+                $totals['result_count'] = $opportunityComplete
+                    ? $this->resultCountForTotals($totals, $context)
+                    : null;
+                $totals['cost_per_result'] = $opportunityComplete
+                    ? $this->divide($totals['spend'], $totals['result_count'])
+                    : null;
+
+                if (! $opportunityComplete) {
+                    $totals = $this->withoutOpportunityMetrics($totals);
+                }
+
+                return $totals;
+            })
+            ->sortByDesc('spend')
+            ->values()
+            ->all();
     }
 
     public function campaignEntityRows(array $rows): array

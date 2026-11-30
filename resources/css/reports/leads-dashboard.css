@@ -829,6 +829,31 @@ h2 {
     margin-bottom: 20px;
 }
 
+.lead-summary-title {
+    align-items: center;
+}
+
+.lead-summary-period {
+    flex: 0 0 auto;
+    text-align: right;
+}
+
+.lead-summary-period span {
+    display: block;
+    color: var(--brand-accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+
+.lead-summary-period strong {
+    display: block;
+    margin-top: 6px;
+    color: var(--brand-primary);
+    font-size: 16px;
+}
+
 .legend {
     display: flex;
     gap: 14px;
@@ -1392,6 +1417,15 @@ th.num {
 
     .brand-subtitle {
         font-size: 11px;
+    }
+
+    .lead-summary-title {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .lead-summary-period {
+        text-align: left;
     }
 
     .header-actions {
@@ -2714,7 +2748,6 @@ th.num {
     margin-right: auto;
 }
 
-.campaign-table-card .table-scroll-proxy,
 .campaign-table-card .table-wrap {
     overflow-x: auto;
 }
@@ -2792,20 +2825,6 @@ th.num {
     font-size: 14px;
 }
 
-.table-scroll-proxy {
-    height: 14px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    margin-bottom: 8px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: #f8fafc;
-}
-
-.table-scroll-proxy > div {
-    height: 1px;
-}
-
 .columns-menu {
     position: relative;
 }
@@ -2872,7 +2891,7 @@ th.num {
 
     .campaign-filter-actions {
         grid-column: span 2;
-        justify-self: stretch;
+        justify-self: end;
     }
 }
 
@@ -2909,6 +2928,12 @@ th.num {
     .campaign-table-actions {
         align-items: stretch;
         flex-direction: column;
+    }
+
+    .campaign-filter-actions {
+        align-items: flex-end;
+        justify-self: end;
+        width: 100%;
     }
 
     .campaigns-topbar {
@@ -3310,7 +3335,50 @@ th.num {
 }
 
 .campaigns-report .platform-comparison-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.campaigns-report #campaignDataSourceGroup[hidden],
+.campaigns-report #campaignOperationalNotice[hidden],
+.campaigns-report .platform-comparison-brand [hidden] {
+    display: none;
+}
+
+.campaigns-report .platform-comparison-brand {
+    display: inline-flex;
+    align-items: center;
+    min-width: 126px;
+    height: 34px;
+}
+
+.campaigns-report .platform-comparison-brand img {
+    display: block;
+    width: 126px;
+    height: 34px;
+    object-fit: contain;
+    object-position: left center;
+}
+
+.campaigns-report .platform-comparison-pending {
+    font-size: 12px;
+    color: rgba(31, 41, 68, .68);
+}
+
+.campaigns-report .platform-comparison-card--chatgpt {
+    border-left: 5px solid #10a37f;
+    background: linear-gradient(110deg, rgba(16, 163, 127, .045), rgba(255, 255, 255, .96) 34%);
+}
+
+@media (max-width: 1100px) {
+    .campaigns-report .platform-comparison-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .campaigns-report .platform-comparison-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .campaigns-report .platform-comparison-card {
@@ -3350,6 +3418,7 @@ th.num {
     width: min(640px, calc(100vw - 24px));
     padding: 30px;
     border-radius: 32px 0 0 32px;
+    background: #ffffff;
 }
 
 .campaigns-report .campaign-diagnostics-drawer .panel-title {
@@ -3398,6 +3467,56 @@ th.num {
     background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
     border-radius: 32px;
     box-shadow: inset 0 0 0 1px rgba(31, 41, 68, .08);
+}
+
+/* Campañas: tabla compacta, controles homogéneos y rankings legibles. */
+.campaigns-report .campaigns-filter-bar input,
+.campaigns-report .campaigns-filter-bar select,
+.campaigns-report .campaigns-filter-bar button,
+.campaigns-report .ranking-popover,
+.campaigns-report .columns-popover {
+    font-family: "Instrument Sans", Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.campaigns-report .campaign-filter-actions {
+    align-self: end;
+    justify-self: end;
+}
+
+.campaigns-report .campaign-table-card .table-wrap {
+    max-height: 30rem;
+    overflow: auto;
+}
+
+.campaigns-report .campaign-table-card thead th {
+    position: sticky;
+    top: 0;
+}
+
+.campaigns-report .priority-grid {
+    align-items: stretch;
+    gap: 14px;
+    row-gap: 14px;
+}
+
+.campaigns-report .priority-grid > .card {
+    display: flex;
+    flex-direction: column;
+}
+
+.campaigns-report .priority-grid > .card .panel-title {
+    min-height: 3.2rem;
+    margin-bottom: 12px;
+}
+
+.campaigns-report .priority-grid > .card h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+}
+
+.campaigns-report .campaign-metric-bar b {
+    background: #ed1b2f;
 }
 
 .campaigns-report .line-grid {
@@ -3457,6 +3576,72 @@ th.num {
     display: flex;
     justify-content: flex-start;
     gap: 10px;
+}
+
+.commercial-commissions-report .commission-provisional-note {
+    display: block;
+    color: #9a3412;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.commercial-commissions-report .commission-issues-cell {
+    min-width: 72px;
+}
+
+.commercial-commissions-report .commission-incident-trigger {
+    min-width: 30px;
+    min-height: 28px;
+    padding: 3px 8px;
+    border: 1px solid rgba(200, 20, 38, .25);
+    border-radius: 999px;
+    background: rgba(229, 26, 46, .08);
+    color: #a11424;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.commercial-commissions-report .commission-incident-dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: min(70vh, 620px);
+    padding: 22px;
+    border: 0;
+    border-radius: 24px;
+    color: #1f2944;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .24);
+}
+
+.commercial-commissions-report .commission-incident-dialog::backdrop {
+    background: rgba(15, 23, 42, .38);
+}
+
+.commercial-commissions-report .commission-incident-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.commercial-commissions-report .commission-incident-dialog h2 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.commercial-commissions-report .commission-incident-dialog p {
+    margin: 6px 0 0;
+    color: rgba(31, 41, 68, .68);
+    font-size: 12px;
+}
+
+.commercial-commissions-report .commission-incident-dialog li + li {
+    margin-top: 8px;
+}
+
+.commercial-commissions-report .commission-team-details {
+    margin-top: 6px;
+    text-align: left;
+    white-space: normal;
 }
 
 .commercial-commissions-report .commission-warning {

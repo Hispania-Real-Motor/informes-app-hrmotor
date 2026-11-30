@@ -1,6 +1,6 @@
 # Informe de Comisiones
 
-Actualizado: 2026-11-12.
+Actualizado: 2026-11-27.
 
 La guía completa, orientada a presentar y auditar la pestaña **Financieros**, se
 encuentra en `docs/informe-comisiones-financieras.md`. Incluye campos Salesforce,
@@ -348,14 +348,23 @@ completar toda la lectura Salesforce; un fallo parcial conserva la evidencia
 anterior. Un Product2 enlazado por más de una Opportunity se marca como
 `DUPLICATE_PRODUCT2_LINK`, con prioridad sobre fecha y estado.
 
-Para un miembro vigente del roster, las citas proceden de
-`commercial_commission_appointment_evidences` por
-`appointment_setter_id` y `appointment_capture_date`; reservas y entregas
-proceden de `salesforce_opportunities` por el mismo User ID y, respectivamente,
-`reservation_date` y `cv_signed_date`. Cada hecho usa el mes natural de su
-propia fecha de evento, se deduplica por su ID Salesforce y debe caer en el
-alguno de los tramos vigentes del roster. El detalle conserva IDs, fechas y la
-colección de vigencias reales; no reduce un mes a un único tramo ficticio.
+Para un miembro vigente del roster, las citas proceden de `salesforce_leads`,
+alimentado por la ejecución `report_sync_runs.dataset = leads_dashboard`, y
+se filtran por `appointment_setter_id`, `appointment_capture_date` dentro de
+`[from, to)`, y al menos una de las marcas `appointment_call` o
+`appointment_store`. Solo cuentan Leads con `is_deleted = false` y sin
+`salesforce_master_record_id`; se deduplican por `salesforce_id`, por lo que un
+Lead marcado simultáneamente como cita telefónica y de tienda no duplica el
+hecho. La sincronización debe conservar todos los campos de cita y registrar
+explícitamente `appointment_fields_available = true`; los runs históricos sin
+ese indicador y las queries degradadas quedan bloqueados hasta ejecutar una
+nueva sincronización, aunque existan filas locales. Un Lead sin marca de cita es una
+ausencia verificada y produce cero, no un importe ficticio. Reservas y entregas
+proceden de `salesforce_opportunities` por el mismo User ID y,
+respectivamente, `reservation_date` y `cv_signed_date`. Cada hecho usa el mes
+natural de su propia fecha de evento y debe caer en alguno de los tramos
+vigentes del roster. El detalle de pantalla y snapshot conserva IDs, fechas y
+la colección de vigencias reales; no reduce un mes a un único tramo ficticio.
 Los eventos se auditan como `USER_NOT_IN_ROSTER` o
 `EVENT_OUTSIDE_ROSTER_EFFECTIVE_RANGE`, con tipo, User ID, referencia y fecha.
 `Product2` y sus
@@ -403,21 +412,29 @@ Un definitivo reutiliza exclusivamente su snapshot tanto en el dashboard como
 en el XLSX. La reapertura conserva la versión definitiva anterior y permite
 preparar/aprobar una versión posterior con sus propios datos y settings; no
 reescribe snapshots históricos. Desde septiembre, el XLSX incorpora una hoja
-detallada de Contact Center (identidad Salesforce, CreatedDate, umbral, hechos,
+resumen de Contact Center (identidad Salesforce, CreatedDate, citas, reservas, entregas, umbral, hechos,
 tramos, objetivo, importes, certificación e incidencias) y una hoja de
 Responsable basada en el objetivo mensual, sin columnas de referencia anual.
+El detalle por Lead queda en la pantalla y en el snapshot, no en una hoja XLSX
+separada.
 Sin definitivo, la exportación exige cálculo live certificable y devuelve HTTP
 409 con un mensaje controlado si no lo hay. Un snapshot definitivo malformado
 o económicamente no certificable también devuelve ese 409; nunca se sustituye
 silenciosamente por datos vivos. Julio y agosto mantienen el dashboard,
 componentes, snapshots y formato XLSX legacy.
-La migración `2026_10_30_150000_create_commercial_commission_delivery_evidence_tables.php`
-crea tres réplicas locales separadas de los hechos del informe:
+El plan roster desde septiembre no consume la réplica manual de citas creada
+por `2026_10_30_150000_create_commercial_commission_delivery_evidence_tables.php`;
+consume `salesforce_leads` y el run `leads_dashboard` descritos arriba. La
+réplica manual sigue disponible para auditoría histórica y para los comandos
+acotados de evidencia, pero no demuestra por sí sola la readiness económica del
+plan roster. La migración crea tres réplicas locales separadas de hechos de
+auditoría:
 
 - `commercial_commission_appointment_evidences` conserva, por `Interes__c.Id`,
   el captador de cita, su nombre, `IN_Fecha_Captador_de_Cita__c`, la última
   modificación Salesforce, payload y corte de sincronización. Su consulta se
-  acota por la fecha de captación con intervalo `[from, to)`.
+  acota por la fecha de captación con intervalo `[from, to)` y no sustituye la
+  fuente `salesforce_leads` del plan roster.
 - `commercial_commission_product_delivery_evidences` conserva, por `Product2.Id`,
   estado, `Fecha_entregado__c`, matrícula, última modificación, payload y corte.
   La carga incluye tanto Product2 con fecha de entrega en `[from, to)` como los
@@ -450,21 +467,24 @@ php artisan salesforce:sync-commercial-commission-product-deliveries --from=YYYY
 Ambas registran su ejecución en `report_sync_runs`; no hay scheduler, escritura
 en Salesforce, publicación/recuperación de generaciones de Interests ni cambio
 en snapshots o XLSX. Desde `2026-09`, el dashboard requiere una ejecución
-completada que cubra el mes seleccionado tanto para esta evidencia de citas como
-para `salesforce_opportunities`. La falta de cobertura bloquea la certificación;
-un resultado de cero con cobertura válida se conserva como cero. Las
-conciliaciones son evidencia de revisión y no certifican ni recalculan una
-comisión por sí solas.
+completada de `leads_dashboard` que cubra el mes seleccionado y conserve los
+campos de cita, además de una ejecución completada de
+`salesforce_opportunities`. La falta de cobertura o una query de Leads
+degradada bloquea la certificación; un resultado de cero con cobertura válida
+se conserva como cero. Las conciliaciones son evidencia de revisión y no
+certifican ni recalculan una comisión por sí solas.
 
-Procedimiento posterior al despliegue para septiembre: tras autorización, usar
-el intervalo `[2026-09-01, 2026-10-01)` en los comandos de Opportunities,
-evidencia de citas y Product2/conciliación aplicables; comprobar en
-`report_sync_runs` que `commercial_commission_appointment_evidence` y
-`salesforce_opportunities` tienen un run `completed` que cubre el intervalo;
-configurar el objetivo mensual positivo; revisar filas de agentes, incidencias y
-Responsable; y solo entonces preparar y aprobar con un rol autorizado. Ninguno
-de estos pasos acredita por sí mismo nóminas ni comisiones pagadas: requieren
-conciliación externa.
+Procedimiento posterior al despliegue para octubre: tras autorización, ejecutar
+`salesforce:sync-monthly-commercial --from=2026-10-01 --to=2026-11-01` y
+comprobar en `report_sync_runs` que
+`leads_dashboard` y `salesforce_opportunities` tienen runs `completed` que
+cubren el intervalo. Confirmar en los stats de Leads que los campos de cita no
+se degradaron, revisar filas, exclusiones de eliminados/fusionados, incidencias
+y Responsable, configurar el objetivo mensual positivo, y solo entonces
+preparar y aprobar con un rol autorizado. La réplica manual de
+`commercial_commission_appointment_evidence` no sustituye esta comprobación.
+Ninguno de estos pasos acredita por sí mismo nóminas ni comisiones pagadas:
+requieren conciliación externa.
 
 Archivos principales:
 
@@ -477,19 +497,33 @@ Archivos principales:
 
 - La meta de entregas de Delegaciones es la misma configurada para la delegación en Area Manager. Solo se comparte el objetivo; las entregas reales mantienen sus reglas independientes.
 - Los seis bloques tienen cierres y snapshots independientes.
-- Call Center y Contact Center detallados son exclusivos de Administrador. Dirección puede aprobar o reabrir ambos mediante un resumen sin detalle.
-- El jefe de tienda procede de `Delegacion__c.DEL_BUS_Jefe_Tienda__c` (lookup a `User`). La comisión mensual completa se atribuye al último responsable verificable del mes, sin prorrateo. Las rotaciones generan alertas no bloqueantes.
+- Históricamente, Call Center y Contact Center detallados eran exclusivos de Administrador y Dirección solo recibía un resumen sin detalle. Desde el hotfix del 2026-11-27, Dirección puede abrir las pestañas/detalles de ambos bloques; no recibe por ello acciones administrativas adicionales.
+- En los contratos históricos, el jefe de tienda procede de `Delegacion__c.DEL_BUS_Jefe_Tienda__c` (lookup a `User`). La comisión mensual completa se atribuye al último responsable verificable del mes, sin prorrateo; las rotaciones generan alertas no bloqueantes. El plan `october_2026` de Delegaciones añade la exigencia de cobertura continua verificada descrita abajo.
 - Si Salesforce no aporta evidencia histórica suficiente, el informe muestra el histórico como no verificable y no inventa una asignación pasada.
 - Un mes es verificable únicamente cuando existe cobertura continua. Para julio, una confirmación real puede registrarse con `php artisan commissions:record-delegation-manager-evidence <delegation-id> "<delegación>" <manager-id> "<jefe>" 2026-07 --source=<fuente> --reference=<ticket-o-documento> --recorded-by=<responsable>`.
 - Financieros, Call Center y Contact Center disponen de cierre únicamente desde julio de 2026. Los filtros contractuales de Call Center son visuales y nunca alteran el snapshot mensual canónico.
 - La tabla `salesforce_delegation_manager_history` se evoluciona mediante la migración incremental `2026_08_28_100000_add_coverage_metadata_to_salesforce_delegation_manager_history_table`. Hasta ejecutarla, el informe degrada el responsable a histórico no verificable sin impedir la carga.
 - Dirección aprueba desde una superficie consolidada de scopes. Los importes definitivos proceden del snapshot; para scopes navegables pendientes se abre primero su pestaña canónica y Call/Contact se proyectan sin detalle.
 
+### Acceso vigente de Dirección a Call Center y Contact Center
+
+`ReportUserAccess::canViewCallContactCommissionDetails()` permite a
+Administrador y Dirección abrir las pestañas `call-center` y `contact-center`
+del informe. El cambio afecta al contrato de presentación y acceso a detalle,
+no a la fórmula económica, el universo, el readiness, los cierres, las
+exportaciones, la auditoría ni las acciones de preparación/aprobación/reapertura.
+Dirección sigue sin recibir diagnóstico o sincronización administrativa desde
+esta apertura. Los tests de regresión comprueban ambas pestañas, que la pestaña
+solicitada queda activa y que no aparece el estado visual de bloqueado.
+
 ## Preparación y evidencia de responsables
 
 - Administración prepara cada bloque después de validaciones automáticas en servidor. No existen confirmaciones manuales de fuentes en el formulario. Dirección aprueba exactamente el snapshot candidato preparado; la aprobación no recalcula el mes.
-- `Resena__c` es la fuente de reseñas comerciales. Las reseñas de Delegaciones proceden del endpoint interno de Google Reviews y su caché; disponibilidad y freshness se comprueban de forma independiente.
-- El jefe al cierre puede estar confirmado aunque el historial de rotaciones del mes no sea verificable. En ese caso se muestra el jefe, se le atribuye inicialmente el 100 % y se conserva una alerta. Solo evidencia continua del mes permite informar el número de responsables.
+- `Resena__c` es la fuente de reseñas comerciales del contrato histórico. El
+  plan de jefes de tienda desde octubre usa el endpoint interno de Google
+  Reviews y su caché; disponibilidad y freshness se comprueban de forma
+  independiente.
+- El responsable al cierre solo se publica como verificado cuando existe una evidencia con `history_verified` que cubre el último instante del mes. En contratos históricos, esa evidencia puede mostrar el responsable aunque la cobertura de rotaciones no sea verificable; se conserva la alerta y no se afirma que fuera el único responsable. En el plan `october_2026`, además, la cobertura continua de rotaciones debe estar verificada: una evidencia de cierre no verificada o un hueco del mes deja la fila `pending_source`, sin importe certificable ni ID/nombre de responsable presentado como verificado.
 - Backfill unitario en validación: `php artisan commissions:record-delegation-manager-evidence <delegation-id> "<delegación>" <manager-id> "<jefe>" 2026-07 --source=it_confirmation --reference=<referencia> --recorded-by=<usuario> --evidence-type=month_end --dry-run`.
 - Backfill por lote: `php artisan commissions:import-delegation-manager-evidence <csv> --dry-run`. El CSV requiere `delegation_id,delegation_name,manager_id,manager_name,month,source,reference,recorded_by,evidence_type`. No usar `full_month` salvo evidencia real de cobertura completa.
 
@@ -570,3 +604,274 @@ cierres, filtros, universos ni resultados oficiales de Comisiones. Las
 diferencias y la vista provisional permanecen aisladas; una fuente no
 certificada no puede alimentar este informe ni sustituir la generación Interest
 publicada.
+
+## Plan de jefes de tienda desde octubre de 2026 — cálculo provisional
+
+Desde `2026-10-01`, la pestaña **Delegaciones** usa una fila específica del
+plan `october_2026`. Los objetivos deben existir en
+`store_manager_commission_targets`; desde noviembre de 2026, un mes sin filas
+propias materializa la cadena heredada antes de presentar sus filas o usarla
+como evidencia de cierre.
+
+`ImportStoreManagerCommissionTargets` valida en dry-run o escribe explícitamente
+el CSV de octubre, con 34 tiendas y totales esperados de 907 entregas y 499
+compras. Para preparar o aprobar octubre, `StoreManagerCommissionTargetService`
+lee además la referencia aprobada controlada por el repositorio, independiente
+de la tabla mutable: debe existir y ser válida, conservar un SHA-256 y una
+etiqueta no vacíos, mantener exactamente 34 tiendas y los totales 907/499, y
+cada fila debe repetir exactamente ese SHA-256 y etiqueta. Los objetivos
+persistidos y los objetivos congelados en el snapshot deben coincidir con esa
+referencia canónica; si falta o no coincide, el flujo falla cerrado y no usa la
+tabla persistida como sustituto. La fuente del CSV no es Salesforce y su
+procedencia empresarial sigue siendo evidencia administrativa; el comando
+persiste hash, etiqueta y un evento de importación sin actor humano de sesión.
+Esta revisión tampoco realizó una consulta productiva.
+
+El dry-run continúa limitado a validar el fichero y no se bloquea por un cierre
+de Delegaciones definitivo, porque no escribe objetivos ni modifica el cierre.
+Con `--write`, el importador toma el cierre de Delegaciones del mes bajo bloqueo
+dentro de la misma transacción: un estado `definitive` rechaza la operación;
+`reopened`, `provisional`, la ausencia de fila y los demás estados no definitivos
+permiten el `upsert` idempotente. Si el estado es `pending_approval`, debe existir
+el snapshot de la versión indicada por el cierre y sus objetivos congelados deben
+coincidir exactamente con la entrada entrante, incluida la clave normalizada,
+zona, nombre, cantidades, SHA-256 y etiqueta de fuente; si falta el snapshot o
+hay cualquier diferencia, se rechaza la escritura para no dejar obsoleto el
+candidato. El cierre financiero es independiente de esta guarda de Delegaciones.
+`StoreManagerCommissionTargetImportTest` cubre dry-run con cierre definitivo,
+reapertura con financieros definitivos, rechazo definitivo, rechazo de candidato
+incompatible e idempotencia conservando los campos de auditoría.
+
+### Herencia mensual y edición administrativa (2026-11-27)
+
+`StoreManagerCommissionTargetService::materializeForMonth()` resuelve los
+objetivos desde la primera referencia persistida disponible a partir de octubre
+y recorre como máximo 120 meses. Para cada mes solo inserta las claves de tienda
+que faltan; conserva cualquier valor propio ya existente y permite que una
+modificación administrativa de noviembre sea la fuente de diciembre y de los
+meses siguientes. La operación se ejecuta en una transacción, bloquea las filas
+de objetivos y utiliza la clave única `(month, store_key)` junto con
+`insertOrIgnore()` para tolerar inicializaciones concurrentes sin sobrescribir
+objetivos. Una segunda lectura no vuelve a escribir un conjunto completo.
+
+La materialización se activa desde la lectura normal de **Coeficientes** y desde
+el cálculo de la pestaña **Delegaciones**; no requiere un comando mensual. Los
+meses `pending_approval` y `definitive` no se completan automáticamente. Un mes
+`reopened` puede recibir la herencia, pero la edición vuelve a comprobar el
+cierre de Delegaciones dentro de la transacción antes de escribir. El cierre de
+Financieros sigue siendo independiente. Si no existe una referencia válida, la
+lectura permanece sin objetivos y la readiness bloquea la evidencia económica.
+
+La sección separada **Objetivos de jefes de tienda** de Coeficientes solo está
+disponible para administradores autorizados. El cliente envía exclusivamente
+los dos enteros por `store_key`; zona, nombre, identidad y procedencia se toman
+de la base de datos y se validan en backend. Octubre permanece de solo lectura.
+Los cambios modifican únicamente las filas alteradas, se marcan como
+`admin_override` y no tocan fórmulas, objetivos de Area Manager, el plan
+histórico de Delegaciones, cierres ni snapshots.
+
+La migración aditiva añade `source_type`, `source_month` y `modified_by` a
+`store_manager_commission_targets`, además de
+`store_manager_commission_target_events`. Cada importación, herencia o cambio
+administrativo conserva una operación, valores anteriores/nuevos y, cuando
+corresponde, usuario y mes de procedencia. Una herencia se identifica siempre
+como tal y no se presenta como el CSV original de octubre.
+
+Las regresiones focalizadas están en
+`StoreManagerCommissionTargetInheritanceTest` y cubren octubre 34/907/499,
+cadena octubre→noviembre→diciembre, modificaciones hacia adelante sin alterar
+octubre, materialización parcial e idempotente, protección de meses
+definitivos/pending, edición administrativa, 403 para Dirección y auditoría.
+La concurrencia se protege mediante bloqueo transaccional y la clave única;
+debe confirmarse en CI/MariaDB. La suite PHP y Pint deben ejecutarse en el entorno que disponga de
+PHP; esta revisión local solo pudo ejecutar `npm run build` y
+`git diff --check` porque PHP no está disponible en el PATH.
+
+### Trazabilidad de fuentes y universo
+
+La réplica local de `Opportunity` se alimenta mediante
+`SalesforceOpportunitySyncService::saveRecord()`: `Fecha_firma_contrato__c`
+→ `cv_signed_date`, `OPO_CAS_Contrato_CV_firmado__c` → `cv_signed`,
+`RecordType.Name` → `record_type_name`, `StageName` → `stage_name`,
+`Tienda_de_entrega__c` → `delivery_store`,
+`OPP_BUS_Tasacion__c` → `purchase_appraisal_id`,
+`OPP_BUS_Tasacion__r.TAS_BUS_Delegacion_de_compra__c` →
+`purchase_delegation_id`, `Delegacion_de_la_tasacion__c` →
+`purchase_delegation_name`, `Entrega_Compartida__c` → `shared_delivery_id`,
+`Garant_a_Total__c` → `garantia_total` y `Comisi_n_Financiera__c` →
+`financial_commission`. El dashboard usa estas columnas locales y no consulta
+Salesforce durante el render.
+
+Las entregas usan `EligibleDeliveryOpportunityQuery::forPeriod()` en el
+intervalo `[inicio del mes, inicio del mes siguiente)`, por
+`cv_signed_date`, con contrato firmado, etapa distinta de `Cerrada Perdida` y
+tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`. Esta consulta compartida
+no filtra por propietario activo, delegación, zona ni gestión de venta. La
+atribución de la pestaña normaliza `delivery_store`; una tienda vacía genera
+incidencia. Discrepancia pendiente: una tienda no vacía que no coincida con un
+objetivo no genera una incidencia específica en este recorrido y queda fuera
+del agrupado de las 34 filas; no debe afirmarse todavía que toda tienda
+desconocida bloquea de forma localizada la fila.
+
+Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
+contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
+campos de atribución física. Se deduplican por `purchase_appraisal_id`; un ID,
+nombre o clave normalizada de delegación contradictorios, una tasación firmada
+en más de un mes o una tienda que no sea objetivo generan una incidencia y
+retiran esa compra del conteo. No se usa `delivery_store` como fallback.
+
+El equipo se separa de las operaciones. La adscripción mensual acreditada se
+lee de `store_manager_commission_roster_members`, con identidad Salesforce,
+periodo, procedencia, referencia y verificación. Si no existe evidencia, el
+payload puede conservar componentes observados para diagnóstico, pero la tabla
+no muestra subtotales ni miembros no acreditados: muestra el equipo como
+pendiente y mantiene nulos el total y el cierre. Un miembro acreditado sin
+entregas conserva su fila con incentivos de volumen cero.
+
+Una entrega compartida se cuenta una sola vez en el volumen físico de la
+tienda. La fila separa `deliveries_count`, `individual_deliveries_count` y
+`shared_deliveries_count`; la operación compartida puede aparecer en el
+desglose del propietario y del miembro secundario acreditado, pero no suma
+entregas a la base del incentivo individual de ninguno. Financiación y
+garantías solo se acumulan sobre operaciones individuales del miembro
+primario; la penalización, si corresponde, se evalúa sobre el componente
+individual del usuario y no convierte la operación compartida en una operación
+económica. Una operación compartida no puede alcanzar por sí sola el mínimo ni
+producir un incentivo económico individual.
+
+La vigencia del roster se aplica a cada operación por `cv_signed_date` dentro
+del intervalo semiabierto `[coverage_from, coverage_to)`. Un miembro con una
+operación fuera de su intervalo acreditado queda con incidencia y su subtotal
+es nulo. Las coberturas solapadas o contradictorias para el mismo usuario y
+mes, incluso entre tiendas distintas, dejan el componente pendiente; no hay
+fallback al propietario de la Opportunity.
+
+La evidencia se puede validar e importar mediante
+`commissions:import-store-manager-roster <file>`, con las cabeceras
+`month,delegation_name,salesforce_user_id,member_name,coverage_from,coverage_to,source,evidence_reference,recorded_by,history_verified`.
+Por defecto el comando valida y no escribe; `--dry-run` hace explícito ese
+modo y `--apply` habilita la persistencia atómica. `--imported-by` es obligatorio
+con `--apply` y se conserva como actor de importación, separado de
+`recorded_by`. La validación limita `source` a las procedencias admitidas,
+exige identidad local no ambigua, cobertura que intersecte el mes, referencia y
+actor, normaliza la delegación, rechaza duplicados y solapamientos de cobertura
+del mismo usuario y no permite modificar un periodo con cierre definitivo. Una
+fila ya existente solo se acepta si coincide exactamente; no se sobrescribe
+silenciosamente. No existe evidencia en esta revisión de la fuente externa
+autorizada ni de una ejecución productiva del comando; por tanto, el roster real
+y su conciliación siguen pendientes.
+
+La atribución del responsable procede del histórico local
+`salesforce_delegation_manager_history`, resuelto por
+`DelegationManagerHistoryResolver`; su evidencia se registra por los comandos
+de evidencia existentes y no equivale automáticamente a una historia completa
+de Salesforce. Una identidad de responsable verificada queda exenta de la
+penalización ordinaria incluso sin fecha de RR. HH. Las fechas de alta/reingreso
+se cargan aparte con `ImportHrEmploymentDates`: el CSV se valida contra un
+`SalesforceUser` local, se persiste en `hr_employment_dates` y exige
+`--imported-by` en modo escritura. La fecha efectiva más reciente hasta el
+final del mes se usa para la antigüedad; no se usa `User.CreatedDate`.
+
+Para el plan de octubre, el resolver solo toma como responsable al cierre una
+fila con `history_verified` que cubra el último instante del mes. La cobertura
+del histórico de rotaciones se calcula por intervalos igualmente verificados y
+debe cubrir todo `[inicio del mes, inicio del mes siguiente)` sin huecos. El
+plan no queda calculado si falla cualquiera de los dos ejes: una fila de cierre
+verificada con una brecha de rotación, o una fila de cierre no verificada, deja
+la identidad y el importe de la tienda pendientes.
+
+La financiación individual compara `financial_commission`, persistencia de
+`Comisi_n_Financiera__c`, con el mínimo zonal; `importe_financiado` es solo el
+capital y no se utiliza para superar ese mínimo. Las zonas desconocidas,
+financiación o garantías nulas y la antigüedad laboral ordinaria no verificable
+son incidencias bloqueantes. Un responsable verificado en el histórico mensual
+queda exento de la penalización ordinaria incluso sin fecha RR. HH.
+
+Para este plan las reseñas proceden del endpoint interno configurado en
+`services.internal_reviews`, no del sincronizador local de `Resena__c` usado
+por otros contratos de Comisiones. `CommercialCommissionDelegationReviewsService`
+solicita mes `m-y` y ubicación, conserva `reviews_count`, `average_rating`,
+`technical_status` y `fetched_at`, y cachea según la configuración vigente.
+Una delegación sin ubicación configurada queda en `not_mapped`, diferenciada de
+un cero confirmado (`available` con recuento cero y media nula); en el primer
+caso no se envía petición al endpoint. El comando
+`commissions:refresh-internal-reviews --month=YYYY-MM` fuerza una nueva lectura,
+ignora el valor cacheado y vuelve a poblar la caché mediante el mismo servicio.
+Sin `--month`, refresca los meses actual y anterior (entre 1 y 12 mediante
+`--months`). El catálogo operacional lo registra como
+`commercial-commissions-refresh-internal-reviews` a las 02:30
+`Europe/Madrid`, con ventana y gracia de 30 minutos, reserva persistente y
+permiso manual. `routes/console.php` lo somete a
+`OperationalTaskCatalog::isScheduled()`, cuya allowlist procede de
+`config/operations.php`/`OPERATIONS_SCHEDULED_TASK_KEYS`: si la variable está
+ausente se conserva el calendario del catálogo; una lista explícita debe
+incluir esta clave y una lista vacía bloquea nuevas reservas. La invocación
+programada usa `operations:run` con los argumentos fijos del catálogo
+(`--months=2`); el permiso manual separado no amplía la allowlist del
+scheduler. El refresco no modifica cierres ni snapshots.
+El payload es válido con cero reseñas y media nula; con reseñas positivas exige
+media numérica, y la ruta económica exige además una media entre 0 y 5. Un
+recuento cero con media informada, una media fuera de rango o un valor no
+numérico dejan el ajuste pendiente. Se conserva la precisión recibida (por
+ejemplo, 3,995) y no se redondea antes de comparar: media >= 4 suma 150 EUR,
+media inferior a 4 resta 150 EUR y cero reseñas confirmado resta 150 EUR.
+Endpoint no configurado, error remoto/transporte o caché caducada también dejan
+el ajuste pendiente. En un snapshot candidato, `reviews_count` y
+`reviews_average_rating` son campos obligatorios aunque su valor sea cero/nulo;
+la aprobación vuelve a calcular el ajuste con el mismo calculador y rechaza el
+ snapshot si falta una métrica o si `store_reviews_adjustment` difiere más de
+ `0,009` del valor derivado. La media `3,995`, por
+ejemplo, conserva su precisión y produce el tramo inferior, no el de `>= 4`.
+
+La aprobación valida el snapshot congelado, no un cálculo vivo: exige el plan
+`october_2026`, 34 filas únicas, objetivos y claves de tienda congelados y
+coincidentes con la referencia aprobada, versión vigente, fuente SHA-256 y
+etiqueta repetidas por objetivo, equipo acreditado, responsable de cierre y
+rotaciones verificadas, reseñas verificadas con sus métricas congeladas,
+componentes numéricos, coherencia entre volumen físico/individual/compartido,
+subtotales por Salesforce User ID conciliados y total igual a la suma de
+incentivos de entregas, compras, reseñas y equipo. Un estado `calculated` por sí
+solo no certifica el cierre. La interfaz muestra los contadores de entregas físicas,
+individuales y compartidas, y el desglose de cada usuario con sus entregas
+individuales/compartidas y subtotal. La hoja XLSX `Delegaciones` exporta las
+mismas columnas, además de roster, miembros, estado e incidencias, y conserva
+`Pendiente` cuando un importe no es numérico; no se encontró una exportación
+CSV específica del plan nuevo.
+
+La tabla nueva muestra los incentivos de entregas y compras cuando su cálculo
+individual está verificado aunque el total de la tienda siga pendiente; los
+importes se marcan como provisionales y no cambian el total ni habilitan un
+cierre. Si el roster no está verificado no se muestran subtotales ni miembros
+no acreditados. Las incidencias se presentan como un contador compacto; el
+botón abre un diálogo accesible con delegación, contador, cierre y mensajes
+completos. Un cero no abre diálogo. La hoja XLSX `Delegaciones` conserva los
+importes y el estado global de la fila, pero no añade columnas separadas para
+`store_deliveries_incentive_status`, `store_purchases_incentive_status` ni la
+marca visual `Provisional`; esta diferencia de auditoría de exportación queda
+pendiente de decisión si el consumidor del XLSX necesita distinguir cada
+incentivo parcial.
+
+Las pruebas de integración cubren el escenario sintético de 630 EUR, el campo
+financiero correcto, la exención del jefe, miembros sin entregas, entregas
+compartidas, zona desconocida, conflictos de atribución física, tasaciones entre
+meses, reseñas inválidas y el rechazo de snapshots inconsistentes. Las
+regresiones de gobierno cubren que un cierre no verificado no se muestre como
+verificado y que una brecha impida declarar cobertura mensual completa. Las
+pruebas de cierre cubren la ausencia de la referencia aprobada de octubre,
+métricas de reseñas ausentes, el umbral sin redondeo previo y snapshots válidos
+de cero/positivos. El código sí permite preparar y aprobar un candidato cuando
+toda la evidencia resulta verificable. Las regresiones nuevas de esta iteración
+son `StoreManagerSettlementIntegrationTest::test_verified_store_volume_incentives_remain_visible_while_another_source_is_pending`,
+`CommercialCommissionDelegationReviewsServiceTest` para `not_mapped` y el
+refresco explícito, y `OperationalTasksTest`/`OperationalTaskReviewTest` para
+el catálogo y su conteo de tareas; usan fixtures y `Http::fake`, no evidencia
+productiva. En esta revisión no se importaron datos productivos ni se aprobó
+octubre; la evidencia real de roster, la conciliación de las tasaciones y los
+datos RR. HH. autorizados siguen pendientes.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El resumen mensual no cambia fórmulas, importes, cierres, snapshots,
+autorización ni exportaciones de Comisiones. La resolución operativa de
+Call/Contact Center en Intereses se limita a lectura del informe de Intereses y
+no altera la evidencia económica de estas pestañas.

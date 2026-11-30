@@ -106,8 +106,35 @@ class IntegrityTests(unittest.TestCase):
         ):
             self.assertEqual({"commissions"}, checker.domains_for(path))
 
+    def test_hr_employment_import_maps_to_commissions(self) -> None:
+        self.assertEqual(
+            {"commissions"},
+            checker.domains_for("app/Console/Commands/ImportHrEmploymentDates.php"),
+        )
+
+    def test_contact_center_lead_sync_metadata_and_index_map_only_to_commissions(self) -> None:
+        for path in (
+            "app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyLeadsSyncService.php",
+            "database/migrations/2026_11_24_120000_add_contact_center_appointment_certification_index_to_salesforce_leads.php",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual({"commissions"}, checker.domains_for(path))
+
+        self.assertEqual({"interests", "campaigns"}, checker.domains_for("app/Models/SalesforceLead.php"))
+
+    def test_store_manager_target_models_map_to_commissions(self) -> None:
+        for path in (
+            "app/Models/StoreManagerCommissionTarget.php",
+            "app/Models/StoreManagerCommissionTargetEvent.php",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual({"commissions"}, checker.domains_for(path))
+
     def test_current_campaign_status_configuration_maps_only_to_campaigns(self) -> None:
         self.assertEqual({"campaigns"}, checker.domains_for("config/campaign_current_status.php"))
+
+    def test_campaign_operational_configuration_maps_only_to_campaigns(self) -> None:
+        self.assertEqual({"campaigns"}, checker.domains_for("config/campaign_operational.php"))
 
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -289,6 +316,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_control_changes_require_guide_and_validator_tests(self) -> None:
         change = checker.Change("M", "scripts/check_documentation_integrity.py")
+        self.assertIn(".github/workflows/ci.yml", checker.CONTROL_PATHS)
         errors = self.check([change], no_impact("outside-reports", change.path))
         self.assertIn("Docs-Impact: updated", " ".join(errors))
         self.assertIn(checker.GUIDE, " ".join(errors))

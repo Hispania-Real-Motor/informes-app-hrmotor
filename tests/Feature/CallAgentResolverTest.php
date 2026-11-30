@@ -94,6 +94,12 @@ class CallAgentResolverTest extends TestCase
     {
         $resolver = app(CallAgentResolver::class);
 
+        $this->assertSame('contact_center', $resolver->resolve([
+            'id' => null,
+            'name' => 'Vanesa Germán Bielsa',
+            'profile_name' => 'Standard User',
+        ], [], 'commercial_direct')['operational_team']);
+
         foreach ([
             ['Jose Ignacio Palomo', 'contact_center'],
             ['José Ignacio Palomo', 'contact_center'],
