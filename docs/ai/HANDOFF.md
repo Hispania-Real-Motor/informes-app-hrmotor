@@ -10860,3 +10860,7 @@ ha cerrado ninguna decisión de negocio.
   fijaba de forma explícita la misma clave/store del mutex. El test los inyecta
   ahora en cada proceso para que la comprobación sea determinista y no dependa
   de la herencia de variables de entorno.
+- El último fallo fue un falso negativo del test: `tempnam()` dejaba creado el
+  archivo de reintento antes de comenzar, haciendo fallar la comprobación de
+  ausencia pese a que el segundo worker era rechazado. El test elimina los
+  temporales iniciales antes de lanzar los procesos.

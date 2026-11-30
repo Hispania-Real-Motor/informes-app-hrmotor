@@ -146,6 +146,9 @@ class StockDelegationMariaDbTest extends TestCase
             ['stock-lock-marker-', 'stock-lock-error-', 'stock-lock-retry-'],
         );
         [$marker, $error, $retryMarker] = $files;
+        foreach ($files as $file) {
+            unlink($file);
+        }
         $processes = [];
 
         try {
