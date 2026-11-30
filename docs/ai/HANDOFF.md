@@ -10864,3 +10864,14 @@ ha cerrado ninguna decisión de negocio.
   archivo de reintento antes de comenzar, haciendo fallar la comprobación de
   ausencia pese a que el segundo worker era rechazado. El test elimina los
   temporales iniciales antes de lanzar los procesos.
+
+### Cierre remoto verificado — 2026-11-30
+
+- El commit `e4a57e2` obtuvo los cinco checks verdes: `test`,
+  `stock-mariadb-10-6`, `october-provisional-mysql`,
+  `october-provisional-mariadb` y `docs-integrity`. El job Stock confirmó DDL,
+  rollback/reaplicación y contención multiproceso en MariaDB 10.6.
+- Este registro documental genera un último SHA de contenido, por lo que los
+  checks deben volver a observarse antes de considerar la PR cerrada. La PR
+  #150 permanece abierta y sin merge, despliegue, migración productiva ni
+  force-push.
