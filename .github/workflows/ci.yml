@@ -322,8 +322,12 @@ jobs:
           status=$?
           printf '%s\n' "$output"
           if (( status != 0 )); then
+            last_migration=""
             while IFS= read -r line; do
-              if [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+              if [[ "$line" =~ ^[[:space:]]+[0-9]{4}_[0-9]{2}_[0-9]{2} ]]; then
+                last_migration="$line"
+              elif [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+                [[ -n "$last_migration" ]] && echo "::error file=.github/workflows/ci.yml,line=324::$last_migration"
                 echo "::error file=.github/workflows/ci.yml,line=324::$line"
               fi
             done < <(printf '%s\n' "$output" | tail -n 40)
@@ -397,8 +401,12 @@ jobs:
           status=$?
           printf '%s\n' "$output"
           if (( status != 0 )); then
+            last_migration=""
             while IFS= read -r line; do
-              if [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+              if [[ "$line" =~ ^[[:space:]]+[0-9]{4}_[0-9]{2}_[0-9]{2} ]]; then
+                last_migration="$line"
+              elif [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+                [[ -n "$last_migration" ]] && echo "::error file=.github/workflows/ci.yml,line=384::$last_migration"
                 echo "::error file=.github/workflows/ci.yml,line=384::$line"
               fi
             done < <(printf '%s\n' "$output" | tail -n 40)
