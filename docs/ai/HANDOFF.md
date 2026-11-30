@@ -10396,11 +10396,11 @@ los totales globales.
 
 ### Decisiones, seguridad y rendimiento
 
-- La identidad operativa se resuelve con el catálogo local Salesforce y los
-  resolutores existentes; no se consulta Salesforce durante la carga HTTP ni se
-  expone la clave HMAC.
+- La identidad operativa se resuelve con los nombres ya presentes en la
+  proyección y `CallClassificationRules`; no se consulta Salesforce durante la
+  carga HTTP ni se expone la clave HMAC.
 - Las expresiones de asignación observada se aplican en SQL antes de filtrar o
-  agrupar y el catálogo de usuarios se carga una sola vez por servicio, sin N+1.
+  agrupar y no se añaden consultas por propietario ni N+1.
 - No hay migraciones, cambios de configuración, reconstrucción de históricos,
   sincronizaciones ni cambios de fórmulas económicas.
 
