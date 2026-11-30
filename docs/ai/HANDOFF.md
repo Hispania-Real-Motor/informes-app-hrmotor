@@ -207,6 +207,11 @@
   antes de agregados y opciones; el resolver usa consultas locales cacheadas
   por fecha, sin Salesforce en directo ni consultas N+1. La validación remota
   de la PR debe confirmar los tres checks habituales y el build.
+- La primera ejecución remota del hotfix detectó una incompatibilidad de
+  MariaDB strict mode al agrupar una delegación observada mediante `CASE`; la
+  corrección añade el campo base requerido y fusiona los buckets efectivos, sin
+  cambiar el resultado funcional. También se completó en la descripción del PR
+  el bloque `Docs-Outside-*` para el servicio transversal del Resumen.
 - `report_docs_maintainer` fue invocado para esta revisión, pero el entorno no
   pudo crear procesos (`CreateProcessWithLogonW failed: 32`) y no devolvió una
   revisión utilizable. Se aplicó el fallback local exigido: contraste del diff

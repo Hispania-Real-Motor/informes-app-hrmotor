@@ -55,11 +55,16 @@ final class ObservedInterestDelegationResolver
     public function resolveOwnerLabels(array $ownerLabels, CarbonInterface|string $referenceDate): array
     {
         $referenceDate = CarbonImmutable::parse($referenceDate);
-        $contactByOwnerKey = $this->contactMembersForDate($referenceDate)
-            ->filter(fn (object $member): bool => filled($member->salesforce_user_id))
-            ->mapWithKeys(fn (object $member): array => [
-                ObservedInterestOwnerProjection::ownerKey((string) $member->salesforce_user_id) => $member,
-            ]);
+        $contactByOwnerKey = collect();
+        $hasNamedOwner = collect($ownerLabels)->contains(fn (mixed $name): bool => filled(trim((string) $name))
+            && trim((string) $name) !== 'Sin propietario observado');
+        if ($hasNamedOwner) {
+            $contactByOwnerKey = $this->contactMembersForDate($referenceDate)
+                ->filter(fn (object $member): bool => filled($member->salesforce_user_id))
+                ->mapWithKeys(fn (object $member): array => [
+                    ObservedInterestOwnerProjection::ownerKey((string) $member->salesforce_user_id) => $member,
+                ]);
+        }
         $resolved = [];
 
         foreach ($ownerLabels as $ownerKey => $ownerName) {

@@ -550,6 +550,14 @@ final class October2026ProvisionalInterestDashboardDatasetService
     {
         try {
             $labels = $this->ownerLabels($snapshot);
+            $knownOwnerKeys = collect(array_keys($labels))
+                ->filter(fn (mixed $ownerKey): bool => filled($ownerKey) && (string) $ownerKey !== 'missing')
+                ->values();
+            if ($knownOwnerKeys->isEmpty()) {
+                $this->technicalOwnerKeysByScope[$this->ownerScopeCacheKey($snapshot, $request)] = [];
+
+                return [];
+            }
             $ownerKeys = $this->projectionRows($snapshot, $request)
                 ->where('owner_is_technical', false)
                 ->whereNotNull('owner_key')
@@ -697,9 +705,36 @@ final class October2026ProvisionalInterestDashboardDatasetService
         foreach ($groupColumns as $groupColumn) {
             $query->groupByRaw($expressions[$groupColumn]['sql'], $expressions[$groupColumn]['bindings']);
         }
+        if ($column === 'commercial_delegation' && $assignments !== []) {
+            // MariaDB strict mode requires the base column used by the ELSE
+            // branch to be grouped as well. Duplicate effective buckets are
+            // merged below so an observed assignment remains one bucket.
+            $query->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation');
+        }
 
-        return $query
-            ->orderByDesc('leads_totales')->get()
+        $rows = $query->orderByDesc('leads_totales')->get();
+        if ($column === 'commercial_delegation' && $assignments !== []) {
+            $numericColumns = [
+                'leads_totales', 'convertidos', 'descartados', 'potenciales', 'kpi_rows',
+                'managed_count', 'managed_unknown', 'unworked_count', 'unworked_unknown',
+                'without_eligible_count', 'without_delegation_count',
+            ];
+            $rows = $rows->groupBy(fn (object $row): string => serialize([
+                (string) $row->{$column},
+                (string) $row->commercial_zone,
+            ]))->map(function ($bucket) use ($numericColumns): object {
+                $row = clone $bucket->first();
+                foreach ($numericColumns as $numericColumn) {
+                    if (isset($row->{$numericColumn})) {
+                        $row->{$numericColumn} = $bucket->sum(fn (object $item): int => (int) ($item->{$numericColumn} ?? 0));
+                    }
+                }
+
+                return $row;
+            })->values();
+        }
+
+        return $rows
             ->map(function (object $row) use ($column, $output, $hasKpis): array {
                 $total = (int) $row->leads_totales;
                 $converted = (int) $row->convertidos;
