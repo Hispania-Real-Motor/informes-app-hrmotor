@@ -16,7 +16,8 @@ return new class extends Migration
             $table->date('appointment_capture_date')->nullable();
             $table->timestamp('salesforce_last_modified_at')->nullable();
             $table->json('raw_payload')->nullable();
-            $table->timestamp('synced_at');
+            // DATETIME avoids MariaDB 10.6's implicit zero-timestamp default in strict mode.
+            $table->dateTime('synced_at');
             $table->timestamps();
             $table->unique('salesforce_interest_id', 'cc_appt_evidence_interest_uq');
             $table->index(['appointment_setter_id', 'appointment_capture_date'], 'cc_appt_evidence_agent_date_idx');
@@ -31,7 +32,8 @@ return new class extends Migration
             $table->string('plate')->nullable();
             $table->timestamp('salesforce_last_modified_at')->nullable();
             $table->json('raw_payload')->nullable();
-            $table->timestamp('synced_at');
+            // DATETIME avoids MariaDB 10.6's implicit zero-timestamp default in strict mode.
+            $table->dateTime('synced_at');
             $table->timestamps();
             $table->unique('salesforce_product_id', 'cc_product_delivery_id_uq');
             $table->index('delivery_date', 'cc_product_delivery_date_idx');
@@ -50,7 +52,8 @@ return new class extends Migration
             $table->date('product_delivery_date')->nullable();
             $table->string('product_state')->nullable();
             $table->string('discrepancy_type');
-            $table->timestamp('reconciled_at');
+            // DATETIME avoids MariaDB 10.6's implicit zero-timestamp default in strict mode.
+            $table->dateTime('reconciled_at');
             $table->timestamps();
             $table->unique('reconciliation_key', 'cc_delivery_recon_key_uq');
             $table->index(['period_start', 'period_end', 'discrepancy_type'], 'cc_delivery_recon_period_type_idx');

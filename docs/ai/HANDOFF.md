@@ -10814,3 +10814,20 @@ ha cerrado ninguna decisión de negocio.
   `Docs-Scope: stock` y `Docs-Matrix-Evidence` con
   `app/Services/Reports/Stock/StockDelegationConsolidationService.php`,
   `config/stock.php`, la migración y `tests/Integration/StockDelegationMariaDbTest.php`.
+
+### Corrección posterior de CI — 2026-11-30
+
+- El job remoto `stock-mariadb-10-6` reveló después otra incompatibilidad real:
+  `commercial_commission_delivery_evidence_tables` declaraba tres instantes
+  `TIMESTAMP` obligatorios sin default explícito. Se sustituyeron por
+  `DATETIME` para que MariaDB 10.6 estricto pueda crear las tablas sin fechas
+  cero; no cambia ninguna fórmula ni dato del informe.
+- El validador documental detectó que la migración
+  `2026_11_19_120000_create_campaign_operational_attributions.php` está mapeada
+  al dominio Campañas y que las migraciones transversales de alertas e historial
+  siguen siendo excepciones `Docs-Outside`. Se actualizan `docs/informe-campanas.md`
+  y `docs/informe-comisiones.md`, y el cuerpo de la PR debe declarar el alcance
+  `stock,campaigns,outside-reports` con exactamente las tres rutas transversales
+  ajenas al mapa.
+- La corrección se validará en el siguiente ciclo remoto. La PR permanece
+  abierta, sin merge, despliegue, migración productiva ni force-push.
