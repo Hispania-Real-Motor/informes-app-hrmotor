@@ -2,6 +2,35 @@
 
 Actualizado: 2026-11-30.
 
+## Recuperación segura de la migración de identidad
+
+La migración `2026_11_16_090000_add_merge_tracking_to_stock_delegations` es
+idempotente y reconoce una ejecución parcial: valida la columna
+`merged_into_id`, el índice operativo, la FK y los dos guards de autoenlace
+antes de modificar nada. Solo crea componentes ausentes y aborta ante una
+definición incompatible. Laravel registra la migración únicamente cuando
+`up()` termina correctamente; no debe insertarse ninguna fila manualmente en
+`migrations`.
+
+El procedimiento productivo requiere una ventana aprobada y una cuenta de
+despliegue con permisos para `ALTER TABLE`, `CREATE TRIGGER` y lectura de
+metadatos. Antes de continuar deben conservarse evidencias de solo lectura:
+versión del motor, `SHOW CREATE TABLE stock_delegations`, índices, FK, triggers,
+`COUNT(*)`, `COUNT(merged_into_id)` y las capacidades/referencias relevantes.
+Después se ejecuta el `migrate` normal de Laravel y se repiten las mismas
+comprobaciones, verificando además los dos triggers y que no se hayan creado
+fusiones inesperadas.
+
+Un error 1419 no se solventa ocultando la migración ni desactivando el binary
+logging. El DBA debe autorizar la capacidad de crear triggers en ese servidor
+—o una configuración temporal de confianza fuera de la aplicación— y
+restaurarla conforme a la política de replicación. Si la definición de algún
+componente no coincide, la migración falla sin reemplazarlo. No se recomienda
+ejecutar `migrate:rollback` en producción después de haber aplicado fusiones:
+el rollback de la columna eliminaría la relación histórica; el plan seguro es
+mantener el esquema y revertir únicamente el código mediante el procedimiento
+de release aprobado.
+
 ## Fuentes y fotografía local
 
 - Inventario: Salesforce `Product2`.
