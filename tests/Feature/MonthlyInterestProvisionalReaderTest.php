@@ -257,8 +257,9 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
         });
         $this->asReportUser($admin)->get('/informes/leads?period=november_2026')
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee('Noviembre de 2026')
-            ->assertSee('Actualizado hasta 10/11/2026 11:00');
+            ->assertSee('Noviembre 2026')
+            ->assertDontSee('Actualizado hasta 10/11/2026 11:00')
+            ->assertDontSee('inventario operativo provisional');
         $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=november_2026')
             ->assertOk()->assertJsonPath('kpis.leads_totales', 1)
             ->assertJsonPath('kpis.gestionados', null);
