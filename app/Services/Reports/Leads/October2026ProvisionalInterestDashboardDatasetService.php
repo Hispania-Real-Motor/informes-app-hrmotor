@@ -54,6 +54,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
         $period = $overview['period'];
         $start = CarbonImmutable::parse($period['start_utc'], 'UTC')->setTimezone('Europe/Madrid');
         $end = CarbonImmutable::parse($period['end_utc'], 'UTC')->setTimezone('Europe/Madrid')->subDay();
+        $label = $period['label'];
 
         $this->assertCurrent($snapshot);
 
