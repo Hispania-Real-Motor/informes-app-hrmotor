@@ -8,6 +8,7 @@ use App\Models\SalesforceInterestActivityRun;
 use App\Models\SalesforceOpportunity;
 use App\Services\Analytics\Executive\ExecutiveDailyDatasetService;
 use App\Services\Analytics\Executive\ExecutiveMetricRulesEngine;
+use App\Services\Reports\Leads\InterestDatasetUnavailable;
 use App\Services\Reports\Leads\SalesforceInterestDashboardDatasetService;
 use App\Services\Reports\ReservationsSales\ReservationsSalesDashboardDatasetService;
 use App\Services\Salesforce\SalesforceInterestSyncService;
@@ -148,6 +149,112 @@ class ExecutiveDailyDatasetTest extends TestCase
         $this->assertNull($missing['metrics']['reservas']['current']);
         $this->assertNull($missing['metrics']['ventas']['current']);
         $this->assertNull($missing['metrics']['leads']['mtd']);
+        $this->assertNull($missing['metrics']['leads']['coverage']['current']['raw_value']);
+        $this->assertNull($missing['metrics']['reservas']['coverage']['current']['raw_value']);
+        $this->assertNull($missing['metrics']['ventas']['coverage']['current']['raw_value']);
+        $this->assertNull($missing['metrics']['leads']['coverage']['mtd']['raw_value']);
+    }
+
+    public function test_operational_monthly_interest_fallback_is_used_without_an_official_generation(): void
+    {
+        $projectionKey = '11111111-1111-4111-8111-111111111111';
+        $runId = DB::table('salesforce_interest_operational_runs')->insertGetId([
+            'run_identifier' => '22222222-2222-4222-8222-222222222222',
+            'month_key' => '2026-09',
+            'functional_start_at' => '2026-09-01 00:00:00',
+            'functional_end_at' => '2026-10-01 00:00:00',
+            'effective_cutoff_at' => '2026-09-30 22:00:00',
+            'status' => 'completed',
+            'phase' => 'completed',
+            'extracted_count' => 7,
+            'verified_count' => 7,
+            'projection_key' => $projectionKey,
+            'overview' => json_encode([
+                'period' => [
+                    'start_utc' => '2026-08-31T22:00:00Z',
+                    'end_utc' => '2026-09-30T22:00:00Z',
+                    'effective_cutoff' => '2026-09-30T22:00:00Z',
+                ],
+                'coverage' => ['eligible_active_matching' => 7],
+                'classification' => [],
+                'functional_kpis' => [],
+            ], JSON_THROW_ON_ERROR),
+            'completed_at' => '2026-09-30 22:00:00',
+            'created_at' => '2026-09-30 22:00:00',
+            'updated_at' => '2026-09-30 22:00:00',
+        ]);
+        DB::table('salesforce_interest_operational_months')->insert([
+            'month_key' => '2026-09',
+            'active_run_id' => $runId,
+            'active_projection_key' => $projectionKey,
+            'created_at' => '2026-09-30 22:00:00',
+            'updated_at' => '2026-09-30 22:00:00',
+        ]);
+        foreach (range(1, 7) as $number) {
+            DB::table('salesforce_interest_operational_rows')->insert([
+                'run_id' => $runId,
+                'salesforce_id' => sprintf('00Q-operational-%02d', $number),
+                'content_hash' => hash('sha256', (string) $number),
+                'field_fingerprints' => '{}',
+                'functional_created_at' => '2026-09-30 10:00:00',
+                'observed_at' => '2026-09-30 22:00:00',
+                'verified_at' => '2026-09-30 22:00:00',
+                'is_deleted' => false,
+            ]);
+        }
+        $this->mock(SalesforceInterestDashboardDatasetService::class, function ($mock): void {
+            $mock->shouldReceive('executiveLeadTotal')->andThrow(new InterestDatasetUnavailable);
+        });
+        $this->mock(ReservationsSalesDashboardDatasetService::class, function ($mock): void {
+            $mock->shouldReceive('executiveProduction')->andReturnUsing(function (CarbonImmutable $start, CarbonImmutable $endExclusive): array {
+                return [
+                    'reservas' => 0,
+                    'ventas' => 0,
+                    'data_quality' => ['duplicate_event_groups' => 0, 'incidents' => []],
+                    'source_cutoff' => [
+                        'dataset_cutoff_at' => $endExclusive->toIso8601String(),
+                        'freshness_status' => 'completed',
+                        'coverage_base_status' => 'covered',
+                    ],
+                ];
+            });
+        });
+
+        $dataset = app(ExecutiveDailyDatasetService::class)->build();
+
+        $this->assertSame(7, $dataset['metrics']['leads']['current']);
+        $this->assertSame(7, $dataset['metrics']['leads']['coverage']['current']['raw_value']);
+        $this->assertTrue($dataset['metrics']['leads']['provisional']);
+    }
+
+    public function test_attribution_only_incidents_do_not_invalidate_a_deduplicated_production_total(): void
+    {
+        $this->coverSources('2025-09-30', '2026-10-01 00:00:00');
+        $this->opportunityRow('006-attribution-a', [
+            'created_date' => '2026-08-01 10:00:00',
+            'reservation' => true,
+            'reservation_date' => '2026-09-30',
+            'vehicle_interest_id' => '01t-attribution-only',
+            'owner_id' => '005-owner-a',
+            'owner_name' => 'Comercial A',
+        ]);
+        $this->opportunityRow('006-attribution-b', [
+            'created_date' => '2026-08-01 10:00:00',
+            'reservation' => true,
+            'reservation_date' => '2026-09-30',
+            'vehicle_interest_id' => '01t-attribution-only',
+            'owner_id' => '005-owner-b',
+            'owner_name' => 'Comercial B',
+            'owner_delegation' => 'Valencia',
+        ]);
+
+        $dataset = app(ExecutiveDailyDatasetService::class)->build();
+
+        $this->assertSame(1, $dataset['metrics']['reservas']['current']);
+        $this->assertFalse($dataset['metrics']['reservas']['data_incident']);
+        $this->assertSame(1, $dataset['metrics']['reservas']['coverage']['current']['details']['incident_count']);
+        $this->assertSame(1, $dataset['metrics']['reservas']['coverage']['current']['details']['attribution_incident_count']);
+        $this->assertSame(0, $dataset['metrics']['reservas']['coverage']['current']['details']['global_incident_count']);
     }
 
     public function test_recent_local_opportunity_without_report_sync_run_does_not_prove_coverage(): void

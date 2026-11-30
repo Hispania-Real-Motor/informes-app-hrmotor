@@ -308,3 +308,8 @@ clasificación, cobertura, fórmulas, exportaciones o cierres de Llamadas. La
 actividad de Task/Event solo se considera utilizable cuando el run está completo
 y fijado al mismo origen Interest; ante cobertura insuficiente, el informe
 conserva su comportamiento de fuente no disponible.
+
+### Revisión de autorización compartida — 2026-11-30
+
+La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
+modifica la fuente, filtros, cálculos, cierres ni exportaciones de Llamadas.
