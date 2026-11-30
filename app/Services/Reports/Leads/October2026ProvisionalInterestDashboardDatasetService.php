@@ -130,11 +130,16 @@ final class October2026ProvisionalInterestDashboardDatasetService
 
             return ['ok' => true, 'zones' => [], 'delegations' => [], 'commercials' => [], 'items' => [], 'message' => 'Sin datos suficientes de propietarios para este mes.'];
         }
+        $labels = $this->ownerLabels($snapshot);
+        $technicalOwnerKeys = $this->technicalOwnerKeys($labels);
         $rows = $this->filteredRows($snapshot, $request);
         $commercialRows = (clone $rows)
             ->where('owner_is_technical', false)
             ->whereNotNull('owner_key')
             ->where('owner_key', '<>', 'missing');
+        if ($technicalOwnerKeys !== []) {
+            $commercialRows->whereNotIn('owner_key', $technicalOwnerKeys);
+        }
         $commercials = (clone $commercialRows)->select(['owner_key', 'commercial_delegation', 'commercial_zone'])
             ->selectRaw('COUNT(*) as leads_totales')
             ->selectRaw("SUM(CASE WHEN interest_status = 'Convertido' THEN 1 ELSE 0 END) as convertidos")
@@ -143,7 +148,6 @@ final class October2026ProvisionalInterestDashboardDatasetService
         $commercials = $this->addKpiSelect($commercials, $this->hasKpis($snapshot))
             ->groupBy('owner_key', 'commercial_delegation', 'commercial_zone')
             ->orderByDesc('leads_totales')->get();
-        $labels = $this->ownerLabels($snapshot);
         $items = $commercials->map(function (object $row) use ($labels, $snapshot): array {
             $total = (int) $row->leads_totales;
             $converted = (int) $row->convertidos;
@@ -191,6 +195,9 @@ final class October2026ProvisionalInterestDashboardDatasetService
         $snapshot = $month !== null ? $this->monthlySnapshot($month) : $this->reader->dashboardProjection();
         $requested = $request->header('X-Interest-Generation');
         if ($requested !== null && ! hash_equals($snapshot['projection_key'], (string) $requested)) {
+            throw new ProvisionalInterestSourceUnavailable;
+        }
+        if (ReportUserAccess::isCommercial($request) && ! $this->hasIdentifiableOwners($snapshot)) {
             throw new ProvisionalInterestSourceUnavailable;
         }
 
@@ -462,6 +469,14 @@ final class October2026ProvisionalInterestDashboardDatasetService
         }
     }
 
+    /** @param array<string, string> $labels @return list<string> */
+    private function technicalOwnerKeys(array $labels): array
+    {
+        return collect($labels)
+            ->filter(fn (string $name): bool => InterestTechnicalOwnerClassifier::isTechnical(null, $name))
+            ->keys()->values()->all();
+    }
+
     /** @return list<array{id:string,name:string}> */
     private function ownerFilterOptions(array $snapshot, Request $request): array
     {
@@ -489,7 +504,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
                     : Crypt::decryptString($row->name_ciphertext);
 
                 return ['id' => (string) $row->owner_key, 'name' => $name ?: 'Comercial sin nombre'];
-            })->all();
+            })->filter(fn (array $option): bool => ! InterestTechnicalOwnerClassifier::isTechnical(null, $option['name']))->values()->all();
         } catch (\Throwable) {
             throw new ProvisionalInterestSourceUnavailable;
         }
@@ -514,8 +529,43 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 });
             });
 
+        if (in_array($column, ['commercial_delegation', 'commercial_zone'], true)) {
+            return $rows->leftJoin('salesforce_interest_october_provisional_owners as owner', function ($join): void {
+                $join->on('owner.projection_key', '=', 'salesforce_interest_october_provisional_projection_rows.projection_key')
+                    ->on('owner.owner_key', '=', 'salesforce_interest_october_provisional_projection_rows.owner_key');
+            })->whereNotNull($column)->where($column, '<>', '')
+                ->distinct()->get([$column, 'owner.name_ciphertext'])
+                ->map(function (object $row) use ($column): ?string {
+                    $name = $row->name_ciphertext === null
+                        ? 'Sin propietario observado'
+                        : Crypt::decryptString($row->name_ciphertext);
+
+                    return InterestTechnicalOwnerClassifier::isTechnical(null, $name) ? null : (string) $row->{$column};
+                })->filter()->unique()->sort()->values()->all();
+        }
+
         return $rows->whereNotNull($column)->where($column, '<>', '')
             ->distinct()->orderBy($column)->pluck($column)->all();
+    }
+
+    private function hasIdentifiableOwners(array $snapshot): bool
+    {
+        try {
+            return DB::table('salesforce_interest_october_provisional_projection_rows as row')
+                ->join('salesforce_interest_october_provisional_owners as owner', function ($join): void {
+                    $join->on('owner.projection_key', '=', 'row.projection_key')
+                        ->on('owner.owner_key', '=', 'row.owner_key');
+                })
+                ->where('row.scope', $snapshot['scope'] ?? self::SCOPE)
+                ->where('row.integrity_revision', $snapshot['integrity_revision'])
+                ->where('row.projection_key', $snapshot['projection_key'])
+                ->whereNotNull('row.owner_key')
+                ->where('row.owner_key', '<>', 'missing')
+                ->whereNotNull('owner.name_ciphertext')
+                ->exists();
+        } catch (\Throwable) {
+            throw new ProvisionalInterestSourceUnavailable;
+        }
     }
 
     private function projectionRows(array $snapshot, ?Request $request = null): Builder

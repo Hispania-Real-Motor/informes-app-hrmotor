@@ -685,3 +685,6 @@ un estado accesible de indisponibilidad temporal.
 
 El cambio es exclusivamente visual: no altera las fuentes, filtros,
 fórmulas, universos ni trazabilidad de los KPIs.
+La exclusión se reevalúa también en lectura a partir del nombre disponible en el catálogo cifrado de propietarios, de modo que las proyecciones mensuales anteriores con `owner_is_technical` obsoleto no muestran a Desbloqueos HR ni a otros propietarios técnicos en tablas o selectores. Estos registros siguen incluidos en los totales globales.
+
+Si la proyección mensual no permite identificar propietarios, el ámbito Comercial se responde como información no disponible; no se presenta cero como sustitución. El cero se conserva únicamente cuando el ámbito es identificable y el comercial autenticado no tiene registros.

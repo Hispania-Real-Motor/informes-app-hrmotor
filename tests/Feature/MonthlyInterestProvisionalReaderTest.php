@@ -279,6 +279,37 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
             || str_contains($sql, 'salesforce_interest_monthly_activity_rows')));
     }
 
+    public function test_commercial_receives_controlled_unavailable_state_without_identifiable_monthly_owners(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $this->seedNovember();
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        $commercial = $this->user(ReportUser::ROLE_COMMERCIAL, '005000000000000001');
+
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertStatus(503);
+        $this->asReportUser($commercial)->getJson('/informes/leads/data/commercials?period=november_2026')
+            ->assertStatus(503);
+    }
+
+    public function test_november_read_excludes_desbloqueos_hr_from_commercial_rows_when_projection_flag_is_stale(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $this->seedNovember('005000000000000001', 'Desbloqueos HR');
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        DB::table('salesforce_interest_october_provisional_projection_rows')
+            ->where('scope', 'monthly_recovery_2')->update(['owner_is_technical' => false]);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=november_2026')
+            ->assertOk()->assertJsonCount(0, 'commercials')->assertJsonCount(0, 'delegations')->assertJsonCount(0, 'zones');
+        $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=november_2026')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1)
+            ->assertJsonMissing(['name' => 'Desbloqueos HR']);
+    }
+
     private function seedNovember(?string $ownerId = null, ?string $ownerName = null): void
     {
         $now = now();

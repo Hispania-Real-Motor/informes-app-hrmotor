@@ -10310,3 +10310,38 @@ La consulta F2 de recuperación comparte la selección de campos de la sincroniz
   `git diff --check` pasaron.
 - Acciones pendientes: publicar el merge commit y esperar los checks de la PR
   `test`, `october-provisional-mariadb` y `docs-integrity`.
+## 2026-11-30 — Seguimiento PR #165: proyecciones existentes y cobertura ejecutiva
+
+### Resumen
+
+Se añadió el hotfix solicitado sobre la misma rama y el mismo PR, sin migraciones, reconstrucción de históricos, sincronizaciones ni cambios en producción. La exclusión de propietarios técnicos se reevalúa en lectura usando el nombre descifrado del catálogo de propietarios, por lo que también cubre proyecciones mensuales anteriores con `owner_is_technical` obsoleto. Los Intereses de esos propietarios siguen incluidos en los totales globales.
+
+La consulta Comercial falla de forma controlada cuando la proyección no permite identificar propietarios y conserva el cero cuando el ámbito sí es identificable y no existen registros del comercial. El resumen ejecutivo distingue incidencias de atribución de incidencias que invalidan el total global de Reservas/Ventas y representa con `null` las fuentes no disponibles, incluido `raw_value`. Se cubrió además el fallback operativo mensual de Intereses sin generación oficial.
+
+### Archivos modificados
+
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `app/Services/Analytics/Executive/ExecutiveDailyDatasetService.php`
+- `tests/Feature/ExecutiveDailyDatasetTest.php`
+- `tests/Feature/MonthlyInterestProvisionalReaderTest.php`
+- `tests/Feature/October2026ProvisionalInterestReaderTest.php`
+- `docs/reglas-negocio-leads.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- No se modifican snapshots ni se reconstruyen históricos; el filtrado técnico se aplica antes de las agregaciones específicas de Comerciales y sus selectores.
+- Se conserva el aislamiento HMAC por Salesforce User ID y se deniega de forma fail-closed el acceso Comercial sin propietarios identificables; no se devuelven recuentos globales como sustitución.
+- No se realizan consultas directas a Salesforce ni se registran secretos. El catálogo de propietarios se reutiliza mediante consultas locales y no se introducen consultas N+1.
+- No hay cambios de base de datos ni variables de entorno.
+
+### Validación
+
+- `php -l` correcto en los dos servicios y las tres pruebas modificadas.
+- `git diff --check` correcto.
+- Las pruebas PHPUnit focalizadas no pudieron ejecutarse en este worktree porque falta `vendor/autoload.php`; quedan delegadas a GitHub Actions. No se instaló ninguna dependencia.
+- Se aplicó la revisión documental local como fallback porque el agente documental personalizado no está disponible en esta sesión.
+
+### Acciones pendientes
+
+- Esperar y revisar las comprobaciones habituales del PR #165 antes de fusionar.

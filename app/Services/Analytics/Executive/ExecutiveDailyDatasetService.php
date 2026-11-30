@@ -14,6 +14,15 @@ final class ExecutiveDailyDatasetService
 {
     public const TIMEZONE = 'Europe/Madrid';
 
+    private const ATTRIBUTION_ONLY_FIELDS = [
+        'owner_id',
+        'owner_name',
+        'commercial_delegation',
+        'delivery_store',
+        'zone',
+        'portal',
+    ];
+
     private const REFERENCE_OFFSETS = [
         'd7' => 7,
         'd14' => 14,
@@ -134,13 +143,16 @@ final class ExecutiveDailyDatasetService
             : $baseCovered && $sourceCutoff !== null && $sourceCutoff->greaterThanOrEqualTo($endExclusive);
         $incident = (bool) ($raw['data_incident'] ?? false)
             || $this->syncRunIncident($raw['source_cutoff']);
+        $rawValue = ($raw['value_available'] ?? true) && $raw['value'] !== null
+            ? (int) $raw['value']
+            : null;
 
         return [
             'date' => $start->toDateString(),
             'start_inclusive' => $start->toIso8601String(),
             'end_exclusive' => $endExclusive->toIso8601String(),
-            'value' => $complete && ! $incident ? (int) $raw['value'] : null,
-            'raw_value' => (int) $raw['value'],
+            'value' => $complete && ! $incident && $raw['value'] !== null ? (int) $raw['value'] : null,
+            'raw_value' => $rawValue,
             'complete' => $complete,
             'provisional' => $provisional,
             'data_incident' => $incident,
@@ -160,7 +172,8 @@ final class ExecutiveDailyDatasetService
                 return $this->operationalInterests->executiveDailyTotal($start, $endExclusive);
             } catch (ProvisionalInterestSourceUnavailable) {
                 return [
-                    'value' => 0,
+                    'value' => null,
+                    'value_available' => false,
                     'source_cutoff' => [
                         'dataset_cutoff_at' => null,
                         'sync_run_status' => 'missing_or_unaligned',
@@ -171,7 +184,8 @@ final class ExecutiveDailyDatasetService
             }
         } catch (RuntimeException) {
             return [
-                'value' => 0,
+                'value' => null,
+                'value_available' => false,
                 'source_cutoff' => [
                     'dataset_cutoff_at' => null,
                     'sync_run_status' => 'missing_or_unaligned',
@@ -187,6 +201,7 @@ final class ExecutiveDailyDatasetService
             'coverage' => $sample['coverage'],
             'provisional' => (bool) ($sample['provisional'] ?? false),
             'data_incident' => false,
+            'value_available' => true,
         ];
     }
 
@@ -197,15 +212,30 @@ final class ExecutiveDailyDatasetService
         $qualityIncidents = collect($sample['data_quality']['incidents'] ?? [])
             ->where('breakdown_status', 'data_quality_incident')
             ->values();
+        $globalIncidents = $qualityIncidents->filter(function (mixed $incident): bool {
+            if (! is_array($incident)) {
+                return true;
+            }
+
+            $fields = collect($incident['conflicting_fields'] ?? [])
+                ->filter(fn (mixed $field): bool => is_string($field))
+                ->values()->all();
+
+            return $fields === [] || array_diff($fields, self::ATTRIBUTION_ONLY_FIELDS) !== [];
+        })->values();
+        $attributionIncidents = $qualityIncidents->count() - $globalIncidents->count();
 
         return [
             'value' => $sample[$metric],
+            'value_available' => filled($sample['source_cutoff']['dataset_cutoff_at'] ?? null),
             'source_cutoff' => $sample['source_cutoff'],
             'coverage' => [
                 'duplicate_event_groups' => $sample['data_quality']['duplicate_event_groups'] ?? 0,
                 'incident_count' => $qualityIncidents->count(),
+                'attribution_incident_count' => $attributionIncidents,
+                'global_incident_count' => $globalIncidents->count(),
             ],
-            'data_incident' => $qualityIncidents->isNotEmpty(),
+            'data_incident' => $globalIncidents->isNotEmpty(),
         ];
     }
 

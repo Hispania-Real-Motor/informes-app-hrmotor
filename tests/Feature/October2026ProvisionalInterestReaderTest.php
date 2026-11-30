@@ -480,6 +480,23 @@ class October2026ProvisionalInterestReaderTest extends TestCase
             ->assertOk()->assertJsonPath('kpis.leads_totales', 1)->assertJsonPath('kpis.formularios', 1);
     }
 
+    public function test_october_read_excludes_desbloqueos_hr_from_commercial_rows_when_projection_flag_is_stale(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.october_2026_provisional_enabled', true);
+        $this->seedValidJournals();
+        $this->appendEligibleRows([['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', '005000000000000001', 'Desbloqueos HR']]);
+        app(October2026ProvisionalInterestReader::class)->validate();
+        DB::table('salesforce_interest_october_provisional_projection_rows')
+            ->where('scope', 'october_2026_provisional')->update(['owner_is_technical' => false]);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=october_2026')
+            ->assertOk()->assertJsonMissing(['name' => 'Desbloqueos HR']);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 2);
+    }
+
     public function test_commercial_snapshot_change_invalidates_owner_projection_and_rollback_restores_it(): void
     {
         config()->set('services.informes_auth.enabled', true);
