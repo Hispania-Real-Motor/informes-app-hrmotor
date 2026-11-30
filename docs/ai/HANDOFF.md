@@ -10492,3 +10492,32 @@ cierres, snapshots ni comportamiento económico.
 Validación local adicional: `php -l` del servicio y `git diff --check` correctos.
 La ejecución funcional focalizada y el build permanecen delegados a GitHub
 Actions por ausencia de `vendor/autoload.php` y `node_modules` en el worktree.
+
+## 2026-11-30 — Correcciones HMAC y normalización del PR #166
+
+`ObservedInterestDelegationResolver::resolveOwnerLabels` indexa por lotes los
+usuarios Salesforce locales con `ObservedInterestOwnerProjection::ownerKey()`.
+Cuando la clave HMAC identifica a un usuario conocido, la resolución conserva
+el `salesforce_id` y no puede reactivar Contact Center por nombre fuera de la
+vigencia del roster o ante una contradicción. El fallback por nombre queda
+reservado a claves sin identidad local verificable.
+
+`CallCenterCommissionDashboardService::isAccreditedOwnerName` vuelve a
+compactar espacios consecutivos antes de comparar nombres, preservando el
+comportamiento previo de comisiones.
+
+Archivos de código y regresión:
+
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/CallCenterCommissions/CallCenterCommissionDashboardService.php`
+- `tests/Feature/ObservedInterestDelegationResolverTest.php`
+- `tests/Feature/CallCenterCommissionDashboardTest.php`
+
+No hay migraciones, cambios de configuración, sincronizaciones, reconstrucción
+de históricos ni cambios de fórmulas. `php -l` y `git diff --check` pasan. No se
+ejecutó PHPUnit local porque falta `vendor/autoload.php`; CI queda como
+validación funcional. El agente `report_docs_maintainer` fue reintentado y
+volvió a quedar bloqueado por `CreateProcessWithLogonW failed: 32`, sin cambios;
+se aplicó este registro como fallback del agente principal. La matriz y las
+reglas de negocio no requieren cambios porque ya documentan el aislamiento HMAC
+y la vigencia temporal del roster.

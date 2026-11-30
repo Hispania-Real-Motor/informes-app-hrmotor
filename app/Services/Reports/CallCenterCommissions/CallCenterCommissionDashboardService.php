@@ -17,7 +17,7 @@ class CallCenterCommissionDashboardService
 
     public static function isAccreditedOwnerName(?string $ownerName): bool
     {
-        $normalized = trim(Str::lower(Str::ascii((string) $ownerName)));
+        $normalized = trim(Str::lower(preg_replace('/\s+/', ' ', Str::ascii((string) $ownerName))));
 
         foreach (self::FACILITEA_OWNER_NAMES as $name) {
             if (str_contains($normalized, $name)) {

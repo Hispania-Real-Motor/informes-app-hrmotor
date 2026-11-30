@@ -26,6 +26,9 @@ final class ObservedInterestDelegationResolver
 
     private ?Collection $salesforceUsers = null;
 
+    /** @var Collection<string, SalesforceUser>|null */
+    private ?Collection $salesforceUsersByOwnerKey = null;
+
     /** @return array{delegation:string,group:string,zone:?string,team:string}|null */
     public function resolve(?string $salesforceId, ?string $ownerName, CarbonInterface|string $referenceDate): ?array
     {
@@ -65,15 +68,19 @@ final class ObservedInterestDelegationResolver
                     ObservedInterestOwnerProjection::ownerKey((string) $member->salesforce_user_id) => $member,
                 ]);
         }
+        $knownUsersByOwnerKey = $hasNamedOwner ? $this->salesforceUsersByOwnerKey() : collect();
         $resolved = [];
 
         foreach ($ownerLabels as $ownerKey => $ownerName) {
             $ownerKey = (string) $ownerKey;
             $ownerName = trim((string) $ownerName);
             $member = $contactByOwnerKey->get($ownerKey);
-            $assignment = $member !== null && $this->namesAgree($ownerName, (string) $member->display_name)
-                ? $this->assignment('Contact Center', 'contact_center')
-                : $this->resolve(null, $ownerName, $referenceDate);
+            $knownUser = $knownUsersByOwnerKey->get($ownerKey);
+            $assignment = $knownUser !== null
+                ? $this->resolve((string) $knownUser->salesforce_id, $ownerName, $referenceDate)
+                : ($member !== null && $this->namesAgree($ownerName, (string) $member->display_name)
+                    ? $this->assignment('Contact Center', 'contact_center')
+                    : $this->resolve(null, $ownerName, $referenceDate));
 
             if ($assignment !== null) {
                 $resolved[$ownerKey] = $assignment;
@@ -152,6 +159,16 @@ final class ObservedInterestDelegationResolver
             ->whereNotNull('salesforce_id')
             ->get(['salesforce_id', 'name'])
             ->keyBy('salesforce_id');
+    }
+
+    /** @return Collection<string, SalesforceUser> */
+    private function salesforceUsersByOwnerKey(): Collection
+    {
+        return $this->salesforceUsersByOwnerKey ??= $this->salesforceUsers()->mapWithKeys(
+            fn (SalesforceUser $user): array => [
+                ObservedInterestOwnerProjection::ownerKey((string) $user->salesforce_id) => $user,
+            ]
+        );
     }
 
     private function namesAgree(string $left, string $right): bool

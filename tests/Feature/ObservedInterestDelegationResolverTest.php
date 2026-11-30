@@ -54,9 +54,17 @@ class ObservedInterestDelegationResolverTest extends TestCase
         $this->assertNull($resolver->resolve($contactId, 'Vanesa Germán Bielsa', '2026-12-01'));
     }
 
-    public function test_resolves_existing_hmac_projection_keys_with_the_same_owner_key_algorithm(): void
+    public function test_resolves_existing_hmac_projection_keys_and_rejects_expired_contact_roster_identity(): void
     {
         $contactId = '005-contact-center';
+        SalesforceUser::query()->insert([
+            'salesforce_id' => $contactId,
+            'name' => 'Vanesa Germán Bielsa',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         ContactCenterCommissionRosterMember::query()->create([
             'salesforce_user_id' => $contactId,
             'display_name' => 'Vanesa Germán Bielsa',
@@ -66,14 +74,19 @@ class ObservedInterestDelegationResolverTest extends TestCase
 
         $contactKey = ObservedInterestOwnerProjection::ownerKey($contactId);
         $callKey = ObservedInterestOwnerProjection::ownerKey('005-call-center');
-        $resolved = app(ObservedInterestDelegationResolver::class)->resolveOwnerLabels([
+        $resolver = app(ObservedInterestDelegationResolver::class);
+        $resolved = $resolver->resolveOwnerLabels([
             $contactKey => 'Vanesa Germán Bielsa',
             $callKey => 'Vanessa Sanjuan',
             ObservedInterestOwnerProjection::ownerKey('005-commercial') => 'Comercial Uno',
-        ], '2026-11-15');
+        ], '2026-11-29');
+        $expired = $resolver->resolveOwnerLabels([
+            $contactKey => 'Vanesa Germán Bielsa',
+        ], '2026-12-01');
 
         $this->assertSame('Contact Center', $resolved[$contactKey]['delegation']);
         $this->assertSame('Call Center', $resolved[$callKey]['delegation']);
         $this->assertArrayNotHasKey(ObservedInterestOwnerProjection::ownerKey('005-commercial'), $resolved);
+        $this->assertArrayNotHasKey($contactKey, $expired);
     }
 }
