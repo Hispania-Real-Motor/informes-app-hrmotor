@@ -48,6 +48,36 @@ test('versioned provisional KPI cards distinguish calculated values from partial
     assert.equal(partial.find((card) => card.label === 'Gestionados').value, 'No disponible');
 });
 
+test('empty conclusions stay hidden and dashboard numbers use Spanish grouping', () => {
+    const { context, element } = createDashboardContext(async () => ({ ok: true, json: async () => ({}) }));
+
+    vm.runInContext('renderInsights([])', context);
+
+    assert.equal(element('insights').innerHTML, '');
+    assert.equal(hasClass(element('insights'), 'is-hidden'), true);
+    assert.equal(vm.runInContext('formatNumber(3232)', context), '3.232');
+    assert.equal(vm.runInContext('formatNumber(9968)', context), '9.968');
+    assert.equal(vm.runInContext('formatNumber(8590)', context), '8.590');
+});
+
+test('selected November response updates the period badge instead of retaining October', () => {
+    const { context, element } = createDashboardContext(async () => ({ ok: true, json: async () => ({}) }));
+
+    vm.runInContext('renderKpis = renderComparison = renderInsights = () => {};', context);
+    vm.runInContext(`renderSummary({
+        ok: true,
+        provisional: true,
+        periodo_actual: { inicio: '2026-11-01', fin: '2026-11-30', etiqueta: 'Noviembre 2026' },
+        dataset_generated_at: null,
+        empty: false,
+        kpis: {},
+    })`, context);
+
+    assert.equal(element('updatedBadge').textContent, 'Noviembre 2026 · provisional');
+    assert.equal(element('currentPeriodLabel').textContent, '01/11/2026 a 30/11/2026');
+    assert.doesNotMatch(element('updatedBadge').textContent, /Octubre/);
+});
+
 function createClassList() {
     const classes = new Set();
 

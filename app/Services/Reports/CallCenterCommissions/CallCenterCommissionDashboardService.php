@@ -15,6 +15,19 @@ class CallCenterCommissionDashboardService
 {
     public function __construct(private readonly CommissionMonthResolver $monthResolver) {}
 
+    public static function isAccreditedOwnerName(?string $ownerName): bool
+    {
+        $normalized = trim(Str::lower(Str::ascii((string) $ownerName)));
+
+        foreach (self::FACILITEA_OWNER_NAMES as $name) {
+            if (str_contains($normalized, $name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private const GERMAN_AGENT_NAME = 'German Olsen';
 
     private const FACILITEA_OWNER_NAMES = [
@@ -679,15 +692,7 @@ class CallCenterCommissionDashboardService
 
     private function ownerIsVanessa(?string $ownerName): bool
     {
-        $normalized = $this->normalizeText($ownerName);
-
-        foreach (self::FACILITEA_OWNER_NAMES as $name) {
-            if (str_contains($normalized, $name)) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::isAccreditedOwnerName($ownerName);
     }
 
     private function isGermanName(?string $name): bool

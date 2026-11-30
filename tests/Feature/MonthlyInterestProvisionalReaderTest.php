@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\ReportUser;
 use App\Models\SalesforceUser;
 use App\Services\Reports\Leads\LeadDelegationNormalizer;
@@ -310,6 +311,33 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
             ->assertJsonMissing(['name' => 'Desbloqueos HR']);
     }
 
+    public function test_november_endpoints_apply_observed_call_and_contact_center_delegations(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.november_2026_provisional_enabled', true);
+        $callOwner = '005-call-center';
+        $contactOwner = '005-contact-center';
+        $this->seedNovember($callOwner, 'Vanessa Sanjuan');
+        $this->appendNovemberOwner($contactOwner, 'Vanesa Germán Bielsa');
+        ContactCenterCommissionRosterMember::query()->create([
+            'salesforce_user_id' => $contactOwner,
+            'display_name' => 'Vanesa Germán Bielsa',
+            'effective_from' => '2026-10-01',
+            'effective_until' => '2026-11-30',
+        ]);
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $commercials = $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=november_2026')->assertOk();
+        $items = collect($commercials->json('commercials'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Call Center')->sum('leads_totales'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Contact Center')->sum('leads_totales'));
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=november_2026&commercial_delegation=Call%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=november_2026&commercial_delegation=Contact%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+    }
+
     private function seedNovember(?string $ownerId = null, ?string $ownerName = null): void
     {
         $now = now();
@@ -363,6 +391,43 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
             'evidence' => json_encode(['manifest' => $f5Manifest, 'verification' => ['verified' => true]]),
             'reason_hash' => hash('sha256', 'synthetic november f5'), 'started_at' => $now,
             'completed_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+    }
+
+    private function appendNovemberOwner(string $ownerId, string $ownerName): void
+    {
+        $now = now();
+        $id = 'a01000000000000002';
+        $hash = str_repeat('b', 64);
+        $rowId = DB::table('salesforce_interest_monthly_recovery_rows')->insertGetId([
+            'monthly_recovery_id' => 2, 'salesforce_id' => $id, 'content_hash' => $hash,
+            'is_deleted' => false, 'functional_created_at' => '2026-11-02 08:00:00',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        DB::table('salesforce_interest_monthly_materialized_rows')->insert([
+            'monthly_materialization_id' => 2, 'monthly_recovery_row_id' => $rowId,
+            'salesforce_id' => $id, 'source_content_hash' => $hash, 'content_hash' => $hash,
+            'content_matches_inventory' => true, 'is_deleted' => false,
+            'salesforce_created_at' => '2026-11-02 08:00:00', 'salesforce_last_modified_at' => '2026-11-02 08:00:00',
+            'functional_created_at' => '2026-11-02 08:00:00', 'status' => 'Potencial', 'type' => 'Venta',
+            'source' => 'Web', 'medium' => 'Orgánico', 'channel' => 'Formulario', 'origin_delegation' => 'Madrid',
+            'owner_salesforce_id' => $ownerId, 'owner_name' => $ownerName,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        $f2mSource = hash_init('sha256');
+        $f5Source = hash_init('sha256');
+        foreach (DB::table('salesforce_interest_monthly_recovery_rows')->where('monthly_recovery_id', 2)->orderBy('salesforce_id')->get(['salesforce_id', 'content_hash', 'is_deleted']) as $source) {
+            hash_update($f2mSource, $source->salesforce_id.'|'.$source->content_hash.'|'.(int) $source->is_deleted."\n");
+            hash_update($f5Source, $source->salesforce_id.':'.(int) $source->is_deleted."\n");
+        }
+        DB::table('salesforce_interest_monthly_materializations')->where('id', 2)->update([
+            'source_evidence' => json_encode(['source_rows' => 2, 'source_sha256' => hash_final($f2mSource)]),
+            'evidence' => json_encode(['manifest' => app(InterestMonthlyMaterializationService::class)->manifest(2), 'verification' => ['verified' => true]]),
+        ]);
+        DB::table('salesforce_interest_monthly_activity_recoveries')->where('id', 2)->update([
+            'source_evidence' => json_encode(['source_rows' => 2, 'source_sha256' => hash_final($f5Source)]),
+            'evidence' => json_encode(['manifest' => app(MonthlyInterestActivityRecoveryService::class)->manifest(2), 'verification' => ['verified' => true]]),
         ]);
     }
 

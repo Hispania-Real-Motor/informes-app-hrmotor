@@ -26,7 +26,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @var array<string, array<string, string>> */
     private array $ownerLabelsByProjection = [];
 
-    /** @var array<string, array<string, array{delegation:string,group:string,zone:string,team:string}>> */
+    /** @var array<string, array<string, array{delegation:string,group:string,zone:?string,team:string}>> */
     private array $observedDelegationsByScope = [];
 
     /** @var array<string, string> */
@@ -503,7 +503,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
             ->keys()->values()->all();
     }
 
-    /** @param array<string,string>|null $labels @return array<string,array{delegation:string,group:string,zone:string,team:string}> */
+    /** @param array<string,string>|null $labels @return array<string,array{delegation:string,group:string,zone:?string,team:string}> */
     private function observedDelegations(array $snapshot, ?Request $request = null, ?array $labels = null): array
     {
         $cacheKey = $this->ownerScopeCacheKey($snapshot, $request);
@@ -518,16 +518,21 @@ final class October2026ProvisionalInterestDashboardDatasetService
             ->resolveOwnerLabels($labels, $referenceDate);
     }
 
-    /** @param array<string,array{delegation:string,group:string,zone:string,team:string}> $assignments @return array{sql:string,bindings:list<string>} */
+    /** @param array<string,array{delegation:string,group:string,zone:?string,team:string}> $assignments @return array{sql:string,bindings:list<string>} */
     private function effectiveColumnExpression(string $column, array $assignments): array
     {
         $table = 'salesforce_interest_october_provisional_projection_rows';
         $bindings = [];
         $cases = [];
         foreach ($assignments as $ownerKey => $assignment) {
+            $value = $assignment[$column === 'commercial_delegation' ? 'delegation' : 'zone'] ?? null;
+            if ($value === null) {
+                continue;
+            }
+
             $cases[] = 'WHEN '.$table.'.owner_key = ? THEN ?';
             $bindings[] = (string) $ownerKey;
-            $bindings[] = (string) ($assignment[$column === 'commercial_delegation' ? 'delegation' : 'zone'] ?? '');
+            $bindings[] = (string) $value;
         }
 
         if ($cases === []) {
@@ -545,14 +550,12 @@ final class October2026ProvisionalInterestDashboardDatasetService
     {
         try {
             $labels = $this->ownerLabels($snapshot);
-            $ownerKeys = ReportUserAccess::isCommercial($request)
-                ? $this->projectionRows($snapshot, $request)
-                    ->where('owner_is_technical', false)
-                    ->whereNotNull('owner_key')
-                    ->where('owner_key', '<>', 'missing')
-                    ->distinct()
-                    ->pluck('owner_key')
-                : collect(array_keys($labels));
+            $ownerKeys = $this->projectionRows($snapshot, $request)
+                ->where('owner_is_technical', false)
+                ->whereNotNull('owner_key')
+                ->where('owner_key', '<>', 'missing')
+                ->distinct()
+                ->pluck('owner_key');
 
             $technicalOwnerKeys = [];
             $options = $ownerKeys->map(function (mixed $ownerKey) use ($labels, &$technicalOwnerKeys): ?array {
@@ -674,7 +677,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
     }
 
     /** @return list<array<string, int|float|string|null>> */
-    /** @param array<string,array{delegation:string,group:string,zone:string,team:string}> $assignments */
+    /** @param array<string,array{delegation:string,group:string,zone:?string,team:string}> $assignments */
     private function groupedCommercialBuckets(Builder $rows, string $column, string $output, bool $hasKpis, array $assignments = []): array
     {
         $groupColumns = $column === 'commercial_delegation' ? ['commercial_delegation', 'commercial_zone'] : ['commercial_zone'];

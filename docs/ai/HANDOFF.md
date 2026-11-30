@@ -175,6 +175,44 @@
   activar el run operativo mensual mediante el proceso administrativo existente;
   no se debe reconstruir ni certificar históricamente desde HTTP.
 
+## 2026-11-30 — Correcciones finales del PR #166
+
+- Se corrigió la asignación operativa en lectura de Call/Contact Center. El
+  resolver reutiliza la vigencia del roster de Contact Center, las identidades
+  acreditadas de Call Center y las claves HMAC existentes; no altera snapshots,
+  no inventa zonas y no cambia la elegibilidad comercial.
+- `ownerFilterOptions` vuelve a excluir en ámbito global las filas con
+  `owner_is_technical`, `owner_key` nulo o `missing`, y conserva la clasificación
+  por nombre para proyecciones antiguas. Desbloqueos HR continúa en los KPI
+  globales, pero no en tablas o selectores de comerciales.
+- El frontend oculta por completo conclusiones vacías, formatea agrupaciones
+  numéricas con `Intl.NumberFormat('es-ES', { useGrouping: true })` y actualiza
+  badge/período con la respuesta realmente seleccionada.
+- Campañas no requirió cambios: `monthlyPlatformInvestment()` ya consume la
+  evidencia económica y las exclusiones de `metricRows()` por plataforma; se
+  mantienen moneda, universo, fórmulas y cierres existentes.
+- Archivos funcionales: `ObservedInterestDelegationResolver`,
+  `CallCenterCommissionDashboardService`,
+  `October2026ProvisionalInterestDashboardDatasetService` y
+  `resources/js/reports/leads-dashboard.js`. Regresiones añadidas en los
+  lectores de octubre/noviembre, el resolver y el test JavaScript de Intereses.
+- Base de datos/configuración: no hay migraciones ni variables nuevas; no se
+  ejecutaron sincronizaciones, reconstrucciones, despliegues ni operaciones en
+  producción.
+- Verificación local: lint PHP y `git diff --check` correctos; `node --test
+  tests/js/leads-unavailable.test.mjs` correcto (29/29). La batería PHPUnit
+  focalizada no pudo arrancar porque falta `vendor/autoload.php`; `npm run
+  build` queda pendiente de la disponibilidad de dependencias en CI.
+- Seguridad/rendimiento: el ámbito del comercial sigue fijándose en servidor
+  antes de agregados y opciones; el resolver usa consultas locales cacheadas
+  por fecha, sin Salesforce en directo ni consultas N+1. La validación remota
+  de la PR debe confirmar los tres checks habituales y el build.
+- `report_docs_maintainer` fue invocado para esta revisión, pero el entorno no
+  pudo crear procesos (`CreateProcessWithLogonW failed: 32`) y no devolvió una
+  revisión utilizable. Se aplicó el fallback local exigido: contraste del diff
+  con las reglas y la matriz, actualización documental mínima y revisión de
+  coherencia; no se hicieron cambios cosméticos.
+
 ## 2026-11-26 — Ajustes finales de revisión de Campañas
 
 - La tabla de detalle de Campañas conserva el dataset compartido y las

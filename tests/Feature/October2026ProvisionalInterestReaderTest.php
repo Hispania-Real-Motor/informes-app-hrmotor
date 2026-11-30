@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\ReportUser;
 use App\Models\SalesforceUser;
 use App\Services\Reports\Leads\LeadDelegationNormalizer;
@@ -426,6 +427,46 @@ class October2026ProvisionalInterestReaderTest extends TestCase
         $this->assertStringNotContainsString('salesforce_interest_monthly_materialized_rows', $queries);
         $this->assertStringNotContainsString('salesforce_interest_monthly_recovery_rows', $queries);
         $this->assertStringNotContainsString('salesforce_interest_monthly_activity_rows', $queries);
+    }
+
+    public function test_october_endpoints_apply_observed_call_and_contact_center_delegations_only_to_accredited_owners(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        config()->set('salesforce.october_2026_provisional_enabled', true);
+        $this->seedValidJournals();
+        $callOwner = $this->id(3);
+        $contactOwner = $this->id(4);
+        $otherOwner = $this->id(5);
+        $this->appendEligibleRows([
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $callOwner, 'Vanessa Sanjuan'],
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $contactOwner, 'Vanesa Germán Bielsa'],
+            ['Potencial', 'Venta', 'Web', 'Pago', 'Formulario', 'Madrid', $otherOwner, 'Comercial Uno'],
+        ]);
+        ContactCenterCommissionRosterMember::query()->create([
+            'salesforce_user_id' => $contactOwner,
+            'display_name' => 'Vanesa Germán Bielsa',
+            'effective_from' => '2026-10-01',
+            'effective_until' => '2026-11-30',
+        ]);
+        SalesforceUser::query()->insert([
+            ['salesforce_id' => $callOwner, 'name' => 'Vanessa Sanjuan', 'profile_name' => 'Standard User', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['salesforce_id' => $contactOwner, 'name' => 'Vanesa Germán Bielsa', 'profile_name' => 'Standard User', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        app(October2026ProvisionalInterestReader::class)->validate();
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $commercials = $this->asReportUser($admin)->getJson('/informes/leads/data/commercials?period=october_2026')->assertOk();
+        $items = collect($commercials->json('commercials'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Call Center')->sum('leads_totales'));
+        $this->assertSame(1, $items->where('commercial_delegation', 'Contact Center')->sum('leads_totales'));
+        $other = $items->firstWhere('comercial', 'Comercial Uno');
+        $this->assertNotSame('Call Center', $other['commercial_delegation']);
+        $this->assertNotSame('Contact Center', $other['commercial_delegation']);
+
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026&commercial_delegation=Call%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/summary?period=october_2026&commercial_delegation=Contact%20Center')
+            ->assertOk()->assertJsonPath('kpis.leads_totales', 1);
     }
 
     public function test_october_dashboard_rejects_a_projection_invalidated_between_query_and_response(): void
