@@ -1066,4 +1066,5 @@ usa root solo dentro del contenedor efímero para crear los triggers; las
 pruebas posteriores usan el usuario de aplicación. Producción requiere una
 cuenta de despliegue y privilegios aprobados por DBA. Las fechas de alertas
 operativas son `DATETIME` explícitos para mantener compatibilidad con MariaDB
-10.6 estricto.
+10.6 estricto; el histórico de responsables y `campaign_operational_runs`
+siguen la misma convención cuando contienen varias fechas no nullable.

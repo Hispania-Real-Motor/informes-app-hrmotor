@@ -16,10 +16,12 @@ return new class extends Migration
             $table->string('delegation_key')->index('sf_deleg_mgr_key_idx');
             $table->string('manager_salesforce_user_id', 18)->nullable()->index('sf_deleg_mgr_user_idx');
             $table->string('manager_name')->nullable();
-            $table->timestamp('effective_at');
-            $table->timestamp('coverage_from');
-            $table->timestamp('coverage_to')->nullable();
-            $table->timestamp('observed_at');
+            // Explicit DATETIME columns avoid MariaDB 10.6's implicit
+            // zero-date defaults for multiple non-null TIMESTAMP columns.
+            $table->dateTime('effective_at');
+            $table->dateTime('coverage_from');
+            $table->dateTime('coverage_to')->nullable();
+            $table->dateTime('observed_at');
             $table->string('source', 32);
             $table->string('evidence_reference')->nullable();
             $table->string('recorded_by')->nullable();

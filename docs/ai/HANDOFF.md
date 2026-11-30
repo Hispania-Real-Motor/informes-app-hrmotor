@@ -10716,6 +10716,9 @@ y la vigencia temporal del roster.
 - `.github/workflows/docs-integrity.yml`
 - `app/Services/Reports/Stock/StockDelegationConsolidationService.php`
 - `database/migrations/2026_08_11_130000_create_operational_alerts_and_retention_indexes.php`
+- `database/migrations/2026_08_28_090000_create_salesforce_delegation_manager_history_table.php`
+- `database/migrations/2026_08_28_100000_add_coverage_metadata_to_salesforce_delegation_manager_history_table.php`
+- `database/migrations/2026_11_19_120000_create_campaign_operational_attributions.php`
 - `tests/Feature/StockDelegationIdentityRepairTest.php`
 - `tests/Integration/StockDelegationMariaDbTest.php`
 
@@ -10786,7 +10789,10 @@ ha cerrado ninguna decisión de negocio.
   MySQL 8.4 exigía `SUPER` para crear los triggers con binlog activo. La
   corrección usa `DATETIME` explícito y prepara el esquema con root solo dentro
   de los contenedores efímeros de CI; las pruebas usan el usuario `informes` y
-  producción requiere una cuenta de despliegue aprobada por DBA.
+  producción requiere una cuenta de despliegue aprobada por DBA. El mismo
+  patrón se detectó en la migración histórica de responsables y en las fechas
+  no nullable de `campaign_operational_runs`; ambos esquemas nuevos quedan con
+  `DATETIME` explícito para que MariaDB 10.6 pueda aplicar todo el conjunto.
 - El validador documental y sus tests no se pudieron ejecutar localmente porque
   Windows solo expone el alias de Microsoft Store y no hay intérprete Python
   disponible. `git diff --check` y la validación remota del cuerpo real de la PR

@@ -1783,6 +1783,11 @@ por DBA antes de migrar. Las fechas de `operational_alerts` usan `DATETIME`
 explícito para no depender del default implícito de una segunda columna
 `TIMESTAMP` no nullable en MariaDB 10.6 bajo SQL estricto.
 
+La misma regla se aplica a los esquemas nuevos de histórico de responsables y
+`campaign_operational_runs`: varias fechas no nullable se declaran como
+`DATETIME` explícito, manteniendo el instante civil persistido sin depender de
+la regla histórica de primer/segundo `TIMESTAMP` de MariaDB.
+
 El dry-run y el apply de reparación de identidades comparten el mismo análisis
 de candidatos, conflictos de capacidad/identidad, referencias y alertas
 operativas. El dry-run es de solo lectura y declara `writes_performed=false`; el
