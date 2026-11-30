@@ -2,9 +2,9 @@
 
 namespace App\Services\Reports\CallCenterCommissions;
 
-use App\Services\Reports\CommercialCommissions\CommissionMonthResolver;
 use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceTasacion;
+use App\Services\Reports\CommercialCommissions\CommissionMonthResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -14,6 +14,19 @@ use Illuminate\Support\Str;
 class CallCenterCommissionDashboardService
 {
     public function __construct(private readonly CommissionMonthResolver $monthResolver) {}
+
+    public static function isAccreditedOwnerName(?string $ownerName): bool
+    {
+        $normalized = trim(Str::lower(preg_replace('/\s+/', ' ', Str::ascii((string) $ownerName))));
+
+        foreach (self::FACILITEA_OWNER_NAMES as $name) {
+            if (str_contains($normalized, $name)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private const GERMAN_AGENT_NAME = 'German Olsen';
 
@@ -167,18 +180,18 @@ class CallCenterCommissionDashboardService
                 $rows[$agentKey]['sales_count']++;
                 if ($includeDetails) {
                     $rows[$agentKey]['details']['sales'][] = [
-                    'opportunity_id' => $opportunity->salesforce_id,
-                    'opportunity_name' => (string) $opportunity->name,
-                    'record_type_name' => (string) $opportunity->record_type_name,
-                    'captador' => $captador,
-                    'commission_amount' => $entry['amount'],
-                    'commission_missing' => $entry['missing'],
-                    'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
-                    'vehicle_to_appraise' => $this->vehicleToAppraise($opportunity),
-                    'vehicle_interest' => $this->vehicleOfInterest($opportunity),
-                    'account_name' => (string) ($opportunity->account_name ?? ''),
-                    'source' => (string) ($opportunity->opportunity_source_raw ?? ''),
-                    'owner_name' => (string) ($opportunity->owner_name ?? ''),
+                        'opportunity_id' => $opportunity->salesforce_id,
+                        'opportunity_name' => (string) $opportunity->name,
+                        'record_type_name' => (string) $opportunity->record_type_name,
+                        'captador' => $captador,
+                        'commission_amount' => $entry['amount'],
+                        'commission_missing' => $entry['missing'],
+                        'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
+                        'vehicle_to_appraise' => $this->vehicleToAppraise($opportunity),
+                        'vehicle_interest' => $this->vehicleOfInterest($opportunity),
+                        'account_name' => (string) ($opportunity->account_name ?? ''),
+                        'source' => (string) ($opportunity->opportunity_source_raw ?? ''),
+                        'owner_name' => (string) ($opportunity->owner_name ?? ''),
                     ];
                 }
                 $diagnostics['sales_count']++;
@@ -194,18 +207,18 @@ class CallCenterCommissionDashboardService
                 $rows[$agentKey]['changes_count']++;
                 if ($includeDetails) {
                     $rows[$agentKey]['details']['changes'][] = [
-                    'opportunity_id' => $opportunity->salesforce_id,
-                    'opportunity_name' => (string) $opportunity->name,
-                    'record_type_name' => (string) $opportunity->record_type_name,
-                    'captador' => $captador,
-                    'commission_amount' => $entry['amount'],
-                    'commission_missing' => $entry['missing'],
-                    'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
-                    'vehicle_to_appraise' => $this->vehicleToAppraise($opportunity),
-                    'vehicle_interest' => $this->vehicleOfInterest($opportunity),
-                    'account_name' => (string) ($opportunity->account_name ?? ''),
-                    'source' => (string) ($opportunity->opportunity_source_raw ?? ''),
-                    'owner_name' => (string) ($opportunity->owner_name ?? ''),
+                        'opportunity_id' => $opportunity->salesforce_id,
+                        'opportunity_name' => (string) $opportunity->name,
+                        'record_type_name' => (string) $opportunity->record_type_name,
+                        'captador' => $captador,
+                        'commission_amount' => $entry['amount'],
+                        'commission_missing' => $entry['missing'],
+                        'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
+                        'vehicle_to_appraise' => $this->vehicleToAppraise($opportunity),
+                        'vehicle_interest' => $this->vehicleOfInterest($opportunity),
+                        'account_name' => (string) ($opportunity->account_name ?? ''),
+                        'source' => (string) ($opportunity->opportunity_source_raw ?? ''),
+                        'owner_name' => (string) ($opportunity->owner_name ?? ''),
                     ];
                 }
                 $diagnostics['changes_count']++;
@@ -220,17 +233,17 @@ class CallCenterCommissionDashboardService
                 $rows[$agentKey]['facilitea_count']++;
                 if ($includeDetails) {
                     $rows[$agentKey]['details']['facilitea'][] = [
-                    'opportunity_id' => $opportunity->salesforce_id,
-                    'owner_name' => (string) ($opportunity->owner_name ?? ''),
-                    'delivery_days' => $this->deliveryDays($opportunity),
-                    'opportunity_name' => (string) $opportunity->name,
-                    'account_name' => (string) ($opportunity->account_name ?? ''),
-                    'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
-                    'coowner_name' => (string) ($opportunity->shared_delivery_name ?? ''),
-                    'owner_delegation' => (string) ($this->payloadValue($opportunity, 'Delegacion_del_propietario__c') ?: $opportunity->owner_delegation ?: ''),
-                    'vehicle_interest' => $this->vehicleOfInterest($opportunity),
-                    'delivery_date' => $this->payloadValue($opportunity, 'OPO_FEC_Fecha_entrega__c'),
-                    'commission_amount' => 5.0,
+                        'opportunity_id' => $opportunity->salesforce_id,
+                        'owner_name' => (string) ($opportunity->owner_name ?? ''),
+                        'delivery_days' => $this->deliveryDays($opportunity),
+                        'opportunity_name' => (string) $opportunity->name,
+                        'account_name' => (string) ($opportunity->account_name ?? ''),
+                        'contract_signed_date' => optional($opportunity->cv_signed_date)?->toDateString(),
+                        'coowner_name' => (string) ($opportunity->shared_delivery_name ?? ''),
+                        'owner_delegation' => (string) ($this->payloadValue($opportunity, 'Delegacion_del_propietario__c') ?: $opportunity->owner_delegation ?: ''),
+                        'vehicle_interest' => $this->vehicleOfInterest($opportunity),
+                        'delivery_date' => $this->payloadValue($opportunity, 'OPO_FEC_Fecha_entrega__c'),
+                        'commission_amount' => 5.0,
                     ];
                 }
                 $diagnostics['facilitea_count']++;
@@ -257,8 +270,7 @@ class CallCenterCommissionDashboardService
         CarbonImmutable $periodEnd,
         array $diagnostics,
         bool $includeDetails,
-    ): array
-    {
+    ): array {
         $rows = collect($summaryRows)
             ->keyBy('agent_key')
             ->all();
@@ -276,17 +288,17 @@ class CallCenterCommissionDashboardService
             $rows[$agentKey]['german_negotiation_count']++;
             if ($includeDetails) {
                 $rows[$agentKey]['details']['german_negotiations'][] = [
-                'tasacion_id' => $tasacion->salesforce_id,
-                'tasacion_name' => (string) ($tasacion->name ?? ''),
-                'opportunity_id' => (string) ($tasacion->opportunity_salesforce_id ?? ''),
-                'opportunity_name' => (string) ($tasacion->opportunity_name ?? ''),
-                'contract_signed_date' => $this->tasacionEffectiveDate($tasacion),
-                'tracking_name' => (string) ($this->tasacionTrackingName($tasacion) ?? ''),
-                'negotiation_1' => (string) ($this->tasacionNegotiationValue($tasacion, 1) ?? ''),
-                'negotiation_2' => (string) ($this->tasacionNegotiationValue($tasacion, 2) ?? ''),
-                'negotiation_3' => (string) ($this->tasacionNegotiationValue($tasacion, 3) ?? ''),
-                'negotiation_4' => (string) ($this->tasacionNegotiationValue($tasacion, 4) ?? ''),
-                'commission_amount' => 5.0,
+                    'tasacion_id' => $tasacion->salesforce_id,
+                    'tasacion_name' => (string) ($tasacion->name ?? ''),
+                    'opportunity_id' => (string) ($tasacion->opportunity_salesforce_id ?? ''),
+                    'opportunity_name' => (string) ($tasacion->opportunity_name ?? ''),
+                    'contract_signed_date' => $this->tasacionEffectiveDate($tasacion),
+                    'tracking_name' => (string) ($this->tasacionTrackingName($tasacion) ?? ''),
+                    'negotiation_1' => (string) ($this->tasacionNegotiationValue($tasacion, 1) ?? ''),
+                    'negotiation_2' => (string) ($this->tasacionNegotiationValue($tasacion, 2) ?? ''),
+                    'negotiation_3' => (string) ($this->tasacionNegotiationValue($tasacion, 3) ?? ''),
+                    'negotiation_4' => (string) ($this->tasacionNegotiationValue($tasacion, 4) ?? ''),
+                    'commission_amount' => 5.0,
                 ];
             }
             $diagnostics['german_negotiations_count']++;
@@ -535,8 +547,7 @@ class CallCenterCommissionDashboardService
         SalesforceTasacion $tasacion,
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd
-    ): bool
-    {
+    ): bool {
         return $this->isGermanName($this->tasacionTrackingName($tasacion))
             && filled($this->tasacionNegotiationValue($tasacion, 1))
             && $this->tasacionFallsWithinPeriod($tasacion, $periodStart, $periodEnd)
@@ -679,15 +690,7 @@ class CallCenterCommissionDashboardService
 
     private function ownerIsVanessa(?string $ownerName): bool
     {
-        $normalized = $this->normalizeText($ownerName);
-
-        foreach (self::FACILITEA_OWNER_NAMES as $name) {
-            if (str_contains($normalized, $name)) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::isAccreditedOwnerName($ownerName);
     }
 
     private function isGermanName(?string $name): bool
@@ -825,8 +828,7 @@ class CallCenterCommissionDashboardService
         SalesforceTasacion $tasacion,
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd
-    ): bool
-    {
+    ): bool {
         $effectiveDate = $this->tasacionEffectiveDate($tasacion);
 
         if (! $effectiveDate) {

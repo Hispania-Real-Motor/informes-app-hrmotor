@@ -47,11 +47,15 @@ class ExecutiveSummaryPageTest extends TestCase
                 ->get('/informes')
                 ->assertOk()
                 ->assertSee('Resumen Ejecutivo')
-                ->assertSee('Último día cerrado: 30/09/2026')
+                ->assertSee('último día cerrado disponible')
                 ->assertSee('Intereses')
                 ->assertSee('Reservas')
                 ->assertSee('Ventas')
-                ->assertSee('No hay alertas de negocio activas para el último día evaluable.')
+                ->assertSee('Resultados mensuales')
+                ->assertSee('Resumen de campañas')
+                ->assertDontSee('Estado general de datos')
+                ->assertDontSee('Alertas prioritarias')
+                ->assertDontSee('Cobertura y calidad')
                 ->assertDontSee('Sin datos analíticos en este lote');
         }
     }

@@ -116,6 +116,61 @@ class CampaignDashboardDatasetService
         ];
     }
 
+    /**
+     * Return only the monthly platform investment used by the executive
+     * summary. It deliberately keeps campaign status empty so paused and
+     * finalized campaigns remain part of the economic universe, while the
+     * economic evidence layer still prevents live/closed double counting.
+     *
+     * @return array{period:array<string,mixed>,platforms:array<string,array<string,mixed>>,availability:array<string,mixed>}
+     */
+    public function monthlyPlatformInvestment(string $startDate, string $endDate): array
+    {
+        $request = Request::create('/informes/campanas', 'GET', [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'campaign_status' => '',
+            'context' => 'all',
+        ]);
+        $filters = $this->filters($request);
+        $filters['campaign_status'] = '';
+        $period = $this->period($filters);
+        $evidence = $this->economicEvidence($period);
+        $availability = $this->platformAvailability($evidence);
+        $rows = $this->metricRows($filters, $evidence);
+
+        $platforms = [];
+        foreach (['google_ads', 'meta'] as $platform) {
+            $state = $availability['platforms'][$platform] ?? [
+                'status' => 'blocked',
+                'reason' => 'No existe evidencia de sincronización para esta plataforma.',
+                'synced_at' => null,
+                'run_id' => null,
+                'evidence' => null,
+            ];
+            $available = ($state['status'] ?? null) === 'available';
+            $platformRows = array_filter($rows, static fn (array $row): bool => ($row['platform'] ?? null) === $platform);
+
+            $platforms[$platform] = [
+                'value' => $available ? round((float) array_sum(array_map(
+                    static fn (array $row): float => (float) ($row['spend'] ?? 0),
+                    $platformRows,
+                )), 2) : null,
+                'available' => $available,
+                'reason' => $available ? null : ($state['reason'] ?? 'Fuente no disponible.'),
+                'synced_at' => $state['synced_at'] ?? null,
+                'evidence' => $state['evidence'] ?? null,
+                'currency' => $available ? 'EUR' : null,
+            ];
+        }
+
+        return [
+            'period' => ['start' => $period['start'], 'end' => $period['end']],
+            'platforms' => $platforms,
+            'availability' => $availability,
+        ];
+    }
+
     public function exportRows(Request $request): array
     {
         if ($request->query('source') === 'operational') {

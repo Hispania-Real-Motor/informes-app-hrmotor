@@ -1,5 +1,5 @@
 let pinnedInterestGeneration = null;
-const fmt = new Intl.NumberFormat('es-ES');
+const fmt = new Intl.NumberFormat('es-ES', { useGrouping: true });
 const tableSortState = new Map();
 const leadCommercialColumnsStorageKey = 'leadCommercialColumns';
 const leadCommercialColumnDefinitions = [
@@ -415,9 +415,9 @@ function renderComparison(rows) {
 function renderInsights(items) {
     const root = document.getElementById('insights');
     root.innerHTML = '';
+    root.classList.toggle('is-hidden', items.length === 0);
 
     if (!items.length) {
-        root.innerHTML = '<div class="priority-item">No hay datos suficientes para generar conclusiones.</div>';
         return;
     }
 
@@ -908,6 +908,10 @@ function clearLeadDashboardData() {
 
         if (element) {
             element.innerHTML = '';
+
+            if (id === 'insights') {
+                element.classList.add('is-hidden');
+            }
         }
     });
 

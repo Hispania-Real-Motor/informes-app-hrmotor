@@ -33,6 +33,7 @@ class SalesforceInterestDashboardDatasetService extends SalesforceLeadDashboardD
         LeadDashboardAiInsightsService $aiInsights,
         LeadPortalResolver $portalResolver,
         ?LeadClassificationResolver $classificationResolver = null,
+        private ?ObservedInterestDelegationResolver $observedDelegations = null,
     ) {
         parent::__construct(
             $interestDelegationNormalizer,
@@ -257,6 +258,18 @@ class SalesforceInterestDashboardDatasetService extends SalesforceLeadDashboardD
         $commercialDelegation = $this->interestDelegationNormalizer->normalize(data_get($commercial, 'user_delegation'));
         if (str_ends_with($commercialDelegation['delegation'], ' General')) {
             $commercialDelegation = $this->interestDelegationNormalizer->normalize(null);
+        }
+        $observedDelegation = ($this->observedDelegations ??= app(ObservedInterestDelegationResolver::class))
+            ->resolve($ownerId, $ownerName, $referenceDate);
+        if ($observedDelegation !== null) {
+            $commercialDelegation = [
+                'raw' => $observedDelegation['delegation'],
+                'delegation' => $observedDelegation['delegation'],
+                'group' => $observedDelegation['group'],
+                'zone' => $observedDelegation['zone'],
+                'is_classified' => true,
+                'raw_unmapped' => null,
+            ];
         }
         $totalActivities = (int) (data_get($summary, 'total_actividades') ?? 0);
         $lastActivity = data_get($summary, 'fecha_ultima_actividad');

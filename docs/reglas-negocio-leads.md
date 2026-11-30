@@ -40,6 +40,23 @@ reemplazan la presentación administrativa anterior; la descripción histórica
 se conserva en las secciones posteriores para no confundirla con el contrato
 vigente.
 
+El Resumen Ejecutivo presenta los resultados de Intereses, Reservas y Ventas
+como acumulados mensuales hasta el último día cerrado. La inversión de Google
+Ads y Meta Ads se muestra en un bloque independiente, usando la evidencia
+económica por plataforma; una plataforma sin fuente válida conserva valor nulo
+y se presenta como no disponible. El período actual del informe de Intereses
+vive en el mismo encabezado del Resumen ejecutivo y mantiene los identificadores
+que utiliza JavaScript para actualizarlo al cambiar de mes.
+
+Para la distribución operativa de Intereses, los propietarios observados que
+corresponden a Call Center o Contact Center se asignan en lectura mediante las
+reglas y el roster locales existentes. Contact Center exige coincidencia del
+Salesforce User ID con un tramo de roster vigente para la fecha de referencia;
+Call Center solo acepta las identidades acreditadas existentes. La clave HMAC
+de las proyecciones se resuelve con el mismo algoritmo de `app.key` y las
+asignaciones de equipo no inventan una zona geográfica. Esta asignación no
+cambia snapshots ni se presenta como certificación histórica.
+
 ### Noviembre de 2026: fuente operativa provisional por mes (en revisión)
 
 La tarea catalogada `salesforce-sync-interest-operational-current` solo
@@ -685,6 +702,9 @@ un estado accesible de indisponibilidad temporal.
 
 El cambio es exclusivamente visual: no altera las fuentes, filtros,
 fórmulas, universos ni trazabilidad de los KPIs.
+El contenedor de conclusiones del Resumen se oculta cuando no hay elementos
+que presentar y el badge conserva la etiqueta del período devuelto por el
+endpoint; no se mantiene una etiqueta de octubre al cambiar a noviembre.
 La exclusión se reevalúa también en lectura a partir del nombre disponible en el catálogo cifrado de propietarios, de modo que las proyecciones mensuales anteriores con `owner_is_technical` obsoleto no muestran a Desbloqueos HR ni a otros propietarios técnicos en tablas o selectores. Estos registros siguen incluidos en los totales globales.
 
 Si la proyección mensual no permite identificar propietarios, el ámbito Comercial se responde como información no disponible; no se presenta cero como sustitución. El cero se conserva únicamente cuando el ámbito es identificable y el comercial autenticado no tiene registros.

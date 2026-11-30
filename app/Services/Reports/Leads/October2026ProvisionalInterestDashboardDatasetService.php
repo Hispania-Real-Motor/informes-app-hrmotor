@@ -23,6 +23,12 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @var array<string, list<string>> */
     private array $technicalOwnerKeysByScope = [];
 
+    /** @var array<string, array<string, string>> */
+    private array $ownerLabelsByProjection = [];
+
+    /** @var array<string, array<string, array{delegation:string,group:string,zone:?string,team:string}>> */
+    private array $observedDelegationsByScope = [];
+
     /** @var array<string, string> */
     private const FILTER_COLUMNS = [
         'lead_type' => 'interest_type',
@@ -43,6 +49,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
         private readonly October2026ProvisionalInterestReader $reader,
         private readonly MonthlyInterestProvisionalReader $monthlyReader,
         private readonly OperationalInterestMonthlyReader $operationalReader,
+        private readonly ObservedInterestDelegationResolver $observedDelegations,
     ) {}
 
     /** @return array<string, mixed> */
@@ -86,9 +93,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 'management_complete_for_filter' => $bucket['gestionados'] !== null,
             ] : null,
             'comparativa' => [],
-            'insights' => isset($period['effective_cutoff'])
-                ? ['Fuente operativa provisional · corte observado: '.CarbonImmutable::parse($period['effective_cutoff'], 'UTC')->setTimezone('Europe/Madrid')->format('d/m/Y H:i').'.']
-                : [],
+            'insights' => [],
             'filters' => $filters,
             'availability' => [
                 'commercials' => $this->hasOwners($snapshot) ? (isset($snapshot['operational_month']) ? 'Propietarios observados en la sincronización operativa; asignación histórica no certificada.' : 'Propietarios observados en F2M; la asignación histórica no está certificada.') : 'Sin datos suficientes de propietarios para este mes.',
@@ -135,6 +140,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
         }
         $labels = $this->ownerLabels($snapshot);
         $technicalOwnerKeys = $this->technicalOwnerKeys($labels);
+        $observedDelegations = $this->observedDelegations($snapshot, $request, $labels);
         $rows = $this->filteredRows($snapshot, $request);
         $commercialRows = (clone $rows)
             ->where('owner_is_technical', false)
@@ -143,14 +149,26 @@ final class October2026ProvisionalInterestDashboardDatasetService
         if ($technicalOwnerKeys !== []) {
             $commercialRows->whereNotIn('owner_key', $technicalOwnerKeys);
         }
-        $commercials = (clone $commercialRows)->select(['owner_key', 'commercial_delegation', 'commercial_zone'])
+        $delegationExpression = $this->effectiveColumnExpression('commercial_delegation', $observedDelegations);
+        $zoneExpression = $this->effectiveColumnExpression('commercial_zone', $observedDelegations);
+        $commercials = (clone $commercialRows)->select(['owner_key'])
+            ->selectRaw($delegationExpression['sql'].' as effective_commercial_delegation', $delegationExpression['bindings'])
+            ->selectRaw($zoneExpression['sql'].' as effective_commercial_zone', $zoneExpression['bindings'])
             ->selectRaw('COUNT(*) as leads_totales')
             ->selectRaw("SUM(CASE WHEN interest_status = 'Convertido' THEN 1 ELSE 0 END) as convertidos")
             ->selectRaw("SUM(CASE WHEN interest_status = 'Descartado' THEN 1 ELSE 0 END) as descartados")
             ->selectRaw("SUM(CASE WHEN interest_status = 'Potencial' THEN 1 ELSE 0 END) as potenciales");
         $commercials = $this->addKpiSelect($commercials, $this->hasKpis($snapshot))
-            ->groupBy('owner_key', 'commercial_delegation', 'commercial_zone')
-            ->orderByDesc('leads_totales')->get();
+            ->groupBy('owner_key')
+            ->groupByRaw($delegationExpression['sql'], $delegationExpression['bindings'])
+            ->groupByRaw($zoneExpression['sql'], $zoneExpression['bindings']);
+        if ($observedDelegations !== []) {
+            // MariaDB strict mode also requires the base columns used by the
+            // ELSE branches in this per-owner aggregate.
+            $commercials->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation')
+                ->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_zone');
+        }
+        $commercials = $commercials->orderByDesc('leads_totales')->get();
         $items = $commercials->map(function (object $row) use ($labels, $snapshot): array {
             $total = (int) $row->leads_totales;
             $converted = (int) $row->convertidos;
@@ -160,8 +178,8 @@ final class October2026ProvisionalInterestDashboardDatasetService
             return [
                 'group_key' => $key,
                 'comercial' => $labels[$key] ?? 'Comercial sin nombre',
-                'commercial_delegation' => (string) $row->commercial_delegation,
-                'zone' => (string) $row->commercial_zone,
+                'commercial_delegation' => (string) $row->effective_commercial_delegation,
+                'zone' => (string) $row->effective_commercial_zone,
                 'leads_totales' => $total,
                 'convertidos' => $converted,
                 'conversion_pct' => $this->percentage($converted, $total),
@@ -171,12 +189,12 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 ...$this->kpiValues($row, $total, $this->hasKpis($snapshot)),
             ];
         })->all();
-        $delegationRows = (clone $commercialRows)->where(function (Builder $query): void {
-            $query->whereNull('commercial_delegation')
-                ->orWhere('commercial_delegation', '<>', 'Asignación no acreditada');
+        $delegationRows = (clone $commercialRows)->where(function (Builder $query) use ($delegationExpression): void {
+            $query->whereRaw($delegationExpression['sql'].' IS NULL', $delegationExpression['bindings'])
+                ->orWhereRaw($delegationExpression['sql'].' <> ?', [...$delegationExpression['bindings'], 'Asignación no acreditada']);
         });
-        $delegations = $this->groupedCommercialBuckets($delegationRows, 'commercial_delegation', 'commercial_delegation', $this->hasKpis($snapshot));
-        $zones = $this->groupedCommercialBuckets($commercialRows, 'commercial_zone', 'zone', $this->hasKpis($snapshot));
+        $delegations = $this->groupedCommercialBuckets($delegationRows, 'commercial_delegation', 'commercial_delegation', $this->hasKpis($snapshot), $observedDelegations);
+        $zones = $this->groupedCommercialBuckets($commercialRows, 'commercial_zone', 'zone', $this->hasKpis($snapshot), $observedDelegations);
         $this->assertCurrent($snapshot);
 
         return [
@@ -225,6 +243,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
     private function filteredRows(array $snapshot, Request $request): Builder
     {
         $rows = $this->projectionRows($snapshot, $request);
+        $observedDelegations = $this->observedDelegations($snapshot, $request);
         if ($this->hasActivity($snapshot)) {
             $rows->leftJoin('salesforce_interest_operational_activity_summaries as activity_summary', function ($join) use ($snapshot): void {
                 $join->on('activity_summary.interest_key', '=', 'salesforce_interest_october_provisional_projection_rows.interest_key')
@@ -244,7 +263,12 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 if (in_array($parameter, ['commercial', 'commercial_delegation'], true) && ! $this->hasOwners($snapshot)) {
                     throw new ProvisionalInterestSourceUnavailable;
                 }
-                $rows->where($column, $this->filterValue($parameter, $value));
+                if ($parameter === 'commercial_delegation' && $observedDelegations !== []) {
+                    $expression = $this->effectiveColumnExpression($column, $observedDelegations);
+                    $rows->whereRaw($expression['sql'].' = ?', [...$expression['bindings'], $this->filterValue($parameter, $value)]);
+                } else {
+                    $rows->where($column, $this->filterValue($parameter, $value));
+                }
             }
         }
 
@@ -460,8 +484,13 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @return array<string, string> */
     private function ownerLabels(array $snapshot): array
     {
+        $projectionKey = (string) $snapshot['projection_key'];
+        if (array_key_exists($projectionKey, $this->ownerLabelsByProjection)) {
+            return $this->ownerLabelsByProjection[$projectionKey];
+        }
+
         try {
-            return DB::table('salesforce_interest_october_provisional_owners')
+            return $this->ownerLabelsByProjection[$projectionKey] = DB::table('salesforce_interest_october_provisional_owners')
                 ->where('projection_key', $snapshot['projection_key'])
                 ->get(['owner_key', 'name_ciphertext'])
                 ->mapWithKeys(fn (object $row): array => [
@@ -480,40 +509,80 @@ final class October2026ProvisionalInterestDashboardDatasetService
             ->keys()->values()->all();
     }
 
+    /** @param array<string,string>|null $labels @return array<string,array{delegation:string,group:string,zone:?string,team:string}> */
+    private function observedDelegations(array $snapshot, ?Request $request = null, ?array $labels = null): array
+    {
+        $cacheKey = $this->ownerScopeCacheKey($snapshot, $request);
+        if (array_key_exists($cacheKey, $this->observedDelegationsByScope)) {
+            return $this->observedDelegationsByScope[$cacheKey];
+        }
+
+        $labels ??= $this->ownerLabels($snapshot);
+        $referenceDate = CarbonImmutable::parse($snapshot['overview']['period']['end_utc'], 'UTC')->subSecond();
+
+        return $this->observedDelegationsByScope[$cacheKey] = $this->observedDelegations
+            ->resolveOwnerLabels($labels, $referenceDate);
+    }
+
+    /** @param array<string,array{delegation:string,group:string,zone:?string,team:string}> $assignments @return array{sql:string,bindings:list<string>} */
+    private function effectiveColumnExpression(string $column, array $assignments): array
+    {
+        $table = 'salesforce_interest_october_provisional_projection_rows';
+        $bindings = [];
+        $cases = [];
+        foreach ($assignments as $ownerKey => $assignment) {
+            $value = $assignment[$column === 'commercial_delegation' ? 'delegation' : 'zone'] ?? null;
+            if ($value === null) {
+                continue;
+            }
+
+            $cases[] = 'WHEN '.$table.'.owner_key = ? THEN ?';
+            $bindings[] = (string) $ownerKey;
+            $bindings[] = (string) $value;
+        }
+
+        if ($cases === []) {
+            return ['sql' => $table.'.'.$column, 'bindings' => []];
+        }
+
+        return [
+            'sql' => 'CASE '.implode(' ', $cases).' ELSE '.$table.'.'.$column.' END',
+            'bindings' => $bindings,
+        ];
+    }
+
     /** @return list<array{id:string,name:string}> */
     private function ownerFilterOptions(array $snapshot, Request $request): array
     {
         try {
-            $owners = DB::table('salesforce_interest_october_provisional_owners as owner')
-                ->join('salesforce_interest_october_provisional_projection_rows as row', function ($join): void {
-                    $join->on('row.projection_key', '=', 'owner.projection_key')
-                        ->on('row.owner_key', '=', 'owner.owner_key');
-                })
-                ->where('owner.projection_key', $snapshot['projection_key'])
-                ->where('row.scope', $snapshot['scope'] ?? self::SCOPE)
-                ->where('row.integrity_revision', $snapshot['integrity_revision'])
-                ->where('row.owner_is_technical', false)
-                ->whereNotNull('row.owner_key')
-                ->where('row.owner_key', '<>', 'missing')
-                ->when(ReportUserAccess::isCommercial($request), function (Builder $query) use ($request): void {
-                    $query->where('row.owner_key', ReportUserAccess::interestOwnerKey($request) ?? '__missing__');
-                })
+            $labels = $this->ownerLabels($snapshot);
+            $knownOwnerKeys = collect(array_keys($labels))
+                ->filter(fn (mixed $ownerKey): bool => filled($ownerKey) && (string) $ownerKey !== 'missing')
+                ->values();
+            if ($knownOwnerKeys->isEmpty()) {
+                $this->technicalOwnerKeysByScope[$this->ownerScopeCacheKey($snapshot, $request)] = [];
+
+                return [];
+            }
+            $ownerKeys = $this->projectionRows($snapshot, $request)
+                ->where('owner_is_technical', false)
+                ->whereNotNull('owner_key')
+                ->where('owner_key', '<>', 'missing')
                 ->distinct()
-                ->get(['owner.owner_key', 'owner.name_ciphertext']);
+                ->pluck('owner_key');
 
             $technicalOwnerKeys = [];
-            $options = $owners->map(function (object $row) use (&$technicalOwnerKeys): ?array {
-                $name = $row->name_ciphertext === null
-                    ? 'Sin propietario observado'
-                    : Crypt::decryptString($row->name_ciphertext);
+            $options = $ownerKeys->map(function (mixed $ownerKey) use ($labels, &$technicalOwnerKeys): ?array {
+                $ownerKey = (string) $ownerKey;
+                $name = $labels[$ownerKey] ?? 'Sin propietario observado';
 
                 if (InterestTechnicalOwnerClassifier::isTechnical(null, $name)) {
-                    $technicalOwnerKeys[] = (string) $row->owner_key;
+                    $technicalOwnerKeys[] = $ownerKey;
 
                     return null;
                 }
 
-                return ['id' => (string) $row->owner_key, 'name' => $name ?: 'Comercial sin nombre'];
+                return ['id' => $ownerKey, 'name' => $name ?: 'Comercial sin nombre'];
             })->filter()->values()->all();
             $this->technicalOwnerKeysByScope[$this->ownerScopeCacheKey($snapshot, $request)] = array_values(array_unique($technicalOwnerKeys));
         } catch (\Throwable) {
@@ -537,11 +606,35 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 $rows->whereNotIn('owner_key', $technicalOwnerKeys);
             }
 
+            $observedDelegations = $this->observedDelegations($snapshot, $request);
+            if ($observedDelegations !== []) {
+                $expression = $this->effectiveColumnExpression($column, $observedDelegations);
+                $rows->whereRaw($expression['sql'].' IS NOT NULL AND '.$expression['sql'].' <> \'\'', [
+                    ...$expression['bindings'],
+                    ...$expression['bindings'],
+                ]);
+            }
+
             if ($column === 'commercial_delegation') {
-                $rows->where(function (Builder $query): void {
-                    $query->whereNull('commercial_delegation')
-                        ->orWhere('commercial_delegation', '<>', 'Asignación no acreditada');
-                });
+                if ($observedDelegations !== []) {
+                    $expression = $this->effectiveColumnExpression($column, $observedDelegations);
+                    $rows->where(function (Builder $query) use ($expression): void {
+                        $query->whereRaw($expression['sql'].' IS NULL', $expression['bindings'])
+                            ->orWhereRaw($expression['sql'].' <> ?', [...$expression['bindings'], 'Asignación no acreditada']);
+                    });
+                } else {
+                    $rows->where(function (Builder $query): void {
+                        $query->whereNull('commercial_delegation')
+                            ->orWhere('commercial_delegation', '<>', 'Asignación no acreditada');
+                    });
+                }
+            }
+
+            if ($observedDelegations !== []) {
+                $expression = $this->effectiveColumnExpression($column, $observedDelegations);
+
+                return $rows->selectRaw($expression['sql'].' as effective_label', $expression['bindings'])
+                    ->distinct()->orderByRaw($expression['sql'], $expression['bindings'])->pluck('effective_label')->all();
             }
 
             return $rows->whereNotNull($column)->where($column, '<>', '')
@@ -598,19 +691,57 @@ final class October2026ProvisionalInterestDashboardDatasetService
     }
 
     /** @return list<array<string, int|float|string|null>> */
-    private function groupedCommercialBuckets(Builder $rows, string $column, string $output, bool $hasKpis): array
+    /** @param array<string,array{delegation:string,group:string,zone:?string,team:string}> $assignments */
+    private function groupedCommercialBuckets(Builder $rows, string $column, string $output, bool $hasKpis, array $assignments = []): array
     {
         $groupColumns = $column === 'commercial_delegation' ? ['commercial_delegation', 'commercial_zone'] : ['commercial_zone'];
+        $expressions = collect($groupColumns)->mapWithKeys(fn (string $groupColumn): array => [
+            $groupColumn => $this->effectiveColumnExpression($groupColumn, $assignments),
+        ])->all();
 
-        $query = (clone $rows)->select($groupColumns)
+        $query = (clone $rows)->select([])
+            ->selectRaw($expressions[$groupColumns[0]]['sql'].' as '.$groupColumns[0], $expressions[$groupColumns[0]]['bindings'])
+            ->when(count($groupColumns) > 1, fn (Builder $query): Builder => $query->selectRaw($expressions[$groupColumns[1]]['sql'].' as '.$groupColumns[1], $expressions[$groupColumns[1]]['bindings']))
             ->selectRaw('COUNT(*) as leads_totales')
             ->selectRaw("SUM(CASE WHEN interest_status = 'Convertido' THEN 1 ELSE 0 END) as convertidos")
             ->selectRaw("SUM(CASE WHEN interest_status = 'Descartado' THEN 1 ELSE 0 END) as descartados")
             ->selectRaw("SUM(CASE WHEN interest_status = 'Potencial' THEN 1 ELSE 0 END) as potenciales");
 
-        return $this->addKpiSelect($query, $hasKpis)
-            ->groupBy(...$groupColumns)
-            ->orderByDesc('leads_totales')->get()
+        $query = $this->addKpiSelect($query, $hasKpis);
+        foreach ($groupColumns as $groupColumn) {
+            $query->groupByRaw($expressions[$groupColumn]['sql'], $expressions[$groupColumn]['bindings']);
+        }
+        if ($column === 'commercial_delegation' && $assignments !== []) {
+            // MariaDB strict mode requires the base column used by the ELSE
+            // branch to be grouped as well. Duplicate effective buckets are
+            // merged below so an observed assignment remains one bucket.
+            $query->groupBy('salesforce_interest_october_provisional_projection_rows.owner_key')
+                ->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation');
+        }
+
+        $rows = $query->orderByDesc('leads_totales')->get();
+        if ($column === 'commercial_delegation' && $assignments !== []) {
+            $numericColumns = [
+                'leads_totales', 'convertidos', 'descartados', 'potenciales', 'kpi_rows',
+                'managed_count', 'managed_unknown', 'unworked_count', 'unworked_unknown',
+                'without_eligible_count', 'without_delegation_count',
+            ];
+            $rows = $rows->groupBy(fn (object $row): string => serialize([
+                (string) $row->{$column},
+                (string) $row->commercial_zone,
+            ]))->map(function ($bucket) use ($numericColumns): object {
+                $row = clone $bucket->first();
+                foreach ($numericColumns as $numericColumn) {
+                    if (isset($row->{$numericColumn})) {
+                        $row->{$numericColumn} = $bucket->sum(fn (object $item): int => (int) ($item->{$numericColumn} ?? 0));
+                    }
+                }
+
+                return $row;
+            })->values();
+        }
+
+        return $rows
             ->map(function (object $row) use ($column, $output, $hasKpis): array {
                 $total = (int) $row->leads_totales;
                 $converted = (int) $row->convertidos;

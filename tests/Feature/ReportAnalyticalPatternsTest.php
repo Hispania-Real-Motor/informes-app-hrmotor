@@ -95,7 +95,7 @@ class ReportAnalyticalPatternsTest extends TestCase
             ->assertSee('Resumen Ejecutivo')
             ->assertSee('report-ui-kpi-strip', false)
             ->assertSee('report-ui-table', false)
-            ->assertSee('report-ui-status', false)
+            ->assertDontSee('report-ui-status', false)
             ->assertDontSee('report-ui-source-status', false)
             ->assertDontSee('Sin datos analíticos en este lote');
 

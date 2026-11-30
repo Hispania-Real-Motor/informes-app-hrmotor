@@ -175,6 +175,49 @@
   activar el run operativo mensual mediante el proceso administrativo existente;
   no se debe reconstruir ni certificar históricamente desde HTTP.
 
+## 2026-11-30 — Correcciones finales del PR #166
+
+- Se corrigió la asignación operativa en lectura de Call/Contact Center. El
+  resolver reutiliza la vigencia del roster de Contact Center, las identidades
+  acreditadas de Call Center y las claves HMAC existentes; no altera snapshots,
+  no inventa zonas y no cambia la elegibilidad comercial.
+- `ownerFilterOptions` vuelve a excluir en ámbito global las filas con
+  `owner_is_technical`, `owner_key` nulo o `missing`, y conserva la clasificación
+  por nombre para proyecciones antiguas. Desbloqueos HR continúa en los KPI
+  globales, pero no en tablas o selectores de comerciales.
+- El frontend oculta por completo conclusiones vacías, formatea agrupaciones
+  numéricas con `Intl.NumberFormat('es-ES', { useGrouping: true })` y actualiza
+  badge/período con la respuesta realmente seleccionada.
+- Campañas no requirió cambios: `monthlyPlatformInvestment()` ya consume la
+  evidencia económica y las exclusiones de `metricRows()` por plataforma; se
+  mantienen moneda, universo, fórmulas y cierres existentes.
+- Archivos funcionales: `ObservedInterestDelegationResolver`,
+  `CallCenterCommissionDashboardService`,
+  `October2026ProvisionalInterestDashboardDatasetService` y
+  `resources/js/reports/leads-dashboard.js`. Regresiones añadidas en los
+  lectores de octubre/noviembre, el resolver y el test JavaScript de Intereses.
+- Base de datos/configuración: no hay migraciones ni variables nuevas; no se
+  ejecutaron sincronizaciones, reconstrucciones, despliegues ni operaciones en
+  producción.
+- Verificación local: lint PHP y `git diff --check` correctos; `node --test
+  tests/js/leads-unavailable.test.mjs` correcto (29/29). La batería PHPUnit
+  focalizada no pudo arrancar porque falta `vendor/autoload.php`; `npm run
+  build` queda pendiente de la disponibilidad de dependencias en CI.
+- Seguridad/rendimiento: el ámbito del comercial sigue fijándose en servidor
+  antes de agregados y opciones; el resolver usa consultas locales cacheadas
+  por fecha, sin Salesforce en directo ni consultas N+1. La validación remota
+  de la PR debe confirmar los tres checks habituales y el build.
+- La primera ejecución remota del hotfix detectó una incompatibilidad de
+  MariaDB strict mode al agrupar una delegación observada mediante `CASE`; la
+  corrección añade el campo base requerido y fusiona los buckets efectivos, sin
+  cambiar el resultado funcional. También se completó en la descripción del PR
+  el bloque `Docs-Outside-*` para el servicio transversal del Resumen.
+- `report_docs_maintainer` fue invocado para esta revisión, pero el entorno no
+  pudo crear procesos (`CreateProcessWithLogonW failed: 32`) y no devolvió una
+  revisión utilizable. Se aplicó el fallback local exigido: contraste del diff
+  con las reglas y la matriz, actualización documental mínima y revisión de
+  coherencia; no se hicieron cambios cosméticos.
+
 ## 2026-11-26 — Ajustes finales de revisión de Campañas
 
 - La tabla de detalle de Campañas conserva el dataset compartido y las
@@ -10351,3 +10394,130 @@ La consulta Comercial falla de forma controlada cuando la proyección no permite
 El primer `october-provisional-mariadb` detectó una ambigüedad SQL en la consulta de etiquetas de delegación/zona al unir el catálogo de propietarios. Se cualificaron las columnas de la tabla de proyección y se mantuvo el mismo filtrado de ámbito, identidad Comercial y propietarios técnicos. La corrección no cambia snapshots, fórmulas ni el universo de los KPIs globales.
 
 La prueba del fallback operativo se ajustó para sembrar un run mensual local válido y usar el lector `final` real; no se alteró el contrato de producción para hacer mockeable la dependencia.
+
+## 2026-11-30 — Simplificación mensual del Resumen Ejecutivo e Intereses
+
+### Resumen
+
+El Resumen Ejecutivo presenta únicamente los tres KPI mensuales de Intereses,
+Reservas y Ventas y una tabla independiente de inversión mensual de Google Ads y
+Meta Ads. La disponibilidad económica de cada plataforma se conserva de forma
+independiente; una fuente no acreditada se presenta como no disponible y no como
+cero. La inversión reutiliza el universo económico y la deduplicación existentes,
+incluidos estados pausados o finalizados.
+
+En Intereses se integró el período actual en el panel de Resumen ejecutivo y se
+aplica en lectura la asignación operativa observada de Call Center/Contact Center
+con los resolutores existentes. La reasignación no modifica snapshots ni cambia
+la delegación histórica. La exclusión de propietarios técnicos sigue siendo solo
+visual para las tablas y selectores de Comerciales, manteniendo sus Intereses en
+los totales globales.
+
+### Archivos modificados
+
+- `app/Services/Analytics/Executive/ExecutiveSummaryService.php`
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Reports/Calls/CallClassificationRules.php`
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `app/Services/Reports/Leads/SalesforceInterestDashboardDatasetService.php`
+- `resources/views/reports/summary/index.blade.php`
+- `resources/views/reports/leads/index.blade.php`
+- `resources/css/reports/leads-dashboard.css`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CallAgentResolverTest.php`
+- `docs/Documentacion_general_informes_y_contraste_salesforce.md`
+- `docs/informe-campanas.md`
+- `docs/informe-comisiones.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-stock.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- La identidad operativa se resuelve con los nombres ya presentes en la
+  proyección y `CallClassificationRules`; no se consulta Salesforce durante la
+  carga HTTP ni se expone la clave HMAC.
+- Las expresiones de asignación observada se aplican en SQL antes de filtrar o
+  agrupar y no se añaden consultas por propietario ni N+1.
+- No hay migraciones, cambios de configuración, reconstrucción de históricos,
+  sincronizaciones ni cambios de fórmulas económicas.
+
+### Validación
+
+- `php -l` correcto en todos los PHP modificados y `git diff --check` correcto.
+- La prueba PHPUnit focalizada no pudo arrancar porque este worktree no contiene
+  `vendor/autoload.php`; no se instalaron dependencias. La validación queda para
+  GitHub Actions.
+- `npm run build` no pudo ejecutarse porque `vite` y `node_modules` no están
+  disponibles en el entorno local.
+- Fallback documental aplicado por el agente principal: el agente
+  `report_docs_maintainer` fue invocado pero no devolvió resultado y se cerró.
+
+### Contrato de PR
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Matrix-Evidence: ["app/Services/Analytics/Executive/ExecutiveSummaryService.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php"]`
+
+## 2026-11-30 — Cierre de validación del PR #166
+
+Se alinearon las regresiones de contrato con la simplificación aprobada: el
+Resumen ya no requiere un estado técnico visible y el período de Intereses se
+valida dentro del panel ejecutivo mediante `currentPeriodLabel`, sin recuperar
+la tarjeta independiente eliminada.
+
+Archivos de regresión ajustados:
+
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/ReportAnalyticalPatternsTest.php`
+- `tests/Feature/ReportDesignSystemTest.php`
+- `tests/js/leads-unavailable.test.mjs`
+
+El commit `cd3c295` fue validado por los tres checks de GitHub Actions:
+`test`, `october-provisional-mariadb` y `docs-integrity`, todos en verde. No se
+realizaron migraciones, cambios de configuración, sincronizaciones ni despliegues.
+
+## 2026-11-30 — Corrección de formato final del PR #166
+
+Se corrigió exclusivamente el formato Pint preexistente que quedó incluido al
+modificar `CallCenterCommissionDashboardService`: orden de imports, indentación
+de arrays y posición de la llave en una firma multilínea. No cambia fórmulas,
+cierres, snapshots ni comportamiento económico.
+
+Validación local adicional: `php -l` del servicio y `git diff --check` correctos.
+La ejecución funcional focalizada y el build permanecen delegados a GitHub
+Actions por ausencia de `vendor/autoload.php` y `node_modules` en el worktree.
+
+## 2026-11-30 — Correcciones HMAC y normalización del PR #166
+
+`ObservedInterestDelegationResolver::resolveOwnerLabels` indexa por lotes los
+usuarios Salesforce locales con `ObservedInterestOwnerProjection::ownerKey()`.
+Cuando la clave HMAC identifica a un usuario conocido, la resolución conserva
+el `salesforce_id` y no puede reactivar Contact Center por nombre fuera de la
+vigencia del roster o ante una contradicción. El fallback por nombre queda
+reservado a claves sin identidad local verificable.
+
+`CallCenterCommissionDashboardService::isAccreditedOwnerName` vuelve a
+compactar espacios consecutivos antes de comparar nombres, preservando el
+comportamiento previo de comisiones.
+
+Archivos de código y regresión:
+
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/CallCenterCommissions/CallCenterCommissionDashboardService.php`
+- `tests/Feature/ObservedInterestDelegationResolverTest.php`
+- `tests/Feature/CallCenterCommissionDashboardTest.php`
+
+No hay migraciones, cambios de configuración, sincronizaciones, reconstrucción
+de históricos ni cambios de fórmulas. `php -l` y `git diff --check` pasan. No se
+ejecutó PHPUnit local porque falta `vendor/autoload.php`; CI queda como
+validación funcional. El agente `report_docs_maintainer` fue reintentado y
+volvió a quedar bloqueado por `CreateProcessWithLogonW failed: 32`, sin cambios;
+se aplicó este registro como fallback del agente principal. La matriz y las
+reglas de negocio no requieren cambios porque ya documentan el aislamiento HMAC
+y la vigencia temporal del roster.

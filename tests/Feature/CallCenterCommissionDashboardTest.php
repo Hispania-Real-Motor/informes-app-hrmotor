@@ -17,6 +17,11 @@ class CallCenterCommissionDashboardTest extends TestCase
 
     private int $reportUserSequence = 0;
 
+    public function test_accredited_owner_name_preserves_repeated_space_normalization(): void
+    {
+        $this->assertTrue(CallCenterCommissionDashboardService::isAccreditedOwnerName('  Vanessa   Sanjuan  '));
+    }
+
     public function test_call_center_se_muestra_como_pestana_dentro_de_comisiones_comerciales(): void
     {
         config()->set('services.informes_auth.enabled', true);

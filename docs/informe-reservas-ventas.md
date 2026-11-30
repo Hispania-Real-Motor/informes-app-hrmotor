@@ -971,3 +971,10 @@ Reservas/Ventas.
 ### Alcance de la PR 158
 
 La PR 158 conserva sin cambios el universo, la atribución y las reglas de Reservas/Ventas. La nueva atribución física de compras se persiste en el modelo compartido de oportunidades para el plan de comisiones, pero no cambia este informe ni sus cierres históricos.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+Las tarjetas mensuales de Reservas y Ventas siguen consumiendo este lector y
+su deduplicación vigente. Las incidencias de atribución que solo afectan a
+desgloses permanecen en calidad, pero no invalidan un total global acreditado;
+no se cambian fuentes, cierres ni fórmulas del informe.

@@ -868,3 +868,10 @@ el catálogo y su conteo de tareas; usan fixtures y `Http::fake`, no evidencia
 productiva. En esta revisión no se importaron datos productivos ni se aprobó
 octubre; la evidencia real de roster, la conciliación de las tasaciones y los
 datos RR. HH. autorizados siguen pendientes.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El resumen mensual no cambia fórmulas, importes, cierres, snapshots,
+autorización ni exportaciones de Comisiones. La resolución operativa de
+Call/Contact Center en Intereses se limita a lectura del informe de Intereses y
+no altera la evidencia económica de estas pestañas.
