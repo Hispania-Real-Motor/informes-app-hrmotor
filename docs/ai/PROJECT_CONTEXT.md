@@ -1062,9 +1062,10 @@ rechazan referencias ausentes; el dispatch manual exige un número de PR y
 confirma la cabeza mediante la API. `stock-mariadb-10-6` valida la migración y
 el mutex entre procesos con una base efímera dedicada. La prueba es opt-in
 fuera de CI y no acredita datos productivos. La preparación de esos servicios
-usa root solo dentro del contenedor efímero para crear los triggers; las
+usa root solo dentro del contenedor efímero para crear los triggers; MySQL 8.4
+activa `log_bin_trust_function_creators` únicamente en ese contenedor y las
 pruebas posteriores usan el usuario de aplicación. Producción requiere una
-cuenta de despliegue y privilegios aprobados por DBA. Las fechas de alertas
-operativas son `DATETIME` explícitos para mantener compatibilidad con MariaDB
-10.6 estricto; el histórico de responsables y `campaign_operational_runs`
-siguen la misma convención cuando contienen varias fechas no nullable.
+cuenta de despliegue y privilegios aprobados por DBA. Las fechas obligatorias
+de alertas operativas, histórico de responsables, `campaign_operational_runs`
+y evidencia de entregas usan `DATETIME` explícitos para mantener compatibilidad
+con MariaDB 10.6 estricto.

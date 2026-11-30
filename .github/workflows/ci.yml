@@ -384,6 +384,23 @@ jobs:
       - name: Install PHP dependencies
         run: composer install --no-interaction --no-progress --prefer-dist
 
+      - name: Enable trigger creators in ephemeral MySQL
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3307
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          php -r '
+          $pdo = new PDO(
+              sprintf("mysql:host=%s;port=%s", getenv("DB_HOST"), getenv("DB_PORT")),
+              getenv("DB_USERNAME"),
+              getenv("DB_PASSWORD"),
+              [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+          );
+          $pdo->exec("SET GLOBAL log_bin_trust_function_creators = 1");
+          '
+
       - name: Prepare MySQL test database
         env:
           DB_USERNAME: root

@@ -135,7 +135,7 @@ class StockDelegationIdentityRepairTest extends TestCase
         $candidateIds = [$stockIdentity->id, $canonical->id];
         $this->assertSame(2, StockDelegation::query()->whereIn('id', $candidateIds)->count());
         $this->assertSame(1, StockDelegation::query()->operational()->whereIn('id', $candidateIds)->count());
-        $this->assertSame(320, StockDelegation::query()->operational()->whereIn('id', $candidateIds)->sum('capacity_total'));
+        $this->assertSame(320, (int) StockDelegation::query()->operational()->whereIn('id', $candidateIds)->sum('capacity_total'));
         $this->assertSame(1, SalesforceVehicle::query()->count());
         $this->assertSame($canonical->id, $vehicle->fresh()->stock_delegation_id);
         $this->assertSame($canonical->id, $snapshot->fresh()->stock_delegation_id);

@@ -10831,3 +10831,18 @@ ha cerrado ninguna decisión de negocio.
   ajenas al mapa.
 - La corrección se validará en el siguiente ciclo remoto. La PR permanece
   abierta, sin merge, despliegue, migración productiva ni force-push.
+
+### Segundo ciclo de corrección CI — 2026-11-30
+
+- El esquema MariaDB 10.6 ya finaliza todas las migraciones; su fallo siguiente
+  era de portabilidad del test, porque `SUM()` devuelve texto en MariaDB. La
+  aserción de capacidad convierte explícitamente el agregado a entero.
+- MySQL 8.4 ejecuta `RefreshDatabase` con el usuario `informes` y vuelve a crear
+  los triggers con binlog activo. El job activa
+  `log_bin_trust_function_creators` con root solo en el contenedor efímero,
+  antes de migrar; las pruebas posteriores siguen usando el usuario de
+  aplicación y no se concede `SUPER`.
+- La regresión documental cubre ahora la presencia del job MariaDB, la bandera
+  opt-in de integración y la configuración temporal de MySQL. La PR continúa
+  abierta y no se ha fusionado ni desplegado; falta observar el ciclo remoto
+  del commit de esta corrección.

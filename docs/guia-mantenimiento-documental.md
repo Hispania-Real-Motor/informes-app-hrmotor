@@ -267,11 +267,12 @@ documental.
 
 Los pasos de preparación de los servicios efímeros MySQL/MariaDB de CI usan el
 usuario root del contenedor únicamente para crear los triggers de integridad;
-las pruebas posteriores mantienen el usuario de aplicación `informes`. No se
-concede `SUPER` al usuario de aplicación ni se cambia la configuración de
-replicación. En producción, la migración debe ejecutarse con una cuenta de
-despliegue autorizada por DBA y con el modo de replicación y privilegios
-revisados previamente.
+en MySQL 8.4 activan `log_bin_trust_function_creators` solo durante la vida del
+contenedor. Las pruebas posteriores mantienen el usuario de aplicación
+`informes`; no se concede `SUPER` a ese usuario ni se cambia la configuración
+productiva de replicación. En producción, la migración debe ejecutarse con una
+cuenta de despliegue autorizada por DBA y con el modo de replicación y
+privilegios revisados previamente.
 
 `StageInterestMonthlyConsolidationCommand.php` y su migración contienen
 `interest` en el nombre y se mapean a Intereses, Reservas/Ventas, Llamadas y
