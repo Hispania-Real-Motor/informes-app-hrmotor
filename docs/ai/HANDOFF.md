@@ -10481,3 +10481,14 @@ Archivos de regresión ajustados:
 El commit `cd3c295` fue validado por los tres checks de GitHub Actions:
 `test`, `october-provisional-mariadb` y `docs-integrity`, todos en verde. No se
 realizaron migraciones, cambios de configuración, sincronizaciones ni despliegues.
+
+## 2026-11-30 — Corrección de formato final del PR #166
+
+Se corrigió exclusivamente el formato Pint preexistente que quedó incluido al
+modificar `CallCenterCommissionDashboardService`: orden de imports, indentación
+de arrays y posición de la llave en una firma multilínea. No cambia fórmulas,
+cierres, snapshots ni comportamiento económico.
+
+Validación local adicional: `php -l` del servicio y `git diff --check` correctos.
+La ejecución funcional focalizada y el build permanecen delegados a GitHub
+Actions por ausencia de `vendor/autoload.php` y `node_modules` en el worktree.
