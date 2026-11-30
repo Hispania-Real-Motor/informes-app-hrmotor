@@ -161,8 +161,14 @@ final class October2026ProvisionalInterestDashboardDatasetService
         $commercials = $this->addKpiSelect($commercials, $this->hasKpis($snapshot))
             ->groupBy('owner_key')
             ->groupByRaw($delegationExpression['sql'], $delegationExpression['bindings'])
-            ->groupByRaw($zoneExpression['sql'], $zoneExpression['bindings'])
-            ->orderByDesc('leads_totales')->get();
+            ->groupByRaw($zoneExpression['sql'], $zoneExpression['bindings']);
+        if ($observedDelegations !== []) {
+            // MariaDB strict mode also requires the base columns used by the
+            // ELSE branches in this per-owner aggregate.
+            $commercials->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation')
+                ->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_zone');
+        }
+        $commercials = $commercials->orderByDesc('leads_totales')->get();
         $items = $commercials->map(function (object $row) use ($labels, $snapshot): array {
             $total = (int) $row->leads_totales;
             $converted = (int) $row->convertidos;
