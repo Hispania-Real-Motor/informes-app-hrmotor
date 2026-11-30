@@ -10784,8 +10784,9 @@ ha cerrado ninguna decisión de negocio.
 - Los primeros checks remotos detectaron y se corrigieron dos incompatibilidades
   reales: MariaDB 10.6 rechazaba el default implícito de `last_detected_at` y
   MySQL 8.4 exigía `SUPER` para crear los triggers con binlog activo. La
-  corrección usa `DATETIME` explícito y configura la confianza de creadores solo
-  en los contenedores efímeros de CI; producción requiere aprobación DBA.
+  corrección usa `DATETIME` explícito y prepara el esquema con root solo dentro
+  de los contenedores efímeros de CI; las pruebas usan el usuario `informes` y
+  producción requiere una cuenta de despliegue aprobada por DBA.
 - El validador documental y sus tests no se pudieron ejecutar localmente porque
   Windows solo expone el alias de Microsoft Store y no hay intérprete Python
   disponible. `git diff --check` y la validación remota del cuerpo real de la PR

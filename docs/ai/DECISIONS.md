@@ -1776,12 +1776,12 @@ pueda superarlo requiere ajustar la configuración y medir el riesgo antes de
 ejecutarse.
 
 Los triggers de autoenlace no se crean en CI concediendo `SUPER` al usuario de
-la aplicación. Los servicios efímeros declaran
-`log-bin-trust-function-creators=1`; en producción esa opción, el formato de
-replicación y los privilegios deben ser aprobados por DBA antes de migrar. Las
-fechas de `operational_alerts` usan `DATETIME` explícito para no depender del
-default implícito de una segunda columna `TIMESTAMP` no nullable en MariaDB
-10.6 bajo SQL estricto.
+la aplicación: la preparación usa root solo dentro del contenedor efímero y
+las pruebas posteriores usan el usuario `informes`. En producción, la cuenta
+de despliegue, el formato de replicación y los privilegios deben ser aprobados
+por DBA antes de migrar. Las fechas de `operational_alerts` usan `DATETIME`
+explícito para no depender del default implícito de una segunda columna
+`TIMESTAMP` no nullable en MariaDB 10.6 bajo SQL estricto.
 
 El dry-run y el apply de reparación de identidades comparten el mismo análisis
 de candidatos, conflictos de capacidad/identidad, referencias y alertas
