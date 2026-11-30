@@ -323,7 +323,9 @@ jobs:
           printf '%s\n' "$output"
           if (( status != 0 )); then
             while IFS= read -r line; do
-              [[ -n "$line" ]] && echo "::error file=.github/workflows/ci.yml,line=324::$line"
+              if [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+                echo "::error file=.github/workflows/ci.yml,line=324::$line"
+              fi
             done < <(printf '%s\n' "$output" | tail -n 40)
           fi
           exit "$status"
@@ -396,7 +398,9 @@ jobs:
           printf '%s\n' "$output"
           if (( status != 0 )); then
             while IFS= read -r line; do
-              [[ -n "$line" ]] && echo "::error file=.github/workflows/ci.yml,line=384::$line"
+              if [[ "$line" =~ SQLSTATE|SQL\ error|Error|Exception|failed|Failed|ERROR ]]; then
+                echo "::error file=.github/workflows/ci.yml,line=384::$line"
+              fi
             done < <(printf '%s\n' "$output" | tail -n 40)
           fi
           exit "$status"
