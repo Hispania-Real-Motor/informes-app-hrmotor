@@ -10420,3 +10420,21 @@ los totales globales.
 `Docs-Impact: updated`
 `Docs-Matrix-Impact: updated`
 `Docs-Matrix-Evidence: ["app/Services/Analytics/Executive/ExecutiveSummaryService.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php"]`
+
+## 2026-11-30 — Cierre de validación del PR #166
+
+Se alinearon las regresiones de contrato con la simplificación aprobada: el
+Resumen ya no requiere un estado técnico visible y el período de Intereses se
+valida dentro del panel ejecutivo mediante `currentPeriodLabel`, sin recuperar
+la tarjeta independiente eliminada.
+
+Archivos de regresión ajustados:
+
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/ReportAnalyticalPatternsTest.php`
+- `tests/Feature/ReportDesignSystemTest.php`
+- `tests/js/leads-unavailable.test.mjs`
+
+El commit `cd3c295` fue validado por los tres checks de GitHub Actions:
+`test`, `october-provisional-mariadb` y `docs-integrity`, todos en verde. No se
+realizaron migraciones, cambios de configuración, sincronizaciones ni despliegues.
