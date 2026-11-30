@@ -10874,3 +10874,123 @@ ha cerrado ninguna decisión de negocio.
 - El SHA documental resultante `0d7b5b6` volvió a obtener los cinco checks
   verdes, por lo que el cierre técnico queda verificado. La PR #150 permanece
   abierta y sin merge, despliegue, migración productiva ni force-push.
+
+## Hotfix de recuperación de migración parcial de Stock — 2026-11-30
+
+### Resumen
+
+Se corrigió la migración histórica
+`2026_11_16_090000_add_merge_tracking_to_stock_delegations.php` para recuperar
+de forma idempotente un esquema que pudo quedar entre la creación de la
+columna, la FK, el índice y los guards. Antes de cualquier DDL inspecciona el
+estado y valida tipos, nulabilidad, destino/acciones de la FK, columnas del
+índice y definición de las protecciones. Solo crea componentes ausentes y
+rechaza componentes incompatibles sin reemplazarlos. No se inserta ninguna
+fila manualmente en `migrations`.
+
+La reversión exige la definición completa y compatible de todos los
+componentes, elimina guards, FK, índice y columna en orden seguro, y se niega
+ante un esquema parcial o de propiedad no demostrada. La lógica no modifica
+filas de `stock_delegations` ni crea fusiones.
+
+### Archivos modificados
+
+- `database/migrations/2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`;
+- `tests/Feature/StockDelegationMigrationRecoveryTest.php`;
+- `tests/Integration/StockDelegationMariaDbTest.php`;
+- `.github/workflows/ci.yml`;
+- `docs/informe-stock.md`;
+- `docs/matriz-trazabilidad-kpi.md`;
+- `docs/guia-mantenimiento-documental.md`;
+- `tests/documentation/test_check_documentation_integrity.py`;
+- este `docs/ai/HANDOFF.md`;
+- `docs/ai/DECISIONS.md`;
+- `docs/ai/PROJECT_CONTEXT.md`.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay una migración nueva ni cambios de tablas adicionales; se hace
+  recuperación segura dentro de la migración pendiente existente.
+- El job MySQL 8.0.46 activa `log_bin_trust_function_creators` solo dentro del
+  contenedor efímero y con root para preparar triggers; las pruebas posteriores
+  usan el usuario de aplicación. Producción requiere una cuenta de despliegue
+  y privilegios aprobados por DBA. No se desactiva el binlog ni se concede
+  `SUPER` a la aplicación.
+- La inspección usa metadatos del motor y nombres/definiciones exactos, evita
+  DDL destructivo ante incompatibilidad y mantiene intactos los datos y sus
+  referencias. El coste adicional está limitado a introspección de esquema en
+  la ejecución de migración; no afecta las consultas del informe.
+
+### Pruebas y verificaciones
+
+- `php artisan test tests/Feature/StockDelegationMigrationRecoveryTest.php` —
+  7/7, 25 assertions.
+- `php artisan test --filter=StockDelegation` — 26/26, 102 assertions.
+- `php artisan test` — 1903 passed, 1 skipped, 16723 assertions.
+- `vendor/bin/pint` sobre los tres PHP modificados — correcto.
+- `vendor/bin/pint --test` global — no limpio por deuda de formato preexistente
+  en archivos ajenos; los archivos PHP de este hotfix quedan formateados.
+- `git diff --check` y `php -l` de los tres PHP modificados — correctos.
+- El validador documental no pudo ejecutarse localmente porque el entorno no
+  tiene Python; permanece cubierto por `docs-integrity` en CI.
+- No hay Docker/MySQL/MariaDB local disponible; la cobertura de MySQL 8.0.46
+  y MariaDB 10.6 queda definida en CI y debe observarse en la PR.
+
+### Acciones manuales y riesgos pendientes
+
+1. Obtener evidencia de solo lectura en producción antes y después: versión,
+   `SHOW CREATE TABLE`, columna, índices, FK, triggers, conteo de delegaciones,
+   capacidades y referencias.
+2. Desplegar el código y ejecutar el flujo Laravel normal con una cuenta
+   aprobada: `php artisan migrate --force --no-interaction`. No insertar filas
+   en `migrations` manualmente.
+3. Si reaparece el error 1419, detener la ejecución y resolver el privilegio
+   con DBA según la política de replicación; no ocultarlo desactivando binlog.
+4. No ejecutar rollback productivo después de que existan fusiones. Si la
+   migración falla antes de completarse, conservar la evidencia y reanudar tras
+   corregir privilegios; la propia migración es el mecanismo de reparación.
+
+La sesión no accedió a producción, no ejecutó migraciones productivas, no
+fusionó ni desplegó la PR y no hizo force-push. Al afectar al informe Stock, la
+actualización documental se hizo como fallback por el agente principal; no se
+afirma una delegación documental completada.
+
+### Estado remoto posterior al commit — 2026-11-30
+
+La API de GitHub confirmó que la PR #150 ya estaba cerrada y fusionada antes de
+este hotfix, con `head` en `9dbf40b`; no se reabrió ni se modificó su estado.
+El commit `58b409b` se publicó con un push normal en la rama histórica
+`codex/fix-stock-delegation-identities-final`, sin force-push, pero no pertenece
+a una nueva PR. El workflow no se ejecutó para ese push porque sus disparadores
+son `pull_request` hacia `main` y `push` a `main`; no se creó una nueva PR ni se
+forzó una ejecución contra otro commit.
+
+Por ello, la validación MySQL 8.0.46/MariaDB 10.6 del nuevo hotfix queda
+pendiente de una nueva revisión/ejecución aislada autorizada. La integración
+opt-in local se ejecutó sin flag y quedó correctamente omitida al no existir
+una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
+
+## PR #168 — hotfix desde main y validación remota completa — 2026-11-30
+
+- Se creó `codex/hotfix-stock-migration-recovery` desde `origin/main`
+  `715ed9d` y se integraron los cambios solicitados. La cabeza final es
+  `4eb2a28`; no se hizo force-push.
+- La primera ejecución de `docs-integrity` exigió reflejar el impacto en
+  `docs/matriz-trazabilidad-kpi.md`; se añadió únicamente la fila de
+  recuperación DDL parcial y se actualizó la evidencia de la PR.
+- MariaDB 10.6 reveló que Laravel expone un default nullable como cadena
+  `"NULL"`; la comprobación lo normaliza como ausencia semántica de default,
+  manteniendo tipo `BIGINT UNSIGNED`, nulabilidad y ausencia de autoincremento.
+  La prueba de 43 filas compara valores normalizados, no identidad de objetos
+  `stdClass`. La instrumentación temporal usada para diagnosticarlo no queda
+  en el árbol final.
+- PR creada: `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/168`.
+  Permanece abierta y sin merge.
+- Checks verdes en `4eb2a28`: `test`, `stock-mysql-8-0`,
+  `stock-mariadb-10-6`, `docs-integrity`, `october-provisional-mysql` y
+  `october-provisional-mariadb`.
+- La validación confirma migración limpia, recuperación parcial, reintento,
+  rollback/reaplicación, guards de autoenlace, conservación de 43 filas y
+  contención Stock en MySQL 8.0.46/MariaDB 10.6. No se ha ejecutado la
+  migración productiva ni se ha confirmado aún la autorización DBA en el
+  servidor real; la recuperación productiva sigue pendiente.

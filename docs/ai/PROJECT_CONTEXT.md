@@ -1069,3 +1069,19 @@ cuenta de despliegue y privilegios aprobados por DBA. Las fechas obligatorias
 de alertas operativas, histórico de responsables, `campaign_operational_runs`
 y evidencia de entregas usan `DATETIME` explícitos para mantener compatibilidad
 con MariaDB 10.6 estricto.
+
+### Recuperación de migraciones parciales de Stock (2026-11-30)
+
+Las migraciones de identidad de `stock_delegations` pueden encontrar una
+aplicación parcial del DDL. La migración de `merged_into_id` es idempotente y
+autoverificable: inspecciona columna, FK, índice y guards, crea únicamente lo
+ausente y rechaza definiciones incompatibles sin sustituirlas. Nunca se debe
+marcar manualmente una migración como aplicada. La reversión solo procede con
+componentes completos y compatibles; en producción no se revierte después de
+que existan fusiones.
+
+El contrato de compatibilidad de esta ruta se prueba en jobs aislados
+`stock-mysql-8-0` (MySQL 8.0.46) y `stock-mariadb-10-6` (MariaDB 10.6), además
+de la cobertura SQLite. La preparación de triggers con binlog activo usa root
+solo en los contenedores efímeros de CI; producción depende de una cuenta y
+privilegios aprobados por DBA.

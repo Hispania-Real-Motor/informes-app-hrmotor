@@ -1796,3 +1796,21 @@ operativas. El dry-run es de solo lectura y declara `writes_performed=false`; el
 apply conserva la fila histórica, reasigna referencias dentro de una
 transacción y reconcilia las alertas abiertas. No se modifican fórmulas,
 universos ni fechas pivote de los informes.
+
+## Decisión — recuperación idempotente de la migración parcial de Stock (2026-11-30)
+
+La migración histórica `2026_11_16_090000_add_merge_tracking_to_stock_delegations`
+se mantiene como único punto de recuperación. Inspecciona la definición real
+del esquema antes de DDL, crea solo columna/FK/índice/guards ausentes, acepta
+equivalentes compatibles donde el motor no conserva nombres y rechaza
+definiciones incompatibles sin hacer cambios destructivos. La reversión exige
+componentes completos y compatibles y elimina en el orden guards → FK → índice
+→ columna. Se elige esta estrategia porque reanuda una ejecución parcialmente
+aplicada sin falsear la tabla `migrations`, conservar datos y referencias y
+evitar que un rollback borre componentes de otra procedencia.
+
+La validación se ejecuta en jobs aislados MySQL 8.0.46 y MariaDB 10.6. El
+privilegio temporal para crear triggers queda confinado al contenedor efímero
+de CI; la aplicación de producción requiere autorización explícita del DBA y
+no puede resolver el error 1419 desactivando binlog ni elevando la cuenta de
+aplicación.

@@ -246,16 +246,17 @@ mantener PHPUnit completo, Pint, build y la validación documental. Ni esta
 suite ni SQLite acreditan la cobertura real de UTM, cierres económicos o
 relaciones Opportunity en producción.
 
-El job aislado `stock-mariadb-10-6` ejerce la migración de identidades de Stock,
-los tests de consolidación/mutex y `tests/Integration/StockDelegationMariaDbTest.php`
-con MariaDB 10.6, `pdo_mysql`, base de pruebas dedicada y `CACHE_STORE=database`.
-La prueba de integración exige `STOCK_MARIADB_TEST=1`, host local y nombre de
-base con prefijo de pruebas; no debe apuntarse a datos reales. Comprueba FK,
-índice, triggers de autoenlace, reversión/reaplicación de la migración y
-contención entre procesos PHP. Este job no sustituye la suite PHP completa,
-Pint, build, tests JS ni una verificación productiva; si Docker o el cliente
-MariaDB no están disponibles localmente, el bloqueo debe registrarse como
-pendiente y dejar la ejecución al check remoto.
+Los jobs aislados `stock-mariadb-10-6` y `stock-mysql-8-0` ejercen la migración
+de identidades de Stock, los tests de consolidación/mutex y
+`tests/Integration/StockDelegationMariaDbTest.php` con `pdo_mysql`, bases de
+pruebas dedicadas y `CACHE_STORE=database`. La prueba de integración exige un
+flag opt-in, host local y nombre de base con prefijo de pruebas; no debe
+apuntarse a datos reales. Comprueba FK, índice, triggers de autoenlace,
+recuperación parcial, reversión/reaplicación y contención entre procesos PHP.
+Estos jobs no sustituyen la suite PHP completa, Pint, build, tests JS ni una
+verificación productiva; si Docker o el cliente de base de datos no están
+disponibles localmente, el bloqueo debe registrarse como pendiente y dejar la
+ejecución al check remoto.
 
 El job principal calcula Pint según el evento: usa `pull_request.base.sha` y
 `GITHUB_SHA` en PR, `github.event.before` y `GITHUB_SHA` en `push`, y exige un
