@@ -312,6 +312,7 @@ class IntegrityTests(unittest.TestCase):
 
     def test_control_changes_require_guide_and_validator_tests(self) -> None:
         change = checker.Change("M", "scripts/check_documentation_integrity.py")
+        self.assertIn(".github/workflows/ci.yml", checker.CONTROL_PATHS)
         errors = self.check([change], no_impact("outside-reports", change.path))
         self.assertIn("Docs-Impact: updated", " ".join(errors))
         self.assertIn(checker.GUIDE, " ".join(errors))

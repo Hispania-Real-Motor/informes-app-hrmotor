@@ -351,3 +351,7 @@ y no conectarse a producción.
 La proyección provisional mensual de Intereses se prueba también en el job
 MariaDB 11 mediante `MonthlyInterestProvisionalReaderTest`; esta comprobación
 cubre la compatibilidad del lector y su evidencia sin ejecutar Salesforce real.
+El job focalizado `october-provisional-mysql` usa MySQL 8.4 con `pdo_mysql` y
+ejecuta el endpoint de octubre bajo el modo SQL estricto para detectar
+incompatibilidades entre `DISTINCT` y `ORDER BY`; no sustituye las pruebas
+MariaDB ni se conecta a producción.
