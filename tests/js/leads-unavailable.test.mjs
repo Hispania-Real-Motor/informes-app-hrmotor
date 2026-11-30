@@ -11,7 +11,8 @@ test('October copy stays concise and comparison without a source is hidden', () 
     assert.match(dashboardTemplate, /value="october_2026"[^>]*>Octubre 2026<\/option>/);
     assert.doesNotMatch(dashboardTemplate, /id="octoberProvisionalNotice"/);
     assert.match(dashboardTemplate, /id="comparisonPeriodLabel"/);
-    assert.match(dashboardTemplate, /class="card period-card @if\(\$isOctoberProvisional \?\? false\) is-hidden @endif"/);
+    assert.match(dashboardTemplate, /class="lead-summary-period"[\s\S]*id="currentPeriodLabel"/);
+    assert.doesNotMatch(dashboardTemplate, /class="card period-card/);
     assert.match(dashboardTemplate, /class="card panel @if\(\$isOctoberProvisional \?\? false\) is-hidden @endif"/);
     assert.doesNotMatch(dashboardTemplate, /provisional y no certificado|snapshot histórico|\bF2M?\b|\bF5\b/i);
     assert.match(dashboardScript, /data\.provisional/);
