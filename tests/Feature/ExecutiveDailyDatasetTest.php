@@ -9,7 +9,6 @@ use App\Models\SalesforceOpportunity;
 use App\Services\Analytics\Executive\ExecutiveDailyDatasetService;
 use App\Services\Analytics\Executive\ExecutiveMetricRulesEngine;
 use App\Services\Reports\Leads\InterestDatasetUnavailable;
-use App\Services\Reports\Leads\OperationalInterestMonthlyReader;
 use App\Services\Reports\Leads\SalesforceInterestDashboardDatasetService;
 use App\Services\Reports\ReservationsSales\ReservationsSalesDashboardDatasetService;
 use App\Services\Salesforce\SalesforceInterestSyncService;
@@ -158,24 +157,53 @@ class ExecutiveDailyDatasetTest extends TestCase
 
     public function test_operational_monthly_interest_fallback_is_used_without_an_official_generation(): void
     {
+        $projectionKey = '11111111-1111-4111-8111-111111111111';
+        $runId = DB::table('salesforce_interest_operational_runs')->insertGetId([
+            'run_identifier' => '22222222-2222-4222-8222-222222222222',
+            'month_key' => '2026-09',
+            'functional_start_at' => '2026-09-01 00:00:00',
+            'functional_end_at' => '2026-10-01 00:00:00',
+            'effective_cutoff_at' => '2026-09-30 22:00:00',
+            'status' => 'completed',
+            'phase' => 'completed',
+            'extracted_count' => 7,
+            'verified_count' => 7,
+            'projection_key' => $projectionKey,
+            'overview' => json_encode([
+                'period' => [
+                    'start_utc' => '2026-08-31T22:00:00Z',
+                    'end_utc' => '2026-09-30T22:00:00Z',
+                    'effective_cutoff' => '2026-09-30T22:00:00Z',
+                ],
+                'coverage' => ['eligible_active_matching' => 7],
+                'classification' => [],
+                'functional_kpis' => [],
+            ], JSON_THROW_ON_ERROR),
+            'completed_at' => '2026-09-30 22:00:00',
+            'created_at' => '2026-09-30 22:00:00',
+            'updated_at' => '2026-09-30 22:00:00',
+        ]);
+        DB::table('salesforce_interest_operational_months')->insert([
+            'month_key' => '2026-09',
+            'active_run_id' => $runId,
+            'active_projection_key' => $projectionKey,
+            'created_at' => '2026-09-30 22:00:00',
+            'updated_at' => '2026-09-30 22:00:00',
+        ]);
+        foreach (range(1, 7) as $number) {
+            DB::table('salesforce_interest_operational_rows')->insert([
+                'run_id' => $runId,
+                'salesforce_id' => sprintf('00Q-operational-%02d', $number),
+                'content_hash' => hash('sha256', (string) $number),
+                'field_fingerprints' => '{}',
+                'functional_created_at' => '2026-09-30 10:00:00',
+                'observed_at' => '2026-09-30 22:00:00',
+                'verified_at' => '2026-09-30 22:00:00',
+                'is_deleted' => false,
+            ]);
+        }
         $this->mock(SalesforceInterestDashboardDatasetService::class, function ($mock): void {
             $mock->shouldReceive('executiveLeadTotal')->andThrow(new InterestDatasetUnavailable);
-        });
-        $this->mock(OperationalInterestMonthlyReader::class, function ($mock): void {
-            $mock->shouldReceive('executiveDailyTotal')->andReturnUsing(function (CarbonImmutable $start, CarbonImmutable $endExclusive): array {
-                return [
-                    'value' => 7,
-                    'coverage' => ['total' => 7, 'without_verified_at' => 0],
-                    'source_cutoff' => [
-                        'dataset_cutoff_at' => $endExclusive->toIso8601String(),
-                        'sync_run_status' => 'completed',
-                        'coverage_base_status' => 'provisional',
-                        'coverage_base_mode' => 'operational_month',
-                        'freshness_status' => 'completed',
-                    ],
-                    'provisional' => true,
-                ];
-            });
         });
         $this->mock(ReservationsSalesDashboardDatasetService::class, function ($mock): void {
             $mock->shouldReceive('executiveProduction')->andReturnUsing(function (CarbonImmutable $start, CarbonImmutable $endExclusive): array {
