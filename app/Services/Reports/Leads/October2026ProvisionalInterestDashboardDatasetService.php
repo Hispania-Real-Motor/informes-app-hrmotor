@@ -2,12 +2,12 @@
 
 namespace App\Services\Reports\Leads;
 
+use App\Support\ReportUserAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use App\Support\ReportUserAccess;
 
 /**
  * Read model for the administrative October/November 2026 dashboard.

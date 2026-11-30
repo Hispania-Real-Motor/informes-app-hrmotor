@@ -8,12 +8,12 @@ use App\Models\SalesforceInterestActivity;
 use App\Models\SalesforceUser;
 use App\Services\Salesforce\InterestGenerationReader;
 use App\Support\ReportServerTiming;
+use App\Support\ReportUserAccess;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
-use App\Support\ReportUserAccess;
 
 class SalesforceInterestDashboardDatasetService extends SalesforceLeadDashboardDatasetService
 {
