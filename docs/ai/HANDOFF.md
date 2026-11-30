@@ -10856,3 +10856,7 @@ ha cerrado ninguna decisión de negocio.
 - La prueba multiproceso retenía el lock 0,8 segundos, insuficiente frente al
   arranque de un segundo proceso PHP en CI. Se amplía a 3 segundos para probar
   contención real y conservar el mismo contrato de liberación/reintento.
+- El ciclo confirmó después que la reversión ya pasaba, pero el worker hijo no
+  fijaba de forma explícita la misma clave/store del mutex. El test los inyecta
+  ahora en cada proceso para que la comprobación sea determinista y no dependa
+  de la herencia de variables de entorno.

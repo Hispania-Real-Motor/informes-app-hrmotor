@@ -123,6 +123,11 @@ class StockDelegationMariaDbTest extends TestCase
         require $input['base'].'/vendor/autoload.php';
         $app = require $input['base'].'/bootstrap/app.php';
         $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+        config()->set('cache.default', 'database');
+        config()->set('stock.delegation_mutex.store', 'database');
+        config()->set('stock.delegation_mutex.key', $input['key']);
+        config()->set('stock.delegation_mutex.ttl_seconds', 30);
+        config()->set('stock.delegation_mutex.wait_seconds', 0);
 
         try {
             app(App\Services\Reports\Stock\StockDelegationMutex::class)->run(function () use ($input): void {
@@ -144,11 +149,11 @@ class StockDelegationMariaDbTest extends TestCase
         $processes = [];
 
         try {
-            $first = $this->startWorker($worker, $marker, $error);
+            $first = $this->startWorker($worker, $marker, $error, $key);
             $processes[] = $first;
             $this->waitForFile($marker);
 
-            $second = $this->startWorker($worker, $retryMarker, $error);
+            $second = $this->startWorker($worker, $retryMarker, $error, $key);
             $processes[] = $second;
             $second->wait();
 
@@ -159,7 +164,7 @@ class StockDelegationMariaDbTest extends TestCase
             $this->assertSame(0, $first->getExitCode(), 'The first PHP process must release the shared lock.');
             $this->assertFileDoesNotExist($retryMarker);
 
-            $retry = $this->startWorker($worker, $retryMarker, $error);
+            $retry = $this->startWorker($worker, $retryMarker, $error, $key);
             $processes[] = $retry;
             $retry->wait();
             $this->assertSame(0, $retry->getExitCode(), 'A later process must acquire the released lock.');
@@ -197,7 +202,7 @@ class StockDelegationMariaDbTest extends TestCase
         }
     }
 
-    private function startWorker(string $code, string $marker, string $error): Process
+    private function startWorker(string $code, string $marker, string $error, string $key): Process
     {
         $process = new Process([PHP_BINARY, '-r', $code]);
         $process->setTimeout(30);
@@ -205,6 +210,7 @@ class StockDelegationMariaDbTest extends TestCase
             'base' => base_path(),
             'marker' => $marker,
             'error' => $error,
+            'key' => $key,
         ], JSON_THROW_ON_ERROR));
         $process->start();
 
