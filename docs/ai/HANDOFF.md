@@ -10953,3 +10953,18 @@ La sesión no accedió a producción, no ejecutó migraciones productivas, no
 fusionó ni desplegó la PR y no hizo force-push. Al afectar al informe Stock, la
 actualización documental se hizo como fallback por el agente principal; no se
 afirma una delegación documental completada.
+
+### Estado remoto posterior al commit — 2026-11-30
+
+La API de GitHub confirmó que la PR #150 ya estaba cerrada y fusionada antes de
+este hotfix, con `head` en `9dbf40b`; no se reabrió ni se modificó su estado.
+El commit `58b409b` se publicó con un push normal en la rama histórica
+`codex/fix-stock-delegation-identities-final`, sin force-push, pero no pertenece
+a una nueva PR. El workflow no se ejecutó para ese push porque sus disparadores
+son `pull_request` hacia `main` y `push` a `main`; no se creó una nueva PR ni se
+forzó una ejecución contra otro commit.
+
+Por ello, la validación MySQL 8.0.46/MariaDB 10.6 del nuevo hotfix queda
+pendiente de una nueva revisión/ejecución aislada autorizada. La integración
+opt-in local se ejecutó sin flag y quedó correctamente omitida al no existir
+una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
