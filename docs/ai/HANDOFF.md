@@ -10846,3 +10846,13 @@ ha cerrado ninguna decisión de negocio.
   opt-in de integración y la configuración temporal de MySQL. La PR continúa
   abierta y no se ha fusionado ni desplegado; falta observar el ciclo remoto
   del commit de esta corrección.
+
+### Tercer ciclo de corrección CI — 2026-11-30
+
+- MariaDB 10.6 confirmó la migración y los tests de identidad/mutex; el fallo
+  estaba en la reversión de `2026_11_16_090000...`, que intentaba eliminar el
+  índice todavía requerido por la FK. `down()` elimina ahora FK, índice y
+  columna en ese orden.
+- La prueba multiproceso retenía el lock 0,8 segundos, insuficiente frente al
+  arranque de un segundo proceso PHP en CI. Se amplía a 3 segundos para probar
+  contención real y conservar el mismo contrato de liberación/reintento.

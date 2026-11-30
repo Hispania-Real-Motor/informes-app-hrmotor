@@ -26,8 +26,9 @@ return new class extends Migration
         $this->dropSelfMergeGuard();
 
         Schema::table('stock_delegations', function (Blueprint $table): void {
+            $table->dropForeign(['merged_into_id']);
             $table->dropIndex('stock_delegations_operational_idx');
-            $table->dropConstrainedForeignId('merged_into_id');
+            $table->dropColumn('merged_into_id');
         });
     }
 

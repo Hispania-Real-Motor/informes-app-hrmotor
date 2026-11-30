@@ -127,7 +127,7 @@ class StockDelegationMariaDbTest extends TestCase
         try {
             app(App\Services\Reports\Stock\StockDelegationMutex::class)->run(function () use ($input): void {
                 file_put_contents($input['marker'], "acquired\n", FILE_APPEND | LOCK_EX);
-                usleep(800000);
+                usleep(3000000);
             });
             exit(0);
         } catch (Throwable $exception) {
