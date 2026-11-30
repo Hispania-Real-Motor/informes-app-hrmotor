@@ -2,7 +2,9 @@
 
 namespace App\Services\Analytics\Executive;
 
+use App\Services\Campaigns\CampaignDashboardDatasetService;
 use Carbon\CarbonImmutable;
+use Throwable;
 
 final class ExecutiveSummaryService
 {
@@ -37,12 +39,17 @@ final class ExecutiveSummaryService
     public function __construct(
         private readonly ExecutiveDailyDatasetService $dailyDataset,
         private readonly ExecutiveMetricRulesEngine $rulesEngine,
+        private readonly ?CampaignDashboardDatasetService $campaigns = null,
     ) {}
 
     /** @return array<string, mixed> */
     public function build(): array
     {
-        return $this->compose($this->dailyDataset->build());
+        $dataset = $this->dailyDataset->build();
+        $summary = $this->compose($dataset);
+        $summary['campaign_summary'] = $this->campaignSummary($dataset);
+
+        return $summary;
     }
 
     /**
@@ -128,6 +135,48 @@ final class ExecutiveSummaryService
                 'references' => collect($dataset['coverage']['references'] ?? [])->map(fn (array $sample): array => $this->coveragePayload($sample))->all(),
                 'mtd' => $this->coveragePayload($dataset['coverage']['mtd'] ?? []),
             ],
+        ];
+    }
+
+    /** @param array<string,mixed> $dataset @return array<string,mixed> */
+    private function campaignSummary(array $dataset): array
+    {
+        $start = $dataset['mtd_period']['start_inclusive'] ?? null;
+        $endExclusive = $dataset['mtd_period']['end_exclusive'] ?? null;
+        if ($this->campaigns === null || ! is_string($start) || ! is_string($endExclusive)) {
+            return $this->unavailableCampaignSummary($start, $endExclusive);
+        }
+
+        try {
+            $startDate = CarbonImmutable::parse($start, ExecutiveDailyDatasetService::TIMEZONE)->toDateString();
+            $endDate = CarbonImmutable::parse($endExclusive, ExecutiveDailyDatasetService::TIMEZONE)->subDay()->toDateString();
+
+            return $this->campaigns->monthlyPlatformInvestment($startDate, $endDate);
+        } catch (Throwable) {
+            return $this->unavailableCampaignSummary($start, $endExclusive);
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function unavailableCampaignSummary(mixed $start, mixed $endExclusive): array
+    {
+        $startDate = is_string($start) ? CarbonImmutable::parse($start, ExecutiveDailyDatasetService::TIMEZONE)->toDateString() : null;
+        $endDate = is_string($endExclusive)
+            ? CarbonImmutable::parse($endExclusive, ExecutiveDailyDatasetService::TIMEZONE)->subDay()->toDateString()
+            : null;
+        $state = [
+            'value' => null,
+            'available' => false,
+            'reason' => 'Fuente no disponible.',
+            'synced_at' => null,
+            'evidence' => null,
+            'currency' => null,
+        ];
+
+        return [
+            'period' => ['start' => $startDate, 'end' => $endDate],
+            'platforms' => ['google_ads' => $state, 'meta' => $state],
+            'availability' => [],
         ];
     }
 

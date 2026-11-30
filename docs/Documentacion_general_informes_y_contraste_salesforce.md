@@ -1,6 +1,6 @@
 # Documentación general de informes y contraste con Salesforce
 
-Versión: 2026-11-27
+Versión: 2026-11-30
 Proyecto: `informes-app-hrmotor`
 
 ### Addendum vigente de Intereses, Resumen y Comisiones (2026-11-27)
@@ -30,6 +30,18 @@ La apertura no concede preparación, aprobación, reapertura, diagnóstico,
 exportaciones ni auditorías adicionales y no modifica los contratos económicos.
 Las secciones históricas de este documento siguen describiendo las fuentes
 legacy donde corresponda; este addendum prevalece para el hotfix indicado.
+
+El Resumen Ejecutivo muestra tres tarjetas mensuales —Intereses, Reservas y
+Ventas— y, debajo, la inversión mensual de Google Ads y Meta Ads. La tabla de
+campañas reutiliza la evidencia económica y mantiene cada plataforma
+independiente: si una fuente no está disponible se muestra como no disponible,
+sin convertirla en cero. El estado de campaña no excluye inversiones pausadas o
+finalizadas del universo económico.
+
+En el informe de Intereses, el período actual se muestra dentro del panel de
+Resumen ejecutivo. La asignación observada de propietarios a Call Center o
+Contact Center se calcula solo en lectura con los resolutores operativos
+existentes; no certifica ni reescribe delegaciones históricas.
 
 ## 1. Propósito y criterio de verdad
 

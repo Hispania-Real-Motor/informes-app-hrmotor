@@ -829,6 +829,31 @@ h2 {
     margin-bottom: 20px;
 }
 
+.lead-summary-title {
+    align-items: center;
+}
+
+.lead-summary-period {
+    flex: 0 0 auto;
+    text-align: right;
+}
+
+.lead-summary-period span {
+    display: block;
+    color: var(--brand-accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+
+.lead-summary-period strong {
+    display: block;
+    margin-top: 6px;
+    color: var(--brand-primary);
+    font-size: 16px;
+}
+
 .legend {
     display: flex;
     gap: 14px;
@@ -1392,6 +1417,15 @@ th.num {
 
     .brand-subtitle {
         font-size: 11px;
+    }
+
+    .lead-summary-title {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .lead-summary-period {
+        text-align: left;
     }
 
     .header-actions {

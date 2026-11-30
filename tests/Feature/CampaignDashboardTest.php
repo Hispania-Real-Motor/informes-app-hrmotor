@@ -105,6 +105,23 @@ class CampaignDashboardTest extends TestCase
             ->assertJsonPath('error', 'interest_dataset_unavailable');
     }
 
+    public function test_monthly_platform_investment_keeps_available_source_and_nulls_blocked_source(): void
+    {
+        $this->disableInterestPublication();
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'platform' => 'meta',
+            'spend' => 120.25,
+        ]));
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-05-31 22:00:00', includeStats: false);
+
+        $summary = app(CampaignDashboardDatasetService::class)->monthlyPlatformInvestment('2026-05-01', '2026-05-31');
+
+        $this->assertSame(120.25, $summary['platforms']['meta']['value']);
+        $this->assertTrue($summary['platforms']['meta']['available']);
+        $this->assertNull($summary['platforms']['google_ads']['value']);
+        $this->assertFalse($summary['platforms']['google_ads']['available']);
+    }
+
     public function test_platform_recovery_requires_a_latest_complete_run_with_full_local_period_coverage(): void
     {
         DB::table('salesforce_interest_publication')->where('id', 1)->update([

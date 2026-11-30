@@ -40,6 +40,19 @@ reemplazan la presentación administrativa anterior; la descripción histórica
 se conserva en las secciones posteriores para no confundirla con el contrato
 vigente.
 
+El Resumen Ejecutivo presenta los resultados de Intereses, Reservas y Ventas
+como acumulados mensuales hasta el último día cerrado. La inversión de Google
+Ads y Meta Ads se muestra en un bloque independiente, usando la evidencia
+económica por plataforma; una plataforma sin fuente válida conserva valor nulo
+y se presenta como no disponible. El período actual del informe de Intereses
+vive en el mismo encabezado del Resumen ejecutivo y mantiene los identificadores
+que utiliza JavaScript para actualizarlo al cambiar de mes.
+
+Para la distribución operativa de Intereses, los propietarios observados que
+corresponden a Call Center o Contact Center se asignan en lectura mediante las
+reglas y el roster locales existentes. Esta asignación no cambia snapshots ni
+se presenta como certificación histórica.
+
 ### Noviembre de 2026: fuente operativa provisional por mes (en revisión)
 
 La tarea catalogada `salesforce-sync-interest-operational-current` solo

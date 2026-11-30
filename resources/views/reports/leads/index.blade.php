@@ -159,24 +159,17 @@
             <div class="notice is-hidden" id="emptyMessage">No hay datos sincronizados para el periodo seleccionado.</div>
 
             <section class="card panel">
-                <div class="panel-title">
+                <div class="panel-title lead-summary-title">
                     <div>
                         <h2>Resumen ejecutivo</h2>
                         <div class="small">Conclusiones generadas con KPIs reales del periodo</div>
                     </div>
+                    <div class="lead-summary-period">
+                        <span>Periodo actual</span>
+                        <strong id="currentPeriodLabel">-</strong>
+                    </div>
                 </div>
                 <div class="insights" id="insights"></div>
-            </section>
-
-            <section class="period-strip">
-                <div class="card period-card">
-                    <span>Periodo actual</span>
-                    <strong id="currentPeriodLabel">-</strong>
-                </div>
-                <div class="card period-card @if($isOctoberProvisional ?? false) is-hidden @endif">
-                    <span>Periodo comparado</span>
-                    <strong id="comparisonPeriodLabel">-</strong>
-                </div>
             </section>
 
             <section class="kpis dashboard-kpis" id="summaryKpis"></section>
@@ -185,7 +178,7 @@
                 <div class="panel-title">
                     <div>
                         <h2>Comparativa basica</h2>
-                        <div class="small">Periodo actual frente al periodo comparado</div>
+                        <div class="small">Periodo actual frente al periodo comparado · <span id="comparisonPeriodLabel">-</span></div>
                     </div>
                 </div>
                 <div class="table-wrap">

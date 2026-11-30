@@ -10351,3 +10351,67 @@ La consulta Comercial falla de forma controlada cuando la proyección no permite
 El primer `october-provisional-mariadb` detectó una ambigüedad SQL en la consulta de etiquetas de delegación/zona al unir el catálogo de propietarios. Se cualificaron las columnas de la tabla de proyección y se mantuvo el mismo filtrado de ámbito, identidad Comercial y propietarios técnicos. La corrección no cambia snapshots, fórmulas ni el universo de los KPIs globales.
 
 La prueba del fallback operativo se ajustó para sembrar un run mensual local válido y usar el lector `final` real; no se alteró el contrato de producción para hacer mockeable la dependencia.
+
+## 2026-11-30 — Simplificación mensual del Resumen Ejecutivo e Intereses
+
+### Resumen
+
+El Resumen Ejecutivo presenta únicamente los tres KPI mensuales de Intereses,
+Reservas y Ventas y una tabla independiente de inversión mensual de Google Ads y
+Meta Ads. La disponibilidad económica de cada plataforma se conserva de forma
+independiente; una fuente no acreditada se presenta como no disponible y no como
+cero. La inversión reutiliza el universo económico y la deduplicación existentes,
+incluidos estados pausados o finalizados.
+
+En Intereses se integró el período actual en el panel de Resumen ejecutivo y se
+aplica en lectura la asignación operativa observada de Call Center/Contact Center
+con los resolutores existentes. La reasignación no modifica snapshots ni cambia
+la delegación histórica. La exclusión de propietarios técnicos sigue siendo solo
+visual para las tablas y selectores de Comerciales, manteniendo sus Intereses en
+los totales globales.
+
+### Archivos modificados
+
+- `app/Services/Analytics/Executive/ExecutiveSummaryService.php`
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Reports/Calls/CallClassificationRules.php`
+- `app/Services/Reports/Leads/ObservedInterestDelegationResolver.php`
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `app/Services/Reports/Leads/SalesforceInterestDashboardDatasetService.php`
+- `resources/views/reports/summary/index.blade.php`
+- `resources/views/reports/leads/index.blade.php`
+- `resources/css/reports/leads-dashboard.css`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CallAgentResolverTest.php`
+- `docs/Documentacion_general_informes_y_contraste_salesforce.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- La identidad operativa se resuelve con el catálogo local Salesforce y los
+  resolutores existentes; no se consulta Salesforce durante la carga HTTP ni se
+  expone la clave HMAC.
+- Las expresiones de asignación observada se aplican en SQL antes de filtrar o
+  agrupar y el catálogo de usuarios se carga una sola vez por servicio, sin N+1.
+- No hay migraciones, cambios de configuración, reconstrucción de históricos,
+  sincronizaciones ni cambios de fórmulas económicas.
+
+### Validación
+
+- `php -l` correcto en todos los PHP modificados y `git diff --check` correcto.
+- La prueba PHPUnit focalizada no pudo arrancar porque este worktree no contiene
+  `vendor/autoload.php`; no se instalaron dependencias. La validación queda para
+  GitHub Actions.
+- `npm run build` no pudo ejecutarse porque `vite` y `node_modules` no están
+  disponibles en el entorno local.
+- Fallback documental aplicado por el agente principal: el agente
+  `report_docs_maintainer` fue invocado pero no devolvió resultado y se cerró.
+
+### Contrato de PR
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Matrix-Evidence: ["app/Services/Analytics/Executive/ExecutiveSummaryService.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php"]`

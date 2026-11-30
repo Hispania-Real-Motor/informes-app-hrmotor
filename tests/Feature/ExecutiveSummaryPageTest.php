@@ -51,7 +51,11 @@ class ExecutiveSummaryPageTest extends TestCase
                 ->assertSee('Intereses')
                 ->assertSee('Reservas')
                 ->assertSee('Ventas')
-                ->assertSee('No hay alertas de negocio activas para el último día evaluable.')
+                ->assertSee('Resultados mensuales')
+                ->assertSee('Resumen de campañas')
+                ->assertDontSee('Estado general de datos')
+                ->assertDontSee('Alertas prioritarias')
+                ->assertDontSee('Cobertura y calidad')
                 ->assertDontSee('Sin datos analíticos en este lote');
         }
     }
