@@ -545,12 +545,14 @@ final class October2026ProvisionalInterestDashboardDatasetService
     {
         try {
             $labels = $this->ownerLabels($snapshot);
-            $ownerKeys = $this->projectionRows($snapshot, $request)
-                ->where('owner_is_technical', false)
-                ->whereNotNull('owner_key')
-                ->where('owner_key', '<>', 'missing')
-                ->distinct()
-                ->pluck('owner_key');
+            $ownerKeys = ReportUserAccess::isCommercial($request)
+                ? $this->projectionRows($snapshot, $request)
+                    ->where('owner_is_technical', false)
+                    ->whereNotNull('owner_key')
+                    ->where('owner_key', '<>', 'missing')
+                    ->distinct()
+                    ->pluck('owner_key')
+                : collect(array_keys($labels));
 
             $technicalOwnerKeys = [];
             $options = $ownerKeys->map(function (mixed $ownerKey) use ($labels, &$technicalOwnerKeys): ?array {
