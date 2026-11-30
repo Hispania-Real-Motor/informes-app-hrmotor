@@ -10969,3 +10969,28 @@ Por ello, la validación MySQL 8.0.46/MariaDB 10.6 del nuevo hotfix queda
 pendiente de una nueva revisión/ejecución aislada autorizada. La integración
 opt-in local se ejecutó sin flag y quedó correctamente omitida al no existir
 una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
+
+## PR #168 — hotfix desde main y validación remota completa — 2026-11-30
+
+- Se creó `codex/hotfix-stock-migration-recovery` desde `origin/main`
+  `715ed9d` y se integraron los cambios solicitados. La cabeza final es
+  `4eb2a28`; no se hizo force-push.
+- La primera ejecución de `docs-integrity` exigió reflejar el impacto en
+  `docs/matriz-trazabilidad-kpi.md`; se añadió únicamente la fila de
+  recuperación DDL parcial y se actualizó la evidencia de la PR.
+- MariaDB 10.6 reveló que Laravel expone un default nullable como cadena
+  `"NULL"`; la comprobación lo normaliza como ausencia semántica de default,
+  manteniendo tipo `BIGINT UNSIGNED`, nulabilidad y ausencia de autoincremento.
+  La prueba de 43 filas compara valores normalizados, no identidad de objetos
+  `stdClass`. La instrumentación temporal usada para diagnosticarlo no queda
+  en el árbol final.
+- PR creada: `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/168`.
+  Permanece abierta y sin merge.
+- Checks verdes en `4eb2a28`: `test`, `stock-mysql-8-0`,
+  `stock-mariadb-10-6`, `docs-integrity`, `october-provisional-mysql` y
+  `october-provisional-mariadb`.
+- La validación confirma migración limpia, recuperación parcial, reintento,
+  rollback/reaplicación, guards de autoenlace, conservación de 43 filas y
+  contención Stock en MySQL 8.0.46/MariaDB 10.6. No se ha ejecutado la
+  migración productiva ni se ha confirmado aún la autorización DBA en el
+  servidor real; la recuperación productiva sigue pendiente.
