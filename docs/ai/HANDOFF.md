@@ -10493,6 +10493,40 @@ Validación local adicional: `php -l` del servicio y `git diff --check` correcto
 La ejecución funcional focalizada y el build permanecen delegados a GitHub
 Actions por ausencia de `vendor/autoload.php` y `node_modules` en el worktree.
 
+## 2026-11-30 — Hotfix SQL 3065 y dependencia del Resumen
+
+Sobre `origin/main` `629626b7ed48c8b611f00b2e96893233aa5f9afa` se corrigió el
+HTTP 500 de Intereses en `projectionLabels`: el selector observado mantiene
+su expresión, filtros, exclusiones técnicas, bindings y aislamiento HMAC, pero
+ordena el alias seleccionado `effective_label` en lugar de ordenar por una
+expresión no incluida en un `SELECT DISTINCT`. La revisión focalizada no
+encontró otra combinación equivalente con `orderByRaw` en ese servicio.
+
+`ExecutiveSummaryService` recibe ahora `CampaignDashboardDatasetService` como
+dependencia obligatoria. La inversión mensual sigue delegada íntegramente al
+servicio económico existente; los fallos inesperados conservan el fallback no
+disponible y registran únicamente integración y tipo de excepción, sin payloads,
+identificadores ni secretos.
+
+Regresión añadida: carga HTTP real de `/informes` mediante resolución normal del
+contenedor, con métricas sintéticas positivas y runs válidos para Google Ads y
+Meta Ads. Se añadió además un job focalizado de MySQL 8.4 con configuración
+estricta para ejercer el endpoint de Intereses que reproducía SQLSTATE 3065.
+
+Archivos modificados:
+
+- `.github/workflows/ci.yml`
+- `app/Services/Analytics/Executive/ExecutiveSummaryService.php`
+- `app/Services/Reports/Leads/October2026ProvisionalInterestDashboardDatasetService.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+
+Validación local: `php -l` de los PHP afectados y `git diff --check` correctos.
+No se ejecutó PHPUnit local por ausencia de `vendor/autoload.php`; no se hicieron
+migraciones, sincronizaciones, reconstrucciones ni cambios de fórmulas. El agente
+`report_docs_maintainer` fue invocado, pero el entorno volvió a rechazar la
+creación de procesos (`CreateProcessWithLogonW failed: 32`); este registro es el
+fallback documental del agente principal.
+
 ## 2026-11-30 — Correcciones HMAC y normalización del PR #166
 
 `ObservedInterestDelegationResolver::resolveOwnerLabels` indexa por lotes los
