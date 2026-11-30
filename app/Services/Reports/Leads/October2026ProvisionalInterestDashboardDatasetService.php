@@ -634,7 +634,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
                 $expression = $this->effectiveColumnExpression($column, $observedDelegations);
 
                 return $rows->selectRaw($expression['sql'].' as effective_label', $expression['bindings'])
-                    ->distinct()->orderByRaw($expression['sql'], $expression['bindings'])->pluck('effective_label')->all();
+                    ->distinct()->orderBy('effective_label')->pluck('effective_label')->all();
             }
 
             return $rows->whereNotNull($column)->where($column, '<>', '')

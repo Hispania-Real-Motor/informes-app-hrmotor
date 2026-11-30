@@ -4,6 +4,7 @@ namespace App\Services\Analytics\Executive;
 
 use App\Services\Campaigns\CampaignDashboardDatasetService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final class ExecutiveSummaryService
@@ -39,7 +40,7 @@ final class ExecutiveSummaryService
     public function __construct(
         private readonly ExecutiveDailyDatasetService $dailyDataset,
         private readonly ExecutiveMetricRulesEngine $rulesEngine,
-        private readonly ?CampaignDashboardDatasetService $campaigns = null,
+        private readonly CampaignDashboardDatasetService $campaigns,
     ) {}
 
     /** @return array<string, mixed> */
@@ -143,7 +144,7 @@ final class ExecutiveSummaryService
     {
         $start = $dataset['mtd_period']['start_inclusive'] ?? null;
         $endExclusive = $dataset['mtd_period']['end_exclusive'] ?? null;
-        if ($this->campaigns === null || ! is_string($start) || ! is_string($endExclusive)) {
+        if (! is_string($start) || ! is_string($endExclusive)) {
             return $this->unavailableCampaignSummary($start, $endExclusive);
         }
 
@@ -152,7 +153,12 @@ final class ExecutiveSummaryService
             $endDate = CarbonImmutable::parse($endExclusive, ExecutiveDailyDatasetService::TIMEZONE)->subDay()->toDateString();
 
             return $this->campaigns->monthlyPlatformInvestment($startDate, $endDate);
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::warning('Inversión de campañas no disponible en el resumen ejecutivo.', [
+                'integration' => 'executive_campaign_summary',
+                'exception_type' => $exception::class,
+            ]);
+
             return $this->unavailableCampaignSummary($start, $endExclusive);
         }
     }

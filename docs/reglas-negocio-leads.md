@@ -708,3 +708,8 @@ endpoint; no se mantiene una etiqueta de octubre al cambiar a noviembre.
 La exclusión se reevalúa también en lectura a partir del nombre disponible en el catálogo cifrado de propietarios, de modo que las proyecciones mensuales anteriores con `owner_is_technical` obsoleto no muestran a Desbloqueos HR ni a otros propietarios técnicos en tablas o selectores. Estos registros siguen incluidos en los totales globales.
 
 Si la proyección mensual no permite identificar propietarios, el ámbito Comercial se responde como información no disponible; no se presenta cero como sustitución. El cero se conserva únicamente cuando el ámbito es identificable y el comercial autenticado no tiene registros.
+
+Los selectores de delegación y zona observadas se construyen sobre el alias
+seleccionado de la expresión efectiva antes de aplicar `DISTINCT` y ordenar.
+Esta forma mantiene los filtros y la exclusión de propietarios técnicos y es
+compatible con los modos SQL estrictos de producción.
