@@ -313,3 +313,9 @@ conserva su comportamiento de fuente no disponible.
 
 La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
 modifica la fuente, filtros, cálculos, cierres ni exportaciones de Llamadas.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El cambio de presentación del Resumen Ejecutivo no consume ni modifica datos,
+filtros, cálculos, contratos o cierres del informe de Llamadas. Las reglas de
+identidad operativa reutilizadas por Intereses no alteran este informe.

@@ -10385,6 +10385,11 @@ los totales globales.
 - `tests/Feature/CampaignDashboardTest.php`
 - `tests/Feature/CallAgentResolverTest.php`
 - `docs/Documentacion_general_informes_y_contraste_salesforce.md`
+- `docs/informe-campanas.md`
+- `docs/informe-comisiones.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-stock.md`
 - `docs/reglas-negocio-leads.md`
 - `docs/matriz-trazabilidad-kpi.md`
 - `docs/ai/HANDOFF.md`

@@ -1131,3 +1131,10 @@ La PR 158 no modifica las reglas, fuentes, atribución ni exportaciones de Campa
 La habilitación del Resumen e Intereses y de las pestañas de Comisiones no
 modifica la fuente, filtros, atribución, cálculos, cierres ni exportaciones de
 Campañas.
+
+### Revisión de Resumen Ejecutivo mensual — 2026-11-30
+
+El Resumen Ejecutivo solo reutiliza la inversión económica mensual de Google Ads
+y Meta Ads mediante la evidencia y deduplicación ya vigentes. No modifica el
+detalle, rankings, atribución, filtros ni exportaciones de este informe; una
+fuente de plataforma sin cobertura se mantiene como no disponible.
