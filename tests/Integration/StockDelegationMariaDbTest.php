@@ -128,6 +128,7 @@ class StockDelegationMariaDbTest extends TestCase
         $before = DB::table('stock_delegations')
             ->orderBy('id')
             ->get(['id', 'canonical_name', 'normalized_key', 'capacity_total'])
+            ->map(static fn (object $row): array => (array) $row)
             ->toArray();
 
         $this->createPartialSchema();
@@ -137,6 +138,7 @@ class StockDelegationMariaDbTest extends TestCase
         $after = DB::table('stock_delegations')
             ->orderBy('id')
             ->get(['id', 'canonical_name', 'normalized_key', 'capacity_total'])
+            ->map(static fn (object $row): array => (array) $row)
             ->toArray();
         $this->assertCount(43, $after);
         $this->assertSame($before, $after);
