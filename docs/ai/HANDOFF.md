@@ -10715,6 +10715,7 @@ y la vigencia temporal del roster.
 - `.github/workflows/ci.yml`
 - `.github/workflows/docs-integrity.yml`
 - `app/Services/Reports/Stock/StockDelegationConsolidationService.php`
+- `database/migrations/2026_08_11_130000_create_operational_alerts_and_retention_indexes.php`
 - `tests/Feature/StockDelegationIdentityRepairTest.php`
 - `tests/Integration/StockDelegationMariaDbTest.php`
 
@@ -10754,10 +10755,12 @@ ha cerrado ninguna decisión de negocio.
 ### Base de datos, seguridad y rendimiento
 
 - La PR contiene la migración aditiva existente
-  `2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`; no se añade
-  otra migración en esta auditoría. No se ejecutó en producción ninguna
-  migración, reparación, importación, sincronización ni consulta a Salesforce.
-  La suite local usa SQLite sintético y no toca datos productivos.
+  `2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`; además se
+  ajusta la migración existente de `operational_alerts` para usar `DATETIME`
+  explícito y evitar el default cero inválido de MariaDB 10.6. No se ejecutó en
+  producción ninguna migración, reparación, importación, sincronización ni
+  consulta a Salesforce. La suite local usa SQLite sintético y no toca datos
+  productivos.
 - No se añadieron secretos, PII ni datos productivos. El comando de reparación
   es administrativo y su salida local no sustituye autorización, backup ni
   revisión de recuentos. El rollback posterior a `--apply` requiere restaurar
@@ -10778,6 +10781,11 @@ ha cerrado ninguna decisión de negocio.
   sin opt-in y omitió sus 4 pruebas. No fue posible ejecutar el escenario real:
   Docker no expone su engine local y no hay MariaDB/MySQL instalado; el job
   `stock-mariadb-10-6` queda pendiente para CI.
+- Los primeros checks remotos detectaron y se corrigieron dos incompatibilidades
+  reales: MariaDB 10.6 rechazaba el default implícito de `last_detected_at` y
+  MySQL 8.4 exigía `SUPER` para crear los triggers con binlog activo. La
+  corrección usa `DATETIME` explícito y configura la confianza de creadores solo
+  en los contenedores efímeros de CI; producción requiere aprobación DBA.
 - El validador documental y sus tests no se pudieron ejecutar localmente porque
   Windows solo expone el alias de Microsoft Store y no hay intérprete Python
   disponible. `git diff --check` y la validación remota del cuerpo real de la PR

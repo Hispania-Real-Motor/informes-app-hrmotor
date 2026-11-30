@@ -1061,4 +1061,8 @@ Los workflows comparan Pint con referencias válidas específicas del evento y
 rechazan referencias ausentes; el dispatch manual exige un número de PR y
 confirma la cabeza mediante la API. `stock-mariadb-10-6` valida la migración y
 el mutex entre procesos con una base efímera dedicada. La prueba es opt-in
-fuera de CI y no acredita datos productivos.
+fuera de CI y no acredita datos productivos. Los triggers de autoenlace se
+prueban en esos servicios con una opción de confianza limitada al contenedor;
+producción requiere aprobación DBA equivalente. Las fechas de alertas
+operativas son `DATETIME` explícitos para mantener compatibilidad con MariaDB
+10.6 estricto.

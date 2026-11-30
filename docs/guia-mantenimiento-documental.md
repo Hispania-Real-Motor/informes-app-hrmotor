@@ -265,6 +265,13 @@ la comparación; no usa la raíz del repositorio como fallback. La misma
 disciplina de checkout y validación se aplica al workflow de integridad
 documental.
 
+Los servicios efímeros MySQL/MariaDB de CI activan
+`log-bin-trust-function-creators=1` únicamente para poder crear los triggers
+de integridad con el usuario de pruebas sin conceder `SUPER`. Esta opción no se
+aplica automáticamente a producción: antes de ejecutar la migración en el
+servidor real, DBA debe aprobar una política equivalente y confirmar el modo
+de replicación y los privilegios del usuario de despliegue.
+
 `StageInterestMonthlyConsolidationCommand.php` y su migración contienen
 `interest` en el nombre y se mapean a Intereses, Reservas/Ventas, Llamadas y
 Campañas. `InterestMonthlyConsolidationService.php` no coincide todavía con un
