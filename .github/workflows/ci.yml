@@ -334,6 +334,96 @@ jobs:
       - name: Stock MariaDB migration and multiprocess integration
         run: php artisan test tests/Integration/StockDelegationMariaDbTest.php
 
+  stock-mysql-8-0:
+    name: stock-mysql-8-0
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_DATABASE: hrmotor_stock_test_mysql80
+          MYSQL_USER: informes
+          MYSQL_PASSWORD: informes
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3309:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:Y2ktb25seS1zeW50aGV0aWMta2V5LTMyLWJ5dGVzISE=
+      APP_DEBUG: "false"
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3309
+      DB_DATABASE: hrmotor_stock_test_mysql80
+      DB_USERNAME: informes
+      DB_PASSWORD: informes
+      CACHE_STORE: database
+      STOCK_DELEGATION_LOCK_STORE: database
+      STOCK_SCHEMA_RECOVERY_TEST: "1"
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+          tools: composer:v2
+          extensions: mbstring, pdo_mysql
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Enable trigger creators in ephemeral MySQL 8.0
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3309
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          php -r '
+          $pdo = new PDO(
+              sprintf("mysql:host=%s;port=%s", getenv("DB_HOST"), getenv("DB_PORT")),
+              getenv("DB_USERNAME"),
+              getenv("DB_PASSWORD"),
+              [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+          );
+          $pdo->exec("SET GLOBAL log_bin_trust_function_creators = 1");
+          '
+
+      - name: Prepare Stock MySQL 8.0 database
+        env:
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          touch .env
+          php artisan migrate --force --no-interaction
+
+      - name: Stock identity repair on MySQL 8.0
+        run: php artisan test --filter=StockDelegationIdentityRepairTest
+
+      - name: Stock mutex service entry points on MySQL 8.0
+        run: php artisan test --filter=StockDelegationMutexTest
+
+      - name: Stock MySQL 8.0 migration and multiprocess integration
+        run: php artisan test tests/Integration/StockDelegationMariaDbTest.php
+
   october-provisional-mysql:
     runs-on: ubuntu-latest
     timeout-minutes: 20

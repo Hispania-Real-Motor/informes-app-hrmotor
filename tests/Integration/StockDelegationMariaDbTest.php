@@ -4,35 +4,37 @@ namespace Tests\Integration;
 
 use App\Models\StockDelegation;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
-/** Opt-in only: use a new, local MariaDB 10.6 database containing no real data. */
+/** Opt-in only: use a new, local MySQL 8.0 / MariaDB 10.6 database containing no real data. */
 class StockDelegationMariaDbTest extends TestCase
 {
     use RefreshDatabase;
 
     protected function setUp(): void
     {
-        if (getenv('STOCK_MARIADB_TEST') !== '1') {
-            $this->markTestSkipped('Requires an explicit isolated MariaDB 10.6 test database.');
+        if (getenv('STOCK_SCHEMA_RECOVERY_TEST') !== '1' && getenv('STOCK_MARIADB_TEST') !== '1') {
+            $this->markTestSkipped('Requires an explicit isolated MySQL 8.0 or MariaDB 10.6 test database.');
         }
 
         parent::setUp();
 
         $connection = DB::connection();
-        if (! app()->environment('testing') || $connection->getDriverName() !== 'mariadb'
+        if (! app()->environment('testing') || ! in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)
             || $connection->getConfig('host') !== '127.0.0.1'
             || ! str_starts_with($connection->getDatabaseName(), 'hrmotor_stock_test_')) {
-            throw new \RuntimeException('Only a dedicated local MariaDB Stock test database is allowed.');
+            throw new \RuntimeException('Only a dedicated local MySQL/MariaDB Stock test database is allowed.');
         }
 
         $version = (string) DB::scalar('SELECT VERSION()');
-        if (! str_starts_with($version, '10.6.')) {
-            throw new \RuntimeException('The Stock migration test requires MariaDB 10.6.');
+        $requiredPrefix = $connection->getDriverName() === 'mysql' ? '8.0.' : '10.6.';
+        if (! str_starts_with($version, $requiredPrefix)) {
+            throw new \RuntimeException('The Stock migration test requires MySQL 8.0 or MariaDB 10.6.');
         }
     }
 
@@ -104,6 +106,53 @@ class StockDelegationMariaDbTest extends TestCase
                 ['stock_delegations_operational_idx'],
             ))->sortBy('Seq_in_index')->pluck('Column_name')->all(),
         );
+    }
+
+    public function test_partial_schema_recovery_preserves_43_rows_and_creates_only_missing_guards(): void
+    {
+        $migration = require database_path('migrations/2026_11_16_090000_add_merge_tracking_to_stock_delegations.php');
+        $migration->down();
+
+        $rows = [];
+        for ($i = 1; $i <= 42; $i++) {
+            $rows[] = [
+                'canonical_name' => 'Hotfix '.$i,
+                'normalized_key' => 'hotfix-'.$i,
+                'is_commercial' => true,
+                'capacity_total' => $i,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+        }
+        DB::table('stock_delegations')->insert($rows);
+        $before = DB::table('stock_delegations')
+            ->orderBy('id')
+            ->get(['id', 'canonical_name', 'normalized_key', 'capacity_total'])
+            ->toArray();
+
+        $this->createPartialSchema();
+        $migration->up();
+        $migration->up();
+
+        $after = DB::table('stock_delegations')
+            ->orderBy('id')
+            ->get(['id', 'canonical_name', 'normalized_key', 'capacity_total'])
+            ->toArray();
+        $this->assertCount(43, $after);
+        $this->assertSame($before, $after);
+        $this->assertSame(0, DB::table('stock_delegations')->whereNotNull('merged_into_id')->count());
+
+        $triggers = collect(DB::select(
+            'SELECT TRIGGER_NAME FROM information_schema.TRIGGERS '
+            .'WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = ?',
+            ['stock_delegations'],
+        ))->pluck('TRIGGER_NAME')->all();
+        $this->assertContains('stock_delegations_no_self_merge_insert', $triggers);
+        $this->assertContains('stock_delegations_no_self_merge_update', $triggers);
+
+        $this->assertQueryException(fn () => DB::table('stock_delegations')
+            ->where('id', 1)
+            ->update(['merged_into_id' => 1]));
     }
 
     public function test_shared_database_lock_rejects_a_second_php_process_and_allows_retry(): void
@@ -193,6 +242,20 @@ class StockDelegationMariaDbTest extends TestCase
             'normalized_key' => $key,
             'is_commercial' => true,
         ]);
+    }
+
+    private function createPartialSchema(): void
+    {
+        Schema::table('stock_delegations', function (Blueprint $table): void {
+            $table->unsignedBigInteger('merged_into_id')->nullable();
+        });
+        Schema::table('stock_delegations', function (Blueprint $table): void {
+            $table->foreign('merged_into_id', 'stock_delegations_merged_into_id_foreign')
+                ->references('id')
+                ->on('stock_delegations')
+                ->nullOnDelete();
+            $table->index(['merged_into_id', 'is_commercial'], 'stock_delegations_operational_idx');
+        });
     }
 
     private function assertQueryException(callable $operation): void

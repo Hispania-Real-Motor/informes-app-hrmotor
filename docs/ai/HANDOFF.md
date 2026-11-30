@@ -10874,3 +10874,82 @@ ha cerrado ninguna decisión de negocio.
 - El SHA documental resultante `0d7b5b6` volvió a obtener los cinco checks
   verdes, por lo que el cierre técnico queda verificado. La PR #150 permanece
   abierta y sin merge, despliegue, migración productiva ni force-push.
+
+## Hotfix de recuperación de migración parcial de Stock — 2026-11-30
+
+### Resumen
+
+Se corrigió la migración histórica
+`2026_11_16_090000_add_merge_tracking_to_stock_delegations.php` para recuperar
+de forma idempotente un esquema que pudo quedar entre la creación de la
+columna, la FK, el índice y los guards. Antes de cualquier DDL inspecciona el
+estado y valida tipos, nulabilidad, destino/acciones de la FK, columnas del
+índice y definición de las protecciones. Solo crea componentes ausentes y
+rechaza componentes incompatibles sin reemplazarlos. No se inserta ninguna
+fila manualmente en `migrations`.
+
+La reversión exige la definición completa y compatible de todos los
+componentes, elimina guards, FK, índice y columna en orden seguro, y se niega
+ante un esquema parcial o de propiedad no demostrada. La lógica no modifica
+filas de `stock_delegations` ni crea fusiones.
+
+### Archivos modificados
+
+- `database/migrations/2026_11_16_090000_add_merge_tracking_to_stock_delegations.php`;
+- `tests/Feature/StockDelegationMigrationRecoveryTest.php`;
+- `tests/Integration/StockDelegationMariaDbTest.php`;
+- `.github/workflows/ci.yml`;
+- `docs/informe-stock.md`;
+- `docs/guia-mantenimiento-documental.md`;
+- `tests/documentation/test_check_documentation_integrity.py`;
+- este `docs/ai/HANDOFF.md`;
+- `docs/ai/DECISIONS.md`;
+- `docs/ai/PROJECT_CONTEXT.md`.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay una migración nueva ni cambios de tablas adicionales; se hace
+  recuperación segura dentro de la migración pendiente existente.
+- El job MySQL 8.0.46 activa `log_bin_trust_function_creators` solo dentro del
+  contenedor efímero y con root para preparar triggers; las pruebas posteriores
+  usan el usuario de aplicación. Producción requiere una cuenta de despliegue
+  y privilegios aprobados por DBA. No se desactiva el binlog ni se concede
+  `SUPER` a la aplicación.
+- La inspección usa metadatos del motor y nombres/definiciones exactos, evita
+  DDL destructivo ante incompatibilidad y mantiene intactos los datos y sus
+  referencias. El coste adicional está limitado a introspección de esquema en
+  la ejecución de migración; no afecta las consultas del informe.
+
+### Pruebas y verificaciones
+
+- `php artisan test tests/Feature/StockDelegationMigrationRecoveryTest.php` —
+  7/7, 25 assertions.
+- `php artisan test --filter=StockDelegation` — 26/26, 102 assertions.
+- `php artisan test` — 1903 passed, 1 skipped, 16723 assertions.
+- `vendor/bin/pint` sobre los tres PHP modificados — correcto.
+- `vendor/bin/pint --test` global — no limpio por deuda de formato preexistente
+  en archivos ajenos; los archivos PHP de este hotfix quedan formateados.
+- `git diff --check` y `php -l` de los tres PHP modificados — correctos.
+- El validador documental no pudo ejecutarse localmente porque el entorno no
+  tiene Python; permanece cubierto por `docs-integrity` en CI.
+- No hay Docker/MySQL/MariaDB local disponible; la cobertura de MySQL 8.0.46
+  y MariaDB 10.6 queda definida en CI y debe observarse en la PR.
+
+### Acciones manuales y riesgos pendientes
+
+1. Obtener evidencia de solo lectura en producción antes y después: versión,
+   `SHOW CREATE TABLE`, columna, índices, FK, triggers, conteo de delegaciones,
+   capacidades y referencias.
+2. Desplegar el código y ejecutar el flujo Laravel normal con una cuenta
+   aprobada: `php artisan migrate --force --no-interaction`. No insertar filas
+   en `migrations` manualmente.
+3. Si reaparece el error 1419, detener la ejecución y resolver el privilegio
+   con DBA según la política de replicación; no ocultarlo desactivando binlog.
+4. No ejecutar rollback productivo después de que existan fusiones. Si la
+   migración falla antes de completarse, conservar la evidencia y reanudar tras
+   corregir privilegios; la propia migración es el mecanismo de reparación.
+
+La sesión no accedió a producción, no ejecutó migraciones productivas, no
+fusionó ni desplegó la PR y no hizo force-push. Al afectar al informe Stock, la
+actualización documental se hizo como fallback por el agente principal; no se
+afirma una delegación documental completada.

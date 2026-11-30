@@ -316,7 +316,10 @@ class IntegrityTests(unittest.TestCase):
 
         ci_workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("stock-mariadb-10-6:", ci_workflow)
+        self.assertIn("stock-mysql-8-0:", ci_workflow)
         self.assertIn("STOCK_MARIADB_TEST", ci_workflow)
+        self.assertIn("STOCK_SCHEMA_RECOVERY_TEST", ci_workflow)
+        self.assertIn("mysql:8.0.46", ci_workflow)
         self.assertIn("log_bin_trust_function_creators", ci_workflow)
         self.assertNotIn("git rev-list --max-parents=0 HEAD", ci_workflow)
 
