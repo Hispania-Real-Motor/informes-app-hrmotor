@@ -1,6 +1,6 @@
 # Informe de Stock
 
-Actualizado: 2026-11-16.
+Actualizado: 2026-11-30.
 
 ## Fuentes y fotografía local
 
@@ -45,6 +45,18 @@ el `CHECK` que referencia su clave `AUTO_INCREMENT`. La base de datos no puede
 garantizar por sí sola la ausencia de ciclos multirregistro: esa garantía
 pertenece al servicio transaccional. SQL privilegiado que eluda el servicio
 podría crear uno y debe quedar restringido operativamente.
+
+La reparación administrativa emite una línea JSON con prefijo
+`STOCK_DELEGATION_IDENTITY_REPAIR`. En modo predeterminado `dry-run`, cada regla
+devuelve el destino y los orígenes candidatos, capacidades e identidades
+Salesforce observadas, recuentos de referencias en vehículos, snapshots,
+alertas de disponibilidad y alertas operativas, además de `status` (`not_found`,
+`conflict`, `pending` o `already_consolidated`) y las operaciones pendientes.
+Este informe no escribe datos. `--apply` solo consolida tras pasar las mismas
+comprobaciones dentro de la transacción y marca `writes_performed=true`; una
+alerta operativa abierta de la identidad origen impide considerar la regla ya
+consolidada y se reconcilia al aplicar. El JSON es evidencia de auditoría local,
+no una certificación de datos productivos ni una consulta a Salesforce.
 
 La réplica compartida de Opportunity materializa `Captador_de_cita__c` y su
 nombre relacionado como `appointment_setter_id` y `appointment_setter_name` para

@@ -396,6 +396,19 @@ ocupación, filtros, rankings y alertas.
 | Cálculos y presentación afectados | Dashboard, pestaña Capacidades, calidad, importador y alertas excluyen filas fusionadas. Stock y capacidad se agregan una sola vez por identidad operativa; una delegación sin capacidad mantiene ocupación no evaluable. Las fórmulas de stock, capacidad libre, ocupación, ventas/stock y recomendaciones no cambian. `StockDelegationIdentityRepairTest`, `LeadDelegationNormalizerTest`, `StockDataFoundationTest`, `StockAvailabilityAlertServiceTest` y `StockDashboardTest` cubren idempotencia, referencias, capacidades, alias e independencia de Málaga Santa Bárbara con datos sintéticos. |
 | Riesgo y verificación pendiente | La ejecución productiva requiere backup de delegaciones, las cuatro tablas referenciantes y `operational_alerts`, migración, store compartido verificado en todas las réplicas, dry-run, revisión de candidatos/recuentos y `--apply` antes del contraste posterior. No se validó MariaDB ni concurrencia multiproceso real. Si una operación puede superar cuatro horas debe elevarse antes el TTL y medirse. SQL privilegiado puede eludir la validación de ciclos multirregistro. Los recuentos de incidencia son un corte, no constantes. Tras `--apply`, el rollback de datos exige backup coherente o plan conjunto revisado; el `down` no separa referencias consolidadas. |
 
+La salida JSON de `stock:repair-delegation-identities` forma parte de la
+evidencia administrativa del procedimiento, no de un KPI publicado. El modo
+`dry-run` es de solo lectura y expone `target_id`, `source_ids`, conflictos de
+capacidad o identidad, recuentos de referencias y operaciones pendientes;
+`--apply` informa las escrituras realizadas y reconcilia las alertas abiertas
+de disponibilidad. La ampliación del análisis evita declarar
+`already_consolidated` mientras queden alertas operativas abiertas. La prueba
+`StockDelegationIdentityRepairTest` cubre estos estados y abortos atómicos con
+datos sintéticos; `StockDelegationMutexTest` cubre propietarios, expiración,
+reintento y rechazo de stores no compartidos. La prueba
+`StockDelegationMariaDbTest` es opt-in para MariaDB 10.6 local aislada y no se
+considera ejecutada en esta revisión.
+
 ## Fichas verificadas
 
 Ninguna todavía. La auditoría inicial de los seis informes es una tarea

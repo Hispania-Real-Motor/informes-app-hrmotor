@@ -47,17 +47,37 @@ class StockDelegationConsolidationService
     private function inspectRule(array $rule): array
     {
         $delegations = $this->candidates($rule)->get();
-        $capacities = $delegations->pluck('capacity_total')->filter(fn ($value): bool => $value !== null)->unique()->values();
+        $analysis = $this->analyzeRule($rule, $delegations);
+        $alreadyConsolidated = $this->isAlreadyConsolidated($rule, $analysis);
+        $conflicts = array_values(array_filter([
+            $analysis['capacity_conflict'] ? 'capacity' : null,
+            $analysis['identity_conflict'] ? 'identity' : null,
+        ]));
 
         return [
             'canonical_name' => $rule['canonical_name'],
             'salesforce_id' => $rule['salesforce_id'],
-            'candidate_ids' => $delegations->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+            'target_id' => $analysis['target']?->id === null ? null : (int) $analysis['target']->id,
+            'source_ids' => $analysis['source_ids']->all(),
+            'candidate_ids' => $analysis['candidate_ids'],
             'candidate_count' => $delegations->count(),
-            'capacity_values' => $capacities->map(fn ($value): int => (int) $value)->all(),
-            'capacity_conflict' => $capacities->count() > 1,
-            'already_consolidated' => $delegations->whereNull('merged_into_id')->count() === 1
-                && $delegations->firstWhere('normalized_key', $rule['normalized_key'])?->salesforce_id === $rule['salesforce_id'],
+            'capacity_final' => $analysis['capacity_final'],
+            'capacity_values' => $analysis['capacity_values'],
+            'capacity_conflict' => $analysis['capacity_conflict'],
+            'identity_values' => $analysis['identity_values'],
+            'identity_conflict' => $analysis['identity_conflict'],
+            'commercial_group' => $rule['commercial_group'],
+            'zone' => $rule['zone'],
+            'conflicts' => $conflicts,
+            'reference_counts' => $analysis['reference_counts'],
+            'already_consolidated' => $alreadyConsolidated,
+            'status' => $delegations->isEmpty()
+                ? 'not_found'
+                : ($conflicts !== [] ? 'conflict' : ($alreadyConsolidated ? 'already_consolidated' : 'pending')),
+            'pending_operations' => $conflicts === [] && ! $alreadyConsolidated
+                ? ['reassign_references', 'mark_sources_merged', 'normalize_target', 'reconcile_alerts']
+                : [],
+            'writes_performed' => false,
         ];
     }
 
@@ -75,43 +95,29 @@ class StockDelegationConsolidationService
         }
 
         $this->assertValidExistingGraph($delegations);
+        $analysis = $this->analyzeRule($rule, $delegations);
 
-        $capacities = $delegations->pluck('capacity_total')->filter(fn ($value): bool => $value !== null)->unique()->values();
-        if ($capacities->count() > 1) {
+        if ($analysis['capacity_conflict']) {
             throw new RuntimeException("Capacidades incompatibles para {$rule['canonical_name']}; no se ha modificado ningún dato.");
         }
 
+        if ($analysis['identity_conflict']) {
+            throw new RuntimeException("Identidades Salesforce incompatibles para {$rule['canonical_name']}; no se ha modificado ningún dato.");
+        }
+
         $salesforceOwner = $delegations->firstWhere('salesforce_id', $rule['salesforce_id']);
-        $target = $delegations->first(
-            fn (object $delegation): bool => $delegation->normalized_key === $rule['normalized_key']
-                && $delegation->merged_into_id === null,
-        ) ?? $delegations->first(
-            fn (object $delegation): bool => $delegation->salesforce_id === $rule['salesforce_id']
-                && $delegation->merged_into_id === null,
-        ) ?? $delegations->first(fn (object $delegation): bool => $delegation->merged_into_id === null);
+        $target = $analysis['target'];
 
         if ($target === null) {
             throw new RuntimeException("No existe un destino operativo para {$rule['canonical_name']}; no se ha modificado ningún dato.");
         }
 
-        $unexpectedSalesforceIds = $delegations->pluck('salesforce_id')
-            ->filter()
-            ->reject(fn (string $id): bool => $id === $rule['salesforce_id'])
-            ->unique();
-        if ($unexpectedSalesforceIds->isNotEmpty()) {
-            throw new RuntimeException("Identidades Salesforce incompatibles para {$rule['canonical_name']}; no se ha modificado ningún dato.");
-        }
-
-        $sourceIds = $delegations->pluck('id')
-            ->map(fn ($id): int => (int) $id)
-            ->reject(fn (int $id): bool => $id === (int) $target->id)
-            ->values();
+        $sourceIds = $analysis['source_ids'];
         $this->assertSourcesCanMergeInto($delegations, (int) $target->id);
         $allIds = $sourceIds->concat([(int) $target->id])->unique()->values();
-        $referenceCounts = [];
+        $referenceCounts = $analysis['reference_counts'];
 
         foreach (self::REFERENCE_TABLES as $table) {
-            $referenceCounts[$table] = DB::table($table)->whereIn('stock_delegation_id', $sourceIds)->count();
             if ($sourceIds->isNotEmpty()) {
                 DB::table($table)
                     ->whereIn('stock_delegation_id', $sourceIds)
@@ -140,7 +146,7 @@ class StockDelegationConsolidationService
             'normalized_key' => $rule['normalized_key'],
             'commercial_group' => $rule['commercial_group'],
             'zone' => $rule['zone'],
-            'capacity_total' => $capacitySource?->capacity_total,
+            'capacity_total' => $analysis['capacity_final'],
             'capacity_source_name' => $capacitySource?->capacity_source_name,
             'capacity_updated_at' => $capacitySource?->capacity_updated_at,
             'is_commercial' => true,
@@ -163,7 +169,116 @@ class StockDelegationConsolidationService
             'candidate_ids' => $allIds->all(),
             'reference_counts' => $referenceCounts,
             'has_available_stock' => $hasAvailable,
+            'writes_performed' => true,
         ];
+    }
+
+    /**
+     * @param  Collection<int, object>  $delegations
+     * @return array<string, mixed>
+     */
+    private function analyzeRule(array $rule, Collection $delegations): array
+    {
+        $target = $this->targetFor($delegations, $rule);
+        $sourceIds = $delegations
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->reject(fn (int $id): bool => $target === null || $id === (int) $target->id)
+            ->values();
+        $capacities = $delegations->pluck('capacity_total')
+            ->filter(fn ($value): bool => $value !== null)
+            ->unique()
+            ->values();
+        $identityValues = $delegations->pluck('salesforce_id')
+            ->filter()
+            ->map(fn ($value): string => (string) $value)
+            ->unique()
+            ->values();
+        $referenceCounts = $this->referenceCounts($sourceIds);
+        $openOperationalAlertCount = $this->operationalAlertCount($sourceIds, true);
+        $referenceCounts['operational_alerts'] = $this->operationalAlertCount($sourceIds);
+        $referenceCounts['operational_alerts_open'] = $openOperationalAlertCount;
+
+        return [
+            'target' => $target,
+            'source_ids' => $sourceIds,
+            'all_sources_point_to_target' => $target !== null && $delegations
+                ->reject(fn (object $delegation): bool => (int) $delegation->id === (int) $target->id)
+                ->every(fn (object $delegation): bool => (int) $delegation->merged_into_id === (int) $target->id),
+            'candidate_ids' => $delegations->pluck('id')->map(fn ($id): int => (int) $id)->all(),
+            'capacity_final' => $capacities->first() === null ? null : (int) $capacities->first(),
+            'capacity_values' => $capacities->map(fn ($value): int => (int) $value)->all(),
+            'capacity_conflict' => $capacities->count() > 1,
+            'identity_values' => $identityValues->all(),
+            'identity_conflict' => $identityValues->contains(
+                fn (string $value): bool => $value !== (string) $rule['salesforce_id'],
+            ),
+            'reference_counts' => $referenceCounts,
+        ];
+    }
+
+    /** @param Collection<int, object> $delegations */
+    private function targetFor(Collection $delegations, array $rule): ?object
+    {
+        return $delegations->first(
+            fn (object $delegation): bool => $delegation->normalized_key === $rule['normalized_key']
+                && $delegation->merged_into_id === null,
+        ) ?? $delegations->first(
+            fn (object $delegation): bool => $delegation->salesforce_id === $rule['salesforce_id']
+                && $delegation->merged_into_id === null,
+        ) ?? $delegations->first(fn (object $delegation): bool => $delegation->merged_into_id === null);
+    }
+
+    /** @param array<string, mixed> $analysis */
+    private function isAlreadyConsolidated(array $rule, array $analysis): bool
+    {
+        $target = $analysis['target'];
+        if ($target === null
+            || $target->normalized_key !== $rule['normalized_key']
+            || $target->salesforce_id !== $rule['salesforce_id']
+            || $analysis['capacity_conflict']
+            || $analysis['identity_conflict']
+            || ($analysis['reference_counts']['operational_alerts_open'] ?? 0) > 0) {
+            return false;
+        }
+
+        return $analysis['all_sources_point_to_target']
+            && collect(self::REFERENCE_TABLES)
+                ->every(fn (string $table): bool => ($analysis['reference_counts'][$table] ?? 0) === 0);
+    }
+
+    /** @param Collection<int, int> $sourceIds */
+    private function referenceCounts(Collection $sourceIds): array
+    {
+        if ($sourceIds->isEmpty()) {
+            return array_fill_keys(self::REFERENCE_TABLES, 0);
+        }
+
+        return collect(self::REFERENCE_TABLES)
+            ->mapWithKeys(fn (string $table): array => [
+                $table => DB::table($table)->whereIn('stock_delegation_id', $sourceIds->all())->count(),
+            ])
+            ->all();
+    }
+
+    /** @param Collection<int, int> $sourceIds */
+    private function operationalAlertCount(Collection $sourceIds, bool $openOnly = false): int
+    {
+        if ($sourceIds->isEmpty()) {
+            return 0;
+        }
+
+        $identifiers = $sourceIds->map(fn (int $id): string => 'stock-delegation-'.$id)->all();
+        $query = DB::table('operational_alerts')
+            ->where('type', 'stock_availability')
+            ->where('source', 'stock:sync-daily')
+            ->whereIn('technical_identifier', $identifiers);
+
+        if ($openOnly) {
+            $query->where('state', 'open');
+        }
+
+        return $query->count();
     }
 
     /** @param Collection<int, object> $delegations */

@@ -1756,3 +1756,28 @@ y el cierre dejan la liquidación pendiente si falla cualquiera de los ejes,
 conservando las alertas históricas de rotación sin convertirlas en exenciones o
 importes no acreditados. Esta decisión mantiene las reglas previas de julio a
 septiembre y la regla de dos responsables desde octubre.
+
+## 2026-11-30 — comparación CI fail-closed y auditoría de consolidación de Stock
+
+El formato de Pint se compara contra una base dependiente del evento: la base y
+la cabeza de la PR, el `before` de un push, o la base y cabeza obtenidas para un
+`workflow_dispatch` con número de PR obligatorio. Se validan formato, objeto Git
+y correspondencia de la cabeza comprobada; si falta una referencia, el job falla
+en vez de sustituirla por la raíz del repositorio. Esto evita que una ejecución
+manual o un push incompleto certifique un conjunto de archivos equivocado.
+
+La integración de Stock añade un job aislado de MariaDB 10.6 y una prueba
+opt-in que verifica DDL, triggers, reversibilidad y contención entre procesos
+con el store de locks de base de datos. La base de prueba usa un nombre y
+credenciales efímeras de CI y nunca debe apuntar a datos reales. El mutex
+distribuido sigue siendo obligatorio para los escritores del dominio; su TTL de
+14.400 segundos no se renueva automáticamente, por lo que una operación que
+pueda superarlo requiere ajustar la configuración y medir el riesgo antes de
+ejecutarse.
+
+El dry-run y el apply de reparación de identidades comparten el mismo análisis
+de candidatos, conflictos de capacidad/identidad, referencias y alertas
+operativas. El dry-run es de solo lectura y declara `writes_performed=false`; el
+apply conserva la fila histórica, reasigna referencias dentro de una
+transacción y reconcilia las alertas abiertas. No se modifican fórmulas,
+universos ni fechas pivote de los informes.

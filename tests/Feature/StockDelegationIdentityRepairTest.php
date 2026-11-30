@@ -165,6 +165,60 @@ class StockDelegationIdentityRepairTest extends TestCase
         $this->assertNull($canonical->fresh()->salesforce_id);
     }
 
+    public function test_dry_run_reports_the_authorization_evidence_without_writing(): void
+    {
+        $legacy = $this->delegation('HR Motor Rivas-Vaciamadrid', 'hr motor rivas vaciamadrid', 320);
+        $legacy->update(['salesforce_id' => 'a007R000010UF74QAG']);
+        $canonical = $this->delegation('Rivas', 'rivas', 320, 'Grupo Madrid', 'Zona Sur y Centro');
+        SalesforceVehicle::query()->create([
+            'salesforce_id' => 'vehicle-dry-run',
+            'state' => 'Disponible',
+            'stock_delegation_id' => $legacy->id,
+            'is_in_stock' => true,
+        ]);
+
+        $report = app(StockDelegationConsolidationService::class)->inspect([[
+            'canonical_name' => 'Rivas',
+            'normalized_key' => 'rivas',
+            'salesforce_id' => 'a007R000010UF74QAG',
+            'source_keys' => ['hr motor rivas vaciamadrid'],
+            'commercial_group' => 'Grupo Madrid',
+            'zone' => 'Zona Sur y Centro',
+        ]])[0];
+
+        $this->assertSame($canonical->id, $report['target_id']);
+        $this->assertSame([$legacy->id], $report['source_ids']);
+        $this->assertSame('Rivas', $report['canonical_name']);
+        $this->assertSame('a007R000010UF74QAG', $report['salesforce_id']);
+        $this->assertSame(320, $report['capacity_final']);
+        $this->assertSame('Grupo Madrid', $report['commercial_group']);
+        $this->assertSame('Zona Sur y Centro', $report['zone']);
+        $this->assertSame(1, $report['reference_counts']['salesforce_vehicles']);
+        $this->assertContains('reassign_references', $report['pending_operations']);
+        $this->assertFalse($report['writes_performed']);
+        $this->assertNull($legacy->fresh()->merged_into_id);
+        $this->assertSame($legacy->id, SalesforceVehicle::query()->value('stock_delegation_id'));
+    }
+
+    public function test_repair_rejects_incompatible_salesforce_id_atomically(): void
+    {
+        $legacy = $this->delegation('HR Motor Rivas-Vaciamadrid', 'hr motor rivas vaciamadrid', 320);
+        $legacy->update(['salesforce_id' => 'a007R000010UF74QAG']);
+        $canonical = $this->delegation('Rivas', 'rivas', 320, 'Grupo Madrid', 'Zona Sur y Centro');
+        $canonical->update(['salesforce_id' => 'a00-incompatible']);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Identidades Salesforce incompatibles');
+        app(StockDelegationConsolidationService::class)->consolidate([[
+            'canonical_name' => 'Rivas',
+            'normalized_key' => 'rivas',
+            'salesforce_id' => 'a007R000010UF74QAG',
+            'source_keys' => ['hr motor rivas vaciamadrid'],
+            'commercial_group' => 'Grupo Madrid',
+            'zone' => 'Zona Sur y Centro',
+        ]]);
+    }
+
     public function test_sync_uses_canonical_record_while_controlled_repair_is_pending(): void
     {
         $legacy = $this->delegation('HR Motor Rivas-Vaciamadrid', 'hr motor rivas vaciamadrid', 320);

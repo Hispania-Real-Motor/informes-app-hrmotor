@@ -1046,3 +1046,19 @@ procedencia. La aprobación valida ese contenido contra los objetivos
 autorizados del periodo y, para octubre de 2026, contra el CSV de referencia
 versionado con SHA-256, 34 tiendas y totales 907/499. No se fija 34 para meses
 posteriores: cada mes debe usar su propio conjunto persistido y congelado.
+
+## PR #150 — CI y reparación auditable de identidades Stock (2026-11-30)
+
+`StockDelegationConsolidationService` comparte el análisis entre `dry-run` y
+`--apply`: informa destino, orígenes, conflictos, referencias en las cuatro
+tablas de Stock, alertas operativas y operaciones pendientes sin escribir en
+modo simulación. La aplicación conserva filas históricas, reasigna referencias
+de forma transaccional y reconcilia alertas; no cambia las fórmulas ni los
+consumidores KPI. Rivas y Villarreal siguen las reglas canónicas existentes y
+Málaga Santa Bárbara mantiene su identidad independiente.
+
+Los workflows comparan Pint con referencias válidas específicas del evento y
+rechazan referencias ausentes; el dispatch manual exige un número de PR y
+confirma la cabeza mediante la API. `stock-mariadb-10-6` valida la migración y
+el mutex entre procesos con una base efímera dedicada. La prueba es opt-in
+fuera de CI y no acredita datos productivos.

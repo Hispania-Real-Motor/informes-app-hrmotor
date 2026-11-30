@@ -246,6 +246,25 @@ mantener PHPUnit completo, Pint, build y la validación documental. Ni esta
 suite ni SQLite acreditan la cobertura real de UTM, cierres económicos o
 relaciones Opportunity en producción.
 
+El job aislado `stock-mariadb-10-6` ejerce la migración de identidades de Stock,
+los tests de consolidación/mutex y `tests/Integration/StockDelegationMariaDbTest.php`
+con MariaDB 10.6, `pdo_mysql`, base de pruebas dedicada y `CACHE_STORE=database`.
+La prueba de integración exige `STOCK_MARIADB_TEST=1`, host local y nombre de
+base con prefijo de pruebas; no debe apuntarse a datos reales. Comprueba FK,
+índice, triggers de autoenlace, reversión/reaplicación de la migración y
+contención entre procesos PHP. Este job no sustituye la suite PHP completa,
+Pint, build, tests JS ni una verificación productiva; si Docker o el cliente
+MariaDB no están disponibles localmente, el bloqueo debe registrarse como
+pendiente y dejar la ejecución al check remoto.
+
+El job principal calcula Pint según el evento: usa `pull_request.base.sha` y
+`GITHUB_SHA` en PR, `github.event.before` y `GITHUB_SHA` en `push`, y exige un
+número de PR explícito más la consulta de su base y cabeza mediante la API en
+`workflow_dispatch`. Valida ambos commits y falla cerrado si no puede resolver
+la comparación; no usa la raíz del repositorio como fallback. La misma
+disciplina de checkout y validación se aplica al workflow de integridad
+documental.
+
 `StageInterestMonthlyConsolidationCommand.php` y su migración contienen
 `interest` en el nombre y se mapean a Intereses, Reservas/Ventas, Llamadas y
 Campañas. `InterestMonthlyConsolidationService.php` no coincide todavía con un
