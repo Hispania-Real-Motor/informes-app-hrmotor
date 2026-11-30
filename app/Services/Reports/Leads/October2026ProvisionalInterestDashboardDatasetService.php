@@ -516,33 +516,42 @@ final class October2026ProvisionalInterestDashboardDatasetService
     /** @return list<string> */
     private function projectionLabels(array $snapshot, string $column, ?Request $request = null): array
     {
-        $rows = $this->projectionRows($snapshot, $request)
-            ->when(in_array($column, ['commercial_delegation', 'commercial_zone'], true), function (Builder $query): void {
-                $query->where('owner_is_technical', false)
-                    ->whereNotNull('owner_key')
-                    ->where('owner_key', '<>', 'missing');
-            })
-            ->when($column === 'commercial_delegation', function (Builder $query): void {
-                $query->where(function (Builder $query): void {
-                    $query->whereNull('commercial_delegation')
-                        ->orWhere('commercial_delegation', '<>', 'Asignación no acreditada');
-                });
-            });
-
         if (in_array($column, ['commercial_delegation', 'commercial_zone'], true)) {
-            return $rows->leftJoin('salesforce_interest_october_provisional_owners as owner', function ($join): void {
-                $join->on('owner.projection_key', '=', 'salesforce_interest_october_provisional_projection_rows.projection_key')
-                    ->on('owner.owner_key', '=', 'salesforce_interest_october_provisional_projection_rows.owner_key');
-            })->whereNotNull($column)->where($column, '<>', '')
-                ->distinct()->get([$column, 'owner.name_ciphertext'])
-                ->map(function (object $row) use ($column): ?string {
+            $rows = DB::table('salesforce_interest_october_provisional_projection_rows as row')
+                ->leftJoin('salesforce_interest_october_provisional_owners as owner', function ($join): void {
+                    $join->on('owner.projection_key', '=', 'row.projection_key')
+                        ->on('owner.owner_key', '=', 'row.owner_key');
+                })
+                ->where('row.scope', $snapshot['scope'] ?? self::SCOPE)
+                ->where('row.integrity_revision', $snapshot['integrity_revision'])
+                ->where('row.projection_key', $snapshot['projection_key'])
+                ->where('row.owner_is_technical', false)
+                ->whereNotNull('row.owner_key')
+                ->where('row.owner_key', '<>', 'missing');
+
+            if ($request !== null && ReportUserAccess::isCommercial($request)) {
+                $rows->where('row.owner_key', ReportUserAccess::interestOwnerKey($request) ?? '__missing__');
+            }
+
+            if ($column === 'commercial_delegation') {
+                $rows->where(function (Builder $query): void {
+                    $query->whereNull('row.commercial_delegation')
+                        ->orWhere('row.commercial_delegation', '<>', 'Asignación no acreditada');
+                });
+            }
+
+            return $rows->whereNotNull("row.{$column}")->where("row.{$column}", '<>', '')
+                ->distinct()->get(["row.{$column} as value", 'owner.name_ciphertext'])
+                ->map(function (object $row): ?string {
                     $name = $row->name_ciphertext === null
                         ? 'Sin propietario observado'
                         : Crypt::decryptString($row->name_ciphertext);
 
-                    return InterestTechnicalOwnerClassifier::isTechnical(null, $name) ? null : (string) $row->{$column};
+                    return InterestTechnicalOwnerClassifier::isTechnical(null, $name) ? null : (string) $row->value;
                 })->filter()->unique()->sort()->values()->all();
         }
+
+        $rows = $this->projectionRows($snapshot, $request);
 
         return $rows->whereNotNull($column)->where($column, '<>', '')
             ->distinct()->orderBy($column)->pluck($column)->all();

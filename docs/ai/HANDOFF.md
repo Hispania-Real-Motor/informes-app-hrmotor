@@ -10345,3 +10345,7 @@ La consulta Comercial falla de forma controlada cuando la proyección no permite
 ### Acciones pendientes
 
 - Esperar y revisar las comprobaciones habituales del PR #165 antes de fusionar.
+
+### Corrección tras la primera ejecución de CI
+
+El primer `october-provisional-mariadb` detectó una ambigüedad SQL en la consulta de etiquetas de delegación/zona al unir el catálogo de propietarios. Se cualificaron las columnas de la tabla de proyección y se mantuvo el mismo filtrado de ámbito, identidad Comercial y propietarios técnicos. La corrección no cambia snapshots, fórmulas ni el universo de los KPIs globales.
