@@ -715,7 +715,8 @@ final class October2026ProvisionalInterestDashboardDatasetService
             // MariaDB strict mode requires the base column used by the ELSE
             // branch to be grouped as well. Duplicate effective buckets are
             // merged below so an observed assignment remains one bucket.
-            $query->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation');
+            $query->groupBy('salesforce_interest_october_provisional_projection_rows.owner_key')
+                ->groupBy('salesforce_interest_october_provisional_projection_rows.commercial_delegation');
         }
 
         $rows = $query->orderByDesc('leads_totales')->get();
