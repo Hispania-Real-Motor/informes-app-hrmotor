@@ -10900,6 +10900,7 @@ filas de `stock_delegations` ni crea fusiones.
 - `tests/Integration/StockDelegationMariaDbTest.php`;
 - `.github/workflows/ci.yml`;
 - `docs/informe-stock.md`;
+- `docs/matriz-trazabilidad-kpi.md`;
 - `docs/guia-mantenimiento-documental.md`;
 - `tests/documentation/test_check_documentation_integrity.py`;
 - este `docs/ai/HANDOFF.md`;
