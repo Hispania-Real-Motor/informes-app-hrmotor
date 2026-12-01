@@ -91,6 +91,7 @@ EXACT = {
     "database/migrations/2026_11_18_120000_add_operational_interest_utm_evidence.php": {"interests"},
     "database/migrations/2026_11_18_130000_add_operational_interest_kpi_projection.php": {"interests"},
     "app/Services/Salesforce/InterestMonthlyRecoveryService.php": {"interests"},
+    "app/Services/Salesforce/OperationalInterestCurrentAutomation.php": {"interests", "campaigns"},
     "app/Services/Salesforce/InterestMonthlyMaterializationService.php": {"interests"},
     "app/Services/Salesforce/MonthlyInterestActivityRecoveryService.php": {"interests"},
     "app/Providers/AppServiceProvider.php": ALL,

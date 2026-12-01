@@ -6,6 +6,9 @@
 `MonthlyOperationalPeriod.php` y `config/monthly_operational.php` a los dominios
 `interests` y `campaigns`. El contrato compartido usa `YYYY-MM` y sus aliases
 históricos, pero cada allowlist conserva su dominio funcional. También asigna
+`OperationalInterestCurrentAutomation.php` a ambos dominios porque participa en
+la cadena compartida que alimenta la fuente operativa de Campañas y sus KPI de
+Intereses.
 `OperationalInterestMonthlySync.php`,
 `InterestMonthlyDifferenceClassifier.php`,
 `SyncOperationalInterestsCommand.php` y

@@ -140,6 +140,7 @@ class IntegrityTests(unittest.TestCase):
         for path in (
             "app/Services/Reports/MonthlyOperationalPeriod.php",
             "config/monthly_operational.php",
+            "app/Services/Salesforce/OperationalInterestCurrentAutomation.php",
         ):
             with self.subTest(path=path):
                 self.assertEqual({"interests", "campaigns"}, checker.domains_for(path))
