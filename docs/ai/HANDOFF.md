@@ -3,9 +3,10 @@
 ## 2026-12-01 — Habilitación mensual reutilizable de Leads y Campañas
 
 - Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a` (`origin/main`).
-  HEAD de la feature es el commit `feat: support configurable monthly
-  operational periods`. Se leyó el diff completo y `git status`; todavía no se hizo push,
-  despliegue, sincronización, consulta a Salesforce ni acceso a base de datos.
+  La feature está publicada en la rama
+  `codex/monthly-operational-periods-december-2026`; se leyó el diff completo y
+  `git status`. No se hizo merge, despliegue, sincronización, consulta a
+  Salesforce ni acceso a base de datos productiva.
 - Alcance funcional contrastado: habilitación mensual reutilizable desde
   `2026-12` para Leads/Intereses y Campañas, aliases históricos
   `october_2026`/`november_2026`, allowlists canónicas `YYYY-MM`, resolutor
@@ -15,7 +16,8 @@
 - Se invocó el agente personalizado `report_docs_maintainer` sobre el diff
   completo y los informes afectados. Terminó modificando únicamente
   documentación; el agente principal revisó sus cambios y después ajustó el
-  runbook y el mapa del validador para cubrir los dos archivos nuevos.
+  runbook y el mapa del validador para cubrir el contrato y la automatización
+  compartida.
 - Documentación actualizada: `docs/reglas-negocio-leads.md`,
   `docs/informe-campanas.md`,
   `docs/Documentacion_general_informes_y_contraste_salesforce.md`,
@@ -73,8 +75,8 @@
   del manifest existen. La suite PHP completa obtuvo `1.914` tests, `1.910`
   correctos, `3` fallos y `1` omitido; los tres fallos se reprodujeron aislados
   como `33/33` correctos y son una prueba de rendimiento de Stock y dos pruebas
-  de monitorización operacional sensibles al estado/tiempo del entorno. No se
-  declara la suite completa verde localmente hasta que CI la confirme.
+  de monitorización operacional sensibles al estado/tiempo del entorno. CI
+  confirmó correctamente el job `test` en el HEAD publicado.
 - Validaciones documentales: `git diff --check` correcto tras la revisión y un
   comprobador local con Node confirmó los destinos Markdown de los trece
   documentos modificados. Se intentó ejecutar
@@ -83,11 +85,12 @@
   `Docs-Matrix-Impact: updated`, pero Python solo está disponible como stub de
   `WindowsApps`; el validador no arrancó. Las pruebas de
   `tests/documentation/` tampoco pudieron arrancar por la misma ausencia de
-  intérprete. El validador debe ejecutarse en CI con la base, el HEAD de la PR y
-  su descripción real; localmente no pudo ejecutarse por la ausencia de Python.
+  intérprete. El job remoto `docs-integrity` ejecutó las 51 pruebas documentales
+  y validó la PR correctamente sobre su base, HEAD y descripción reales.
 - No se ejecutaron migraciones, sincronizaciones, comandos productivos ni
   consultas Salesforce externas. La suite local usa fixtures y bases de prueba;
-  la validación MariaDB y el validador documental quedan para CI.
+  los seis checks CI del HEAD publicado —test, dos MariaDB, dos MySQL y
+  docs-integrity— finalizaron correctamente.
 
 ## 2026-11-27 — Herencia mensual y edición de objetivos de jefes de tienda
 
