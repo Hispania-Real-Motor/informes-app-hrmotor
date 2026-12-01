@@ -11172,7 +11172,8 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
 - `vendor/bin/pint --test` global: no limpio por deuda de formato preexistente
   en archivos ajenos; ningún archivo PHP modificado por esta tarea fue listado
   como fallo.
-- `git diff --check`: pendiente de repetición tras el cierre de documentación.
+- `git diff --check`: correcto tras el cierre de documentación y antes del
+  commit.
 - La inspección visual mediante `@oai/sky` no pudo iniciarse porque el helper
   terminó con `CreateProcessWithLogonW failed: 32`; queda como acción manual
   revisar desktop/tablet/mobile en el PR o entorno local.
@@ -11186,9 +11187,11 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
 - El validador documental y sus pruebas no pudieron ejecutarse localmente:
   Windows solo expone el alias de Microsoft Store y no hay intérprete Python
   disponible. Debe quedar cubierto por `docs-integrity` en CI.
-- Antes de entregar el PR: repetir `git diff --check`, revisar el diff
-  documental, crear el commit, hacer push normal, crear/actualizar el PR hacia
-  `main` y observar los seis checks sin merge ni despliegue.
+- La revisión publicada como commit `ecba47dd43b2a68216cebb29088be23cf1223738`
+  abrió el PR #170 contra `main`; sus seis checks (`test`, los dos jobs
+  provisionales, los dos jobs Stock y `docs-integrity`) terminaron en verde.
+  La actualización de este handoff se publica como commit documental posterior
+  y debe conservar el PR abierto, sin merge ni despliegue.
 - Contrato previsto de PR:
   `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`, con razón y
   evidencia en `resources/js/reports/campaigns-dashboard.js`.
