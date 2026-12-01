@@ -205,7 +205,7 @@ function bindFilters() {
     ].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', async (event) => {
             if (id === 'period') {
-                if (['october_2026', 'november_2026'].includes(event.currentTarget.value)) {
+                if ((window.monthlyProvisionalPeriodKeys || []).includes(event.currentTarget.value)) {
                     window.location.assign(`/informes/leads?period=${event.currentTarget.value}`);
 
                     return;

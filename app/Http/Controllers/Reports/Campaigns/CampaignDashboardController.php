@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports\Campaigns;
 
 use App\Http\Controllers\Controller;
 use App\Models\CampaignOperationalClassification;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use App\Support\ReportUserAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -18,11 +19,7 @@ class CampaignDashboardController extends Controller
             return redirect()->route('reports.leads.index');
         }
 
-        $enabledMonths = array_values(array_unique(array_merge(
-            config('campaign_operational.enabled_months', []),
-            config('campaign_operational.october_2026_enabled') ? ['2026-10'] : [],
-            config('campaign_operational.november_2026_enabled') ? ['2026-11'] : [],
-        )));
+        $enabledMonths = MonthlyOperationalPeriod::enabledMonths(MonthlyOperationalPeriod::CAMPAIGNS);
         $canViewOperational = (ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request))
             && $enabledMonths !== [];
         $response = response()->view('reports.campaigns.index', [
@@ -36,6 +33,7 @@ class CampaignDashboardController extends Controller
                 ? $this->operationalDefaultMonth($enabledMonths)
                 : null,
             'campaignOperationalEnabledMonths' => $enabledMonths,
+            'campaignOperationalPeriodAliases' => MonthlyOperationalPeriod::aliases(),
             'campaignOperationalOctoberEnabled' => config('campaign_operational.october_2026_enabled') === true,
             'campaignOperationalNovemberEnabled' => config('campaign_operational.november_2026_enabled') === true,
         ]);

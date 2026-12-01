@@ -1,5 +1,13 @@
 # Informe de Comisiones
 
+## Alcance del contrato mensual — 2026-12-01
+
+Esta entrega no modifica Comisiones. El resolutor mensual y las nuevas
+allowlists pertenecen a Leads/Intereses y Campañas; Comisiones no los consume
+y no cambian sus fórmulas, objetivos, cierres, universos, permisos, auditoría,
+API, exportaciones ni datos. La entrada añadida a la configuración común de
+Salesforce no es una fuente de cálculo económico.
+
 ## Compatibilidad del esquema temporal
 
 Las tablas de evidencia y reconciliación de entregas usan `DATETIME` para los

@@ -9,6 +9,7 @@ use App\Models\SalesforceOpportunity;
 use App\Services\Reports\Leads\InterestDatasetUnavailable;
 use App\Services\Reports\Leads\LeadRecordTypeNormalizer;
 use App\Services\Reports\Leads\OperationalInterestSourceReader;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use App\Services\Reports\ReservationsSales\OpportunityInterestAttributionService;
 use App\Services\Salesforce\InterestGenerationReader;
 use App\Support\ReportUserAccess;
@@ -530,13 +531,9 @@ class CampaignDashboardDatasetService
         abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
         $filters = $this->filters($request);
         $month = substr($filters['start_date'], 0, 7);
-        $legacyEnabled = match ($month) {
-            '2026-10' => config('campaign_operational.october_2026_enabled', false),
-            '2026-11' => config('campaign_operational.november_2026_enabled', false),
-            default => false,
-        };
         abort_unless($filters['start_date'] === $month.'-01'
-            && (in_array($month, config('campaign_operational.enabled_months', []), true) || $legacyEnabled), 404);
+            && MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) !== null
+            && MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month), 404);
 
         $run = DB::table('campaign_operational_months as m')
             ->join('campaign_operational_runs as r', 'r.id', '=', 'm.active_run_id')

@@ -624,6 +624,26 @@ class CampaignDashboardTest extends TestCase
         $this->assertStringNotContainsString('data-column="platform_leads"', $html);
     }
 
+    public function test_configured_december_is_exposed_to_authorized_campaign_users_without_a_month_flag(): void
+    {
+        config()->set([
+            'services.informes_auth.enabled' => true,
+            'campaign_operational.enabled_months' => ['2026-12'],
+            'campaign_operational.october_2026_enabled' => false,
+            'campaign_operational.november_2026_enabled' => false,
+        ]);
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/campanas')
+            ->assertOk()
+            ->assertSee('window.campaignOperationalEnabledMonths = ["2026-12"]', false)
+            ->assertSee('window.reportUserCanViewOperationalCampaigns = true', false);
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_VIEWER))
+            ->get('/informes/campanas')
+            ->assertRedirect('/informes/leads');
+    }
+
     public function test_cache_identity_changes_when_same_direct_run_moves_from_running_to_completed(): void
     {
         DB::table('salesforce_opportunity_interest_direct_runs')

@@ -1,5 +1,127 @@
 # Handoff para agentes
 
+## 2026-12-01 — Corrección de la secuencia operativa de PR #169
+
+- Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a`; el commit anterior
+  de la rama era `bad7a0f66716ca7c5246021ac7a3be695d49e1a5`. El ajuste es
+  exclusivamente documental en `docs/operaciones-produccion.md` y este
+  `HANDOFF.md`; no modifica PHP, JavaScript, migraciones, datos ni producción.
+- Problema corregido: el runbook ordenaba preparar la atribución antes de
+  añadir el mes a la allowlist, aunque
+  `BuildCampaignOperationalAttributionCommand` exige que el mes ya esté
+  habilitado. La secuencia vigente queda: verificar despliegue/backups/esquema
+  y configuración; añadir las allowlists; ejecutar `config:cache`; comprobar
+  el resolutor central; validar fuentes locales; preparar con `--confirm`;
+  revisar incidencias/cobertura; activar solo con aprobación; validar UI y
+  JSON; y documentar la reversión retirando la allowlist sin borrar datos.
+- Se mantiene el fail closed, la separación entre habilitación y evidencia,
+  preparación y activación: una allowlist no activa ni certifica una
+  atribución comercial, y no se introducen permisos, flags específicos de
+  diciembre ni activaciones automáticas. No cambia la ejecución productiva ni
+  se ejecutan sincronizaciones, activaciones, despliegues o merge.
+- `PROJECT_CONTEXT.md` y `DECISIONS.md` no se actualizan: no cambia la
+  arquitectura, un módulo ni una decisión técnica irreversible.
+- Validación local: `git diff --check` y la revisión del diff final son
+  correctos. El validador documental y sus pruebas no arrancan localmente
+  porque este entorno no tiene intérprete Python; el check remoto
+  `docs-integrity` sí pasó en el commit publicado `3e1e631`. Los seis checks de
+  la PR #169 sobre ese SHA —`test`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6`, `stock-mysql-8-0` y
+  `docs-integrity`— finalizaron con `success`. Este registro documental no
+  cambia la aplicación; se repetirá CI sobre el SHA final.
+
+## 2026-12-01 — Habilitación mensual reutilizable de Leads y Campañas
+
+- Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a` (`origin/main`).
+  La feature está publicada en la rama
+  `codex/monthly-operational-periods-december-2026`; se leyó el diff completo y
+  `git status`. No se hizo merge, despliegue, sincronización, consulta a
+  Salesforce ni acceso a base de datos productiva.
+- Alcance funcional contrastado: habilitación mensual reutilizable desde
+  `2026-12` para Leads/Intereses y Campañas, aliases históricos
+  `october_2026`/`november_2026`, allowlists canónicas `YYYY-MM`, resolutor
+  común, selector frontend, lectores/proyecciones existentes, comandos y
+  automatizaciones. Comisiones, Stock y atribución oficial quedan fuera; no
+  hay migraciones ni acciones productivas.
+- Se invocó el agente personalizado `report_docs_maintainer` sobre el diff
+  completo y los informes afectados. Terminó modificando únicamente
+  documentación; el agente principal revisó sus cambios y después ajustó el
+  runbook y el mapa del validador para cubrir el contrato y la automatización
+  compartida.
+- Documentación actualizada: `docs/reglas-negocio-leads.md`,
+  `docs/informe-campanas.md`,
+  `docs/Documentacion_general_informes_y_contraste_salesforce.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/operaciones-produccion.md`,
+  `docs/informe-llamadas.md`, `docs/informe-reservas-ventas.md`,
+  `docs/informe-comisiones.md`, `docs/informe-stock.md`,
+  `docs/guia-mantenimiento-documental.md`,
+  `docs/ai/PROJECT_CONTEXT.md`,
+  `docs/ai/DECISIONS.md` y este `HANDOFF.md`. No se modifica
+  `docs/decisiones-negocio-pendientes.md`: el diff no cambia una decisión de
+  negocio; las discrepancias técnicas se conservan aquí y en las decisiones
+  técnicas.
+- Contrato vigente documentado: `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`
+  gobierna la selección HTTP de Intereses y
+  `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` la de Campañas. Los flags mensuales
+  específicos de octubre/noviembre son compatibilidad histórica; no se
+  reconoce una variable mensual específica de diciembre. Los aliases solo
+  traducen URLs históricas y no habilitan evidencia.
+- La allowlist se distingue de disponibilidad/evidencia: un mes puede ser
+  seleccionable sin tener proyección o run local activo. En Campañas,
+  `prepared` no es `active`; la activación mueve el puntero solo después de
+  revalidar fuente Interest, proyección, UTM, fingerprints, relaciones y
+  cutoffs. Los lectores repiten la comprobación de punteros y referencias y
+  fallan cerrado ante cambios. No se afirma disponibilidad de `2026-12`.
+- Evidencia de presentación y auditoría: la selección de Intereses usa
+  `/informes/leads?period=<alias|YYYY-MM>` y los JSON de resumen/KPI/tablas
+  existentes; las rutas de auditoría y CSV oficial rechazan provisional. La
+  fuente operativa de Campañas permanece bajo acceso de informe y
+  Administración/Dirección, usa el mismo run para tarjetas/detalle/rankings y
+  exporta solo agregados de auditoría; las respuestas provisionales son
+  `no-store, private`. No se abren auditorías individuales ni se exponen UTM,
+  IDs Salesforce o payloads.
+- Discrepancia pendiente de implementación: `ProjectOperationalInterestKpisCommand`
+  y `OperationalInterestCurrentAutomation` validan actualmente el mes mediante
+  el dominio de Campañas (`CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o flags
+  históricos), mientras el controlador HTTP de Intereses consulta su allowlist
+  de Leads. No se resolvió por documentación ni se debe interpretar como una
+  afirmación de disponibilidad.
+- Base de datos/configuración: ningún cambio documental describe una migración
+  nueva, backfill, dato productivo o variable de entorno que no exista en el
+  diff. La configuración de allowlists debe aplicarse únicamente en un
+  despliegue autorizado; habilitar `2026-12` requiere evidencia local activa y
+  la ejecución supervisada de build/activate según los comandos existentes.
+- Riesgos y pendientes: la configuración de diciembre no implica disponibilidad
+  de datos y requiere validación operativa supervisada. El pipeline compartido
+  de proyección/automatización sigue validando el mes mediante el dominio de
+  Campañas, mientras la selección HTTP de Intereses usa su allowlist propia;
+  queda como diferencia técnica documentada para una decisión futura, sin
+  cambiarla en esta entrega.
+- Pruebas y verificaciones finales: lint PHP de 21 archivos sin errores; batería
+  focal Pest de Leads/Campañas/CLI/automatizaciones `145` tests, `144` correctos,
+  `1` omitido y `1.225` aserciones; tests JavaScript `94/94`; Pint `--test` y
+  `git diff --check` correctos; `composer validate --strict` correcto; `composer
+  audit --locked --no-dev` sin avisos; `npm run build` correcto y los 27 destinos
+  del manifest existen. La suite PHP completa obtuvo `1.914` tests, `1.910`
+  correctos, `3` fallos y `1` omitido; los tres fallos se reprodujeron aislados
+  como `33/33` correctos y son una prueba de rendimiento de Stock y dos pruebas
+  de monitorización operacional sensibles al estado/tiempo del entorno. CI
+  confirmó correctamente el job `test` en el HEAD publicado.
+- Validaciones documentales: `git diff --check` correcto tras la revisión y un
+  comprobador local con Node confirmó los destinos Markdown de los trece
+  documentos modificados. Se intentó ejecutar
+  `scripts/check_documentation_integrity.py` con la base y HEAD indicados y una
+  descripción temporal con `Docs-Impact: updated` y
+  `Docs-Matrix-Impact: updated`, pero Python solo está disponible como stub de
+  `WindowsApps`; el validador no arrancó. Las pruebas de
+  `tests/documentation/` tampoco pudieron arrancar por la misma ausencia de
+  intérprete. El job remoto `docs-integrity` ejecutó las 51 pruebas documentales
+  y validó la PR correctamente sobre su base, HEAD y descripción reales.
+- No se ejecutaron migraciones, sincronizaciones, comandos productivos ni
+  consultas Salesforce externas. La suite local usa fixtures y bases de prueba;
+  los seis checks CI del HEAD publicado —test, dos MariaDB, dos MySQL y
+  docs-integrity— finalizaron correctamente.
+
 ## 2026-11-27 — Herencia mensual y edición de objetivos de jefes de tienda
 
 - Rama: `codex/store-manager-targets-monthly-inheritance`, creada desde

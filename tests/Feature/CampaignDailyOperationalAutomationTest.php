@@ -29,7 +29,7 @@ class CampaignDailyOperationalAutomationTest extends TestCase
     {
         config([
             'campaign_operational.daily_automation_enabled' => true,
-            'campaign_operational.november_2026_enabled' => true,
+            'campaign_operational.enabled_months' => [now('Europe/Madrid')->format('Y-m')],
         ]);
         $this->mock(OperationalTaskService::class, function ($mock): void {
             $mock->shouldReceive('claim')->once()->andThrow(new \RuntimeException('dependency unavailable'));

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Reports\Leads\OperationalInterestKpiProjector;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -17,8 +18,10 @@ final class ProjectOperationalInterestKpisCommand extends Command
     public function handle(OperationalInterestKpiProjector $projector): int
     {
         $month = (string) $this->argument('month');
-        if (! $this->option('confirm') || ! preg_match('/^2026-(10|11)$/', $month)) {
-            $this->error('An allowed October or November 2026 month and --confirm are required.');
+        if (! $this->option('confirm')
+            || MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) === null
+            || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month)) {
+            $this->error('An enabled YYYY-MM operational month and --confirm are required.');
 
             return self::FAILURE;
         }

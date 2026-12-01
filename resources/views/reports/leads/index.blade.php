@@ -11,6 +11,7 @@
         window.reportUserCanAudit = @json($reportUserCanAudit ?? false);
         window.initialLeadPeriod = @json($initialLeadPeriod ?? null);
         window.isOctoberProvisional = @json($isOctoberProvisional ?? false);
+        window.monthlyProvisionalPeriodKeys = @json(array_column($monthlyProvisionalPeriods ?? [], 'identifier'));
     </script>
     <section class="lead-load-state is-hidden" id="leadLoadState" aria-live="polite">
         <div class="is-hidden" id="leadLoadingState" role="status">
@@ -40,12 +41,9 @@
                 <option value="last_30_days" @selected(($initialLeadPeriod ?? null) === null)>Ultimos 30 dias</option>
                 <option value="current_month">Mes actual</option>
                 <option value="previous_month">Mes anterior</option>
-                @if ($octoberProvisionalEnabled ?? false)
-                    <option value="october_2026" @selected(($initialLeadPeriod ?? null) === 'october_2026')>Octubre 2026</option>
-                @endif
-                @if ($novemberProvisionalEnabled ?? false)
-                    <option value="november_2026" @selected(($initialLeadPeriod ?? null) === 'november_2026')>Noviembre 2026</option>
-                @endif
+                @foreach (($monthlyProvisionalPeriods ?? []) as $monthlyPeriod)
+                    <option value="{{ $monthlyPeriod['identifier'] }}" @selected(($initialLeadPeriod ?? null) === $monthlyPeriod['identifier'])>{{ $monthlyPeriod['label'] }}</option>
+                @endforeach
                 <option value="custom">Personalizado</option>
             </select>
         </div>

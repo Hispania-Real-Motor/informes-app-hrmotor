@@ -136,6 +136,15 @@ class IntegrityTests(unittest.TestCase):
     def test_campaign_operational_configuration_maps_only_to_campaigns(self) -> None:
         self.assertEqual({"campaigns"}, checker.domains_for("config/campaign_operational.php"))
 
+    def test_shared_monthly_operational_contract_maps_to_leads_and_campaigns(self) -> None:
+        for path in (
+            "app/Services/Reports/MonthlyOperationalPeriod.php",
+            "config/monthly_operational.php",
+            "app/Services/Salesforce/OperationalInterestCurrentAutomation.php",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual({"interests", "campaigns"}, checker.domains_for(path))
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

@@ -1,5 +1,14 @@
 # Informe de Reservas / Ventas
 
+## Alcance del contrato mensual — 2026-12-01
+
+Esta entrega limita el contrato mensual reutilizable a Leads/Intereses y
+Campañas. Reservas/Ventas no consume `MonthlyOperationalPeriod`, sus
+allowlists ni `config/monthly_operational.php`; no cambian su generación
+Interest publicada, Opportunity, snapshots directos, atribución, filtros,
+fórmulas, auditoría, CSV, permisos ni disponibilidad. La configuración común
+de Salesforce añadida no altera este informe.
+
 ## Dependencia de la nueva fuente operativa mensual de Interests
 
 La nueva fuente operativa de noviembre conserva IDs de Interest, Account, Lead,

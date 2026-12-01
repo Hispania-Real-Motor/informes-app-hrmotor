@@ -5,6 +5,7 @@ namespace App\Services\Salesforce;
 use App\Services\Reports\Leads\OperationalInterestKpiProjector;
 use App\Services\Reports\Leads\OperationalInterestMonthlyReader;
 use App\Services\Reports\Leads\OperationalInterestQualitySnapshot;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -24,13 +25,8 @@ class OperationalInterestCurrentAutomation
     public function run(): array
     {
         $month = CarbonImmutable::now('Europe/Madrid')->format('Y-m');
-        $legacyEnabled = match ($month) {
-            '2026-10' => config('campaign_operational.october_2026_enabled', false),
-            '2026-11' => config('campaign_operational.november_2026_enabled', false),
-            default => false,
-        };
-        if (! preg_match('/\A\d{4}-(0[1-9]|1[0-2])\z/D', $month)
-            || (! in_array($month, config('campaign_operational.enabled_months', []), true) && ! $legacyEnabled)) {
+        if (MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) === null
+            || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month)) {
             throw new RuntimeException('Operational KPI contract is not enabled for the current month.');
         }
 

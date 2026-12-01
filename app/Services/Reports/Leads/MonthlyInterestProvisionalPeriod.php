@@ -2,18 +2,31 @@
 
 namespace App\Services\Reports\Leads;
 
-/** Explicit allowlist for administrative monthly dashboard periods. */
+use App\Services\Reports\MonthlyOperationalPeriod;
+
+/** Compatibility adapter for the Leads monthly dashboard period contract. */
 final class MonthlyInterestProvisionalPeriod
 {
-    /** @return null|array{year:int,month:int,flag:string,label:string} */
+    /** @return null|array{identifier:string,month_key:string,year:int,month:int,label:string,start:string,end:string,end_exclusive:string} */
     public static function forKey(mixed $key): ?array
     {
-        return match ($key) {
-            'october_2026' => ['year' => 2026, 'month' => 10,
-                'flag' => 'salesforce.october_2026_provisional_enabled', 'label' => 'Octubre de 2026'],
-            'november_2026' => ['year' => 2026, 'month' => 11,
-                'flag' => 'salesforce.november_2026_provisional_enabled', 'label' => 'Noviembre de 2026'],
-            default => null,
-        };
+        return MonthlyOperationalPeriod::forIdentifier($key, MonthlyOperationalPeriod::LEADS);
+    }
+
+    public static function isEnabled(array $period): bool
+    {
+        return MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::LEADS, $period['month_key'] ?? null);
+    }
+
+    /** @return list<array{identifier:string,month_key:string,year:int,month:int,label:string,start:string,end:string,end_exclusive:string}> */
+    public static function enabledPeriods(): array
+    {
+        return MonthlyOperationalPeriod::enabledPeriods(MonthlyOperationalPeriod::LEADS);
+    }
+
+    /** @return list<string> */
+    public static function enabledKeys(): array
+    {
+        return MonthlyOperationalPeriod::enabledIdentifiers(MonthlyOperationalPeriod::LEADS);
     }
 }
