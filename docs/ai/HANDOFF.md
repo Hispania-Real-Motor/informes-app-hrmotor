@@ -21,9 +21,14 @@
   se ejecutan sincronizaciones, activaciones, despliegues o merge.
 - `PROJECT_CONTEXT.md` y `DECISIONS.md` no se actualizan: no cambia la
   arquitectura, un módulo ni una decisión técnica irreversible.
-- Validación pendiente antes de publicar este commit: `git diff --check`,
-  revisión del diff y el validador documental. Tras el push, comprobar los seis
-  checks de la PR #169 y registrar aquí sus resultados.
+- Validación local: `git diff --check` y la revisión del diff final son
+  correctos. El validador documental y sus pruebas no arrancan localmente
+  porque este entorno no tiene intérprete Python; el check remoto
+  `docs-integrity` sí pasó en el commit publicado `3e1e631`. Los seis checks de
+  la PR #169 sobre ese SHA —`test`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6`, `stock-mysql-8-0` y
+  `docs-integrity`— finalizaron con `success`. Este registro documental no
+  cambia la aplicación; se repetirá CI sobre el SHA final.
 
 ## 2026-12-01 — Habilitación mensual reutilizable de Leads y Campañas
 
