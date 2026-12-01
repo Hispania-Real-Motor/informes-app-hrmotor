@@ -1,5 +1,30 @@
 # Handoff para agentes
 
+## 2026-12-01 — Corrección de la secuencia operativa de PR #169
+
+- Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a`; el commit anterior
+  de la rama era `bad7a0f66716ca7c5246021ac7a3be695d49e1a5`. El ajuste es
+  exclusivamente documental en `docs/operaciones-produccion.md` y este
+  `HANDOFF.md`; no modifica PHP, JavaScript, migraciones, datos ni producción.
+- Problema corregido: el runbook ordenaba preparar la atribución antes de
+  añadir el mes a la allowlist, aunque
+  `BuildCampaignOperationalAttributionCommand` exige que el mes ya esté
+  habilitado. La secuencia vigente queda: verificar despliegue/backups/esquema
+  y configuración; añadir las allowlists; ejecutar `config:cache`; comprobar
+  el resolutor central; validar fuentes locales; preparar con `--confirm`;
+  revisar incidencias/cobertura; activar solo con aprobación; validar UI y
+  JSON; y documentar la reversión retirando la allowlist sin borrar datos.
+- Se mantiene el fail closed, la separación entre habilitación y evidencia,
+  preparación y activación: una allowlist no activa ni certifica una
+  atribución comercial, y no se introducen permisos, flags específicos de
+  diciembre ni activaciones automáticas. No cambia la ejecución productiva ni
+  se ejecutan sincronizaciones, activaciones, despliegues o merge.
+- `PROJECT_CONTEXT.md` y `DECISIONS.md` no se actualizan: no cambia la
+  arquitectura, un módulo ni una decisión técnica irreversible.
+- Validación pendiente antes de publicar este commit: `git diff --check`,
+  revisión del diff y el validador documental. Tras el push, comprobar los seis
+  checks de la PR #169 y registrar aquí sus resultados.
+
 ## 2026-12-01 — Habilitación mensual reutilizable de Leads y Campañas
 
 - Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a` (`origin/main`).

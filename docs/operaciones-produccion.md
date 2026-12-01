@@ -4,70 +4,84 @@
 
 Este procedimiento **no está autorizado para ejecución por el despliegue de
 código**. Preparar el cambio en revisión; no ejecutar Salesforce desde HTTP ni
-modificar cierres o atribuciones oficiales. Antes de cualquier activación,
-   confirmar HEAD, backups, migraciones y que las tablas de origen conservan sus
-   versiones; obtener autorización separada para cada mes. Los meses nuevos usan
-   el contrato canónico `YYYY-MM` desde `2026-10` y solo se admiten si figuran en
-   `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS`. Los aliases y flags de octubre/noviembre
-   son compatibilidad histórica; no se reconoce una variable específica de
-   diciembre.
+modificar cierres o atribuciones oficiales. Los meses nuevos usan el contrato
+canónico `YYYY-MM` desde `2026-10`; los aliases y flags de octubre/noviembre son
+compatibilidad histórica y no se reconoce una variable específica de diciembre.
 
-1. En una ventana aprobada, aplicar con `php artisan migrate --force` la
-   migración aditiva
-   `2026_11_19_120000_create_campaign_operational_attributions.php` y comprobar
+1. En una ventana aprobada, verificar el despliegue (HEAD), backups,
+   migraciones, esquema, permisos y configuración. Si falta la migración aditiva
+   `2026_11_19_120000_create_campaign_operational_attributions.php`, aplicarla
+   con `php artisan migrate --force` y comprobar
    `campaign_operational_months`, `campaign_operational_runs` y
-   `campaign_operational_attributions` con sus índices y FKs. Si una DDL quedó
-   parcialmente aplicada, inspeccionar el esquema antes del reintento; no
-   borrar tablas ni registros para repararla. El `up()` comprueba existencia;
-   `down()` es deliberadamente inocuo y conserva la evidencia incluso en
-   rollback de código. No usar rollback de migración como desactivación.
-2. Confirmar por lectura administrativa que el run Interest activo del mes
-   es UTM v2 y que su proyección sigue siendo actual. Un mes cerrado exige un
-   snapshot económico vigente, válido y no vacío; un mes abierto requiere
-   cobertura válida por plataforma. Contrastar cutoffs de los
-   últimos runs de Opportunity y relación directa con la observación Interest.
-   El snapshot directo debe terminar después del último run Opportunity,
-   tener cutoff no anterior al de éste y conservar una huella válida de
-   referencias de 64 caracteres hexadecimales.
-   Si falta concordancia directa/inversa, aceptar solo atribución con KPI
-   Opportunity indisponibles; no corregir relaciones manualmente.
-3. Tras autorización específica para preparar cada mes, ejecutar
-   `php artisan campaigns:build-operational-attribution <YYYY-MM> --confirm`.
-   La CLI es local y no consulta Salesforce; entrega run, recuentos, incidencias
-   y cobertura, sin IDs individuales. Comparar `interests_processed` con el
-   universo activo elegible, `attributions_count` con las filas del run y
-   revisar `opportunity_coverage_complete`, fuente económica y versión. El
-   resultado queda `prepared`: el build no mueve el puntero. Un fallo conserva
-   la versión activa anterior; no mover el puntero a mano.
-4. Revisar el run preparado y sus incidencias. Tras autorización explícita
-   para activarlo, ejecutar
-   `php artisan campaigns:activate-operational-attribution <YYYY-MM> <run_id> --confirm`.
-   La activación vuelve a comprobar las fuentes bajo bloqueo y transacción;
-   un fallo conserva el puntero anterior.
-5. Solo tras validar cobertura y permisos, añadir el mes canónico a
-   `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` (separado por comas), refrescar la
-   configuración según el procedimiento autorizado y consultar como administrador
-   `/informes/campanas?source=operational&start_date=<YYYY-MM>-01`. Verificar banner provisional, run/cutoff,
-   plataformas disponibles y `no-store, private`; probar JSON, filtros y CSV
-   de campañas. No probar una ruta pública con credenciales administrativas
-   compartidas. La ausencia de evidencia debe mostrar solo datos de plataforma
-   acreditados, nunca cifras comerciales cero inventadas.
+   `campaign_operational_attributions`, incluidos índices y FKs. Si una DDL quedó
+   parcialmente aplicada, inspeccionar el esquema antes del reintento; no borrar
+   tablas ni registros. No usar rollback de migración como desactivación.
+2. Añadir explícitamente el mes canónico a las allowlists autorizadas que
+   correspondan: `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` para Campañas y
+   `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` si también se habilita la
+   vista provisional de Leads/Intereses. Una allowlist solo permite solicitar o
+   seleccionar el mes: no activa, publica ni certifica una atribución comercial,
+   y no demuestra que exista evidencia.
+3. Ejecutar `php artisan config:cache` en la ventana aprobada. No modificar el
+   `.env` productivo desde el código ni introducir flags específicos de diciembre.
+4. Verificar que Laravel reconoce el mes como habilitado, para cada dominio que
+   se vaya a usar, mediante el resolutor central. Por ejemplo, sustituir
+   `<YYYY-MM>` y comprobar que el resultado es `true`:
 
-**Reversión de lectura:** retirar el mes de `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS`
-o apagar el flag histórico del alias correspondiente, y limpiar caché de
-configuración mediante el procedimiento normal, o seleccionar la fuente oficial
-en la interfaz. Conservar filas y punteros operativos para auditoría; no hacer
-`migrate:rollback` ni tocar snapshots económicos/atribuciones oficiales como
-medida de reversión. Una actualización de Interest, cierre, run Opportunity o
-relación directa puede volver obsoleta la atribución anterior: revalidar y
-construir un run nuevo antes de presentarla. El intervalo operativo abierto no
-equivale a una fotografía histórica al cutoff. La validación CI con fixtures
-no acredita UTM, relaciones ni tiempos de producción; medir latencia y volumen
-en una prueba supervisada después de un despliegue autorizado.
+   ```text
+   php artisan tinker --execute="var_export(App\Services\Reports\MonthlyOperationalPeriod::isEnabled(App\Services\Reports\MonthlyOperationalPeriod::CAMPAIGNS, '<YYYY-MM>'));"
+   ```
+
+   Si se habilita Leads/Intereses, repetir la comprobación con el dominio
+   `MonthlyOperationalPeriod::LEADS`. Un resultado distinto de `true` detiene
+   el procedimiento.
+5. Validar las fuentes locales de Intereses y Campañas mediante lectura
+   administrativa: run Interest activo, contrato UTM, proyección vigente,
+   evidencia económica, runs de Opportunity y relación directa posteriores,
+   fingerprints coincidentes y cutoffs compatibles. Un mes cerrado exige
+   snapshot económico válido y no vacío; un mes abierto requiere cobertura
+   válida por plataforma. Si falta concordancia directa/inversa, aceptar solo
+   KPI de Opportunity indisponibles; no corregir relaciones manualmente.
+6. Tras la autorización específica, preparar la atribución con:
+
+   ```text
+   php artisan campaigns:build-operational-attribution <YYYY-MM> --confirm
+   ```
+
+   La CLI es local y no consulta Salesforce. El build no mueve el puntero ni
+   activa el resultado; un fallo conserva la versión activa anterior.
+7. Inspeccionar el run preparado y sus incidencias: `interests_processed`,
+   `attributions_count`, `opportunity_coverage_complete`, evidencia económica,
+   versión, cobertura y cualquier advertencia. No continuar si el run está
+   obsoleto o las fuentes ya no coinciden.
+8. Solo después de la aprobación explícita, activar el run con:
+
+   ```text
+   php artisan campaigns:activate-operational-attribution <YYYY-MM> <run_id> --confirm
+   ```
+
+   La activación revalida las fuentes bajo bloqueo y transacción; un fallo
+   conserva el puntero anterior. No existe autoactivación por habilitar el mes.
+9. Validar como Administración/Dirección la interfaz de Campañas y sus endpoints
+   JSON existentes de resumen, detalle, rankings/comparativa y exportación:
+   periodo, run/cutoff, plataformas, disponibilidad parcial, `no-store, private`
+   y ausencia de ceros comerciales inventados. Si se habilitó Leads/Intereses,
+   validar también su vista y endpoints JSON con el control de acceso vigente.
+10. Documentar la reversión retirando el mes de las allowlists, ejecutar de nuevo
+    `php artisan config:cache` y seleccionar la fuente oficial cuando proceda.
+    Conservar runs, filas, punteros y snapshots para auditoría; no borrar datos,
+    ejecutar `migrate:rollback` ni tocar atribuciones oficiales. Si cambian
+    Interest, Opportunity, relaciones o snapshots, la atribución activa queda
+    obsoleta hasta reconstruirla y revalidarla.
+
+**Reversión de lectura:** retirar el mes de las allowlists y limpiar/refrescar la
+configuración mediante el procedimiento normal. Retirar la allowlist no elimina
+los controles de integridad ni modifica el puntero; solo impide nuevas
+selecciones/solicitudes. El intervalo operativo abierto no equivale a una
+fotografía histórica al cutoff.
 Para un mes cerrado, sincronizaciones posteriores de Meta/Google no cambian
 la huella del cierre vigente; una modificación del contenido de su snapshot
-económico sí la cambia, incluso sin alterar el número de filas. Retirar el mes
-de la allowlist no elimina los controles de integridad ni modifica el puntero.
+económico sí la cambia, incluso sin alterar el número de filas.
 
 El workflow CI añade `CampaignOperationalAttributionTest` al job MariaDB 11.
 Esta ampliación no sustituye PHPUnit completo ni el control de documentación.
