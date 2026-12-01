@@ -11116,3 +11116,82 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
   contención Stock en MySQL 8.0.46/MariaDB 10.6. No se ha ejecutado la
   migración productiva ni se ha confirmado aún la autorización DBA en el
   servidor real; la recuperación productiva sigue pendiente.
+
+## Ajuste visual de filtros y contexto de Campañas — 2026-12-01
+
+### Resumen y archivos modificados
+
+- Se corrigió la presentación del informe de Campañas en la rama
+  `codex/campaign-filter-ux`, creada desde `origin/main` en
+  `cc1b5fe60279dc4471480a90669fa62b8a461d86`.
+- `resources/views/reports/campaigns/index.blade.php`: se retiraron únicamente
+  los botones visuales duplicados de contexto situados sobre los KPI; se
+  conservaron el selector `campaignType`, `saleSubcategory`, `resetFilters` y
+  `diagnosticsOpen`.
+- `resources/js/reports/campaigns-dashboard.js`: se eliminó el binding y la
+  sincronización exclusivos de esos tabs. El modelo `currentContext`, su
+  persistencia, subcontextos de Venta, rankings y filtros permanecen vigentes.
+- `resources/css/reports/leads-dashboard.css`: el reset usa ancho natural y
+  alineación derecha responsive; el diagnóstico queda alineado a la derecha;
+  `.campaigns-report .panel` conserva `border-radius` pero deja de recibir
+  `margin-bottom: 24px`; las rejillas conservan el espaciado mediante `gap`.
+- `tests/Feature/CampaignDashboardTest.php` y
+  `tests/js/campaign-presentation.test.mjs`: se actualizaron las aserciones del
+  contrato visual y se añadió cobertura de persistencia y subcontextos.
+- `public/build/manifest.json` y los assets generados
+  `campaigns-dashboard-69HXLhd1.js` y `leads-dashboard-DQt04DgR.css` reflejan
+  los entrypoints nuevos. Los hashes históricos conservados por el repositorio
+  no se eliminaron.
+- `docs/informe-campanas.md`: se documentó la simplificación visible y su
+  ausencia de impacto en payload, dataset, KPI, exportaciones, endpoints o
+  auditoría.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- Es una modificación exclusivamente de presentación. No cambia PHP de
+  backend, endpoints, permisos, Salesforce, atribución, configuración de
+  entorno ni datos de octubre/noviembre.
+- No hay migraciones, cambios de esquema, comandos operativos ni configuración
+  manual necesaria. No se ejecutó producción, sincronización, activación,
+  despliegue ni merge.
+- Se mantuvo la autorización existente para el diagnóstico y el modelo interno
+  de contexto. No se exponen datos adicionales ni se amplían permisos.
+- El cambio reduce controles duplicados y evita el margen extra del panel sin
+  introducir consultas, listeners productivos adicionales ni cambios de carga.
+
+### Pruebas y verificaciones
+
+- `node --test tests/js/campaign-presentation.test.mjs`: **61/61**.
+- `php .../pest --configuration phpunit.xml --filter=CampaignDashboardTest`
+  con el PHP local: **74/74**, **782 assertions**.
+- `php .../pest --configuration phpunit.xml --filter=CampaignOperationalAttributionTest`:
+  **13/13**, **115 assertions**.
+- `npm run build`: correcto; se conservaron los hashes históricos y solo se
+  mantuvieron los entrypoints afectados.
+- Pint focalizado sobre `tests/Feature/CampaignDashboardTest.php`: correcto.
+- `vendor/bin/pint --test` global: no limpio por deuda de formato preexistente
+  en archivos ajenos; ningún archivo PHP modificado por esta tarea fue listado
+  como fallo.
+- `git diff --check`: correcto tras el cierre de documentación y antes del
+  commit.
+- La inspección visual mediante `@oai/sky` no pudo iniciarse porque el helper
+  terminó con `CreateProcessWithLogonW failed: 32`; queda como acción manual
+  revisar desktop/tablet/mobile en el PR o entorno local.
+
+### Mantenimiento documental y acciones pendientes
+
+- Se invocó `report_docs_maintainer`, pero el ejecutor rechazó la creación de
+  procesos en el worktree (`CreateProcessWithLogonW failed: 32`); no modificó
+  archivos ni ejecutó el validador. Se aplicó el procedimiento **fallback** por
+  el agente principal, sin afirmar una delegación completada.
+- El validador documental y sus pruebas no pudieron ejecutarse localmente:
+  Windows solo expone el alias de Microsoft Store y no hay intérprete Python
+  disponible. Debe quedar cubierto por `docs-integrity` en CI.
+- La revisión publicada como commit `ecba47dd43b2a68216cebb29088be23cf1223738`
+  abrió el PR #170 contra `main`; sus seis checks (`test`, los dos jobs
+  provisionales, los dos jobs Stock y `docs-integrity`) terminaron en verde.
+  La actualización de este handoff se publica como commit documental posterior
+  y debe conservar el PR abierto, sin merge ni despliegue.
+- Contrato previsto de PR:
+  `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`, con razón y
+  evidencia en `resources/js/reports/campaigns-dashboard.js`.

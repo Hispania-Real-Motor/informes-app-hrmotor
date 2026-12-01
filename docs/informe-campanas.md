@@ -457,6 +457,23 @@ evidencia de presentación: `campaigns-dashboard.js`, la vista Blade y
 `tests/js/campaign-presentation.test.mjs`. No se promueve ninguna ficha KPI a
 auditada: la trazabilidad completa de fuentes y campos API continúa pendiente.
 
+## Simplificación del contexto visible — 2026-12-01
+
+Sobre los KPI, el selector `campaignType` es el único control visible de contexto
+y conserva las opciones **Todos**, **Venta** y **Tasación**. Cuando se elige
+**Venta**, `saleSubcategory` mantiene sus subcontextos de venta, incluidos
+**Exposición**, **Branding** y **Otros**. Los botones visuales duplicados de
+contexto se retiraron sin eliminar el modelo interno de `currentContext`, su
+persistencia en `localStorage`, los filtros, rankings o la carga de datos.
+
+El botón **Limpiar filtros** conserva su identificador y comportamiento, usa su
+ancho natural y queda alineado a la derecha en los tres tamaños de interfaz.
+El espaciado de las fichas de rankings se mantiene mediante el `gap` de su
+rejilla; el cambio de margen de los paneles no altera el radio ni los márgenes
+de las tarjetas restantes. **Ver diagnóstico** continúa sujeto al permiso
+administrativo existente. Este ajuste no cambia el payload, el dataset, los KPI,
+las exportaciones, los endpoints ni la auditoría.
+
 ## Lectura operativa para Dirección y fallback — 2026-11-26
 
 Administración y Dirección pueden leer el dataset operativo habilitado. La

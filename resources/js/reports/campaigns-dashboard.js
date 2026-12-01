@@ -186,7 +186,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyCampaignDateBounds();
     setDefaultDates();
     applyInitialCampaignPeriod();
-    bindTabs();
     bindFilters();
     bindResetFilters();
     bindSorting();
@@ -196,33 +195,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindMonthlyChartControls();
     bindMetricChartsToggle();
     syncCampaignTypeSelect();
-    syncContextTabs();
     applyColumnVisibility();
     await reloadAllData();
 });
-
-function bindTabs() {
-    document.querySelectorAll('.main-tab[data-context]').forEach((button) => {
-        button.addEventListener('click', async () => {
-            const targetContext = button.dataset.context === 'venta'
-                ? currentVentaSubcontext()
-                : button.dataset.context;
-
-            if (!targetContext || targetContext === currentContext) {
-                return;
-            }
-
-            currentContext = targetContext;
-            persistCampaignContext();
-            syncCampaignTypeSelect();
-            visibleRankings = loadVisibleRankings(currentContext);
-            monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
-            persistMonthlyMetrics();
-            renderRankingsPopover();
-            await reloadAllData();
-        });
-    });
-}
 
 function bindDiagnosticsModal() {
     const drawer = document.getElementById('campaignDiagnosticsModal');
@@ -351,7 +326,7 @@ function bindFilters() {
         monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
         persistMonthlyMetrics();
         renderRankingsPopover();
-        syncContextTabs();
+        syncSaleSubcategorySelect();
         await reloadAllData();
     });
 
@@ -366,7 +341,7 @@ function bindFilters() {
         monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
         persistMonthlyMetrics();
         renderRankingsPopover();
-        syncContextTabs();
+        syncSaleSubcategorySelect();
         await reloadAllData();
     });
 }
@@ -793,7 +768,6 @@ function renderSummary(data) {
     renderWarnings(data.warnings || [], data.availability || {}, shouldSuppressDirectorOperationalNotice(data));
     currentContext = data.selected_context || currentContext;
     syncCampaignTypeSelect();
-    syncContextTabs();
 
     if (!data.ok) {
         showStatusMessage(data?.availability?.period_advice?.type === 'partial_closed_month'
@@ -1227,18 +1201,6 @@ function syncSaleSubcategorySelect() {
     if (select) {
         select.value = isVentaContext(currentContext) ? normalizeCampaignContext(currentContext) : 'venta';
     }
-}
-
-function syncContextTabs() {
-    document.querySelectorAll('.main-tab[data-context]').forEach((button) => {
-        if (button.dataset.context === 'venta') {
-            button.classList.toggle('active', isVentaContext(currentContext));
-            return;
-        }
-
-        button.classList.toggle('active', normalizeCampaignContext(button.dataset.context) === normalizeCampaignContext(currentContext));
-    });
-    syncSaleSubcategorySelect();
 }
 
 function loadVisibleRankings(context = currentContext) {

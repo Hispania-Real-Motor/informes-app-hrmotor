@@ -904,11 +904,69 @@ test('campaign layout retains natural scroll and places rankings after detail', 
     const blade = fs.readFileSync(new URL('../../resources/views/reports/campaigns/index.blade.php', import.meta.url), 'utf8');
     const css = fs.readFileSync(new URL('../../resources/css/reports/leads-dashboard.css', import.meta.url), 'utf8');
     assert.ok(blade.indexOf('id="campaignTables"') < blade.indexOf('id="rankingsGrid"'));
+    assert.match(blade, /<select id="campaignType">[\s\S]*<option value="all" selected>Todos<\/option>[\s\S]*<option value="venta">Venta<\/option>[\s\S]*<option value="tasacion">Tasación<\/option>/);
+    assert.doesNotMatch(blade, /campaign-context-tabs|data-context="(?:all|venta|tasacion)"/);
+    assert.match(blade, /class="filter-actions campaign-filter-actions"[\s\S]*id="resetFilters"/);
     assert.ok(!source.includes('data-table-scroll-proxy'));
     assert.ok(!source.includes('bindTableScroll()'));
+    assert.ok(!source.includes('bindTabs()'));
+    assert.ok(!source.includes('syncContextTabs()'));
     assert.ok(!css.includes('.table-scroll-proxy'));
     assert.match(css, /#campaignDataSourceGroup\[hidden\][\s\S]*?display: none/);
     assert.match(css, /max-width: 1100px[\s\S]*?platform-comparison-grid[\s\S]*?repeat\(2/);
+    assert.match(css, /\.campaigns-report \.campaign-filter-actions[\s\S]*?justify-content: flex-end;/);
+    assert.match(css, /\.campaign-filter-actions \.filter-reset[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;/);
+    assert.match(css, /@media \(max-width: 650px\)[\s\S]*?\.campaign-filter-actions\s*\{[\s\S]*?align-items: flex-end;[\s\S]*?justify-self: end;[\s\S]*?width: 100%;/);
+    assert.match(css, /\.campaigns-report \.priority-grid \{\r?\n    align-items: stretch;\r?\n    gap: 14px;\r?\n    row-gap: 14px;\r?\n\}/);
+    assert.match(css, /\.campaigns-report \.panel\s*\{\s*border-radius: 32px;\s*\}/);
+    const campaignMarginRule = css.match(/\.campaigns-report \.app-header,\r?\n\.campaigns-report \.report-switch,\r?\n\.campaigns-report \.filters\.card,\r?\n(?:\.campaigns-report \.panel,\r?\n)?\.campaigns-report \.campaign-table-card,\r?\n\.campaigns-report \.campaign-drawer-panel \{\r?\n    border-radius: 32px;\r?\n    margin-bottom: 24px;\r?\n\}/)?.[0] || '';
+    assert.ok(campaignMarginRule);
+    assert.doesNotMatch(campaignMarginRule, /\.campaigns-report \.panel,/);
+});
+
+test('campaign type select remains the sole context control and preserves sale subcontexts', async () => {
+    const listeners = {};
+    const persisted = [];
+    const elements = {
+        campaignType: {
+            value: 'all',
+            addEventListener: (_event, handler) => { listeners.campaignType = handler; },
+        },
+        saleSubcategory: {
+            value: 'venta',
+            addEventListener: (_event, handler) => { listeners.saleSubcategory = handler; },
+        },
+    };
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => elements[id] || null,
+        querySelectorAll: (selector) => {
+            assert.notEqual(selector, '.main-tab[data-context]');
+            return [];
+        },
+    });
+    isolated.localStorage = {
+        getItem: () => null,
+        setItem: (key, value) => persisted.push([key, value]),
+    };
+    isolated.reloadAllData = async () => {};
+
+    vm.runInContext('bindFilters()', isolated);
+
+    elements.campaignType.value = 'venta';
+    await listeners.campaignType({ target: elements.campaignType });
+    assert.equal(vm.runInContext('currentContext', isolated), 'venta');
+    assert.equal(elements.saleSubcategory.value, 'venta');
+
+    elements.saleSubcategory.value = 'exposicion';
+    await listeners.saleSubcategory({ target: elements.saleSubcategory });
+    assert.equal(vm.runInContext('currentContext', isolated), 'exposicion');
+
+    elements.campaignType.value = 'tasacion';
+    await listeners.campaignType({ target: elements.campaignType });
+    assert.equal(vm.runInContext('currentContext', isolated), 'tasacion');
+    assert.equal(elements.saleSubcategory.value, 'venta');
+    assert.ok(persisted.some(([key, value]) => key === 'campaigns.selectedContext.v1' && value === 'tasacion'));
 });
 
 test('custom operational URL restores source and dates only for an authorized month', () => {

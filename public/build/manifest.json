@@ -79,7 +79,7 @@
     "isEntry": true
   },
   "resources/css/reports/leads-dashboard.css": {
-    "file": "assets/leads-dashboard-C9eMbKfu.css",
+    "file": "assets/leads-dashboard-DQt04DgR.css",
     "name": "leads-dashboard",
     "names": [
       "leads-dashboard.css"
@@ -124,7 +124,7 @@
     "isEntry": true
   },
   "resources/js/reports/campaigns-dashboard.js": {
-    "file": "assets/campaigns-dashboard-BQX0cRPL.js",
+    "file": "assets/campaigns-dashboard-69HXLhd1.js",
     "name": "campaigns-dashboard",
     "src": "resources/js/reports/campaigns-dashboard.js",
     "isEntry": true
