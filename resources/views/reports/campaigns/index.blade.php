@@ -121,11 +121,6 @@
             </div>
 
             <section class="campaign-topbar">
-                <nav class="tabs-main campaign-context-tabs" aria-label="Contexto de campañas">
-                    <button type="button" class="main-tab active" data-context="all">Todos</button>
-                    <button type="button" class="main-tab" data-context="venta">Venta</button>
-                    <button type="button" class="main-tab" data-context="tasacion">Tasación</button>
-                </nav>
                 @if (\App\Support\ReportUserAccess::canSeeSyncDiagnostics(request()))
                 <div class="campaign-topbar-actions">
                     <button type="button" class="main-tab" id="diagnosticsOpen">Ver diagnóstico</button>

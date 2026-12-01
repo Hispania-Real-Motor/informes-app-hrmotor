@@ -1543,11 +1543,12 @@ th.num {
 .campaign-filter-actions {
     grid-column: span 2;
     justify-self: end;
+    justify-content: flex-end;
     gap: 10px;
 }
 
-.campaign-filter-actions .main-tab,
 .campaign-filter-actions .filter-reset {
+    flex: 0 0 auto;
     width: auto;
     min-height: 41px;
 }
@@ -2951,18 +2952,15 @@ th.num {
 .campaigns-report .campaign-topbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 12px;
     margin-bottom: 18px;
-}
-
-.campaigns-report .campaign-context-tabs {
-    margin: 0;
 }
 
 .campaigns-report .campaign-topbar-actions {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 10px;
 }
 
@@ -3020,11 +3018,14 @@ th.num {
 .campaigns-report .app-header,
 .campaigns-report .report-switch,
 .campaigns-report .filters.card,
-.campaigns-report .panel,
 .campaigns-report .campaign-table-card,
 .campaigns-report .campaign-drawer-panel {
     border-radius: 32px;
     margin-bottom: 24px;
+}
+
+.campaigns-report .panel {
+    border-radius: 32px;
 }
 
 .campaigns-report .app-header {
@@ -4160,7 +4161,7 @@ th.num {
     }
 
     .campaigns-report .campaign-topbar-actions {
-        justify-content: stretch;
+        justify-content: flex-end;
     }
 
     .campaigns-report .campaign-diagnostics-drawer .campaign-drawer-panel {
