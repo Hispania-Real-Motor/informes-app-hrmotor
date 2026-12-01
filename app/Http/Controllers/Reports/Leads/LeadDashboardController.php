@@ -9,6 +9,7 @@ use App\Services\Reports\Leads\MonthlyInterestProvisionalReader;
 use App\Services\Reports\Leads\October2026ProvisionalInterestReader;
 use App\Services\Reports\Leads\OperationalInterestMonthlyReader;
 use App\Services\Reports\Leads\ProvisionalInterestSourceUnavailable;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use App\Services\Salesforce\InterestGenerationReader;
 use App\Support\ReportUserAccess;
 use Carbon\CarbonImmutable;
@@ -17,8 +18,6 @@ use Illuminate\Http\Request;
 class LeadDashboardController extends Controller
 {
     private const OCTOBER_2026_PROVISIONAL_PERIOD = 'october_2026';
-
-    private const NOVEMBER_2026_PROVISIONAL_PERIOD = 'november_2026';
 
     public function index(
         Request $request,
@@ -31,32 +30,40 @@ class LeadDashboardController extends Controller
 
         $requestedPeriod = $request->query('period');
         $requestedPeriod = is_string($requestedPeriod) ? $requestedPeriod : null;
-        $requestedOctober = $requestedPeriod === self::OCTOBER_2026_PROVISIONAL_PERIOD;
         $requestedMonth = MonthlyInterestProvisionalPeriod::forKey($requestedPeriod);
+        abort_if(
+            $requestedPeriod !== null
+                && $requestedMonth === null
+                && MonthlyOperationalPeriod::resemblesIdentifier($requestedPeriod),
+            404,
+        );
+        $requestedOctober = $requestedMonth !== null && $requestedMonth['month_key'] === '2026-10';
         $requestedMonthly = $requestedMonth !== null && ! $requestedOctober;
         if ($requestedOctober) {
             $this->assertOctoberAccess($request, $octoberReader);
         }
         if ($requestedMonthly) {
-            $this->assertMonthlyAccess($request, $monthlyReader, $operationalReader, $requestedMonth);
+            $this->assertMonthlyAccess($request, $octoberReader, $monthlyReader, $operationalReader, $requestedMonth);
         }
         $officialAvailable = $requestedPeriod === null && $this->officialGenerationAvailable($interestGenerations);
-        $useMonthlyByDefault = $requestedPeriod === null && ! $officialAvailable
-            && $this->canUseMonthly($request, $monthlyReader, $operationalReader, MonthlyInterestProvisionalPeriod::forKey(self::NOVEMBER_2026_PROVISIONAL_PERIOD));
-        $useOctoberByDefault = $requestedPeriod === null
-            && ! $useMonthlyByDefault
-            && $this->canUseOctober($request, $octoberReader)
-            && ! $officialAvailable;
-        $usesOctober = $requestedOctober || $useOctoberByDefault;
-        $usesMonthly = $requestedMonthly || $useMonthlyByDefault;
+        $defaultMonthly = null;
+        if ($requestedPeriod === null && ! $officialAvailable) {
+            foreach (array_reverse(MonthlyInterestProvisionalPeriod::enabledPeriods()) as $period) {
+                $available = $period['month_key'] === '2026-10'
+                    ? $this->canUseOctober($request, $octoberReader)
+                    : $this->canUseMonthly($request, $octoberReader, $monthlyReader, $operationalReader, $period);
+                if ($available) {
+                    $defaultMonthly = $period;
+                    break;
+                }
+            }
+        }
+        $usesOctober = $requestedOctober || ($defaultMonthly !== null && $defaultMonthly['month_key'] === '2026-10');
+        $usesMonthly = $requestedMonthly || ($defaultMonthly !== null && $defaultMonthly['month_key'] !== '2026-10');
         $usesProvisional = $usesOctober || $usesMonthly;
-        $operationalOctober = $usesOctober && $operationalReader->hasActiveForMonth(2026, 10);
-        $monthlyPeriodKey = $requestedMonthly ? $requestedPeriod
-            : ($useMonthlyByDefault ? self::NOVEMBER_2026_PROVISIONAL_PERIOD
-                : ($operationalOctober ? self::OCTOBER_2026_PROVISIONAL_PERIOD : null));
-        $monthlyPeriod = MonthlyInterestProvisionalPeriod::forKey($monthlyPeriodKey);
+        $monthlyPeriod = $requestedMonth ?? $defaultMonthly;
         $monthlySnapshot = $monthlyPeriod !== null
-            ? $this->monthlySnapshot($monthlyReader, $operationalReader, $monthlyPeriod) : null;
+            ? $this->monthlySnapshot($octoberReader, $monthlyReader, $operationalReader, $monthlyPeriod) : null;
         $operationalMonth = isset($monthlySnapshot['operational_month']);
         $monthlyTimestamp = $operationalMonth
             ? data_get($monthlySnapshot, 'overview.validated_at')
@@ -65,12 +72,10 @@ class LeadDashboardController extends Controller
         $response = view('reports.leads.index', [
             'reportUserCanExport' => ReportUserAccess::canExportReport($request, 'leads'),
             'reportUserCanAudit' => ! $usesProvisional && ReportUserAccess::canAuditReport($request, 'leads'),
-            'octoberProvisionalEnabled' => config('salesforce.october_2026_provisional_enabled') === true
-                && ReportUserAccess::canViewInterestDashboard($request),
-            'novemberProvisionalEnabled' => config('salesforce.november_2026_provisional_enabled') === true
-                && ReportUserAccess::canViewInterestDashboard($request),
+            'monthlyProvisionalPeriods' => ReportUserAccess::canViewInterestDashboard($request)
+                ? MonthlyInterestProvisionalPeriod::enabledPeriods() : [],
             'initialLeadPeriod' => $usesProvisional
-                ? ($monthlyPeriodKey ?? self::OCTOBER_2026_PROVISIONAL_PERIOD)
+                ? ($monthlyPeriod['identifier'] ?? self::OCTOBER_2026_PROVISIONAL_PERIOD)
                 : $this->officialInitialPeriod($requestedPeriod),
             'isOctoberProvisional' => $usesProvisional,
             'provisionalPeriodLabel' => $monthlyPeriod['label'] ?? 'Octubre 2026',
@@ -85,7 +90,8 @@ class LeadDashboardController extends Controller
 
     private function assertOctoberAccess(Request $request, October2026ProvisionalInterestReader $reader): void
     {
-        abort_unless(config('salesforce.october_2026_provisional_enabled') === true, 404);
+        $period = MonthlyInterestProvisionalPeriod::forKey(self::OCTOBER_2026_PROVISIONAL_PERIOD);
+        abort_unless($period !== null && MonthlyInterestProvisionalPeriod::isEnabled($period), 404);
         abort_unless(ReportUserAccess::canViewInterestDashboard($request), 403);
 
         try {
@@ -99,7 +105,9 @@ class LeadDashboardController extends Controller
 
     private function canUseOctober(Request $request, October2026ProvisionalInterestReader $reader): bool
     {
-        if (config('salesforce.october_2026_provisional_enabled') !== true || ! ReportUserAccess::canViewInterestDashboard($request)) {
+        $period = MonthlyInterestProvisionalPeriod::forKey(self::OCTOBER_2026_PROVISIONAL_PERIOD);
+        if ($period === null || ! MonthlyInterestProvisionalPeriod::isEnabled($period)
+            || ! ReportUserAccess::canViewInterestDashboard($request)) {
             return false;
         }
 
@@ -114,28 +122,29 @@ class LeadDashboardController extends Controller
         }
     }
 
-    /** @param array{year:int,month:int,flag:string,label:string} $period */
-    private function assertMonthlyAccess(Request $request, MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): void
+    /** @param array{identifier:string,month_key:string,year:int,month:int,label:string} $period */
+    private function assertMonthlyAccess(Request $request, October2026ProvisionalInterestReader $octoberReader, MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): void
     {
-        abort_unless(config($period['flag']) === true, 404);
+        abort_unless(MonthlyInterestProvisionalPeriod::isEnabled($period), 404);
         abort_unless(ReportUserAccess::canViewInterestDashboard($request), 403);
 
         try {
-            $this->monthlySnapshot($reader, $operational, $period);
+            $this->monthlySnapshot($octoberReader, $reader, $operational, $period);
         } catch (ProvisionalInterestSourceUnavailable) {
             abort(503, 'Los datos mensuales están pendientes de validación.');
         }
     }
 
-    /** @param array{year:int,month:int,flag:string,label:string} $period */
-    private function canUseMonthly(Request $request, MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): bool
+    /** @param array{identifier:string,month_key:string,year:int,month:int,label:string} $period */
+    private function canUseMonthly(Request $request, October2026ProvisionalInterestReader $octoberReader, MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): bool
     {
-        if (config($period['flag']) !== true || ! ReportUserAccess::canViewInterestDashboard($request)) {
+        if (! MonthlyInterestProvisionalPeriod::isEnabled($period)
+            || ! ReportUserAccess::canViewInterestDashboard($request)) {
             return false;
         }
 
         try {
-            $this->monthlySnapshot($reader, $operational, $period);
+            $this->monthlySnapshot($octoberReader, $reader, $operational, $period);
 
             return true;
         } catch (ProvisionalInterestSourceUnavailable) {
@@ -148,11 +157,15 @@ class LeadDashboardController extends Controller
         }
     }
 
-    /** @param array{year:int,month:int,flag:string,label:string} $period */
-    private function monthlySnapshot(MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): array
+    /** @param array{identifier:string,month_key:string,year:int,month:int,label:string} $period */
+    private function monthlySnapshot(October2026ProvisionalInterestReader $octoberReader, MonthlyInterestProvisionalReader $reader, OperationalInterestMonthlyReader $operational, array $period): array
     {
         if ($operational->hasActiveForMonth($period['year'], $period['month'])) {
             return $operational->latestForMonth($period['year'], $period['month']);
+        }
+
+        if ($period['month_key'] === '2026-10') {
+            return $octoberReader->dashboardProjection();
         }
 
         return $reader->latestForMonth($period['year'], $period['month']);

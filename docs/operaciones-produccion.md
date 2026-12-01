@@ -1,12 +1,16 @@
 # Operaciones de producción
 
-## Campañas: atribución operativa provisional de octubre/noviembre de 2026
+## Campañas: atribución operativa provisional por mes habilitado
 
 Este procedimiento **no está autorizado para ejecución por el despliegue de
 código**. Preparar el cambio en revisión; no ejecutar Salesforce desde HTTP ni
 modificar cierres o atribuciones oficiales. Antes de cualquier activación,
-confirmar HEAD, backups, migraciones y que las tablas de origen conservan sus
-versiones; obtener autorización separada para cada mes.
+   confirmar HEAD, backups, migraciones y que las tablas de origen conservan sus
+   versiones; obtener autorización separada para cada mes. Los meses nuevos usan
+   el contrato canónico `YYYY-MM` desde `2026-10` y solo se admiten si figuran en
+   `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS`. Los aliases y flags de octubre/noviembre
+   son compatibilidad histórica; no se reconoce una variable específica de
+   diciembre.
 
 1. En una ventana aprobada, aplicar con `php artisan migrate --force` la
    migración aditiva
@@ -18,9 +22,9 @@ versiones; obtener autorización separada para cada mes.
    `down()` es deliberadamente inocuo y conserva la evidencia incluso en
    rollback de código. No usar rollback de migración como desactivación.
 2. Confirmar por lectura administrativa que el run Interest activo del mes
-   es UTM v2 y que su proyección sigue siendo actual. Octubre exige un
-   snapshot económico vigente, válido, cerrado y no vacío; noviembre requiere
-   tramo abierto con cobertura por plataforma. Contrastar cutoffs de los
+   es UTM v2 y que su proyección sigue siendo actual. Un mes cerrado exige un
+   snapshot económico vigente, válido y no vacío; un mes abierto requiere
+   cobertura válida por plataforma. Contrastar cutoffs de los
    últimos runs de Opportunity y relación directa con la observación Interest.
    El snapshot directo debe terminar después del último run Opportunity,
    tener cutoff no anterior al de éste y conservar una huella válida de
@@ -28,8 +32,7 @@ versiones; obtener autorización separada para cada mes.
    Si falta concordancia directa/inversa, aceptar solo atribución con KPI
    Opportunity indisponibles; no corregir relaciones manualmente.
 3. Tras autorización específica para preparar cada mes, ejecutar
-   `php artisan campaigns:build-operational-attribution 2026-10 --confirm` y,
-   por separado, `php artisan campaigns:build-operational-attribution 2026-11 --confirm`.
+   `php artisan campaigns:build-operational-attribution <YYYY-MM> --confirm`.
    La CLI es local y no consulta Salesforce; entrega run, recuentos, incidencias
    y cobertura, sin IDs individuales. Comparar `interests_processed` con el
    universo activo elegible, `attributions_count` con las filas del run y
@@ -38,22 +41,20 @@ versiones; obtener autorización separada para cada mes.
    la versión activa anterior; no mover el puntero a mano.
 4. Revisar el run preparado y sus incidencias. Tras autorización explícita
    para activarlo, ejecutar
-   `php artisan campaigns:activate-operational-attribution 2026-10 <run_id> --confirm`
-   o `php artisan campaigns:activate-operational-attribution 2026-11 <run_id> --confirm`.
+   `php artisan campaigns:activate-operational-attribution <YYYY-MM> <run_id> --confirm`.
    La activación vuelve a comprobar las fuentes bajo bloqueo y transacción;
    un fallo conserva el puntero anterior.
-5. Solo tras validar cobertura y permisos, habilitar el flag propio de Campañas
-   del mes (`CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` o
-   `CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED`, ambos `false` por defecto)
-   y consultar como administrador
-   `/informes/campanas?source=operational&start_date=2026-10-01` o
-   `start_date=2026-11-01`. Verificar banner provisional, run/cutoff,
+5. Solo tras validar cobertura y permisos, añadir el mes canónico a
+   `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` (separado por comas), refrescar la
+   configuración según el procedimiento autorizado y consultar como administrador
+   `/informes/campanas?source=operational&start_date=<YYYY-MM>-01`. Verificar banner provisional, run/cutoff,
    plataformas disponibles y `no-store, private`; probar JSON, filtros y CSV
    de campañas. No probar una ruta pública con credenciales administrativas
    compartidas. La ausencia de evidencia debe mostrar solo datos de plataforma
    acreditados, nunca cifras comerciales cero inventadas.
 
-**Reversión de lectura:** deshabilitar el flag de Campañas del mes y limpiar caché de
+**Reversión de lectura:** retirar el mes de `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS`
+o apagar el flag histórico del alias correspondiente, y limpiar caché de
 configuración mediante el procedimiento normal, o seleccionar la fuente oficial
 en la interfaz. Conservar filas y punteros operativos para auditoría; no hacer
 `migrate:rollback` ni tocar snapshots económicos/atribuciones oficiales como
@@ -63,10 +64,10 @@ construir un run nuevo antes de presentarla. El intervalo operativo abierto no
 equivale a una fotografía histórica al cutoff. La validación CI con fixtures
 no acredita UTM, relaciones ni tiempos de producción; medir latencia y volumen
 en una prueba supervisada después de un despliegue autorizado.
-Para octubre cerrado, sincronizaciones posteriores de Meta/Google no cambian
+Para un mes cerrado, sincronizaciones posteriores de Meta/Google no cambian
 la huella del cierre vigente; una modificación del contenido de su snapshot
-económico sí la cambia, incluso sin alterar el número de filas. Apagar el
-flag no elimina los controles de integridad ni modifica el puntero.
+económico sí la cambia, incluso sin alterar el número de filas. Retirar el mes
+de la allowlist no elimina los controles de integridad ni modifica el puntero.
 
 El workflow CI añade `CampaignOperationalAttributionTest` al job MariaDB 11.
 Esta ampliación no sustituye PHPUnit completo ni el control de documentación.
@@ -74,7 +75,7 @@ Como `.github/workflows/ci.yml` es un control crítico, la PR debe declarar
 `Docs-Impact: updated`; la descripción debe enumerar las rutas funcionales
 sin mapa documental exacto en `Docs-Outside-Paths`, con razón y evidencia.
 
-## Fuente operativa mensual de Interests: preparación de noviembre (sin ejecución autorizada)
+## Fuente operativa mensual de Interests: preparación de un mes habilitado (sin ejecución autorizada)
 
 Esta sección describe la **nueva** CLI aislada
 `salesforce:sync-interests-operational`; no es
@@ -85,7 +86,9 @@ no consultó Salesforce ni modificó journals productivos.
 
 **Preflight de despliegue:** confirmar HEAD, PHP 8.4, MariaDB 11, `APP_KEY`
 vigente, espacio para dos lecturas y una versión adicional, permisos de
-migración y flag de noviembre apagado. Revisar backups y el estado de
+migración y allowlists revisadas. Los nuevos meses se expresan como `YYYY-MM`;
+los aliases y flags de octubre/noviembre son compatibilidad histórica y no
+existe una variable mensual específica de diciembre. Revisar backups y el estado de
 `salesforce_interest_monthly_recoveries` sin reescribir IDs 2–4. Aplicar solo
 en ventana autorizada la migración aditiva
 `2026_11_16_120000_create_operational_interest_months.php` con
@@ -110,7 +113,7 @@ activarse ni repetirse sin revisar causa, presupuesto y una nueva versión.
 Los comandos propuestos, solo tras autorización, son:
 
 ```text
-php artisan salesforce:sync-interests-operational prepare --month=2026-11
+php artisan salesforce:sync-interests-operational prepare --month=<YYYY-MM>
 php artisan salesforce:sync-interests-operational status --run-id=<id>
 php artisan salesforce:sync-interests-operational run --run-id=<id> --allow-salesforce-read
 php artisan salesforce:sync-interests-operational status --run-id=<id>
@@ -134,7 +137,7 @@ ese lote; no significa diez páginas completas. Verificar `completed`,
 `extracted = checked`, el
 recuento `observed = admitted + quarantined`, las categorías de cambio y la
 proyección activa antes de solicitar habilitar
-`SALESFORCE_NOVEMBER_2026_PROVISIONAL_ENABLED`. Revisar incidencias individuales
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`. Revisar incidencias individuales
 solo en almacenamiento restringido, sin exportar IDs, huellas, nombres,
 payloads o SQL a tickets/logs. La cuarentena por mapeo conserva identidad para
 reproceso; cambios de hash admitidos reflejan última observación válida y su
@@ -144,8 +147,9 @@ SQL, presupuesto o lease exige **detener** y analizar; no activar una versión
 incompleta ni restablecer el límite F2 estricto. Para una actualización posterior
 del mismo mes se puede preparar otro run; el anterior queda como evidencia.
 
-Tras aprobación independiente de visibilidad, habilitar solo el flag mensual
-administrativo y verificar `/informes/leads?period=november_2026`: fecha,
+Tras aprobación independiente de visibilidad, añadir solo el mes canónico a
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` y verificar
+`/informes/leads?period=<YYYY-MM>`: fecha,
 observados, admitidos, cuarentena, cambios, denominador activo, filtros,
 `no-store, private`, 403 para no administradores y 503 para evidencia ausente o
 incoherente. Sin el run adicional Task/Event, los recuentos de actividad y
@@ -170,7 +174,7 @@ visible la anterior hasta activar la nueva. El diagnóstico de calidad es solo
 local y no consulta Salesforce:
 
 ```text
-php artisan salesforce:sync-interests-operational audit-quality --month=2026-11
+php artisan salesforce:sync-interests-operational audit-quality --month=<YYYY-MM>
 ```
 
 Reconciliar su `total` con `eligible_active_matching`; registrar solo los
@@ -188,7 +192,7 @@ confirmados por run, con un máximo de nueve páginas de continuación por
 consulta y bloques de 250 `WhatId`:
 
 ```text
-php artisan salesforce:sync-interest-activities-operational prepare --month=2026-11
+php artisan salesforce:sync-interest-activities-operational prepare --month=<YYYY-MM>
 php artisan salesforce:sync-interest-activities-operational status --run-id=<id>
 php artisan salesforce:sync-interest-activities-operational run --run-id=<id> --allow-salesforce-read
 php artisan salesforce:sync-interest-activities-operational status --run-id=<id>
@@ -213,14 +217,16 @@ no prueba ausencia total. Una ejecución parcial no sustituye la última versió
 completa compatible, pero puede dar visibilidad acotada si no existe otra
 compatible. La lectura HTTP solo usa el agregado de la versión compatible.
 El fallo de actividad no modifica el puntero de Intereses. Las actividades se
-relacionan con la cohorte de Intereses de noviembre aunque ocurran en otra
+relacionan con la cohorte de Intereses del mes seleccionado aunque ocurran en otra
 fecha. No hay scheduler para esta CLI y su ejecución no habilita
 gestión, comercial ejecutor, llamadas atendidas ni informes dependientes.
 Medir llamadas/páginas/tiempo y carga SQL en la primera ejecución supervisada;
 no hay benchmark productivo de este nuevo flujo. Para desactivar la vista,
-apagar el flag mensual y refrescar configuración sin borrar evidencia.
+retirar el mes de la allowlist y refrescar configuración sin borrar evidencia.
 
-**Desactivación y rollback:** devolver el flag de noviembre a `false` y limpiar
+**Desactivación y rollback:** retirar el mes de
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` (o devolver a `false` el flag
+histórico del alias) y limpiar
 caché de configuración según procedimiento de release; detener nuevas
 invocaciones de la CLI. Conservar puntero, runs, filas, incidentes y proyecciones
 para auditoría; no ejecutar `migrate:rollback`, `DROP`, limpieza de journals ni

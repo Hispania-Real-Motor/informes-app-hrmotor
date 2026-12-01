@@ -7,7 +7,57 @@ deben recibir un valor implícito del motor. Esto permite ejecutar el esquema
 completo en MariaDB 10.6 con modo estricto sin crear fechas cero; no cambia la
 fecha pivote, el universo, las fórmulas ni el contenido económico del informe.
 
-## Octubre y noviembre de 2026: atribución operativa provisional
+## Contrato vigente de habilitación mensual reutilizable (2026-12-01)
+
+La habilitación operativa de Campañas se resuelve por mes mediante el contrato
+canónico `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS`, una allowlist separada por comas
+con valores `YYYY-MM`. El resolutor común acepta meses desde `2026-10`; la
+entrada en la allowlist solo admite el mes para la selección y la petición, no
+prueba que exista disponibilidad ni evidencia local. No se afirma aquí que
+diciembre de 2026 tenga un run activo, una proyección válida o cobertura
+económica: si el mes está configurado pero no tiene evidencia completada y
+vigente, la lectura queda bloqueada o muestra el fallback documentado, nunca un
+cero inventado.
+
+Los aliases son únicamente históricos: `october_2026` → `2026-10` y
+`november_2026` → `2026-11`. Los flags
+`CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` y
+`CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED` se conservan para esa
+compatibilidad; no se reconoce ninguna variable mensual específica de
+diciembre. Los meses nuevos deben aparecer como `YYYY-MM` y los flags de
+Intereses no habilitan Campañas.
+
+La preparación y la disponibilidad son estados distintos. El builder y la CLI
+pueden dejar un run en `prepared`, pero solo una activación administrativa,
+tras revisión, lo convierte en `completed` y mueve el puntero mensual
+`active_run_id`. La activación y la lectura vuelven a comprobar la identidad
+del run/proyección de Interests, el contrato UTM, la evidencia y cutoff
+económicos, el fingerprint de relaciones y los cutoffs de Opportunity. Un
+cambio concurrente o una huella distinta invalida la lectura y conserva el
+puntero anterior; una preparación no activa no se sirve por HTTP.
+
+Las operaciones administrativas usan el mes canónico. El comando
+`campaigns:build-operational-attribution <YYYY-MM> --confirm` prepara el run y
+`campaigns:activate-operational-attribution <YYYY-MM> <run_id> --confirm` lo
+activa después de las revalidaciones. El primer comando no mueve el puntero y
+el segundo no puede publicar un candidato preparado si las fuentes ya no
+coinciden.
+
+En la interfaz, el selector construye meses canónicos habilitados y mantiene
+los dos aliases históricos para URLs anteriores. La fuente operativa continúa
+siendo un control interno: `/informes/campanas` y sus respuestas de resumen,
+detalle, rankings y comparativa revalidan en servidor el permiso de informe,
+el rol Administración/Dirección, el mes completo y el run activo. El CSV de
+campañas usa el mismo run; la auditoría de atribución operativa solo expone
+agregados, mientras la auditoría KPI individual y su CSV siguen cerrados para
+esta fuente. Las respuestas provisionales son privadas y no cacheables. La
+atribución oficial, sus fórmulas y sus KPI no cambian.
+
+El diff funcional no añade migraciones, datos productivos ni sincronizaciones
+ejecutadas. La inclusión de `2026-12` en la allowlist, por sí sola, no es
+evidencia de que el mes pueda publicarse.
+
+## Historial de la habilitación inicial: octubre y noviembre de 2026
 
 El informe original admite una **lectura explícita o inicial** de origen comercial
 «Operativo provisional» para administradores y Dirección, condicionada al mes
@@ -91,7 +141,7 @@ de `advertisingDetailRows()`, sus metadatos y las auditorías permanecen.
 Esta mejora es de presentación y disponibilidad; no modifica fórmulas,
 fuentes económicas, cierres, snapshots, JSON ni CSV.
 
-`campaigns:build-operational-attribution 2026-10|2026-11 --confirm` usa
+`campaigns:build-operational-attribution <YYYY-MM> --confirm` usa
 `OperationalInterestSourceReader::open(year, month, true)`: fija mes, run,
 `projection_key`, contrato UTM v2, cutoff, observación, cobertura e incidencias.
 Procesa como máximo 500 Interests activos por lote; la desencriptación de
@@ -1095,9 +1145,11 @@ después prepara la atribución provisional del mes vigente. Una dependencia
 fallida detiene la cadena y conserva la atribución activa anterior.
 
 La tarea no invoca `salesforce:sync-interest-reporting`, no publica la fuente
-oficial y no activa automáticamente una atribución preparada. Diciembre de 2026
-y meses posteriores siguen bloqueados por el contrato vigente del builder hasta
-una ampliación explícita y probada. La activación requiere además incluir la
+oficial y no activa automáticamente una atribución preparada. El builder acepta
+meses canónicos `YYYY-MM` habilitados, pero la aceptación del identificador no
+prueba disponibilidad: `2026-12` solo podría prepararse con allowlist,
+dependencias y evidencia local compatibles, sin que este documento afirme que
+exista esa evidencia. La activación requiere además incluir la
 clave de la tarea y sus dependencias en `OPERATIONS_SCHEDULED_TASK_KEYS`; añadir
 solo la clave del orquestador no ejecuta una cadena incompleta.
 La tarea diaria operacional reutiliza ejecuciones exitosas del día antes de

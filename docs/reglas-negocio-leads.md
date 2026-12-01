@@ -9,14 +9,54 @@ el Resumen Ejecutivo puede usar el fallback operativo mensual local descrito en
 la matriz, con estado provisional/parcial y sin sustituir una indisponibilidad
 por cero.
 
-Las vistas provisionales `period=october_2026` y `period=november_2026` siguen
-siendo administrativas, están protegidas por su flag mensual y responden
-`no-store, private`. El acceso vigente es: Administrador y Dirección pueden
+Los aliases históricos `period=october_2026` y `period=november_2026` siguen
+siendo administrativos y conservan sus flags de compatibilidad; los meses
+canónicos nuevos se habilitan mediante la allowlist descrita abajo. Todas las
+vistas provisionales responden `no-store, private`. El acceso vigente es:
+Administrador y Dirección pueden
 consultar el inventario; Comercial solo puede hacerlo si su `ReportUser` tiene
 `salesforce_user_id`. Viewer y usuarios Comerciales sin ese identificador
 reciben 403. La autorización se aplica también en los endpoints JSON antes de
 leer filas, filtros o agregados; auditoría y exportación del dataset oficial
 mantienen sus permisos independientes.
+
+Desde diciembre de 2026 la habilitación de Intereses es reutilizable por mes y
+usa la allowlist canónica `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`, con
+valores separados por comas en formato `YYYY-MM`. La resolución común acepta
+meses desde `2026-10`, pero la allowlist solo determina qué identificadores puede
+seleccionar o solicitar la interfaz. No demuestra que exista evidencia local ni
+que el mes esté disponible: la lectura exige un puntero/proyección validado y
+actual. Por tanto, `2026-12` puede aparecer como opción sin que este documento
+afirme disponibilidad de diciembre; si falta evidencia o cambia durante la
+lectura, la solicitud explícita falla cerrada con 503.
+
+`monthly_operational.aliases` conserva únicamente los identificadores históricos
+`october_2026` → `2026-10` y `november_2026` → `2026-11`. Los flags
+`SALESFORCE_OCTOBER_2026_PROVISIONAL_ENABLED` y
+`SALESFORCE_NOVEMBER_2026_PROVISIONAL_ENABLED` siguen siendo compatibilidad de
+esos aliases; no se reconoce ninguna variable mensual específica de diciembre.
+Los meses nuevos se expresan con el formato canónico y no se habilitan por el
+mero hecho de existir un alias o una entrada de configuración.
+
+La separación entre admisión y evidencia también se conserva en el pipeline
+operativo: una versión o run `prepared` no sustituye al puntero `active` ni se
+lee por HTTP. Antes de servir el dataset, los lectores revalidan el puntero, la
+revisión o `projection_key`, la pareja de runs de actividad y los cutoffs;
+cuando el fingerprint o cualquiera de esas referencias deja de coincidir, el
+resultado se invalida en vez de degradarse a cero o a una versión no acreditada.
+Las rutas `/informes/leads?period=<alias|YYYY-MM>` y los JSON de resumen, KPI,
+portales, delegaciones, comerciales, comparativa y calidad de dato comparten
+este control. Las auditorías y exportaciones oficiales de KPI/reconciliación
+rechazan las vistas provisionales; no existe exportación provisional nueva.
+
+La pantalla HTTP de Leads/Intereses consulta la allowlist de
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`. En cambio,
+`ProjectOperationalInterestKpisCommand` y `OperationalInterestCurrentAutomation`
+resuelven actualmente el mes a través del dominio de Campañas y, por tanto,
+requieren `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` (o sus flags históricos) para
+el pipeline operativo compartido. Es una diferencia comprobada en la
+implementación, no una regla de negocio inferida, y queda pendiente de
+aclaración antes de unificar ambos contratos.
 
 Para Comercial, el alcance se fija en servidor con `owner_key`, un HMAC-SHA256
 del Salesforce User ID usando `app.key`, y se aplica antes de filtros, opciones,
@@ -57,7 +97,7 @@ de las proyecciones se resuelve con el mismo algoritmo de `app.key` y las
 asignaciones de equipo no inventan una zona geográfica. Esta asignación no
 cambia snapshots ni se presenta como certificación histórica.
 
-### Noviembre de 2026: fuente operativa provisional por mes (en revisión)
+### Histórico — noviembre de 2026: fuente operativa provisional por mes (en revisión)
 
 La tarea catalogada `salesforce-sync-interest-operational-current` solo
 orquesta esta fuente provisional cuando `OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED`
@@ -147,12 +187,13 @@ El diagnóstico individual queda fuera de HTTP; el resumen solo muestra
 contadores y categorías agregados sin IDs ni valores sensibles. Esta fuente
 no modifica F2/F2M/F5 estrictas ni `verification.verified`.
 
-### Octubre y noviembre: KPI operativos derivados, sin certificación histórica
+### KPI operativos de meses habilitados, sin certificación histórica
 
 `reports:project-operational-interest-kpis <YYYY-MM> --confirm` prepara fuera
 de HTTP una clasificación local para **un run activo de Interests y su run de
-Task/Event compatible**. Se permite sólo octubre o noviembre de 2026; exige
-ambas fuentes `completed`, conserva sus filas y fija la fecha de referencia:
+Task/Event compatible**. El identificador debe ser un mes canónico habilitado
+(`YYYY-MM`, desde `2026-10`); exige ambas fuentes `completed`, conserva sus
+filas y fija la fecha de referencia:
 fin funcional del mes menos un segundo si el mes ya terminó, o terminación del
 run de actividad si sigue abierto. La misma regla de
 `SalesforceInterestDashboardDatasetService::decorateLead()` clasifica
@@ -327,7 +368,7 @@ El control fail-closed distingue la evidencia fuente de F2M
 (`Id|content_hash|is_deleted`) de la de F5 (`Id:is_deleted`); una huella de un
 journal no puede validar al otro ni alterar el informe oficial.
 
-### Noviembre de 2026: lector mensual provisional validado
+### Histórico — noviembre de 2026: lector mensual provisional validado
 
 El contrato de este apartado corresponde al circuito **F2/F2M/F5 estricto**
 preexistente. Se utiliza para la vista mensual solo cuando aún no hay puntero

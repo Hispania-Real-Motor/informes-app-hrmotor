@@ -13,6 +13,16 @@ return [
     // It is not a source for any published report or KPI.
     'october_2026_provisional_enabled' => (bool) env('SALESFORCE_OCTOBER_2026_PROVISIONAL_ENABLED', false),
     'november_2026_provisional_enabled' => (bool) env('SALESFORCE_NOVEMBER_2026_PROVISIONAL_ENABLED', false),
+    // Canonical YYYY-MM allowlist for future provisional monthly revisions.
+    // Historical flags above remain supported for the existing aliases.
+    'interest_provisional_enabled_months' => array_values(array_filter(
+        array_map('trim', explode(',', (string) env('SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS', ''))),
+        static fn (string $month): bool => $month !== '',
+    )),
+    'interest_provisional_legacy_month_flags' => [
+        '2026-10' => 'salesforce.october_2026_provisional_enabled',
+        '2026-11' => 'salesforce.november_2026_provisional_enabled',
+    ],
     'interest_monthly_current_sync_enabled' => (bool) env('SALESFORCE_INTEREST_MONTHLY_CURRENT_SYNC_ENABLED', false),
 
     'token_url' => env('SALESFORCE_TOKEN_URL', 'https://login.salesforce.com/services/oauth2/token'),

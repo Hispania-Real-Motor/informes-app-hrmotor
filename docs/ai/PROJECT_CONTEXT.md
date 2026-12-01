@@ -1,6 +1,34 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-11-27.
+Actualizado: 2026-12-01.
+
+## Resolución mensual operativa compartida (2026-12-01)
+
+La habilitación mensual de Intereses/Leads y Campañas comparte
+`MonthlyOperationalPeriod`, con meses canónicos `YYYY-MM` desde `2026-10` y
+un mapa finito de aliases históricos (`october_2026` y `november_2026`). Las
+allowlists se mantienen separadas por dominio:
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` controla la selección HTTP de
+Intereses y `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` la lectura operativa de
+Campañas. Los flags específicos de octubre/noviembre son compatibilidad
+histórica; no existe compatibilidad para una variable mensual específica de
+diciembre.
+
+La allowlist es admisión, no disponibilidad. Los lectores requieren evidencia
+local validada y punteros actuales; en Campañas, `prepared` permanece separado
+de `active` y solo la activación revalidada mueve `active_run_id`. Punteros,
+claves de proyección, runs de actividad, cutoffs y fingerprints económicos o
+relacionales se comprueban antes y durante las lecturas/activaciones para
+evitar servir una mezcla de revisiones. La selección de `2026-12` no implica
+que exista evidencia activa de ese mes.
+
+La implementación actual contiene una asimetría que debe conservarse como
+hecho pendiente de aclaración: `ProjectOperationalInterestKpisCommand` y
+`OperationalInterestCurrentAutomation` validan el mes compartido usando el
+dominio de Campañas, mientras el controlador HTTP de Intereses consulta la
+allowlist de Leads. Esta documentación no cambia esa decisión funcional. El
+cambio no añade migraciones ni altera Comisiones, Stock, atribución oficial o
+fórmulas KPI.
 
 ## Objetivos mensuales de jefes de tienda (2026-11-27)
 

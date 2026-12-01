@@ -1,5 +1,31 @@
 # Decisiones técnicas
 
+## 2026-12-01 — contrato mensual canónico compartido para Intereses y Campañas
+
+- Se adopta `MonthlyOperationalPeriod` como resolutor común de meses operativos.
+  Las entradas nuevas usan `YYYY-MM` desde `2026-10`; el mapa de aliases queda
+  limitado a `october_2026` y `november_2026` para conservar URLs históricas.
+  No se añade ni se reconoce una variable mensual específica de diciembre.
+- Las allowlists siguen separadas por dominio:
+  `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` controla la selección HTTP
+  de Intereses y `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` la de Campañas. Los flags
+  específicos de octubre/noviembre son compatibilidad histórica. Una allowlist
+  solo admite un identificador; no certifica disponibilidad, evidencia ni
+  datos de diciembre.
+- Se conserva la separación entre `prepared` y `active`. Una preparación no
+  mueve el puntero ni se sirve por HTTP; la activación solo puede publicar un
+  run después de revalidar fuente Interest, proyección, contrato UTM, cutoffs y
+  fingerprints económicos/relacionales dentro de la operación protegida. Los
+  lectores vuelven a comprobar esas referencias y fallan cerrado ante cambios
+  concurrentes.
+- El pipeline operativo compartido tiene una asimetría explícita: el comando de
+  proyección KPI de Intereses y la automatización actual validan el mes usando
+  el dominio de Campañas, mientras la selección HTTP de Intereses usa su propia
+  allowlist. Se registra como discrepancia pendiente de aclaración, no se
+  corrige por documentación ni se interpreta como una decisión de negocio.
+- Esta decisión no modifica fórmulas, universos, KPI oficiales, Comisiones,
+  Stock, atribución oficial, esquema, migraciones ni datos productivos.
+
 ## 2026-11-27 — materialización auditable de objetivos mensuales de jefes de tienda
 
 - Se mantiene `store_manager_commission_targets` como fuente mensual efectiva

@@ -6,6 +6,7 @@ use App\Models\SalesforceOpportunity;
 use App\Services\Reports\Leads\LeadDelegationNormalizer;
 use App\Services\Reports\Leads\LeadRecordTypeNormalizer;
 use App\Services\Reports\Leads\OperationalInterestSourceReader;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,13 +35,8 @@ final class CampaignOperationalAttributionBuilder
     public function build(int $year, int $month): array
     {
         $monthKey = sprintf('%04d-%02d', $year, $month);
-        $legacyEnabled = match ($monthKey) {
-            '2026-10' => config('campaign_operational.october_2026_enabled', false),
-            '2026-11' => config('campaign_operational.november_2026_enabled', false),
-            default => false,
-        };
-        if ($year < 2026 || $month < 1 || $month > 12
-            || (! in_array($monthKey, config('campaign_operational.enabled_months', []), true) && ! $legacyEnabled)) {
+        if (MonthlyOperationalPeriod::forMonth($monthKey, MonthlyOperationalPeriod::CAMPAIGNS) === null
+            || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $monthKey)) {
             throw new RuntimeException('Período operativo no habilitado.');
         }
 
@@ -255,16 +251,12 @@ final class CampaignOperationalAttributionBuilder
     /** Explicit administrative activation after reviewing a prepared run. */
     public function activate(int $year, int $month, int $runId): array
     {
-        if ($year < 2026 || $month < 1 || $month > 12 || $runId < 1) {
+        if ($runId < 1) {
             throw new RuntimeException('Período o run no habilitado.');
         }
         $monthKey = sprintf('%04d-%02d', $year, $month);
-        $legacyEnabled = match ($monthKey) {
-            '2026-10' => config('campaign_operational.october_2026_enabled', false),
-            '2026-11' => config('campaign_operational.november_2026_enabled', false),
-            default => false,
-        };
-        if (! in_array($monthKey, config('campaign_operational.enabled_months', []), true) && ! $legacyEnabled) {
+        if (MonthlyOperationalPeriod::forMonth($monthKey, MonthlyOperationalPeriod::CAMPAIGNS) === null
+            || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $monthKey)) {
             throw new RuntimeException('Período operativo no habilitado.');
         }
         $candidate = DB::table('campaign_operational_runs')->where('id', $runId)

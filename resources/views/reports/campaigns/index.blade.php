@@ -15,6 +15,7 @@
         window.campaignOperationalOctoberEnabled = @json($campaignOperationalOctoberEnabled ?? false);
         window.campaignOperationalNovemberEnabled = @json($campaignOperationalNovemberEnabled ?? false);
         window.campaignOperationalEnabledMonths = @json($campaignOperationalEnabledMonths ?? []);
+        window.campaignOperationalPeriodAliases = @json($campaignOperationalPeriodAliases ?? []);
     </script>
     </x-slot:head>
 <div class="wrap">
@@ -31,11 +32,11 @@
         </div>
         <div class="filter-group">
             <label for="startDate">Inicio</label>
-            <input type="date" id="startDate" min="2026-01-01" max="2026-12-31">
+            <input type="date" id="startDate" min="2026-01-01" max="2099-12-31">
         </div>
         <div class="filter-group">
             <label for="endDate">Fin</label>
-            <input type="date" id="endDate" min="2026-01-01" max="2026-12-31">
+            <input type="date" id="endDate" min="2026-01-01" max="2099-12-31">
         </div>
         <div class="filter-group">
             <label for="platform">Plataforma</label>

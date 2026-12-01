@@ -1,5 +1,91 @@
 # Handoff para agentes
 
+## 2026-12-01 — Habilitación mensual reutilizable de Leads y Campañas
+
+- Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a` (`origin/main`).
+  HEAD de la feature es el commit `feat: support configurable monthly
+  operational periods`. Se leyó el diff completo y `git status`; todavía no se hizo push,
+  despliegue, sincronización, consulta a Salesforce ni acceso a base de datos.
+- Alcance funcional contrastado: habilitación mensual reutilizable desde
+  `2026-12` para Leads/Intereses y Campañas, aliases históricos
+  `october_2026`/`november_2026`, allowlists canónicas `YYYY-MM`, resolutor
+  común, selector frontend, lectores/proyecciones existentes, comandos y
+  automatizaciones. Comisiones, Stock y atribución oficial quedan fuera; no
+  hay migraciones ni acciones productivas.
+- Se invocó el agente personalizado `report_docs_maintainer` sobre el diff
+  completo y los informes afectados. Terminó modificando únicamente
+  documentación; el agente principal revisó sus cambios y después ajustó el
+  runbook y el mapa del validador para cubrir los dos archivos nuevos.
+- Documentación actualizada: `docs/reglas-negocio-leads.md`,
+  `docs/informe-campanas.md`,
+  `docs/Documentacion_general_informes_y_contraste_salesforce.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/operaciones-produccion.md`,
+  `docs/ai/PROJECT_CONTEXT.md`,
+  `docs/ai/DECISIONS.md` y este `HANDOFF.md`. No se modifica
+  `docs/decisiones-negocio-pendientes.md`: el diff no cambia una decisión de
+  negocio; las discrepancias técnicas se conservan aquí y en las decisiones
+  técnicas.
+- Contrato vigente documentado: `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`
+  gobierna la selección HTTP de Intereses y
+  `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` la de Campañas. Los flags mensuales
+  específicos de octubre/noviembre son compatibilidad histórica; no se
+  reconoce una variable mensual específica de diciembre. Los aliases solo
+  traducen URLs históricas y no habilitan evidencia.
+- La allowlist se distingue de disponibilidad/evidencia: un mes puede ser
+  seleccionable sin tener proyección o run local activo. En Campañas,
+  `prepared` no es `active`; la activación mueve el puntero solo después de
+  revalidar fuente Interest, proyección, UTM, fingerprints, relaciones y
+  cutoffs. Los lectores repiten la comprobación de punteros y referencias y
+  fallan cerrado ante cambios. No se afirma disponibilidad de `2026-12`.
+- Evidencia de presentación y auditoría: la selección de Intereses usa
+  `/informes/leads?period=<alias|YYYY-MM>` y los JSON de resumen/KPI/tablas
+  existentes; las rutas de auditoría y CSV oficial rechazan provisional. La
+  fuente operativa de Campañas permanece bajo acceso de informe y
+  Administración/Dirección, usa el mismo run para tarjetas/detalle/rankings y
+  exporta solo agregados de auditoría; las respuestas provisionales son
+  `no-store, private`. No se abren auditorías individuales ni se exponen UTM,
+  IDs Salesforce o payloads.
+- Discrepancia pendiente de implementación: `ProjectOperationalInterestKpisCommand`
+  y `OperationalInterestCurrentAutomation` validan actualmente el mes mediante
+  el dominio de Campañas (`CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o flags
+  históricos), mientras el controlador HTTP de Intereses consulta su allowlist
+  de Leads. No se resolvió por documentación ni se debe interpretar como una
+  afirmación de disponibilidad.
+- Base de datos/configuración: ningún cambio documental describe una migración
+  nueva, backfill, dato productivo o variable de entorno que no exista en el
+  diff. La configuración de allowlists debe aplicarse únicamente en un
+  despliegue autorizado; habilitar `2026-12` requiere evidencia local activa y
+  la ejecución supervisada de build/activate según los comandos existentes.
+- Riesgos y pendientes: la configuración de diciembre no implica disponibilidad
+  de datos y requiere validación operativa supervisada. El pipeline compartido
+  de proyección/automatización sigue validando el mes mediante el dominio de
+  Campañas, mientras la selección HTTP de Intereses usa su allowlist propia;
+  queda como diferencia técnica documentada para una decisión futura, sin
+  cambiarla en esta entrega.
+- Pruebas y verificaciones finales: lint PHP de 21 archivos sin errores; batería
+  focal Pest de Leads/Campañas/CLI/automatizaciones `145` tests, `144` correctos,
+  `1` omitido y `1.225` aserciones; tests JavaScript `94/94`; Pint `--test` y
+  `git diff --check` correctos; `composer validate --strict` correcto; `composer
+  audit --locked --no-dev` sin avisos; `npm run build` correcto y los 27 destinos
+  del manifest existen. La suite PHP completa obtuvo `1.914` tests, `1.910`
+  correctos, `3` fallos y `1` omitido; los tres fallos se reprodujeron aislados
+  como `33/33` correctos y son una prueba de rendimiento de Stock y dos pruebas
+  de monitorización operacional sensibles al estado/tiempo del entorno. No se
+  declara la suite completa verde localmente hasta que CI la confirme.
+- Validaciones documentales: `git diff --check` correcto tras la revisión y un
+  comprobador local con Node confirmó los destinos Markdown de los ocho
+  documentos modificados. Se intentó ejecutar
+  `scripts/check_documentation_integrity.py` con la base y HEAD indicados y una
+  descripción temporal con `Docs-Impact: updated` y
+  `Docs-Matrix-Impact: updated`, pero Python solo está disponible como stub de
+  `WindowsApps`; el validador no arrancó. Las pruebas de
+  `tests/documentation/` tampoco pudieron arrancar por la misma ausencia de
+  intérprete. El validador debe ejecutarse en CI con la base, el HEAD de la PR y
+  su descripción real; localmente no pudo ejecutarse por la ausencia de Python.
+- No se ejecutaron migraciones, sincronizaciones, comandos productivos ni
+  consultas Salesforce externas. La suite local usa fixtures y bases de prueba;
+  la validación MariaDB y el validador documental quedan para CI.
+
 ## 2026-11-27 — Herencia mensual y edición de objetivos de jefes de tienda
 
 - Rama: `codex/store-manager-targets-monthly-inheritance`, creada desde

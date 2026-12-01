@@ -225,7 +225,7 @@ final class October2026ProvisionalInterestDashboardDatasetService
         return $snapshot;
     }
 
-    /** @param array{year:int,month:int,flag:string,label:string} $month */
+    /** @param array{identifier:string,month_key:string,year:int,month:int,label:string} $month */
     private function monthlySnapshot(array $month): array
     {
         if ($this->operationalReader->hasActiveForMonth($month['year'], $month['month'])) {

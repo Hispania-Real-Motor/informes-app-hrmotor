@@ -77,6 +77,7 @@ EXACT = {
     # These changes are scoped to Contact Center commission certification even
     # though the sync service lives in the shared MonthlyCommercial namespace.
     "app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyLeadsSyncService.php": {"commissions"},
+    "app/Services/Reports/MonthlyOperationalPeriod.php": {"interests", "campaigns"},
     "database/migrations/2026_11_24_120000_add_contact_center_appointment_certification_index_to_salesforce_leads.php": {"commissions"},
     "app/Services/Salesforce/OperationalInterestMonthlySync.php": {"interests"},
     "app/Services/Salesforce/OperationalInterestActivitySync.php": {"interests"},
@@ -102,6 +103,7 @@ EXACT = {
     "app/Console/Commands/ImportHrEmploymentDates.php": {"commissions"},
     "config/campaign_current_status.php": {"campaigns"},
     "config/campaign_operational.php": {"campaigns"},
+    "config/monthly_operational.php": {"interests", "campaigns"},
     "config/commercial_commissions.php": {"commissions"},
     "config/stock.php": {"stock"},
     "config/reports.php": ALL,

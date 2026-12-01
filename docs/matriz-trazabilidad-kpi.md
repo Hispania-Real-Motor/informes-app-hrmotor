@@ -2,13 +2,18 @@
 
 > La nueva fuente `salesforce_interest_operational_*` es independiente de la
 > revisión F2 mensual estricta descrita abajo. Solo su versión activa puede
-> alimentar el dashboard **administrativo provisional de octubre o noviembre**: el
+> alimentar el dashboard **administrativo provisional de un mes habilitado**: el
 > universo visible son filas admitidas y no borradas, con `observed`,
 > `admitted`, `quarantined` y cambios entre lecturas expuestos por separado.
 > No certifica historia al cutoff, F5 ni generación oficial. Campañas puede
 > consumir únicamente una **atribución provisional derivada**, con puntero,
 > fuente económica y controles de disponibilidad propios; sus KPI oficiales
 > conservan la generación publicada.
+
+> La allowlist de mes solo habilita una selección; no demuestra disponibilidad
+> ni evidencia. El contrato canónico usa `YYYY-MM` y conserva únicamente los
+> aliases históricos `october_2026`/`november_2026`. No se declara aquí
+> disponibilidad de diciembre de 2026.
 
 > Inventario mensual provisional de Interests: `salesforce_interest_monthly_recoveries`
 > no es fuente de KPI ni de informes. Solo registra inventario actual por mes
@@ -45,13 +50,16 @@
 | Campañas oficiales: Interests, Opportunities, resultados comerciales, auditoría y exportaciones dependientes | Requieren generación certificada de Interests; las auditorías la comprueban explícitamente y la exportación ordinaria conserva su contrato. | La nueva atribución operativa es una fuente administrativa separada. No modifica publicación, readiness ni auditoría oficial. |
 | Interests: informe y auditoría | `InterestGenerationReader` requiere publicación certificada. | El modo parcial de Campañas no publica ni certifica Interests. |
 
-### Campañas: atribución operativa provisional de octubre y noviembre de 2026
+### Campañas: atribución operativa provisional por mes habilitado
 
 Esta ficha corresponde exclusivamente a `source=operational`, lectura autorizada
 para Administración o Dirección y clasificación permitida a ambos roles, y
-mes habilitado en `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o mediante los flags
-heredados de octubre/noviembre (`CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` y
-`CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED`; todos `false` por defecto).
+mes habilitado en `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o, solo para los aliases
+históricos, mediante `CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` y
+`CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED` (todos `false` por defecto).
+La resolución canónica mínima es `YYYY-MM` desde `2026-10`; no se reconoce una
+variable mensual específica de diciembre. La allowlist no sustituye al run
+`completed`, al puntero activo ni a la evidencia económica/relacional.
 Los flags provisionales de Interests no habilitan esta fuente.
 El builder deja el run `prepared`; solo
 `campaigns:activate-operational-attribution` puede mover el puntero tras
@@ -70,10 +78,11 @@ adquisición válida en `campaign_operational_attributions`. `interest_key` y
 
 | Indicador / contrato | Fuente, cálculo y evidencia local | Disponibilidad, filtros y límites |
 |---|---|---|
+| Habilitación mensual y disponibilidad operativa | `MonthlyOperationalPeriod` resuelve `YYYY-MM` desde `2026-10`; `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` y los flags históricos alimentan la allowlist de Campañas. `config/monthly_operational.php` solo traduce `october_2026` y `november_2026`. | La allowlist permite seleccionar/solicitar un mes, pero no acredita evidencia. Campañas exige `campaign_operational_months.active_run_id`, run `completed`, fuente Interest/UTM, evidencia económica y relaciones vigentes. Un run `prepared` no es activo. La activación y la lectura revalidan fingerprints y cutoffs; si no coinciden, se bloquea o conserva el puntero anterior. No se afirma disponibilidad de `2026-12`. |
 | Intereses atribuidos y convertidos | `Interes__c` activo del mes funcional (`functional_created_at`), origen/UTM y estado; `CampaignOperationalAttributionBuilder::{asMatchingInterest,hasAcquisitionEvidence}` y matching compartido; una fila por identidad HMAC en `campaign_operational_attributions`. El lector `CampaignDashboardDatasetService` agrupa la versión activa. | Una atribución requiere evidencia de adquisición; ausencia de UTM no significa cero del universo mensual. Tipo Venta/Tasación usa `LeadRecordTypeNormalizer` y el normalizador de campaña vigente; estado desconocido no se convierte por suposición. Desduplicación por run e Interest. Conteos enteros, sin redondeo. Solo mes, plataforma/campaña, contexto, tipo, estado, procedencia y búsqueda respaldados por columnas persistidas. |
-| Campaña y método de atribución | `utm_id`, `utm_campaign`, `utm_content`, fuente/medio/canal y catálogo económico Meta/Google → `CampaignAttributionBuilderService::{operationalMetricLookup,resolveOperationalCampaign}` → `platform`, `campaign_id`, `campaign_name`, `campaign_source_type`, `attribution_method`, `match_status`. | Matching exacto/flexible, ambigüedad, exclusión y solo Salesforce conservan las reglas compartidas. No se atribuye por aproximación no acreditada. Octubre exige snapshot de cierre válido y no vacío; noviembre emplea solo runs/plataformas disponibles del tramo abierto. La evidencia económica no certifica el estado histórico de Salesforce. |
+| Campaña y método de atribución | `utm_id`, `utm_campaign`, `utm_content`, fuente/medio/canal y catálogo económico Meta/Google → `CampaignAttributionBuilderService::{operationalMetricLookup,resolveOperationalCampaign}` → `platform`, `campaign_id`, `campaign_name`, `campaign_source_type`, `attribution_method`, `match_status`. | Matching exacto/flexible, ambigüedad, exclusión y solo Salesforce conservan las reglas compartidas. No se atribuye por aproximación no acreditada. Un mes cerrado exige snapshot de cierre válido y no vacío; un mes abierto emplea únicamente runs/plataformas disponibles del tramo abierto. La evidencia económica no certifica el estado histórico de Salesforce. |
 | Opportunity, reservas, ventas, compras e importe | Último run completado `report_sync_runs` de `salesforce_opportunities` y último snapshot directo completado `salesforce_opportunity_interest_direct_runs`, posterior al run Opportunity, con `stats.reference_fingerprint` hexadecimal válido de 64 caracteres; cutoff directo ≥ cutoff Opportunity ≥ observación Interest. Relación directa e inversa concordante y Opportunity no borrada observable → `CampaignPublicationReadiness::operationalOpportunityEvidence`, `CampaignOperationalAttributionBuilder::opportunitiesForBatch` y `CampaignAttributionBuilderService::operationalOpportunityFlags` → booleanos y `sale_amount` locales. | Si falta cobertura temporal, huella de referencias válida o hay relación ambigua/contradictoria, `opportunity_coverage_complete=false` y los KPI Opportunity del run se muestran nulos. El fingerprint de relación invalida la lectura ante cambio del snapshot de referencias. No se infiere por Account ni se confunde propietario actual con atribución histórica. Tasación no suma ventas; Venta no suma compras. Importes usan decimal local a dos posiciones; no se crea una fórmula económica nueva. |
-| Inversión, plataformas y ratios publicitarios | `campaign_investment_closure_snapshots` para octubre cerrado; runs y métricas locales Meta/Google para noviembre abierto; `CampaignDashboardDatasetService::{operationalEconomicContext,operationalSummary}` conserva fórmulas nativas de gasto y ratios. La huella de octubre incluye versión, cutoff, regla y contenido del snapshot vigente; la de noviembre incluye runs y disponibilidad por plataforma. | La disponibilidad se determina por plataforma y cobertura efectiva. Sincronizaciones de plataforma posteriores no invalidan por sí solas el cierre de octubre; modificar el contenido del snapshot sí lo invalida aun con igual recuento. No se trata un proveedor ausente como cero. La atribución provisional no cambia cierres ni sustituye resultados nativos por conversiones Salesforce. Filtros adquiridos fuente/medio, cuenta, comercial y vehículo no están soportados y se rechazan, no se ignoran. |
+| Inversión, plataformas y ratios publicitarios | `campaign_investment_closure_snapshots` para un mes cerrado; runs y métricas locales Meta/Google para un mes abierto; `CampaignDashboardDatasetService::{operationalEconomicContext,operationalSummary}` conserva fórmulas nativas de gasto y ratios. La huella del cierre incluye versión, cutoff, regla y contenido del snapshot vigente; la fuente abierta incluye runs y disponibilidad por plataforma. | La disponibilidad se determina por plataforma y cobertura efectiva. Sincronizaciones de plataforma posteriores no invalidan por sí solas un cierre; modificar el contenido del snapshot sí lo invalida aun con igual recuento. No se trata un proveedor ausente como cero. La atribución provisional no cambia cierres ni sustituye resultados nativos por conversiones Salesforce. Filtros adquiridos fuente/medio, cuenta, comercial y vehículo no están soportados y se rechazan, no se ignoran. |
 
 **Presentación vigente de la ficha «Intereses generados».** La tarjeta de
 `resources/js/reports/campaigns-dashboard.js::kpiCardsForContext()` usa el
@@ -85,9 +94,9 @@ certificada; en `operational_provisional` exige conjuntamente
 respuesta vigente y muestra la advertencia provisional. En
 `platform_independent_only` muestra `—` con causa, sin convertir `null` en
 cero. Las columnas y filtros de Opportunity requieren además
-`opportunity_dependent.status=available`; octubre puede mostrar Interests
-atribuidos sin resultados comerciales, mientras noviembre solo los muestra
-cuando su respuesta acredita cobertura. Los controles de plataforma conservan
+`opportunity_dependent.status=available`; un mes puede mostrar Interests
+atribuidos sin resultados comerciales y solo muestra estos últimos cuando su
+respuesta acredita cobertura. Los controles de plataforma conservan
 su fuente y los CSV/auditorías conservan autorización y contrato existentes.
 El contrato oficial completo se reconoce por `period_mode=interest_pivot` en
 el payload legado sin `availability.mode`, o por `mode=official_complete` si
@@ -119,7 +128,7 @@ provisional muestran solo agregados por campaña, sin identidad individual.
 La auditoría KPI individual/CSV permanece indisponible para esta fuente.
 `CampaignOperationalAttributionTest` cubre las reglas sintéticas y el job
 MariaDB 11 de CI añade la compatibilidad del esquema. La cobertura y las
-cifras reales de octubre/noviembre requieren validación administrativa
+cifras reales de cada mes habilitado requieren validación administrativa
 autorizada; estas fichas no se promueven a auditoría histórica integral.
 
 El cambio introduce un contrato de disponibilidad, no audita las fichas KPI.
@@ -144,6 +153,27 @@ lectura y presentación que sí cambiaron en el diff funcional:
 | Fallback | `operationalBlockedPayload()` entrega el resumen de plataforma con `operational_fallback`; el JS cambia a `official` y recarga solo si el origen operativo era implícito. Con `source=operational` explícito conserva la petición y muestra el aviso del fallback de plataforma. | No se interpreta el fallback como atribución comercial certificada ni como cero. La documentación conserva esta diferencia pendiente de verificación UI end-to-end. |
 | Rankings y detalle | `mandatoryRankingKeys = []`; `loadVisibleRankings()` restaura preferencias válidas, incluido el array vacío, o usa definiciones `visible` cuando no hay preferencia utilizable; `renderRankings()` excluye fichas sin filas válidas. `sortedCampaignRows()` prioriza filas con alguna métrica comercial positiva confirmada en el detalle general. `renderCampaignTables()` aplica el selector visual `campaignDetailFilter` (`with_results`/`all`) sobre `advertisingDetailRows()` mediante `commercialResultDetailRows()`. | Preferencia de presentación, no cambio de KPI. El valor inicial `with_results` y la opción `all` se conservan en `localStorage` como `campaigns.detailFilter.v1`; no alteran el dataset, CSV ni auditoría. `campaign-presentation.test.mjs` cubre el filtro visual, la selección, la persistencia del estado vacío, el ocultamiento de vacíos y el preset inicial. |
 | Exportación / auditoría | El diff no cambia los endpoints CSV ni el contrato de auditoría; la clasificación sigue siendo una mutación permitida a Administración y Dirección. | Las pruebas de acceso de `CampaignDashboardTest` contrastan lectura/exportación de Dirección, pero no acreditan datos productivos. |
+
+#### Actualización focal de habilitación mensual — 2026-12-01
+
+El diff funcional amplía el contrato de selección y disponibilidad, no crea un
+KPI ni modifica fuente, fecha pivote, universo, deduplicación, fórmula,
+umbral, nulos o redondeos. `SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS`
+controla la selección HTTP de Intereses y
+`CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` la de Campañas; los flags específicos de
+octubre/noviembre son compatibilidad histórica y no existe una variable
+mensual específica de diciembre. Los aliases solo traducen los identificadores
+históricos y no prueban que haya evidencia de `2026-12`.
+
+La matriz distingue ahora explícitamente allowlist y disponibilidad: la primera
+admite el mes, mientras los lectores necesitan una proyección/run validado y
+los punteros, fingerprints y cutoffs actuales. En Campañas, `prepared` no es
+`active`; solo la activación revalidada puede mover el puntero. En HTTP se
+mantienen los controles de acceso, `no-store, private` y el cierre de auditorías
+individuales/exportación provisional ya documentados. El comando de proyección
+KPI de Intereses y la automatización operativa compartida validan actualmente
+el mes mediante el dominio de Campañas; esta divergencia frente a la selección
+HTTP de Intereses queda pendiente de aclaración y no cambia ninguna ficha KPI.
 
 ### Interests: recuperación inicial desde estado actual
 
@@ -646,7 +676,7 @@ en [generaciones F2/F5](salesforce-interest-generations.md).
 
 | Contrato | Cadena contrastada | Estado y límites |
 | --- | --- | --- |
-| Automatización del mes actual | `OperationalTaskCatalog` → `operations:run` → `salesforce:sync-interest-operational-current --allow-salesforce-read` → `OperationalInterestCurrentAutomation::run()` encadena `OperationalInterestMonthlySync`, `OperationalInterestQualitySnapshot`, `OperationalInterestActivitySync` y `OperationalInterestKpiProjector`. La configuración `OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED` está apagada por defecto; la reserva es exclusiva/persistente y la ventana es de 240 minutos. | Coordina únicamente los contratos operativos ya descritos: mes `Europe/Madrid`, runs/proyección locales compatibles y contrato KPI explícito para octubre/noviembre de 2026. Reanudar o preparar evidencia no publica generaciones ni mueve punteros oficiales, y no altera fórmulas, universos, filtros, redondeos, nulos, exportaciones o auditorías oficiales. Requiere flag, allowlist y autorización explícita de lectura; la ausencia de contrato o una incoherencia falla cerrada. Las pruebas de catálogo/autorización son sintéticas; no hay evidencia Salesforce ni productiva. |
+| Automatización del mes actual | `OperationalTaskCatalog` → `operations:run` → `salesforce:sync-interest-operational-current --allow-salesforce-read` → `OperationalInterestCurrentAutomation::run()` encadena `OperationalInterestMonthlySync`, `OperationalInterestQualitySnapshot`, `OperationalInterestActivitySync` y `OperationalInterestKpiProjector`. La configuración `OPERATIONS_INTEREST_OPERATIONAL_CURRENT_SYNC_ENABLED` está apagada por defecto; la reserva es exclusiva/persistente y la ventana es de 240 minutos. | Coordina únicamente los contratos operativos ya descritos: mes `Europe/Madrid`, runs/proyección locales compatibles y contrato KPI explícito para el mes canónico habilitado. La implementación actual valida ese mes con el dominio de Campañas (`CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` y flags históricos), aunque la selección HTTP de Intereses usa su propia allowlist. Reanudar o preparar evidencia no publica generaciones ni mueve punteros oficiales, y no altera fórmulas, universos, filtros, redondeos, nulos, exportaciones o auditorías oficiales. Requiere flag, allowlist y autorización explícita de lectura; la ausencia de contrato o una incoherencia falla cerrada. Las pruebas de catálogo/autorización son sintéticas; no hay evidencia Salesforce ni productiva. |
 
 ### Automatización diaria operacional de Campañas (orquestación, no KPI)
 

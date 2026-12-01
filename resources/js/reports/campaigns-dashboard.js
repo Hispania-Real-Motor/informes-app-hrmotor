@@ -2709,10 +2709,8 @@ function populatePeriodPreset() {
 function applyInitialCampaignPeriod() {
     const query = new URLSearchParams(window.location.search);
     const period = query.get('period');
-    const monthMatch = period?.match(/^(\d{4})_(0[1-9]|1[0-2])$/);
-    let month = monthMatch ? `month_${monthMatch[1]}_${monthMatch[2]}`
-        : (period === 'october_2026' ? 'month_2026_10'
-            : (period === 'november_2026' ? 'month_2026_11' : null));
+    const periodMonth = campaignMonthKeyForIdentifier(period);
+    let month = periodMonth ? `month_${periodMonth.replace('-', '_')}` : null;
     const explicitDates = /^\d{4}-\d{2}-\d{2}$/.test(query.get('start_date') || '')
         && /^\d{4}-\d{2}-\d{2}$/.test(query.get('end_date') || '');
     if (!month && !explicitDates && !query.has('period') && window.campaignOperationalDefaultMonth) {
@@ -2790,33 +2788,49 @@ function operationalMonthForSelection() {
         && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start;
     if (!validDates || !['custom', `month_${month.replace('-', '_')}`].includes(selected)) return null;
     const enabledMonths = window.campaignOperationalEnabledMonths || [];
-    if (enabledMonths.includes(month)) return month;
-    if (window.campaignOperationalEnabledMonths?.includes(month)) return month;
-    if (month === '2026-10' && window.campaignOperationalOctoberEnabled) return month;
-    if (month === '2026-11' && window.campaignOperationalNovemberEnabled) return month;
-    return null;
+
+    return enabledMonths.includes(month) ? month : null;
 }
 
 function monthPresetOptions() {
     const formatter = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
     const lastVisibleMonth = campaignLastVisibleMonth();
-    const months = [];
+    const monthKeys = new Set();
 
     const firstVisibleMonth = new Date(2026, 0, 1);
     for (let cursor = new Date(lastVisibleMonth); cursor >= firstVisibleMonth; cursor.setMonth(cursor.getMonth() - 1)) {
-        const month = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+        monthKeys.add(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`);
+    }
+    (window.campaignOperationalEnabledMonths || []).forEach((identifier) => {
+        const month = campaignMonthKeyForIdentifier(identifier);
+        if (month) {
+            monthKeys.add(month);
+        }
+    });
+
+    return [...monthKeys].sort().reverse().map((monthKey) => {
+        const [year, monthNumber] = monthKey.split('-').map(Number);
+        const month = new Date(year, monthNumber - 1, 1);
         const end = new Date(month.getFullYear(), month.getMonth() + 1, 0);
         const label = formatter.format(month).replace(/^./, (letter) => letter.toUpperCase());
 
-        months.push({
+        return {
             value: `month_${month.getFullYear()}_${String(month.getMonth() + 1).padStart(2, '0')}`,
             label,
             start: clampCampaignDate(month),
             end: clampCampaignDate(end),
-        });
+        };
+    });
+}
+
+function campaignMonthKeyForIdentifier(identifier) {
+    if (typeof identifier !== 'string') {
+        return null;
     }
 
-    return months;
+    const aliases = window.campaignOperationalPeriodAliases || {};
+    const canonical = aliases[identifier] || identifier.replace(/^(\d{4})_(0[1-9]|1[0-2])$/, '$1-$2');
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(canonical) ? canonical : null;
 }
 
 function applyPeriodPreset(value) {

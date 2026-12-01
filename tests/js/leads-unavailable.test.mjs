@@ -8,7 +8,8 @@ const octoberFilterScript = readFileSync(new URL('../../public/js/reports/octobe
 const dashboardTemplate = readFileSync(new URL('../../resources/views/reports/leads/index.blade.php', import.meta.url), 'utf8');
 
 test('October copy stays concise and comparison without a source is hidden', () => {
-    assert.match(dashboardTemplate, /value="october_2026"[^>]*>Octubre 2026<\/option>/);
+    assert.match(dashboardTemplate, /monthlyProvisionalPeriods/);
+    assert.match(dashboardTemplate, /monthlyProvisionalPeriodKeys/);
     assert.doesNotMatch(dashboardTemplate, /id="octoberProvisionalNotice"/);
     assert.match(dashboardTemplate, /id="comparisonPeriodLabel"/);
     assert.match(dashboardTemplate, /class="lead-summary-period"[\s\S]*id="currentPeriodLabel"/);
@@ -96,6 +97,7 @@ function createClassList() {
 function createDashboardContext(fetch, {
     initialLeadPeriod = null,
     periodOptions = ['last_30_days', 'current_month', 'previous_month', 'october_2026', 'november_2026', 'custom'],
+    monthlyProvisionalPeriodKeys = periodOptions.filter((value) => value.includes('_2026')),
 } = {}) {
     const elements = new Map();
     const navigations = [];
@@ -137,6 +139,7 @@ function createDashboardContext(fetch, {
             reportUserCanAudit: false,
             initialLeadPeriod,
             isOctoberProvisional: false,
+            monthlyProvisionalPeriodKeys,
             location: {
                 origin: 'https://informes.example.test',
                 assign: (url) => navigations.push(url),
@@ -537,4 +540,17 @@ test('selecting November navigates to its authorized monthly dashboard', async (
     await period.listener('change')({ currentTarget: period });
 
     assert.deepEqual(navigations, ['/informes/leads?period=november_2026']);
+});
+
+test('selecting a canonical future month navigates to its authorized monthly dashboard', async () => {
+    const { context, element, navigations } = createDashboardContext(async () => ({ ok: true, json: async () => ({}) }), {
+        periodOptions: ['last_30_days', 'current_month', 'previous_month', '2026-12', 'custom'],
+        monthlyProvisionalPeriodKeys: ['2026-12'],
+    });
+    vm.runInContext('bindFilters();', context);
+    const period = element('period');
+    period.value = '2026-12';
+    await period.listener('change')({ currentTarget: period });
+
+    assert.deepEqual(navigations, ['/informes/leads?period=2026-12']);
 });

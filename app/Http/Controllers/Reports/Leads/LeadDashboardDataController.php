@@ -7,6 +7,7 @@ use App\Services\Reports\Leads\MonthlyInterestProvisionalPeriod;
 use App\Services\Reports\Leads\October2026ProvisionalInterestDashboardDatasetService;
 use App\Services\Reports\Leads\ProvisionalInterestSourceUnavailable;
 use App\Services\Reports\Leads\SalesforceInterestDashboardDatasetService;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use App\Support\ReportServerTiming;
 use App\Support\ReportUserAccess;
 use Illuminate\Http\JsonResponse;
@@ -93,15 +94,20 @@ class LeadDashboardDataController extends Controller
 
     private function isProvisional(Request $request): bool
     {
-        return $request->query('period') === 'october_2026'
-            || MonthlyInterestProvisionalPeriod::forKey($request->query('period')) !== null;
+        $period = $request->query('period');
+        $resolved = MonthlyInterestProvisionalPeriod::forKey($period);
+        abort_if(
+            $period !== null && $resolved === null && MonthlyOperationalPeriod::resemblesIdentifier($period),
+            404,
+        );
+
+        return $resolved !== null;
     }
 
     private function provisionalJson(callable $callback): JsonResponse
     {
         $month = MonthlyInterestProvisionalPeriod::forKey(request()->query('period'));
-        $flag = $month['flag'] ?? 'salesforce.october_2026_provisional_enabled';
-        abort_unless(config($flag) === true, 404);
+        abort_unless($month !== null && MonthlyInterestProvisionalPeriod::isEnabled($month), 404);
         $this->authorizeInterestDashboard(request());
 
         try {

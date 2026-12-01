@@ -294,6 +294,42 @@ class MonthlyInterestProvisionalReaderTest extends TestCase
             ->assertStatus(503);
     }
 
+    public function test_canonical_month_key_uses_the_reusable_allowlist_without_a_new_legacy_flag(): void
+    {
+        config()->set([
+            'services.informes_auth.enabled' => true,
+            'salesforce.interest_provisional_enabled_months' => ['2026-11'],
+            'salesforce.november_2026_provisional_enabled' => false,
+        ]);
+        $this->seedNovember('005000000000000001', 'Comercial observado');
+        app(MonthlyInterestProvisionalReader::class)->validate(2);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->get('/informes/leads?period=2026-11')
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('Noviembre 2026')
+            ->assertSee('value="2026-11"', false);
+        $this->asReportUser($admin)->getJson('/informes/leads/data/resumen?period=2026-11')
+            ->assertOk()
+            ->assertJsonPath('kpis.leads_totales', 1);
+    }
+
+    public function test_december_can_be_selected_when_enabled_but_remains_unavailable_without_local_evidence(): void
+    {
+        config()->set([
+            'services.informes_auth.enabled' => true,
+            'salesforce.interest_provisional_enabled_months' => ['2026-12'],
+        ]);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+
+        $this->asReportUser($admin)->get('/informes/leads')
+            ->assertOk()
+            ->assertSee('value="2026-12"', false);
+        $this->asReportUser($admin)->get('/informes/leads?period=2026-12')
+            ->assertStatus(503);
+    }
+
     public function test_november_read_excludes_desbloqueos_hr_from_commercial_rows_when_projection_flag_is_stale(): void
     {
         config()->set('services.informes_auth.enabled', true);

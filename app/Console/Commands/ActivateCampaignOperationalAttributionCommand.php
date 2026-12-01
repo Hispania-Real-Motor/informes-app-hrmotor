@@ -3,12 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Services\Campaigns\CampaignOperationalAttributionBuilder;
+use App\Services\Reports\MonthlyOperationalPeriod;
 use Illuminate\Console\Command;
 use Throwable;
 
 final class ActivateCampaignOperationalAttributionCommand extends Command
 {
-    protected $signature = 'campaigns:activate-operational-attribution {month : Mes YYYY-MM de 2026} {run : ID del run preparado} {--confirm : Autoriza la activación provisional}';
+    protected $signature = 'campaigns:activate-operational-attribution {month : Mes habilitado en formato YYYY-MM} {run : ID del run preparado} {--confirm : Autoriza la activación provisional}';
 
     protected $description = 'Activa un run provisional preparado tras comprobar de nuevo todas sus fuentes.';
 
@@ -16,15 +17,17 @@ final class ActivateCampaignOperationalAttributionCommand extends Command
     {
         $month = (string) $this->argument('month');
         $run = (string) $this->argument('run');
-        if (! preg_match('/\A2026-(10|11)\z/D', $month) || ! ctype_digit($run)
-            || (int) $run < 1 || ! $this->option('confirm')) {
-            $this->error('Indique 2026-10 o 2026-11, un run positivo y --confirm.');
+        if (! ctype_digit($run) || (int) $run < 1 || ! $this->option('confirm')
+            || MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) === null
+            || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month)) {
+            $this->error('Indique un mes operacional YYYY-MM habilitado, un run positivo y --confirm.');
 
             return self::FAILURE;
         }
 
         try {
-            $result = $builder->activate(2026, (int) substr($month, 5, 2), (int) $run);
+            $period = MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS);
+            $result = $builder->activate($period['year'], $period['month'], (int) $run);
         } catch (Throwable) {
             $this->error('No se activó la atribución. Revise la evidencia administrativa de forma segura.');
 

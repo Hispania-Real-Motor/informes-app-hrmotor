@@ -91,6 +91,7 @@ test('October deep link selects native campaign period before fetching and clear
     });
     const urls = [];
     isolated.URL = URL;
+    isolated.window.campaignOperationalPeriodAliases = { october_2026: '2026-10' };
     isolated.window.location = { href: 'https://example.test/informes/campanas?period=october_2026', search: '?period=october_2026' };
     isolated.window.history = { replaceState: (_state, _title, url) => urls.push(url) };
 
@@ -117,7 +118,8 @@ test('November operational deep link retains its source for valid manual dates a
     });
     isolated.URL = URL;
     isolated.window.reportUserCanViewOperationalCampaigns = true;
-    isolated.window.campaignOperationalNovemberEnabled = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-11'];
+    isolated.window.campaignOperationalPeriodAliases = { november_2026: '2026-11' };
     isolated.window.location = { href: 'https://example.test/informes/campanas?period=november_2026&source=operational',
         search: '?period=november_2026&source=operational' };
     const urls = [];
@@ -852,6 +854,16 @@ test('authorized empty URL defaults to the latest valid operational month', () =
     assert.equal(sourceSelect.value, 'operational');
 });
 
+test('configured future operational months are visible without adding month-specific branches', () => {
+    const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [], getElementById: () => null });
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12', '2027-01'];
+
+    const options = vm.runInContext('monthPresetOptions()', isolated);
+
+    assert.ok(options.some((option) => option.value === 'month_2026_12'));
+    assert.ok(options.some((option) => option.value === 'month_2027_01'));
+});
+
 test('platform comparison adds only a visual ChatGPT card after available providers', () => {
     const comparison = { innerHTML: '' };
     const panel = { classList: { remove() {} } };
@@ -909,7 +921,7 @@ test('custom operational URL restores source and dates only for an authorized mo
         getElementById: (id) => elements[id] || null, querySelectorAll: () => [] });
     isolated.URL = URL;
     isolated.window.reportUserCanViewOperationalCampaigns = true;
-    isolated.window.campaignOperationalOctoberEnabled = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-10'];
     isolated.window.location = { search: '?start_date=2026-10-01&end_date=2026-10-20&source=operational',
         href: 'https://example.test/informes/campanas?start_date=2026-10-01&end_date=2026-10-20&source=operational' };
     vm.runInContext('applyInitialCampaignPeriod()', isolated);
@@ -942,6 +954,16 @@ test('closed-period guidance normalizes backend months and offers both verified 
         getElementById: (id) => id === 'periodGuidance' ? guidance : (id === 'periodPreset' ? preset : null),
         querySelectorAll: (selector) => selector === '#periodPreset option' ? options : [],
     });
+    const RealDate = Date;
+    isolated.Date = class extends RealDate {
+        constructor(...args) {
+            super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
+        }
+
+        static now() {
+            return new RealDate('2026-12-15T12:00:00Z').getTime();
+        }
+    };
     isolated.window.location = { search: '?start_date=2026-10-18&end_date=2026-11-17' };
     isolated.window.history = { replaceState() {} };
     isolated.applyPeriodPreset = (value) => { isolated.appliedPeriod = value; };

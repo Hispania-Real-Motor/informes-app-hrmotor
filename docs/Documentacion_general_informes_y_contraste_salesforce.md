@@ -1,6 +1,6 @@
 # Documentación general de informes y contraste con Salesforce
 
-Versión: 2026-11-30
+Versión: 2026-12-01
 Proyecto: `informes-app-hrmotor`
 
 ### Addendum vigente de Intereses, Resumen y Comisiones (2026-11-27)
@@ -14,9 +14,10 @@ operativo mensual local para contar filas activas no borradas por
 mantiene `null` cuando falta cobertura o el puntero cambia; no convierte la
 indisponibilidad en cero ni lee Salesforce durante HTTP.
 
-Las vistas provisionales de octubre y noviembre siguen dependiendo de flag,
-puntero/proyección válida y `no-store, private`, pero el alcance vigente ya no
-es solo Administrador: también Dirección y Comercial pueden consultarlas;
+Las vistas provisionales de Intereses y la atribución operativa de Campañas
+siguen dependiendo de una habilitación de mes y de evidencia local activa,
+pero el alcance vigente ya no es solo Administrador: también Dirección y
+Comercial pueden consultar Intereses;
 Comercial requiere `ReportUser.salesforce_user_id`. El servidor calcula el
 `owner_key` HMAC-SHA256 del Salesforce User ID con `app.key` y lo aplica antes
 de filtros y agregados, de modo que Comercial solo recibe su ámbito. Los
@@ -134,6 +135,39 @@ Principales tablas por dominio:
 
 Las decisiones todavía abiertas están exclusivamente en
 `docs/decisiones-negocio-pendientes.md`.
+
+### 2.5 Contrato transversal de períodos operativos (vigente 2026-12-01)
+
+`MonthlyOperationalPeriod` centraliza la resolución de meses operativos para
+Intereses/Leads y Campañas. La representación nueva es `YYYY-MM`, con mínimo
+`2026-10`; `monthly_operational.aliases` conserva solo
+`october_2026` → `2026-10` y `november_2026` → `2026-11` para compatibilidad
+histórica. Las variables reales son
+`SALESFORCE_INTEREST_PROVISIONAL_ENABLED_MONTHS` para la selección HTTP de
+Intereses y `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` para la atribución operativa
+de Campañas. Los flags mensuales de octubre/noviembre siguen siendo legado; no
+se reconoce una variable mensual específica de diciembre.
+
+Una allowlist solo admite un identificador y no equivale a disponibilidad ni a
+evidencia. La pantalla de Intereses necesita una proyección o un run operativo
+validado; Campañas necesita además un run de atribución `completed`, puntero
+activo y evidencia económica/relacional compatible. Un run `prepared` no es
+activo y nunca se publica por HTTP. Los lectores y la activación revalidan
+punteros, claves de proyección, run de actividad, cutoffs y fingerprints antes
+y durante la lectura/transacción; si cambian, conservan la versión anterior o
+fallan cerrado. La allowlist puede hacer visible `2026-12` sin demostrar que
+exista evidencia de ese mes, por lo que este addendum no declara disponibilidad
+productiva de diciembre.
+
+La interfaz y los endpoints solo reutilizan fuentes locales ya materializadas;
+las respuestas provisionales se sirven como privadas y no cacheables. La
+auditoría/exportación oficial no se amplía a una proyección provisional y la
+atribución oficial, sus fórmulas, universos y KPI permanecen separados. En la
+implementación actual, el comando de proyección KPI de Intereses y la
+automatización operativa compartida consultan el dominio de Campañas para
+validar el mes; la pantalla HTTP de Intereses consulta su propia allowlist.
+Esta diferencia está evidenciada en el código y queda pendiente de aclaración,
+no se resuelve por documentación.
 
 ## 3. Leads
 
