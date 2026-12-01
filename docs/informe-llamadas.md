@@ -1,5 +1,14 @@
 # Informe de Llamadas
 
+## Alcance del contrato mensual — 2026-12-01
+
+Esta entrega añade un resolutor y una allowlist para Leads/Intereses y
+Campañas. El informe de Llamadas no consume `MonthlyOperationalPeriod`, las
+allowlists mensuales ni `config/monthly_operational.php`; no cambian su fuente
+Salesforce, clasificación, filtros, KPI, auditoría, exportación, permisos ni
+consultas. La entrada compartida añadida a `config/salesforce.php` queda fuera
+de su contrato funcional.
+
 ## Dependencia de la nueva fuente operativa mensual de Interests
 
 `salesforce_interest_operational_rows` almacena una referencia Interest y

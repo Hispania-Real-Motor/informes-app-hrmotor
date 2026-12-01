@@ -20,6 +20,9 @@
   `docs/informe-campanas.md`,
   `docs/Documentacion_general_informes_y_contraste_salesforce.md`,
   `docs/matriz-trazabilidad-kpi.md`, `docs/operaciones-produccion.md`,
+  `docs/informe-llamadas.md`, `docs/informe-reservas-ventas.md`,
+  `docs/informe-comisiones.md`, `docs/informe-stock.md`,
+  `docs/guia-mantenimiento-documental.md`,
   `docs/ai/PROJECT_CONTEXT.md`,
   `docs/ai/DECISIONS.md` y este `HANDOFF.md`. No se modifica
   `docs/decisiones-negocio-pendientes.md`: el diff no cambia una decisión de
@@ -73,7 +76,7 @@
   de monitorización operacional sensibles al estado/tiempo del entorno. No se
   declara la suite completa verde localmente hasta que CI la confirme.
 - Validaciones documentales: `git diff --check` correcto tras la revisión y un
-  comprobador local con Node confirmó los destinos Markdown de los ocho
+  comprobador local con Node confirmó los destinos Markdown de los trece
   documentos modificados. Se intentó ejecutar
   `scripts/check_documentation_integrity.py` con la base y HEAD indicados y una
   descripción temporal con `Docs-Impact: updated` y

@@ -3,6 +3,9 @@
 ## Mapa de la fuente mensual operativa de Interests
 
 `scripts/check_documentation_integrity.py` asigna explícitamente
+`MonthlyOperationalPeriod.php` y `config/monthly_operational.php` a los dominios
+`interests` y `campaigns`. El contrato compartido usa `YYYY-MM` y sus aliases
+históricos, pero cada allowlist conserva su dominio funcional. También asigna
 `OperationalInterestMonthlySync.php`,
 `InterestMonthlyDifferenceClassifier.php`,
 `SyncOperationalInterestsCommand.php` y
@@ -12,8 +15,10 @@
 `2026_11_18_120000_add_operational_interest_utm_evidence.php` y
 `2026_11_18_130000_add_operational_interest_kpi_projection.php`: preparan
 evidencia de KPI/UTM para el informe de Interests y todavía no cambian
-los lectores de Campañas o Reservas/Ventas. El mapa de estos consumidores
-se ampliará cuando una PR funcional adopte el contrato compartido.
+los lectores de Campañas o Reservas/Ventas. La PR que adopta el contrato
+compartido debe actualizar este mapa y sus pruebas en el mismo diff, además de
+documentar el alcance de los cuatro informes que no sean consumidores cuando
+una configuración transversal los marque como afectados.
 `OperationalInterestMonthlyReader.php` queda cubierto por el prefijo del
 lector de Leads/Interests. La fuente administrativa no modifica
 por sí sola los contratos de Campañas, Llamadas o Reservas/Ventas. Revisar

@@ -2,6 +2,13 @@
 
 Actualizado: 2026-11-30.
 
+## Alcance del contrato mensual — 2026-12-01
+
+Esta entrega no modifica Stock. `MonthlyOperationalPeriod`, las allowlists de
+Leads/Intereses y Campañas y la entrada adicional de configuración Salesforce
+no son consumidos por Stock; no cambian sus fuentes, fechas, filtros, KPI,
+recomendaciones, permisos, migraciones ni snapshots económicos.
+
 ## Recuperación segura de la migración de identidad
 
 La migración `2026_11_16_090000_add_merge_tracking_to_stock_delegations` es
