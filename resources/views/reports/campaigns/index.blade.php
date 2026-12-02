@@ -19,9 +19,6 @@
     </script>
     </x-slot:head>
 <div class="wrap">
-    @if ($reportUserCanViewOperationalCampaigns ?? false)
-        <div class="card panel" id="campaignOperationalNotice" role="status" hidden></div>
-    @endif
     <section class="filters card campaigns-filter-bar">
         @if ($reportUserCanViewOperationalCampaigns ?? false)
             <input type="hidden" id="campaignDataSource" value="official">

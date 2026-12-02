@@ -1,5 +1,67 @@
 # Handoff para agentes
 
+## 2026-12-02 — Refinamiento visual y funcional del informe de Campañas
+
+- Base, rama y worktree: `origin/main` en
+  `924448163aade2c00e3d40607ca8744933770c2f`, rama
+  `feat/campaign-dashboard-ui-refinement`, worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
+- Resumen: se retiraron de la interfaz los bloques genéricos de aviso
+  provisional; se ajustaron la rejilla de filtros, el espaciado KPI/Rankings y
+  los títulos de las fichas; se normalizó la cabecera de detalle y se retiraron
+  solo de ella los enlaces de exportación/auditoría; se establecieron defaults
+  de Campañas sin persistencia entre visitas; y se ocultó Evolución mensual
+  solo cuando no hay ningún valor numérico utilizable, aceptando el cero.
+- Archivos de aplicación: `resources/css/reports/leads-dashboard.css`,
+  `resources/js/reports/campaigns-dashboard.js` y
+  `resources/views/reports/campaigns/index.blade.php`. Pruebas actualizadas:
+  `tests/js/campaign-presentation.test.mjs` y
+  `tests/Feature/CampaignDashboardTest.php`. Documentación actualizada:
+  `docs/informe-campanas.md` y este handoff.
+- Decisiones: se conserva sin cambios `CampaignDashboardDatasetService` y su
+  `charts.monthly_evolution`, porque las pruebas del servicio ya acreditan la
+  fuente mensual; la UI decide únicamente si existe una serie renderizable.
+  El mes inicial es el mes natural actual de `Europe/Madrid`; una query inicial
+  explícita se aplica una vez y se elimina de la URL. Las claves de preferencias
+  de Campañas se eliminan/ignoran selectivamente y no se usa `localStorage.clear`.
+  Los nueve rankings iniciales son, en orden: `top_spend`,
+  `top_impressions`, `top_leads_salesforce`, `top_opportunities`,
+  `top_reservations`, `top_sales`, `top_purchases`, `best_ctr`, `best_cpc`.
+- Base de datos/configuración: sin migraciones, backfills, cambios de esquema,
+  variables de entorno, sincronizaciones, comandos productivos ni despliegues.
+- Seguridad: no se tocaron autenticación, autorización, CSRF, permisos,
+  endpoints, rutas de exportación, auditorías internas ni el JSON del backend.
+  No se añadieron secretos, datos productivos ni dependencias.
+- Rendimiento: no se añadieron peticiones ni cálculos backend; se conservaron
+  la cancelación de solicitudes, el identificador de versión de recarga y la
+  protección contra respuestas tardías. La limpieza de almacenamiento se limita
+  a las claves conocidas de Campañas.
+- Pruebas y verificaciones:
+  - `node --test tests/js/campaign-presentation.test.mjs`: 61/61 correctas.
+  - `php artisan test tests/Feature/CampaignDashboardTest.php`: 74/74,
+    785 aserciones.
+  - Batería afectada de Campañas (10 archivos Feature): 190/190,
+    1.857 aserciones.
+  - `npm run build`: correcto con Vite; los artefactos generados se restauraron
+    y no forman parte del diff de la PR.
+  - `git diff --check`: correcto.
+- Revisión documental: se invocó `report_docs_maintainer` conforme a la guía,
+  pero no pudo iniciar ningún proceso por `CreateProcessWithLogonW failed: 32`
+  y no modificó archivos. Se aplicó el fallback del agente principal: se revisó
+  `docs/guia-mantenimiento-documental.md`, la evidencia de
+  `CampaignDashboardDatasetService`, `docs/matriz-trazabilidad-kpi.md` y las
+  secciones históricas de `docs/informe-campanas.md`; se añadió la sección
+  vigente sin cambiar la matriz porque no cambian KPI, fuente, universo,
+  fórmula, filtro backend ni auditoría. El validador Python queda pendiente si
+  el intérprete no está disponible en el entorno local.
+- Acciones manuales: ninguna. La inspección visual end-to-end en navegador no
+  pudo ejecutarse por el mismo bloqueo del lanzador Windows; se cubrieron las
+  reglas responsive mediante aserciones estáticas y el build Vite.
+- Riesgos pendientes: validar visualmente en navegador la anchura natural del
+  botón, el salto tablet/móvil y la cabecera del detalle. El comportamiento de
+  ocultamiento contextual de rankings existente se conserva; el conjunto
+  inicial del contexto `all` es el contrato de nueve fichas indicado arriba.
+
 ## 2026-12-02 — Alineación del botón «Limpiar filtros» de Campañas
 
 - Base y rama: `origin/main` en `14fecd346fd5ea255586dad6d55b440d9fb7ae61`,

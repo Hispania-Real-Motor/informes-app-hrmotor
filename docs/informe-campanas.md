@@ -7,6 +7,61 @@ deben recibir un valor implícito del motor. Esto permite ejecutar el esquema
 completo en MariaDB 10.6 con modo estricto sin crear fechas cero; no cambia la
 fecha pivote, el universo, las fórmulas ni el contenido económico del informe.
 
+## Refinamiento visual y estado inicial vigente (2026-12-02)
+
+Esta sección describe el comportamiento vigente de la interfaz tras el
+refinamiento del informe. Las secciones fechadas anteriormente que mencionen
+persistencia de preferencias, avisos genéricos, evolución mensual vacía o
+acciones de exportación/auditoría dentro del detalle se conservan como
+histórico y quedan supersedidas por estas reglas de presentación. No cambia el
+dataset, las fórmulas, los cierres, la atribución, los contratos JSON ni los
+endpoints.
+
+- El bloque técnico superior de disponibilidad y el aviso genérico inferior de
+  provisionalidad no se renderizan en la interfaz. El summary conserva la
+  disponibilidad, la evidencia y los avisos accionables para que los controles
+  puedan aplicar sus restricciones; los endpoints, permisos y evidencias de
+  exportación/auditoría permanecen vigentes. La indicación contextual de una
+  métrica operativa provisional no certificada no convierte esa fuente en
+  histórica ni certificada.
+- La fuente mensual del backend permanece en
+  `CampaignDashboardDatasetService` y conserva `charts.monthly_evolution`.
+  La sección **Evolución mensual** solo se crea cuando existen filas y al menos
+  un valor numérico utilizable en las métricas visibles. El cero numérico es un
+  valor válido; valores nulos, ausentes o no numéricos no fabrican una serie.
+  La regla se aplica a todos los roles y no altera la respuesta del servicio.
+- La cabecera del detalle usa exactamente **Detalle de campañas**; mantiene el
+  selector visual de detalle y el botón **Filtro** a la derecha en escritorio,
+  con apilado responsive en móvil. Los enlaces **Export CSV** y **Auditar
+  atribuciones** se retiran únicamente de esta cabecera; sus rutas, controles
+  de autorización, exportaciones y auditorías internas no se eliminan.
+- Una visita nueva parte del mes natural actual calculado en `Europe/Madrid`,
+  desde el primer hasta el último día del mes. Plataformas, tipos, estado y
+  búsqueda empiezan sin restricción; el detalle comienza en **Con resultados
+  comerciales**. Los parámetros iniciales `period`, `start_date`, `end_date` y
+  `source` siguen siendo compatibles para la primera carga y se consumen de la
+  URL después de aplicarse, por lo que no restauran estado al recargar.
+- La interfaz ya no escribe preferencias de Campañas en `localStorage` y al
+  iniciar elimina solo las claves históricas de este informe, sin limpiar el
+  almacenamiento global ni tocar preferencias de otros informes. El contexto,
+  columnas, gráficos, detalle, nombres, filtros y rankings viven únicamente
+  durante la visita actual. El conjunto inicial de rankings, en este orden, es:
+  `top_spend`, `top_impressions`, `top_leads_salesforce`,
+  `top_opportunities`, `top_reservations`, `top_sales`, `top_purchases`,
+  `best_ctr` y `best_cpc`. Las fichas adicionales siguen disponibles desde su
+  control y las que no tienen datos válidos se omiten sin inventar ceros.
+- **Limpiar filtros** conserva el ancho natural y la alineación responsive: el
+  bloque ocupa tres columnas del grid de seis en escritorio, el rango completo
+  en tablet con contenido a la derecha y el comportamiento de contenedor en
+  móvil. La rejilla de KPI comparte `14px` de separación horizontal y vertical
+  con Rankings; los títulos de las fichas no reservan una altura mínima
+  artificial.
+
+No se requieren migraciones, backfills, nuevas variables de entorno,
+sincronizaciones ni acciones sobre producción. La matriz de trazabilidad no
+cambia: no se modifica ninguna fuente, KPI, universo, filtro de backend,
+fórmula o contrato de auditoría.
+
 ## Contrato vigente de habilitación mensual reutilizable (2026-12-01)
 
 La habilitación operativa de Campañas se resuelve por mes mediante el contrato
