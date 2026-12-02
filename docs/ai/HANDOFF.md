@@ -1,5 +1,51 @@
 # Handoff para agentes
 
+## 2026-12-02 — Alineación del botón «Limpiar filtros» de Campañas
+
+- Base y rama: `origin/main` en `14fecd346fd5ea255586dad6d55b440d9fb7ae61`,
+  rama aislada `codex/campaign-filter-actions-alignment`. El problema era que
+  `.campaign-filter-actions` usaba `grid-column: span 2` en un grid de seis
+  columnas y dejaba libre la última columna.
+- Solución: `resources/css/reports/leads-dashboard.css` posiciona el bloque en
+  las dos últimas columnas con `grid-column: -3 / -1`; en tablet usa
+  `grid-column: 1 / -1` y conserva `justify-self: end`. La regla móvil sigue
+  sobrescribiendo a `grid-column: auto`, con alineación derecha, ancho del
+  contenedor y ancho natural del botón preservados.
+- Alcance: no se modificaron Blade, JavaScript, componentes, filtros, lógica
+  de datos, migraciones, configuración ni assets compilados. No cambia la
+  arquitectura, un módulo ni una decisión técnica irreversible; por ello no
+  se actualizan `PROJECT_CONTEXT.md` ni `DECISIONS.md`.
+- Seguridad y rendimiento: el cambio es exclusivamente de layout CSS; no
+  altera autenticación, autorización, datos, consultas, respuestas ni
+  superficie de ataque, y no añade trabajo de runtime.
+- Base de datos/configuración: sin migraciones, backfills, variables de
+  entorno ni acciones manuales de despliegue. No se ejecutaron sincronizaciones,
+  comandos productivos ni despliegues.
+- Validación: `node --test tests/js/campaign-presentation.test.mjs` pasó con
+  61/61; `php artisan test tests/Feature/GlobalResetFiltersUiTest.php` pasó con
+  1/1 test y 8 aserciones; `npm run build` pasó; `git diff --check` pasó. El
+  intento inicial con `--filter` no llegó a ejecutar tests por el descubrimiento
+  de `tests/Unit/ExampleTest.php` en esta ruta de worktree; la ejecución directa
+  del archivo afectado sí completó correctamente.
+- Revisión documental: se invocó `report_docs_maintainer` para contrastar el
+  diff con el informe de Campañas y la matriz; finalizó confirmando el impacto
+  exclusivamente visual y sin cambios adicionales en esos documentos. No se
+  hará merge ni despliegue desde esta tarea.
+- Riesgos pendientes: el cambio depende de la estructura de seis columnas
+  existente; si esa estructura cambia en una entrega posterior, habrá que
+  revisar los límites explícitos y las sobrescrituras responsive.
+- Revisión documental completada: `docs/informe-campanas.md` ya describe el
+  ancho natural y la alineación derecha de «Limpiar filtros» en escritorio,
+  tablet y móvil; `docs/matriz-trazabilidad-kpi.md` ya registra que esta regla
+  de presentación no altera dataset, KPI, exportaciones, cierres ni snapshots.
+  No se añaden cambios cosméticos a esos documentos, ni a
+  `docs/decisiones-negocio-pendientes.md`.
+- El validador `scripts/check_documentation_integrity.py` y sus pruebas quedan
+  pendientes de ejecución local porque no hay intérprete Python disponible en
+  este entorno (`python` solo resuelve al alias de WindowsApps). La revisión
+  documental sí se realizó mediante el agente personalizado invocado; no fue
+  necesario aplicar el fallback de agente no disponible.
+
 ## 2026-12-01 — Corrección de la secuencia operativa de PR #169
 
 - Base revisada: `a4bd3ebae5aca7d05a93541e32c718320090127a`; el commit anterior

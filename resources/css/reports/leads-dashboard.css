@@ -1541,7 +1541,7 @@ th.num {
 }
 
 .campaign-filter-actions {
-    grid-column: span 2;
+    grid-column: -3 / -1;
     justify-self: end;
     justify-content: flex-end;
     gap: 10px;
@@ -2891,7 +2891,7 @@ th.num {
     }
 
     .campaign-filter-actions {
-        grid-column: span 2;
+        grid-column: 1 / -1;
         justify-self: end;
     }
 }
