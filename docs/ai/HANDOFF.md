@@ -45,6 +45,15 @@
   este entorno (`python` solo resuelve al alias de WindowsApps). La revisión
   documental sí se realizó mediante el agente personalizado invocado; no fue
   necesario aplicar el fallback de agente no disponible.
+- En la PR #171, el primer `docs-integrity` falló porque el validador exige un
+  contrato distinto para el CSS no funcionalmente mapeado; se corrigió la
+  descripción a `Docs-Impact: updated`, justificando el cambio del handoff y
+  manteniendo `Docs-Matrix-Impact: unchanged`. El rerun de `docs-integrity`
+  pasó. Los seis checks vigentes del SHA publicado —`test`,
+  `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity`— quedaron en
+  `success`; el fallo anterior queda histórico en GitHub y no corresponde al
+  resultado vigente.
 
 ## 2026-12-01 — Corrección de la secuencia operativa de PR #169
 
