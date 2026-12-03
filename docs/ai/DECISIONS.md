@@ -1,5 +1,28 @@
 # Decisiones técnicas
 
+## 2026-12-03 — versionado canónico de assets y coherencia de despliegue
+
+- `public/build/` se considera un artefacto de producción versionado. La
+  compilación, los manifiestos y la limpieza de hashes obsoletos deben viajar en
+  la misma PR que la fuente que los genera; no se reconstruye ni se corrige a
+  mano el build en producción.
+- Se fija Node `22.12.0` mediante `.nvmrc` y CI. La paridad se obtiene con
+  `npm ci`, `npm run build` y `npm run verify:assets`; producción solo consume
+  los ficheros versionados y no necesita Node/npm/Vite.
+- El control CI valida manifiestos, referencias, ausencia de assets huérfanos o
+  ignorados y un árbol Git limpio. No publica ni modifica automáticamente
+  artefactos. El rollback conserva el commit de aplicación y el conjunto de
+  assets/manifiestos como una unidad.
+- La recuperación TAR es únicamente una contingencia del mismo commit: se
+  valida primero en una carpeta aislada, se compara el inventario completo, se
+  conserva el build activo y se intercambian directorios solo tras validar el
+  candidato. La reversión Git sigue siendo la vía normal.
+- La vista de fuentes resuelve `fonts-manifest.json` de forma determinista y
+  solo emite rutas `assets/fonts-<hash>.css` existentes; un manifiesto inválido
+  o ausente falla cerrado sin construir una URL arbitraria.
+- Esta decisión no cambia migraciones, tablas, datos productivos, fuentes de
+  KPI ni contratos de los seis informes.
+
 ## 2026-12-01 — contrato mensual canónico compartido para Intereses y Campañas
 
 - Se adopta `MonthlyOperationalPeriod` como resolutor común de meses operativos.

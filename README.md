@@ -39,7 +39,9 @@ Las decisiones todavía abiertas están en
 - Campañas: [docs/informe-campanas.md](docs/informe-campanas.md)
 - Comisiones: [docs/informe-comisiones.md](docs/informe-comisiones.md)
 - Stock: [docs/informe-stock.md](docs/informe-stock.md)
-- Despliegue y rollback:
+- Despliegue y rollback vigentes:
+  [docs/operaciones-produccion.md](docs/operaciones-produccion.md)
+- Guía histórica de recuperabilidad:
   [docs/despliegue-auditoria-2026-08-05.md](docs/despliegue-auditoria-2026-08-05.md)
 
 ## Arquitectura
@@ -84,8 +86,9 @@ amplían por cambiar un mínimo visual.
 
 ## Desarrollo local
 
-Requisitos: PHP 8.4, Composer, Node.js/npm y una base de datos compatible con la
-configuración Laravel del entorno.
+Requisitos: PHP 8.4, Composer, Node.js `22.12.0`/npm y una base de datos
+compatible con la configuración Laravel del entorno. `.nvmrc` fija la versión
+canónica usada por CI y por la compilación local.
 
 ```bash
 composer install
@@ -94,8 +97,15 @@ php artisan key:generate
 php artisan migrate
 npm ci
 npm run build
+npm run verify:assets
 php artisan serve
 ```
+
+`verify:assets` comprueba que `public/build` ya coincide con el estado Git y,
+por diseño, falla en un árbol local que todavía tenga artefactos generados sin
+incorporar. Después de cambiar una entrada de frontend, versiona los assets
+resultantes y repite la comprobación en un checkout limpio o deja que la ejecute
+CI; nunca compiles ni instales dependencias en producción.
 
 Las credenciales y secretos se proporcionan exclusivamente mediante variables
 de entorno. La configuración no contiene credenciales fallback y una
@@ -134,9 +144,14 @@ recuperación están en [docs/operaciones-produccion.md](docs/operaciones-produc
 ```bash
 php artisan test
 npm run build
+npm run verify:assets
 vendor/bin/pint --test
 git diff --check
 ```
+
+La verificación de coherencia de assets requiere el mismo estado limpio
+descrito arriba; las diferencias esperadas de una PR deben quedar versionadas
+antes de considerarla satisfactoria.
 
 Última verificación de código registrada antes de esta actualización documental:
 393 pruebas y 2.667 aserciones correctas; las regresiones finales específicas de

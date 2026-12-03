@@ -4,6 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
+        "verify:assets": "node scripts/verify-built-assets.mjs",
         "dev": "vite"
     },
     "devDependencies": {

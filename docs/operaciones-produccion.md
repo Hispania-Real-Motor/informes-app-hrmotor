@@ -2138,3 +2138,444 @@ La cadena usa las reservas del catálogo directamente, por lo que no debe
 añadirse un segundo cron para sus dependencias; las tareas individuales
 mantienen sus ventanas ordinarias y se reutilizan únicamente si la evidencia
 persistida sigue siendo compatible con el Interest actual.
+
+## Assets compilados versionados: despliegue y recuperación (2026-12-03)
+
+Esta sección es el procedimiento vigente para `public/build`. La causa raíz
+del incidente corregido fue publicar el código fuente de Campañas con una
+compilación anterior: el build histórico contenía `grid-column: span 2` y
+comportamiento previo de Campañas mientras el código fuente ya estaba
+actualizado. La compilación canónica se realiza fuera de producción, se
+versiona junto al código y CI comprueba que el build limpio no modifica el
+árbol versionado.
+
+### Preparación en desarrollo y CI
+
+1. Usar Node.js `22.12.0`, fijado en `.nvmrc` y en
+   `.github/workflows/ci.yml`, con las dependencias de `package-lock.json`:
+
+   ```bash
+   npm ci --ignore-scripts
+   npm run build
+   npm run verify:assets
+   ```
+
+   `verify:assets` valida ambos manifests, las referencias `assets/...` que
+   aparecen en manifests, CSS y JavaScript, archivos sobrantes, symlinks y el
+   estado Git. No sustituye una comprobación semántica de imports relativos ni
+   una validación visual. Un archivo generado nuevo, una eliminación de un
+   archivo versionado o una modificación de un asset hace fallar el control.
+   Los archivos vacíos legítimos no se rechazan por tamaño.
+   El control presupone un checkout limpio que ya contiene el build esperado:
+   si una compilación local modifica `public/build`, el fallo de estado Git es
+   deliberado hasta incorporar esos artefactos al commit y repetir la
+   comprobación en un checkout limpio o en CI.
+2. No modificar a mano bundles minificados, hashes ni manifests. La fuente de
+   `public/build` es siempre el resultado de Vite.
+3. La PR debe contener en el mismo cambio los inputs, manifests y assets
+   resultantes. Antes de aprobarla, comprobar `git diff --check`, la suite PHP,
+   la suite JavaScript y los seis informes. No se publica ningún asset
+   deliberadamente incorrecto para probar CI; las pruebas positivas y
+   negativas del verificador usan repositorios temporales aislados.
+
+### Despliegue autorizado en el servidor existente
+
+Producción no instala dependencias frontend y no ejecuta Node, npm ni Vite.
+Estos pasos son un runbook para una ventana aprobada; no se ejecutan desde la
+PR ni sustituyen la autorización operativa.
+
+1. Entrar en el contenedor o entorno que ya expone `/var/www` y comprobar el
+   commit y el estado sin imprimir `.env` ni secretos:
+
+   ```bash
+   cd /var/www
+   git rev-parse --show-toplevel
+   git rev-parse HEAD
+   git status --short --untracked-files=all --ignored -- public/build
+   ```
+
+   El estado debe estar limpio. Si hay cambios locales, archivos no
+   versionados o ignorados en `public/build`, detenerse y conservarlos para
+   revisión; no ejecutar `git clean`, `git reset --hard` ni borrados globales.
+2. Confirmar que `/var/www/.asset-backups` está en un volumen o ruta persistente
+   del despliegue Docker. Identificar el contenedor real y revisar únicamente
+   sus montajes, sin copiar credenciales:
+
+   ```bash
+   docker ps --format '{{.ID}} {{.Names}}'
+   docker inspect <contenedor-real> --format '{{range .Mounts}}{{println .Source " -> " .Destination}}{{end}}'
+   ```
+
+   Si el backup no es persistente, detener la operación hasta corregir la
+   infraestructura aprobada.
+3. Crear un backup fechado exclusivamente del build actual y registrar el
+   commit y el inventario que hacen compatible ese backup con el código:
+
+   ```bash
+   set -euo pipefail
+   stamp="$(date -u +%Y%m%d-%H%M%S)"
+   backup_root=/var/www/.asset-backups
+   release_sha="$(git rev-parse HEAD)"
+   archive="$backup_root/build-$stamp.tar.gz"
+   metadata="$backup_root/build-$stamp.meta"
+   test -d "$backup_root"
+   tar -czf "$archive" -C /var/www public/build
+   tar -tzf "$archive" >/dev/null
+   {
+       printf 'commit=%s\n' "$release_sha"
+       (
+           cd /var/www/public/build
+           sha256sum manifest.json fonts-manifest.json
+       )
+       printf 'inventory:\n'
+       tar -tzf "$archive" | sort
+   } > "$metadata"
+   test -s "$metadata"
+   ```
+
+   Conservar los nombres del archivo y de sus metadatos en el parte de
+   operación. El metadato es necesario para una recuperación TAR segura; no
+   usar backups antiguos que no tengan su `commit=` verificable. No incluirlos
+   en Git ni copiarlos a `public/`.
+4. Debido a que `git pull` actualiza archivos sobre el mismo directorio y no
+   se ha verificado un sistema de releases atómicos, usar la ventana de menor
+   tráfico y el modo de mantenimiento ya aprobado para la aplicación. Antes
+   del pull, si el procedimiento operativo lo exige, ejecutar la entrada y
+   después verificarla:
+
+   ```bash
+   php artisan down --render='errors::503' --retry=60
+   ```
+
+   Si el entorno no permite mantenimiento, no afirmar atomicidad: coordinar
+   drenaje/pausa de peticiones con el responsable de infraestructura. Las
+   pestañas abiertas antes del cambio pueden conservar referencias a hashes
+   anteriores y deberán recargarse tras validar el release.
+5. Actualizar solo mediante fast-forward desde la rama aprobada. Registrar el
+   commit objetivo después de la actualización:
+
+   ```bash
+   git fetch origin main
+   git pull --ff-only origin main
+   git rev-parse HEAD
+   git status --short --untracked-files=all --ignored -- public/build
+   ```
+
+   Si no es posible el fast-forward, detenerse y preparar una nueva revisión;
+   no forzar la rama ni resolverla con un reset destructivo.
+6. Validar manifests, assets y referencias con PHP, sin Node ni npm. El
+   siguiente control acepta assets vacíos, pero rechaza JSON inválido,
+   referencias fuera de `public/build/assets`, archivos faltantes, symlinks y
+   archivos físicos sin referencia:
+
+   ```bash
+   php <<'PHP'
+   <?php
+   $build = getcwd().'/public/build';
+   $references = [];
+   $add = function (mixed $value) use (&$add, &$references): void {
+       if (is_string($value)) {
+           preg_match_all('~(?:/build/)?(assets/[A-Za-z0-9._-]+)~', $value, $matches);
+           foreach ($matches[1] as $path) {
+               if (str_contains($path, '..')) {
+                   throw new RuntimeException("Asset path outside build: {$path}");
+               }
+               $references[$path] = true;
+           }
+           return;
+       }
+       if (is_array($value)) {
+           foreach ($value as $child) {
+               $add($child);
+           }
+       }
+   };
+   foreach (['manifest.json', 'fonts-manifest.json'] as $name) {
+       $path = $build.'/'.$name;
+       if (!is_file($path)) {
+           throw new RuntimeException("Missing {$name}");
+       }
+       $contents = file_get_contents($path);
+       $add(json_decode($contents, true, 512, JSON_THROW_ON_ERROR));
+   }
+   $physical = [];
+   $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($build.'/assets', FilesystemIterator::SKIP_DOTS));
+   foreach ($iterator as $file) {
+       if ($file->isLink() || !$file->isFile()) {
+           throw new RuntimeException('Non-regular asset: '.$file->getPathname());
+       }
+       $relative = 'assets/'.str_replace('\\', '/', substr($file->getPathname(), strlen($build.'/assets/')));
+       $physical[$relative] = true;
+       if (preg_match('/\.(?:css|js)$/', $relative) === 1) {
+           $add(file_get_contents($file->getPathname()));
+       }
+   }
+   $missing = array_diff_key($references, $physical);
+   $extra = array_diff_key($physical, $references);
+   if ($missing || $extra) {
+       throw new RuntimeException('Asset set differs from manifests');
+   }
+   echo 'Production asset manifests and files are coherent'.PHP_EOL;
+   PHP
+   git status --short --untracked-files=all --ignored -- public/build
+   ```
+
+   El último `git status` debe no mostrar líneas. Comprobar también que el
+   commit desplegado es el aprobado y que `manifest.json` apunta al CSS y
+   JavaScript vigentes. No ejecutar migraciones, sincronizaciones, backfills ni
+   comandos de negocio por un cambio de assets.
+7. Finalizar la ventana según el procedimiento normal. Para un cambio solo de
+   assets no se requiere migración ni limpieza de caché Laravel; si el release
+   incluye código PHP/configuración, aplicar únicamente las operaciones de
+   caché y reinicio previstas para ese release. Después de validar los seis
+   informes (Leads, Reservas/Ventas, Llamadas, Campañas, Comisiones y Stock),
+   salir del mantenimiento:
+
+   ```bash
+   php artisan up
+   ```
+
+### Recuperación y rollback
+
+El rollback debe restaurar una pareja compatible de código, manifests y
+assets. La vía preferida es publicar mediante Git un commit aprobado que
+revierta el release y volver a ejecutar el mismo control de coherencia. No se
+usa `git reset --hard` ni `git clean -fdx` como operación habitual.
+
+El TAR es solo una contingencia para corrupción del build mientras el código
+desplegado sigue siendo exactamente el commit registrado en sus metadatos. Un
+backup sin archivo `.meta`, sin `commit=` verificable o sin inventario completo
+no es apto para esta vía: usar el rollback Git o preparar un forward fix.
+
+### Recuperación TAR segura
+
+El siguiente procedimiento nunca extrae directamente sobre `public/build`.
+Primero valida el archivo y sus dos manifests en una carpeta temporal aislada,
+conserva el build sustituido y solo después realiza un intercambio controlado.
+Si cualquier paso de reemplazo o validación falla, se conserva el modo de
+mantenimiento y se restaura el build anterior desde la carpeta temporal.
+
+1. Entrar en la ventana aprobada y comprobar que el código desplegado coincide
+   con el `commit=` del backup. No usar el TAR para cambiar código:
+
+   ```bash
+   set -euo pipefail
+   cd /var/www
+   backup_root=/var/www/.asset-backups
+   stamp="$(date -u +%Y%m%d-%H%M%S)"
+   archive="$backup_root/build-<timestamp>.tar.gz"
+   metadata="$backup_root/build-<timestamp>.meta"
+   live_build=/var/www/public/build
+   current_sha="$(git rev-parse HEAD)"
+   test -f "$archive"
+   test -f "$metadata"
+   backup_sha="$(sed -n 's/^commit=//p' "$metadata")"
+   test -n "$backup_sha"
+   test "$backup_sha" = "$current_sha"
+   test -d "$live_build"
+   ```
+
+   Si el commit no coincide, detenerse. Publicar mediante Git el commit
+   aprobado que contiene el código y sus assets compatibles; no extraer solo
+   el build de otra versión.
+2. Verificar el contenido del TAR antes de extraerlo. Solo se admiten el
+   directorio `public/build`, `assets/` y los dos manifests; se rechazan rutas
+   absolutas, traversal, entradas inesperadas y un archivo que no contenga
+   ambos manifests:
+
+   ```bash
+   entries="$(tar -tzf "$archive")"
+   test -n "$entries"
+   if printf '%s\n' "$entries" | grep -Eq '(^/|(^|/)\.\.?(/|$))'; then
+       echo 'Unsafe path in rollback archive' >&2
+       exit 1
+   fi
+   if printf '%s\n' "$entries" | grep -Evq '^(public/build/?|public/build/assets(/.*)?|public/build/(manifest\.json|fonts-manifest\.json))$'; then
+       echo 'Unexpected path in rollback archive' >&2
+       exit 1
+   fi
+   printf '%s\n' "$entries" | grep -qx 'public/build/manifest.json'
+   printf '%s\n' "$entries" | grep -qx 'public/build/fonts-manifest.json'
+   ```
+3. Extraer en una carpeta temporal del volumen persistente de backups y
+   comparar el inventario del TAR con lo realmente extraído. No se modifica
+   todavía el build activo:
+
+   ```bash
+   rollback_tmp="$(mktemp -d "$backup_root/rollback.XXXXXX")"
+   rollback_state="$backup_root/rollback-$stamp.state"
+   printf 'archive=%s\ncurrent_sha=%s\n' "$archive" "$current_sha" > "$rollback_state"
+   tar -xzf "$archive" -C "$rollback_tmp" --no-same-owner
+   candidate="$rollback_tmp/public/build"
+   test -d "$candidate/assets"
+   tar -tzf "$archive" | sed '/\/$/d' | sort > "$rollback_tmp/archive.files"
+   find "$candidate" \( -type f -o -type l \) -printf 'public/build/%P\n' | sort > "$rollback_tmp/extracted.files"
+   diff -u "$rollback_tmp/archive.files" "$rollback_tmp/extracted.files"
+   grep -E '^[0-9a-fA-F]{64}  (manifest|fonts-manifest)\.json$' "$metadata" > "$rollback_tmp/manifest.sha256"
+   test -s "$rollback_tmp/manifest.sha256"
+   (
+       cd "$candidate"
+       sha256sum -c "$rollback_tmp/manifest.sha256"
+   )
+   ```
+
+4. Validar ambos manifests, referencias CSS/JavaScript, symlinks, archivos
+   físicos y el conjunto exacto del candidato. Este bloque acepta ficheros
+   vacíos legítimos y no consulta ningún servicio externo:
+
+   ```bash
+   validator="$rollback_tmp/validate.php"
+   cat > "$validator" <<'PHP'
+   <?php
+   $build = getenv('BUILD_ROOT');
+   if (!is_string($build) || !is_dir($build.'/assets')) {
+       throw new RuntimeException('Rollback build directory is unavailable');
+   }
+
+   $topLevel = array_values(array_diff(scandir($build), ['.', '..']));
+   sort($topLevel);
+   if ($topLevel !== ['assets', 'fonts-manifest.json', 'manifest.json']) {
+       throw new RuntimeException('Unexpected rollback build top-level entries');
+   }
+
+   $references = [];
+   $addReferences = function (mixed $value, string $context) use (&$addReferences, &$references): void {
+       if (is_string($value)) {
+           if (str_contains($value, 'assets/') && preg_match('~(?:^|[^A-Za-z0-9_.-])((?:/build/)?assets/[A-Za-z0-9._-]+)~', $value) !== 1) {
+               throw new RuntimeException("Invalid asset reference in {$context}");
+           }
+           preg_match_all('~(?:^|[^A-Za-z0-9_.-])((?:/build/)?assets/[A-Za-z0-9._-]+)~', $value, $matches);
+           foreach ($matches[1] as $path) {
+               $path = ltrim($path, '/');
+               if (str_contains($path, '..') || str_contains($path, '\\')) {
+                   throw new RuntimeException("Unsafe asset reference in {$context}");
+               }
+               $references[$path] = true;
+           }
+           return;
+       }
+       if (is_array($value)) {
+           foreach ($value as $key => $child) {
+               $addReferences($child, $context.'.'.$key);
+           }
+       }
+   };
+
+   foreach (['manifest.json', 'fonts-manifest.json'] as $name) {
+       $path = $build.'/'.$name;
+       if (!is_file($path) || is_link($path)) {
+           throw new RuntimeException("Missing or unsafe {$name}");
+       }
+       $contents = file_get_contents($path);
+       $addReferences(json_decode($contents, true, 512, JSON_THROW_ON_ERROR), $name);
+   }
+
+   $physical = [];
+   $iterator = new RecursiveIteratorIterator(
+       new RecursiveDirectoryIterator($build.'/assets', FilesystemIterator::SKIP_DOTS)
+   );
+   foreach ($iterator as $file) {
+       if ($file->isLink() || !$file->isFile()) {
+           throw new RuntimeException('Rollback asset is not a regular file');
+       }
+       $relative = 'assets/'.str_replace('\\', '/', substr($file->getPathname(), strlen($build.'/assets/')));
+       $physical[$relative] = true;
+       if (preg_match('/\.(?:css|js)$/', $relative) === 1) {
+           $addReferences(file_get_contents($file->getPathname()), $relative);
+       }
+   }
+
+   $missing = array_diff_key($references, $physical);
+   $extra = array_diff_key($physical, $references);
+   if ($missing || $extra) {
+       throw new RuntimeException('Rollback asset inventory differs from manifest references');
+   }
+   echo 'Rollback candidate is coherent'.PHP_EOL;
+   PHP
+   BUILD_ROOT="$candidate" php "$validator"
+   ```
+
+5. Enter maintenance mode, preserve the currently active build as a separate
+   contingency archive, and exchange directories only after the candidate has
+   passed validation. The active build is never deleted without a recoverable
+   copy:
+
+   ```bash
+   php artisan down --render='errors::503' --retry=60
+   previous_archive="$backup_root/pre-rollback-build-$stamp.tar.gz"
+   tar -czf "$previous_archive" -C /var/www public/build
+   tar -tzf "$previous_archive" >/dev/null
+   mv "$live_build" "$rollback_tmp/current-build"
+   if ! mv "$candidate" "$live_build"; then
+       mv "$rollback_tmp/current-build" "$live_build" || {
+           echo 'CRITICAL: active build was moved but could not be restored' >&2
+           exit 1
+       }
+       echo 'Rollback candidate could not be installed' >&2
+       exit 1
+   fi
+   ```
+
+6. Re-run the validator created in step 4 with
+   `BUILD_ROOT="$live_build"`. If it fails, restore the preserved directory
+   before leaving maintenance mode:
+
+   ```bash
+   restore_previous() {
+       if [ -d "$live_build" ]; then
+           mv "$live_build" "$rollback_tmp/failed-build"
+       fi
+       mv "$rollback_tmp/current-build" "$live_build" || {
+           echo 'CRITICAL: rollback failed and previous build could not be restored' >&2
+           exit 1
+       }
+   }
+
+   if ! BUILD_ROOT="$live_build" php "$validator"; then
+       restore_previous
+       echo 'Rollback aborted; previous build restored' >&2
+       exit 1
+   fi
+   if ! git diff --exit-code HEAD -- public/build/; then
+       restore_previous
+       echo 'Rollback aborted; Git build differs from the deployed commit' >&2
+       exit 1
+   fi
+   status_output="$(git status --porcelain --untracked-files=all --ignored -- public/build/)" || {
+       restore_previous
+       echo 'Rollback aborted; Git status could not be verified' >&2
+       exit 1
+   }
+   if [ -n "$status_output" ]; then
+       restore_previous
+       echo 'Rollback aborted; public/build is not clean in Git' >&2
+       exit 1
+   fi
+   ```
+
+   The validator is the exact heredoc from step 4 in the isolated temporary
+   rollback directory; do not invent or run a different validator. The two Git
+   checks must produce no output. If either fails, keep maintenance mode, restore
+   `rollback_tmp/current-build`, and investigate instead of deleting files.
+7. Only after the candidate, the live directory, the manifests, the complete
+   inventory and the Git state pass validation, remove the isolated temporary
+   directory and leave maintenance mode:
+
+   ```bash
+   rm -rf -- "$rollback_tmp"
+   rm -f -- "$rollback_state"
+   php artisan up
+   ```
+
+   These removals target only the temporary rollback directory and its state
+   file, never the repository or another public directory. Keep both
+   `build-<timestamp>.tar.gz` and `pre-rollback-build-<timestamp>.tar.gz` as
+   incident evidence until the release is accepted. If the shell, `mv` or
+   validation process is interrupted, do not clean the temporary directory:
+   use `rollback_state` and the `current-build`/`failed-build` directories to
+   complete or reverse the exchange manually while maintenance remains active.
+
+After any recovery, recargar las pestañas abiertas, repetir la validación de los
+seis informes y comprobar que no quedan assets adicionales, faltantes,
+ignorados o no versionados. No ejecutar migraciones, sincronizaciones,
+backfills, npm ni Vite en producción.
