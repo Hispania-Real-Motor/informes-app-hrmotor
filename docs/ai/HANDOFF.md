@@ -1,5 +1,63 @@
 # Handoff para agentes
 
+## 2026-12-03 — Parche de Laravel para CVE-2026-142611
+
+- Base y alcance: worktree independiente desde `origin/main` actualizado en
+  `924448163aade2c00e3d40607ca8744933770c2f`, rama
+  `fix/security-laravel-cve-2026-142611`, ruta
+  `C:\Users\Usuario\.codex\worktrees\fix-security-laravel-cve-2026-142611\informes-app-hrmotor`.
+  No se modificó la PR #172 ni su worktree.
+- Problema: `composer audit --locked --no-dev` detectaba
+  `CVE-2026-142611` / `PKSA-nbbk-znnv-3y2b` en `laravel/framework v13.42.0`.
+  El rango afectado comunicado por Composer es `<12.73.0|>=13.0.0,<13.43.0`.
+- Solución: Composer resolvió `laravel/framework` a `v13.45.0`, primera versión
+  disponible comprobada fuera del rango vulnerable y todavía dentro de
+  Laravel 13. `composer.json` no cambia porque `^13.12` ya permite la versión
+  corregida. Composer informó una operación de lockfile de una actualización,
+  sin instalaciones ni eliminaciones; el diff solo contiene el registro de
+  Laravel y una normalización de la URL de origen de `vlucas/phpdotenv` sin
+  cambiar su versión.
+- Seguridad: la auditoría base encontró una vulnerabilidad media; después de
+  la actualización `composer audit --locked --no-dev` no encuentra advisories.
+  No se ignoró el advisory, no se modificaron workflows, permisos ni controles
+  de seguridad, y no se añadieron credenciales, secretos o excepciones.
+- Compatibilidad y rendimiento: se mantiene PHP `^8.3`, Laravel 13 y todos los
+  contratos de la aplicación. No hay cambios en autenticación, autorización,
+  middleware, sesiones, consultas, sincronizadores, scheduler, comandos,
+  informes ni lógica de negocio; el cambio no añade trabajo en runtime.
+- Base de datos/configuración/operaciones: no hay migraciones, backfills,
+  variables de entorno, sincronizaciones, accesos a Salesforce/Meta/Google ni
+  acciones sobre producción. Las pruebas existentes usan fixtures y mocks.
+- Verificaciones locales:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.913 correctas, 1 omitida, 1.914 pruebas y 16.647
+    aserciones.
+  - `node --test tests/js/*.test.mjs`: 95/95 correctas.
+  - `npm run build`: correcto con Vite; los artefactos generados se restauraron.
+  - `git diff --check`: correcto.
+- Nota de Composer: la primera actualización resolvió correctamente el lockfile,
+  pero su hook existente `post-update-cmd` terminó con error porque ejecuta
+  `php artisan boost:update` y este proyecto no tiene el namespace `boost`.
+  La resolución final se verificó con la misma actualización localizada y
+  `--no-scripts`; no se modificó ese hook porque es ajeno al CVE y CI instala
+  desde el lockfile sin ejecutar `post-update-cmd`.
+- Documentación: este handoff se actualiza por el protocolo del repositorio.
+  No hay impacto documental en los seis informes, porque solo cambia una
+  dependencia de infraestructura y no cambia su comportamiento, origen,
+  cálculo, presentación, auditoría o trazabilidad KPI; por ello no se tocan
+  `docs/informe-*.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/PROJECT_CONTEXT.md` ni `docs/ai/DECISIONS.md`, y no se invoca
+  `report_docs_maintainer`.
+- Acciones manuales: desplegar el release aprobado con `composer.lock` y
+  ejecutar `composer install --no-dev --prefer-dist --no-interaction`; no
+  ejecutar migraciones ni sincronizaciones. Rollback: restaurar el release y
+  lockfile anteriores y repetir `composer install`; esto reintroduce el riesgo
+  CVE y requiere una nueva revisión de seguridad.
+- Riesgos pendientes: el parche de framework puede cambiar detalles internos,
+  aunque la suite local completa pasa. Debe completarse la CI remota de la PR;
+  cualquier fallo de `composer audit` en GitHub debe tratarse como bloqueante.
+
 ## 2026-12-03 — Corrección de `current_month` y fuente operativa de Campañas
 
 - Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`, con
