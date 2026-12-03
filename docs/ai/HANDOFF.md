@@ -36,9 +36,12 @@
   `node --test tests/js/*.test.mjs` pasa 107/107; `php artisan test` pasa con
   1.914 correctas, 1 omitida y 16.653 aserciones; `composer audit --locked --no-dev`,
   `npm run build`, `npm run verify:assets` y `git diff --check`
-  también son correctos. La suite documental y el validador real deben
-  ejecutarse en CI porque este entorno sigue sin intérprete Python. La
-  compilación versionada no se ha modificado.
+  también son correctos. El head publicado de la PR, `0bee9a1906fb1b2dce7a990cc6d46455b9abf4d7`,
+  obtuvo los seis checks remotos en verde: `test`, `docs-integrity`,
+  `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0`. Este entorno sigue sin intérprete
+  Python local; la evidencia CI cubre la suite documental y el validador real.
+  La compilación versionada no se ha modificado.
 
 ## 2026-12-03 — Rebuild limpio y política de coherencia de assets
 
