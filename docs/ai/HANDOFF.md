@@ -2,10 +2,11 @@
 
 ## 2026-12-03 — Corrección de `current_month` y fuente operativa de Campañas
 
-- Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`; en
-  este worktree `HEAD` sigue siendo ese commit y la corrección funcional está
-  en cambios sin commit de `resources/js/reports/campaigns-dashboard.js` y
-  `tests/js/campaign-presentation.test.mjs`. No se modificaron esos archivos.
+- Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`, con
+  `origin/main` en `924448163aade2c00e3d40607ca8744933770c2f`. La corrección
+  funcional quedó publicada en `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`
+  dentro de `feat/campaign-dashboard-ui-refinement`, en el worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
 - Resumen: la interfaz conserva el mes natural actual como `current_month` al
   iniciar y al resetear. Solo auto-selecciona `operational` para un usuario
   autorizado cuando el mes natural coincide con el mes completado que el
@@ -64,13 +65,18 @@
   comprobación visual ni se añadió un listener especulativo de `pageshow`/
   BFCache sin reproducibilidad. Las reglas de estado quedan cubiertas por los
   tests sintéticos y el build.
-- GitHub: antes del push correctivo, la PR #172 estaba abierta, no era draft,
-  no estaba mergeada y era mergeable; el SHA publicado
-  `1891f846553aae177949780b7e7bdcb635041faf` tenía 0 check-runs, 0 statuses y
-  0 workflow runs. Tras publicar el commit correctivo se debe volver a
-  consultar el SHA, checks y workflows. No se modifican workflows ni permisos;
-  si GitHub sigue sin crear runs, un mantenedor con permisos de Actions deberá
-  reejecutarlos o despacharlos manualmente.
+- GitHub final: la PR #172 permanece abierta, no es draft, no está mergeada y
+  es mergeable; `base_sha` es `924448163aade2c00e3d40607ca8744933770c2f` y
+  `head_sha` es `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`. Los cuatro jobs de
+  integración (`october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0`) terminaron en `success` y el último
+  `Documentation integrity` (run 588) terminó en `success`. El job `test`
+  terminó en `failure` antes de las pruebas, en `composer audit --locked
+  --no-dev`, por el advisory medio `CVE-2026-142611` de
+  `laravel/framework`; no se modifican dependencias ni workflows por esta
+  tarea. El run documental anterior fallido (586) quedó superseded por los
+  runs 587/588 tras corregir el contrato de la descripción. No se modifican
+  workflows ni permisos, ni se hizo merge o despliegue.
 
 ## 2026-12-02 — Refinamiento visual y funcional del informe de Campañas
 
