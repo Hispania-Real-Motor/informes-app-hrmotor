@@ -52,10 +52,12 @@
   protección de `main` mediante la API configurada devolvió 404, por lo que no
   se pudo confirmar su configuración desde este entorno; la PR #173 ya figuraba
   como `merged` al iniciar esta integración y no se forzó ningún bypass.
-- Estado remoto pendiente: tras publicar la rama se comprobarán exclusivamente
-  en el nuevo SHA de la PR #172 los jobs `test`, `docs-integrity`,
-  `october-provisional-mariadb`, `october-provisional-mysql`,
-  `stock-mariadb-10-6` y `stock-mysql-8-0`. La PR #172 debe permanecer abierta.
+- GitHub: los seis jobs requeridos de la PR #172 terminaron correctamente sobre
+  el head publicado: `test`, `docs-integrity`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6` y `stock-mysql-8-0`.
+  El job `test` ejecutó y superó instalación PHP, `composer audit`, suite PHP,
+  Pint, instalación frontend, build Vite y pruebas JavaScript. La PR #172
+  permanece abierta y sin fusionar.
 
 ## 2026-12-03 — Parche de Laravel para CVE-2026-142611
 
