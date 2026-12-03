@@ -1,5 +1,83 @@
 # Handoff para agentes
 
+## 2026-12-03 — Refinamiento UX/UI del informe de Campañas
+
+- Alcance y estado: se revisó el diff completo desde la base indicada
+  `43936688b56fc2c37dbf2a50c55cdadf1068967f` y se creó el commit local
+  `19ba1ce` en la rama independiente
+  `feat/campaigns-ux-filters-rankings-refinement`. El worktree
+  `C:\Users\Usuario\.codex\worktrees\318b\informes-app-hrmotor` quedó limpio;
+  no se modificó el otro worktree ni se hizo merge, despliegue o acceso a
+  producción. El agente documental se limitó a modificar documentación.
+- Delegación documental: se invocó `report_docs_maintainer` con el diff completo
+  y el alcance de Campañas. El agente modificó exclusivamente este handoff y
+  `docs/informe-campanas.md`, sin tocar código, tests, assets ni la matriz KPI.
+- Presentación vigente documentada en `docs/informe-campanas.md`: Detalle usa
+  el patrón común `filter-group`, conserva las opciones y el evento `change`,
+  mantiene el botón Filtro y se adapta a móvil; el panel separa el título de la
+  tabla `20px` y la tabla usa `border-collapse: separate` con
+  `border-spacing: 0`. Google Ads usa logo de `60px`; Meta Ads y ChatGPT
+  mantienen sus recursos, tamaño y fallback.
+- El selector de columnas solo expone claves disponibles para la vista y la
+  disponibilidad actual. Conserva en memoria las seleccionadas que quedan
+  temporalmente fuera de disponibilidad para restaurarlas al volver, y rechaza
+  eventos manipulados sin alterar `visibleColumns`. Las seis etiquetas de
+  conversión usan `→`.
+- El selector de rankings expone 13 claves exactas, oculta 17 claves, conserva
+  nueve predeterminadas en su orden (`top_spend`, `top_impressions`,
+  `top_leads_salesforce`, `top_opportunities`, `top_reservations`, `top_sales`,
+  `top_purchases`, `best_ctr`, `best_cpc`) y deja cuatro opt-in
+  (`best_cost_per_lead`, `best_cost_per_opportunity`,
+  `high_spend_low_conversion`, `review_tracking`). La guardia rechaza la
+  activación manipulada de las claves ocultas.
+- Evidencia contrastada: `resources/js/reports/campaigns-dashboard.js`,
+  `resources/css/reports/leads-dashboard.css` y
+  `tests/js/campaign-presentation.test.mjs`. Las pruebas cubren el HTML del
+  control Detalle, spacing y etiquetas, fallback de logos, catálogo de
+  rankings, selección/restauración de columnas y eventos manipulados.
+  Aunque la hoja CSS es compartida, el delta está acotado a `.campaigns-report`;
+  no se identifica impacto efectivo en los otros cinco informes.
+- Artefactos Vite: el `public/build/manifest.json` de este estado apunta a
+  `assets/app-_yTmnPyL.css`, `assets/leads-dashboard-DuuN-UNK.css` y
+  `assets/campaigns-dashboard-CZ4ff3fA.js`; los 27 assets y 2 manifests están
+  versionados. La compilación posterior al commit fue reproducible después de
+  completar Composer, que aporta las plantillas usadas por Tailwind.
+- Trazabilidad y base de datos: no cambian fuente externa/campo API,
+  sincronizadores, tablas/columnas locales, normalizadores, configuración,
+  fecha pivote, universo, filtros de backend, exclusiones, identidad,
+  deduplicación, fórmulas, umbrales, nulos, redondeos, auditorías,
+  exportaciones, migraciones, backfills, variables de entorno ni datos. Se
+  mantiene `Docs-Matrix-Impact: unchanged`; la razón y las rutas de evidencia
+  quedaron en el documento funcional. No se modifica
+  `docs/matriz-trazabilidad-kpi.md`, porque no hay discrepancia KPI real.
+- Seguridad y rendimiento: no cambia autorización ni acceso a datos. Las
+  guardas de presentación evitan activar claves no permitidas desde eventos
+  manipulados y el selector filtra opciones sin realizar nuevas peticiones.
+  No se consultaron Salesforce ni bases de datos, ni se ejecutaron
+  sincronizaciones.
+- Verificaciones: `php artisan test` pasa 1.915 pruebas (1.914 correctas y 1
+  omitida); `node --test tests/js/campaign-presentation.test.mjs` pasa 69/69;
+  `node --test tests/js/*.test.mjs` pasa 112/112; `node --check
+  resources/js/reports/campaigns-dashboard.js`, `composer validate --strict`,
+  `composer audit --locked --no-dev`, `git diff --check`, `npm run build` y
+  `npm run verify:assets` pasan. El validador documental no pudo ejecutarse
+  porque este entorno no tiene `python` ni `py`; queda pendiente en CI con
+  Python.
+- Validación visual: se intentó iniciar la superficie CUA para revisar 1920,
+  1440, 1024, 768 y 390px, pero el kernel Windows terminó con
+  `CreateProcessWithLogonW failed: 32`; no se presenta esa comprobación como
+  ejecutada. La hoja compartida queda acotada a `.campaigns-report`, por lo
+  que no se requiere una corrección equivalente en los otros informes.
+- Documentación modificada: `docs/informe-campanas.md` y este archivo.
+  `PROJECT_CONTEXT.md`, `DECISIONS.md`, `docs/decisiones-negocio-pendientes.md`
+  y `docs/matriz-trazabilidad-kpi.md` no cambian: no hay cambio de arquitectura,
+  decisión irreversible, estado de negocio pendiente ni contrato KPI.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio ajusta exclusivamente la presentación UX/UI de Campañas y sus guardas de selección; no cambia origen, cálculo, universo, filtros de backend, fórmulas ni contratos KPI o de auditoría.
+Docs-Matrix-Evidence: ["resources/js/reports/campaigns-dashboard.js", "resources/css/reports/leads-dashboard.css"]
+
 ## 2026-12-03 — Corrección final de la PR #175
 
 - Se continúa en la misma rama `fix/production-assets-consistency`, sin crear

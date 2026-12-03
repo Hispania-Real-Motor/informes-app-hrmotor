@@ -129,6 +129,26 @@ const rankingDefinitions = [
     { key: 'stop', title: 'Parar', metric: 'spend', formatter: formatMoney, visible: false },
 ];
 
+const hiddenRankingKeys = new Set([
+    'top_sale_amount',
+    'best_roas',
+    'worst_ctr',
+    'worst_cpc',
+    'best_lead_to_opportunity',
+    'worst_lead_to_opportunity',
+    'best_cost_per_sale',
+    'best_cost_per_purchase',
+    'best_cost_per_result',
+    'best_lead_to_purchase',
+    'worst_cost_per_sale',
+    'many_leads_few_sales',
+    'many_leads_few_purchases',
+    'review_campaigns',
+    'boost',
+    'review',
+    'stop',
+]);
+
 const columnDefinitions = [
     { key: 'campaign', label: 'Campaña', visible: true, formatter: (_value, row) => campaignLabel(row) },
     { key: 'platform', label: 'Plataforma', visible: true, formatter: formatPlatform },
@@ -162,11 +182,11 @@ const columnDefinitions = [
     { key: 'appraisals_generated', label: 'Tasaciones generadas', visible: false, numeric: true, formatter: formatNumber },
     { key: 'cost_per_appraisal', label: 'Coste por tasación', visible: false, numeric: true, formatter: formatMoney },
     { key: 'lead_to_opportunity', label: 'Interés → oportunidad', visible: false, numeric: true, formatter: formatPercentRatio },
-    { key: 'opportunity_to_reservation', label: 'Oportunidad -> reserva', visible: false, numeric: true, formatter: formatPercentRatio },
-    { key: 'reservation_to_sale', label: 'Reserva -> venta', visible: false, numeric: true, formatter: formatPercentRatio },
+    { key: 'opportunity_to_reservation', label: 'Oportunidad → reserva', visible: false, numeric: true, formatter: formatPercentRatio },
+    { key: 'reservation_to_sale', label: 'Reserva → venta', visible: false, numeric: true, formatter: formatPercentRatio },
     { key: 'lead_to_sale', label: 'Interés → venta', visible: false, numeric: true, formatter: formatPercentRatio },
     { key: 'lead_to_purchase', label: 'Interés → compra', visible: false, numeric: true, formatter: formatPercentRatio },
-    { key: 'opportunity_to_purchase', label: 'Oportunidad -> compra', visible: false, numeric: true, formatter: formatPercentRatio },
+    { key: 'opportunity_to_purchase', label: 'Oportunidad → compra', visible: false, numeric: true, formatter: formatPercentRatio },
 ];
 
 clearCampaignPreferenceStorage();
@@ -451,6 +471,12 @@ function bindColumns() {
             return;
         }
 
+        if (!columnAllowedInCurrentView(column)) {
+            target.checked = false;
+            renderColumnsPopover();
+            return;
+        }
+
         const currentPopover = document.getElementById('columnsPopover');
         const popoverWasOpen = currentPopover && !currentPopover.classList.contains('is-hidden');
         const scrollPositions = captureCampaignTableScrollPositions();
@@ -506,6 +532,12 @@ function bindRankingSettings() {
 
         const ranking = target.dataset.rankingToggle;
         if (!ranking) {
+            return;
+        }
+
+        if (!rankingExposedInInterface(ranking)) {
+            target.checked = false;
+            renderRankingsPopover();
             return;
         }
 
@@ -1168,8 +1200,17 @@ function loadVisibleRankings(context = currentContext) {
     return defaultRankingKeys(context);
 }
 
+function rankingExposedInInterface(key) {
+    return rankingDefinitions.some((ranking) => ranking.key === key)
+        && !hiddenRankingKeys.has(key);
+}
+
+function exposedRankingDefinitions() {
+    return rankingDefinitions.filter((ranking) => rankingExposedInInterface(ranking.key));
+}
+
 function defaultRankingKeys(context = currentContext) {
-    return rankingDefinitions.filter((ranking) => ranking.visible)
+    return exposedRankingDefinitions().filter((ranking) => ranking.visible)
         .map((ranking) => ranking.key)
         .filter((key) => rankingAllowedInContext(key, context));
 }
@@ -1746,7 +1787,10 @@ function platformComparisonLogoHtml(platform) {
         chatgpt: ['/brand/chatgpt-logo.png', 'ChatGPT'],
     };
     const [path, label] = brands[platform] || ['', formatPlatform(platform)];
-    return `<span class="platform-comparison-brand"><img data-brand-logo src="${escapeHtml(path)}" alt="${escapeHtml(label)}" width="126" height="34"><strong hidden>${escapeHtml(label)}</strong></span>`;
+    const isGoogle = platform === 'google_ads';
+    const brandClass = isGoogle ? ' platform-comparison-brand--google' : '';
+    const logoHeight = isGoogle ? 60 : 34;
+    return `<span class="platform-comparison-brand${brandClass}"><img data-brand-logo src="${escapeHtml(path)}" alt="${escapeHtml(label)}" width="126" height="${logoHeight}"><strong hidden>${escapeHtml(label)}</strong></span>`;
 }
 
 function bindPlatformLogoFallbacks(root) {
@@ -2455,7 +2499,8 @@ function activeColumns(context = currentContext) {
 }
 
 function columnAllowedInCurrentView(key) {
-    return columnAllowedInContext(key, currentContext)
+    return columnDefinitions.some((column) => column.key === key)
+        && columnAllowedInContext(key, currentContext)
         && columnAllowedByAvailability(key);
 }
 
@@ -3153,15 +3198,12 @@ function renderColumnsPopover() {
         return;
     }
 
-    root.innerHTML = columnDefinitions.map((column) => {
-        const available = columnAllowedInCurrentView(column.key);
-        const checked = visibleColumns.includes(column.key) && available;
-        const unavailableLabel = available ? '' : ' · no disponible en esta vista';
-
+    root.innerHTML = columnDefinitions.filter((column) => columnAllowedInCurrentView(column.key)).map((column) => {
+        const checked = visibleColumns.includes(column.key);
         return `
         <label class="column-option switch-option">
-            <input type="checkbox" data-column-toggle="${escapeHtml(column.key)}" ${checked ? 'checked' : ''} ${available ? '' : 'disabled'}>
-            <span>${escapeHtml(column.label)}${escapeHtml(unavailableLabel)}</span>
+            <input type="checkbox" data-column-toggle="${escapeHtml(column.key)}" ${checked ? 'checked' : ''}>
+            <span>${escapeHtml(column.label)}</span>
         </label>
         `;
     }).join('');
@@ -3173,7 +3215,7 @@ function renderRankingsPopover() {
         return;
     }
 
-    root.innerHTML = rankingDefinitions.map((ranking) => `
+    root.innerHTML = exposedRankingDefinitions().map((ranking) => `
         <label class="column-option switch-option">
             <input type="checkbox" data-ranking-toggle="${escapeHtml(ranking.key)}" ${visibleRankings.includes(ranking.key) ? 'checked' : ''}>
             <span>${escapeHtml(ranking.title)}</span>
@@ -3191,7 +3233,7 @@ function renderRankings(rankings, emptyMessage = '') {
     const context = presentationCampaignContext(currentContext);
     const platformOnlyRankings = ['top_spend', 'top_impressions', 'best_ctr', 'best_cpc'];
     const interestRankings = ['top_leads_salesforce', 'best_cost_per_lead'];
-    const visible = rankingDefinitions.filter((ranking) => visibleRankings.includes(ranking.key)
+    const visible = exposedRankingDefinitions().filter((ranking) => visibleRankings.includes(ranking.key)
         && rankingAllowedInContext(ranking.key, context)
         && (opportunityMetricsAvailable || platformOnlyRankings.includes(ranking.key)
             || (interestMetricsAvailable && interestRankings.includes(ranking.key))))
@@ -3402,13 +3444,13 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
                     ${subtitle ? `<div class="small">${escapeHtml(subtitle)}</div>` : ''}
                 </div>
                 <div class="campaign-table-actions">
-                    <label class="main-tab campaign-detail-filter">
-                        <span>Detalle</span>
+                    <div class="filter-group campaign-detail-filter">
+                        <label for="campaignDetailFilter">Detalle</label>
                         <select id="campaignDetailFilter" aria-label="Filtrar detalle por resultados comerciales">
                             <option value="with_results" ${campaignDetailFilter === 'with_results' ? 'selected' : ''}>Con resultados comerciales</option>
                             <option value="all" ${campaignDetailFilter === 'all' ? 'selected' : ''}>Todas las campañas</option>
                         </select>
-                    </label>
+                    </div>
                     <div class="columns-menu">
                         <button type="button" class="main-tab" id="columnsToggle">Filtro</button>
                         <div class="columns-popover card is-hidden" id="columnsPopover"></div>

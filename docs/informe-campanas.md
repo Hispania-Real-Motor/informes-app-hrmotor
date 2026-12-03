@@ -64,6 +64,96 @@ de backend, fórmula o contrato de auditoría. Sí se añade en la matriz la
 trazabilidad del contrato de selección inicial de periodo/origen corregido en
 esta revisión.
 
+## Refinamiento UX/UI de detalle, comparativa, columnas y rankings (2026-12-03)
+
+Esta revisión es la regla vigente para la presentación de la pestaña Campañas
+y sus zonas de detalle, tabla, comparación por plataformas, selector de
+columnas y rankings. Solo cambia el HTML/CSS generado por el frontend y sus
+guardas de presentación; no cambia el payload, la petición, el dataset ni los
+contratos de negocio. Las secciones anteriores se conservan como historia y
+solo quedan supersedidas cuando describen una forma visual distinta de estos
+controles.
+
+- El control **Detalle** usa ahora el patrón visual común de filtros:
+  `filter-group` con la etiqueta asociada al selector. Conserva el mismo
+  evento `change` y exactamente las opciones **Con resultados comerciales**
+  (`with_results`, predeterminada) y **Todas las campañas** (`all`), y sigue
+  manteniendo el botón **Filtro** para abrir el selector de columnas. En móvil
+  (hasta `650px`) el control ocupa el ancho disponible y el selector pasa a
+  ocupar toda la fila; en escritorio mantiene un ancho mínimo de `13rem`.
+- El título del panel de detalle queda separado `20px` de la tabla. La tabla
+  usa `border-collapse: separate` y `border-spacing: 0`, sin alterar columnas,
+  filas, ordenación, valores ni el desplazamiento horizontal de la tabla.
+- En la comparación de plataformas, el logo de Google Ads se renderiza con
+  altura de `60px`. El fallback que oculta la imagen y muestra su etiqueta
+  textual si falla la carga se mantiene. Meta Ads y ChatGPT conservan su
+  tratamiento de `34px` y sus recursos/etiquetas actuales; no cambia la
+  presencia o el estado pendiente de ChatGPT.
+- El selector de columnas solo genera opciones que pertenecen a la vista
+  actual y están disponibles según el contexto y la respuesta cargada. Una
+  columna seleccionada que queda temporalmente no disponible no se elimina de
+  `visibleColumns`: deja de aparecer en el selector y vuelve a aparecer
+  seleccionada cuando recupera disponibilidad. Un evento manipulado que intente
+  activar una columna no permitida se rechaza, se desmarca y no modifica la
+  selección efectiva. Las etiquetas de las seis conversiones usan el carácter
+  Unicode `→`: **Interés → oportunidad**, **Oportunidad → reserva**,
+  **Reserva → venta**, **Interés → venta**, **Interés → compra** y
+  **Oportunidad → compra**.
+- El selector de rankings expone exactamente estas 13 definiciones, en este
+  orden:
+
+  ```text
+  top_spend, top_impressions, top_leads_salesforce, top_opportunities,
+  top_reservations, top_sales, top_purchases, best_ctr, best_cpc,
+  best_cost_per_lead, best_cost_per_opportunity, high_spend_low_conversion,
+  review_tracking
+  ```
+
+  Mantiene como predeterminadas las primeras nueve (`top_spend` a `best_cpc`)
+  en el orden existente y deja como adicionales opt-in
+  `best_cost_per_lead`, `best_cost_per_opportunity`,
+  `high_spend_low_conversion` y `review_tracking`. Las 17 claves que no se
+  exponen son `top_sale_amount`, `best_roas`, `worst_ctr`, `worst_cpc`,
+  `best_lead_to_opportunity`, `worst_lead_to_opportunity`,
+  `best_cost_per_sale`, `best_cost_per_purchase`, `best_cost_per_result`,
+  `best_lead_to_purchase`, `worst_cost_per_sale`, `many_leads_few_sales`,
+  `many_leads_few_purchases`, `review_campaigns`, `boost`, `review` y `stop`.
+  La guardia de cambio rechaza también la activación manipulada de cualquiera
+  de esas claves. Las restricciones ya existentes por contexto y disponibilidad
+  siguen aplicándose al render y las fichas sin filas válidas se ocultan; no se
+  cambia ninguna definición, fórmula, ordenación ni universo de ranking.
+
+La evidencia de presentación es `resources/js/reports/campaigns-dashboard.js`,
+`resources/css/reports/leads-dashboard.css` y
+`tests/js/campaign-presentation.test.mjs`, que cubre el patrón del filtro, el
+fallback de logos, el catálogo de 13 rankings, la selección/restauración de
+columnas y el rechazo de eventos manipulados. Los artefactos generados de esta
+revisión dejan `public/build/manifest.json` apuntando a
+`assets/app-_yTmnPyL.css`, `assets/leads-dashboard-DuuN-UNK.css` y
+`assets/campaigns-dashboard-CZ4ff3fA.js`; los hashes `app-BLouh41I.css`,
+`leads-dashboard-BTnaqA1L.css` y `campaigns-dashboard-BXjVG1r7.js` descritos en
+la alineación anterior pertenecen al build previo y se conservan como historia.
+Aunque la hoja `leads-dashboard.css` es compartida por otros informes, las
+reglas de esta revisión están acotadas a `.campaigns-report`; no se identifica
+un cambio efectivo en Intereses, Llamadas, Comisiones, Stock o Reservas/Ventas.
+
+No se modifican fuente externa ni campo API, sincronizadores, tablas o columnas
+locales, normalizadores, configuración de negocio, fecha pivote, universo,
+filtros de backend, exclusiones, identidad, deduplicación, fórmulas, umbrales,
+nulos, redondeos, auditorías o exportaciones. El filtro **Detalle** y los
+selectores de columnas/rankings actúan sobre la presentación y las filas ya
+cargadas. Por tanto, el contrato de PR es:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio ajusta exclusivamente la presentación UX/UI de Campañas y sus guardas de selección; no cambia origen, cálculo, universo, filtros de backend, fórmulas ni contratos KPI o de auditoría.
+Docs-Matrix-Evidence: ["resources/js/reports/campaigns-dashboard.js", "resources/css/reports/leads-dashboard.css"]
+```
+
+No requiere migraciones, backfills, variables de entorno, sincronizaciones,
+consultas a Salesforce/bases de datos ni acciones sobre producción.
+
 ## Corrección de compatibilidad de `current_month` y fuente operativa (2026-12-03)
 
 Esta corrección afecta únicamente al contrato de presentación y disponibilidad
