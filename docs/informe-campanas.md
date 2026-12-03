@@ -59,8 +59,49 @@ endpoints.
 
 No se requieren migraciones, backfills, nuevas variables de entorno,
 sincronizaciones ni acciones sobre producción. La matriz de trazabilidad no
-cambia: no se modifica ninguna fuente, KPI, universo, filtro de backend,
-fórmula o contrato de auditoría.
+cambia en sus fichas KPI: no se modifica ninguna fuente, KPI, universo, filtro
+de backend, fórmula o contrato de auditoría. Sí se añade en la matriz la
+trazabilidad del contrato de selección inicial de periodo/origen corregido en
+esta revisión.
+
+## Corrección de compatibilidad de `current_month` y fuente operativa (2026-12-03)
+
+Esta corrección afecta únicamente al contrato de presentación y disponibilidad
+inicial del informe de Campañas. No cambia fuentes externas, sincronizadores,
+tablas, columnas, normalizadores, fecha pivote, universo, deduplicación,
+fórmulas, umbrales, nulos, redondeos, exportaciones ni auditorías.
+
+- Una visita sin `period`, fechas ni `source`, y **Limpiar filtros**, conservan
+  siempre `current_month` como periodo: el primer y último día del mes natural
+  actual en `Europe/Madrid`. El controlador solo expone
+  `campaignOperationalDefaultMonth` para un mes de Campañas habilitado cuyo
+  `active_run_id` apunta a una ejecución `completed`, priorizando el mes actual
+  y después el más reciente.
+- El cliente selecciona automáticamente `operational` únicamente cuando el
+  usuario está autorizado, el rango mensual actual está en la allowlist y el
+  mes natural seleccionado coincide exactamente con
+  `campaignOperationalDefaultMonth`. Si el controlador solo encuentra una
+  ejecución completada de un mes anterior, la interfaz no cambia de periodo:
+  mantiene el mes natural actual y `official`. La allowlist por sí sola no
+  acredita disponibilidad.
+- Los deep links explícitos se respetan una vez: `period` o fechas fijan el
+  periodo indicado y evitan la selección operativa implícita; `source=operational`
+  conserva el origen solicitado solo si el rango mensual está permitido por la
+  selección local y después supera la revalidación del servidor. La query se
+  consume de la URL tras inicializar el estado.
+- Un cambio manual de `campaignDataSource` se marca como explícito y recarga el
+  informe. La selección manual no se sustituye por el helper de default mientras
+  el usuario siga autorizado y el mes/rango siga siendo elegible; al salir de
+  ese ámbito el control se oculta y vuelve a `official`. El reset recalcula la
+  misma regla para el mes natural actual y limpia el estado de campaña asociado
+  al origen operativo.
+
+La evidencia sintética es `tests/js/campaign-presentation.test.mjs`: los casos
+`the current natural month keeps an authorized operational default available`,
+`an enabled current month without a completed operational default stays official`,
+`manual source changes are explicit and cannot survive an unavailable month` y
+`reset filters restores the current natural month and clears campaign state`.
+No se consultaron Salesforce ni bases de datos productivas.
 
 ## Contrato vigente de habilitación mensual reutilizable (2026-12-01)
 
@@ -150,12 +191,15 @@ no puede sustituir la más reciente.
 
 Si la vista se abre sin `period`, fechas ni `source`, el controlador busca un
 mes habilitado con run activo `completed`: prioriza el mes actual de
-`Europe/Madrid` y, si no existe, el más reciente. Si no encuentra ninguno, la
-interfaz conserva el periodo oficial por defecto. Ante un bloqueo de la lectura
-operativa, la recuperación automática a `official` solo se aplica cuando la
-selección operativa era implícita; con `source=operational` explícito el servicio
-devuelve el payload de fallback de métricas de plataforma y un aviso público,
-sin presentarlo como atribución comercial certificada.
+`Europe/Madrid` y, si no existe, el más reciente. La interfaz mantiene siempre
+`current_month` como periodo inicial; solo elige `operational` si el mes natural
+seleccionado coincide con el mes completado que el controlador expone. Si el
+controlador solo expone un mes anterior, el periodo no salta a ese mes y la
+fuente queda en `official`. Ante un bloqueo de la lectura operativa, la
+recuperación automática a `official` solo se aplica cuando la selección
+operativa era implícita; con `source=operational` explícito el servicio devuelve
+el payload de fallback de métricas de plataforma y un aviso público, sin
+presentarlo como atribución comercial certificada.
 
 Con `availability.mode=operational_provisional`, las columnas, el filtro de tipo
 y la tarjeta **Intereses generados** se habilitan solo si

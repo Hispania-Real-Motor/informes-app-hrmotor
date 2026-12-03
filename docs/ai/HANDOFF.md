@@ -1,5 +1,77 @@
 # Handoff para agentes
 
+## 2026-12-03 — Corrección de `current_month` y fuente operativa de Campañas
+
+- Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`; en
+  este worktree `HEAD` sigue siendo ese commit y la corrección funcional está
+  en cambios sin commit de `resources/js/reports/campaigns-dashboard.js` y
+  `tests/js/campaign-presentation.test.mjs`. No se modificaron esos archivos.
+- Resumen: la interfaz conserva el mes natural actual como `current_month` al
+  iniciar y al resetear. Solo auto-selecciona `operational` para un usuario
+  autorizado cuando el mes natural coincide con el mes completado que el
+  controlador expone en `campaignOperationalDefaultMonth`; no salta a un mes
+  anterior aunque exista una ejecución válida allí. Se respetan allowlist,
+  permiso, deep links explícitos, cambios manuales y reset.
+- Archivos documentales modificados: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff. No se modifican
+  `docs/ai/PROJECT_CONTEXT.md` ni `docs/ai/DECISIONS.md`: no cambia arquitectura,
+  módulos ni una decisión irreversible.
+- Evidencia contrastada: `CampaignDashboardController::operationalDefaultMonth()`
+  solo expone meses habilitados con `active_run_id` y run `completed`, con
+  prioridad del mes actual; la vista expone permiso, allowlist y mes por defecto;
+  `applyInitialCampaignPeriod()`, `defaultCampaignSourceForCurrentSelection()`,
+  `operationalMonthForSelection()`, `syncCampaignOperationalSelector()`, el
+  listener de `campaignDataSource` y el reset implementan la selección descrita.
+  Los tests JS añadidos cubren mes natural operativo, mes sin ejecución
+  completada, cambios manuales y reset; también se contrastó el deep link
+  operativo existente.
+- KPIs y auditoría: sin cambio de fuente externa/campo API, sincronizador,
+  tabla/columna local, normalizador, fecha pivote, universo, filtros de datos,
+  identidad, deduplicación, fórmula, umbral, nulos, redondeos, exportaciones ni
+  auditorías. La matriz solo actualiza el contrato de presentación/selección
+  inicial; no promueve ninguna ficha KPI.
+- Base de datos/configuración/operaciones: sin migraciones, backfills, cambios
+  de configuración, sincronizaciones, consultas Salesforce, consultas de base
+  de datos ni datos productivos.
+- Seguridad y rendimiento: se mantiene la allowlist y la autorización del
+  controlador/servidor; el control cliente no concede acceso. La corrección no
+  añade peticiones ni trabajo backend; el cambio manual recarga el dataset como
+  antes y el reset limpia el estado operativo de presentación.
+- Validación local completada: `node --test
+  tests/js/campaign-presentation.test.mjs` — 64/64 correctas; `node --test
+  tests/js/*.test.mjs` — 98/98 correctas; `php artisan test
+  tests/Feature/CampaignDashboardTest.php` — 74/74, 785 aserciones; batería
+  afectada de Campañas (10 archivos Feature) — 190/190, 1.857 aserciones;
+  suite PHP completa — 1.913 correctas, 1 omitida, 1.914 pruebas y 16.764
+  aserciones; `npm run build` — correcto con Vite; `git diff --check` —
+  correcto. Los artefactos generados por Vite se restauraron y no forman parte
+  del diff.
+- Docs-Impact: `updated`.
+- Docs-Matrix-Impact: `updated` (se corrige la trazabilidad del contrato de
+  periodo/origen inicial; las fichas KPI permanecen sin cambios).
+- Mantenimiento documental: se invocó `report_docs_maintainer` tras estabilizar
+  código y pruebas. La ejecución quedó bloqueada sin devolver resultado final y
+  se cerró; dejó cambios en `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff, que fueron revisados por el
+  agente principal. Se aplicó el fallback de revisión manual conforme a
+  `docs/guia-mantenimiento-documental.md`. La matriz se actualiza únicamente
+  en el contrato de periodo/origen inicial; las fichas KPI permanecen sin
+  cambios. El validador documental Python queda pendiente: en este entorno no
+  hay intérprete Python disponible.
+- Validación visual: no pudo ejecutarse navegador end-to-end; el lanzador CUA
+  falló con `trusted Node process exited unexpectedly; kernel reset` y el
+  entorno registró `CreateProcessWithLogonW failed: 32`. No se afirma una
+  comprobación visual ni se añadió un listener especulativo de `pageshow`/
+  BFCache sin reproducibilidad. Las reglas de estado quedan cubiertas por los
+  tests sintéticos y el build.
+- GitHub: antes del push correctivo, la PR #172 estaba abierta, no era draft,
+  no estaba mergeada y era mergeable; el SHA publicado
+  `1891f846553aae177949780b7e7bdcb635041faf` tenía 0 check-runs, 0 statuses y
+  0 workflow runs. Tras publicar el commit correctivo se debe volver a
+  consultar el SHA, checks y workflows. No se modifican workflows ni permisos;
+  si GitHub sigue sin crear runs, un mantenedor con permisos de Actions deberá
+  reejecutarlos o despacharlos manualmente.
+
 ## 2026-12-02 — Refinamiento visual y funcional del informe de Campañas
 
 - Base, rama y worktree: `origin/main` en

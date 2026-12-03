@@ -849,6 +849,103 @@ test('authorized empty URL defaults to the current natural month without restori
     assert.equal(sourceSelect.value, 'official');
 });
 
+test('the current natural month keeps an authorized operational default available', () => {
+    const select = { value: 'last_30_days', options: [{ value: 'current_month' }] };
+    const startDate = { value: '' };
+    const endDate = { value: '' };
+    const sourceSelect = { value: 'official' };
+    const sourceGroup = { hidden: true };
+    const isolated = createDashboardSandbox({ addEventListener() {},
+        getElementById: (id) => ({ periodPreset: select, startDate, endDate,
+            campaignDataSource: sourceSelect, campaignDataSourceGroup: sourceGroup })[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.window.campaignOperationalDefaultMonth = '2026-12';
+    isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    isolated.Date = class extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
+        }
+    };
+
+    vm.runInContext('applyInitialCampaignPeriod()', isolated);
+
+    assert.equal(select.value, 'current_month');
+    assert.equal(startDate.value, '2026-12-01');
+    assert.equal(endDate.value, '2026-12-31');
+    assert.equal(sourceSelect.value, 'operational');
+    assert.equal(sourceGroup.hidden, false);
+    assert.equal(vm.runInContext("operationalMonthForSelection()", isolated), '2026-12');
+});
+
+test('an enabled current month without a completed operational default stays official', () => {
+    const select = { value: 'current_month', options: [{ value: 'current_month' }] };
+    const elements = {
+        periodPreset: select,
+        startDate: { value: '2026-12-01' },
+        endDate: { value: '2026-12-31' },
+        campaignDataSource: { value: 'official' },
+        campaignDataSourceGroup: { hidden: true },
+    };
+    const isolated = createDashboardSandbox({ addEventListener() {},
+        getElementById: (id) => elements[id] || null, querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    isolated.window.history = { replaceState() {} };
+
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+
+    assert.equal(elements.campaignDataSourceGroup.hidden, false);
+    assert.equal(elements.campaignDataSource.value, 'official');
+    assert.equal(vm.runInContext("operationalMonthForSelection()", isolated), '2026-12');
+
+    isolated.window.reportUserCanViewOperationalCampaigns = false;
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+    assert.equal(elements.campaignDataSourceGroup.hidden, true);
+    assert.equal(elements.campaignDataSource.value, 'official');
+});
+
+test('manual source changes are explicit and cannot survive an unavailable month', async () => {
+    const listeners = {};
+    const elements = {
+        campaignDataSource: { value: 'official', addEventListener: (_event, handler) => { listeners.source = handler; } },
+        campaignDataSourceGroup: { hidden: false },
+        periodPreset: { value: 'month_2026_12', addEventListener() {} },
+        startDate: { value: '2026-12-01', addEventListener() {} },
+        endDate: { value: '2026-12-31', addEventListener() {} },
+    };
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => elements[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.reloadAllData = async () => {};
+
+    vm.runInContext('bindFilters()', isolated);
+    elements.campaignDataSource.value = 'operational';
+    await listeners.source({ target: elements.campaignDataSource });
+    assert.equal(vm.runInContext('campaignSourceExplicitlySelected', isolated), true);
+    assert.equal(elements.campaignDataSource.value, 'operational');
+
+    elements.campaignDataSource.value = 'official';
+    await listeners.source({ target: elements.campaignDataSource });
+    assert.equal(vm.runInContext('campaignSourceExplicitlySelected', isolated), true);
+    assert.equal(elements.campaignDataSource.value, 'official');
+
+    elements.periodPreset.value = 'month_2026_11';
+    elements.startDate.value = '2026-11-01';
+    elements.endDate.value = '2026-11-30';
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+    assert.equal(elements.campaignDataSourceGroup.hidden, true);
+    assert.equal(elements.campaignDataSource.value, 'official');
+});
+
 test('configured future operational months are visible without adding month-specific branches', () => {
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [], getElementById: () => null });
     isolated.window.campaignOperationalEnabledMonths = ['2026-12', '2027-01'];
@@ -1073,7 +1170,8 @@ test('reset filters restores the current natural month and clears campaign state
     });
     isolated.listeners = listeners;
     isolated.window.reportUserCanViewOperationalCampaigns = true;
-    isolated.window.campaignOperationalEnabledMonths = ['2026-10'];
+    isolated.window.campaignOperationalEnabledMonths = ['2026-10', '2026-12'];
+    isolated.window.campaignOperationalDefaultMonth = '2026-12';
     isolated.localStorage = { getItem: () => null, setItem() {} };
     isolated.Date = class extends Date {
         constructor(...args) {
@@ -1088,7 +1186,8 @@ test('reset filters restores the current natural month and clears campaign state
     assert.equal(elements.periodPreset.value, 'current_month');
     assert.equal(elements.startDate.value, '2026-12-01');
     assert.equal(elements.endDate.value, '2026-12-31');
-    assert.equal(elements.campaignDataSource.value, 'official');
+    assert.equal(elements.campaignDataSource.value, 'operational');
+    assert.equal(elements.campaignStatus.value, '');
     assert.equal(elements.campaignType.value, '');
     assert.equal(elements.leadType.value, '');
     assert.equal(elements.platform.value, '');

@@ -272,7 +272,10 @@ function bindResetFilters() {
             applyPeriodPreset('current_month');
         }
         if (campaignDataSource) {
-            campaignDataSource.value = 'official';
+            campaignDataSource.value = defaultCampaignSourceForCurrentSelection();
+            if (campaignDataSource.value === 'operational') {
+                document.getElementById('campaignStatus').value = '';
+            }
         }
         syncCampaignTypeSelect();
         syncCampaignOperationalSelector();
@@ -299,6 +302,7 @@ function bindFilters() {
     document.getElementById('periodPreset')?.addEventListener('change', async (event) => {
         periodPresetExplicitlySelected = true;
         applyPeriodPreset(event.target.value);
+        syncCampaignOperationalSelector();
         await reloadAllData();
     });
     ['startDate', 'endDate'].forEach((id) => {
@@ -307,7 +311,14 @@ function bindFilters() {
             if (preset) {
                 preset.value = 'custom';
             }
+            syncCampaignOperationalSelector();
         });
+    });
+
+    document.getElementById('campaignDataSource')?.addEventListener('change', async () => {
+        campaignSourceExplicitlySelected = true;
+        syncCampaignOperationalSelector();
+        await reloadAllData();
     });
 
     document.getElementById('campaignSearch')?.addEventListener('input', () => {
@@ -2554,9 +2565,14 @@ function applyInitialCampaignPeriod() {
     }
     const source = document.getElementById('campaignDataSource');
     if (source) {
-        const requestedOperational = query.get('source') === 'operational';
-        campaignSourceExplicitlySelected = requestedOperational;
-        source.value = requestedOperational && operationalMonthForSelection() ? 'operational' : 'official';
+        const explicitSource = query.get('source');
+        const hasExplicitSource = query.has('source');
+        const hasExplicitPeriod = query.has('period') || query.has('start_date') || query.has('end_date');
+        const requestedOperational = explicitSource === 'operational';
+        campaignSourceExplicitlySelected = hasExplicitSource;
+        source.value = requestedOperational && operationalMonthForSelection()
+            ? 'operational'
+            : (!hasExplicitSource && !hasExplicitPeriod ? defaultCampaignSourceForCurrentSelection() : 'official');
         if (source.value === 'operational' && document.getElementById('campaignStatus')) {
             document.getElementById('campaignStatus').value = '';
         }
@@ -2583,6 +2599,21 @@ function syncCampaignOperationalSelector() {
     if (source && !visible) source.value = 'official';
 }
 
+function defaultCampaignSourceForCurrentSelection() {
+    const source = document.getElementById('campaignDataSource');
+    if (!source || !window.reportUserCanViewOperationalCampaigns) {
+        return 'official';
+    }
+
+    const selectedMonth = operationalMonthForSelection();
+    const operationalDefaultMonth = campaignMonthKeyForIdentifier(window.campaignOperationalDefaultMonth);
+
+    // The controller only exposes an operational default when a completed run
+    // is available. Keep the current natural month as the default period and
+    // auto-select operational data only when that same month is available.
+    return selectedMonth && selectedMonth === operationalDefaultMonth ? 'operational' : 'official';
+}
+
 function operationalMonthForSelection() {
     const selected = document.getElementById('periodPreset')?.value;
     const start = document.getElementById('startDate')?.value || '';
@@ -2590,7 +2621,7 @@ function operationalMonthForSelection() {
     const month = start.slice(0, 7);
     const validDates = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(start) && end.startsWith(month + '-')
         && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start;
-    if (!validDates || !['custom', `month_${month.replace('-', '_')}`].includes(selected)) return null;
+    if (!validDates || !['custom', 'current_month', `month_${month.replace('-', '_')}`].includes(selected)) return null;
     const enabledMonths = window.campaignOperationalEnabledMonths || [];
 
     return enabledMonths.includes(month) ? month : null;
