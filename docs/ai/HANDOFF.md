@@ -1,11 +1,51 @@
 # Handoff para agentes
 
+## 2026-12-03 — Corrección final de la PR #175
+
+- Se continúa en la misma rama `fix/production-assets-consistency`, sin crear
+  otra rama, worktree o PR, y sin force-push. La corrección parte del head
+  publicado `b67d316e207d25194dfa48fbcbd44a069d650d1a`; no se accedió a
+  producción ni se ejecutaron migraciones, sincronizaciones, backfills o
+  despliegues.
+- Causa del fallo documental: la prueba de limpieza de assets usaba
+  `Docs-Impact: updated` con solo eliminaciones/renombrados de
+  `public/build`, por lo que el validador rechazaba correctamente la ausencia
+  de documentación. La fixture válida incorpora la guía y la prueba del
+  validador; además se cubren la limpieza exclusiva con
+  `Docs-Impact: none`/`outside-reports` y el rechazo negativo del contrato
+  `updated` sin documento.
+- El validador no se debilita: siguen bloqueadas eliminaciones de código o
+  documentación, renombrados fuera de `public/build`, cambios de tipo,
+  symlinks y controles documentales.
+- El runbook de rollback TAR se corrige para validar metadatos de commit,
+  contenido e inventario en una carpeta temporal, ambos manifests y todas las
+  referencias antes de intercambiar directorios. Conserva el build sustituido,
+  restaura automáticamente ante fallos parciales y solo elimina la carpeta
+  temporal aislada después de validar el build activo. El rollback Git sigue
+  siendo la vía preferida.
+- Se añadió una prueba de integración aislada que copia el CSS real de Leads,
+  ejecuta Vite, valida el build limpio, modifica el input y confirma que
+  `verify:assets` detecta la compilación versionada obsoleta. No modifica los
+  assets del repositorio.
+- La descripción publicada de la PR #175 se revisó contra el validador:
+  `Docs-Impact`, `Docs-Matrix-Impact` y la excepción
+  `Docs-Outside-Paths` para `resources/views/partials/font-assets.blade.php`
+  son compatibles; no requiere cambios de contrato. El parcial es
+  infraestructura tipográfica sin lógica de negocio.
+- Verificaciones de esta corrección: la prueba de assets aislada pasa 9/9;
+  `node --test tests/js/*.test.mjs` pasa 107/107; `php artisan test` pasa con
+  1.914 correctas, 1 omitida y 16.653 aserciones; `composer audit --locked --no-dev`,
+  `npm run build`, `npm run verify:assets` y `git diff --check`
+  también son correctos. La suite documental y el validador real deben
+  ejecutarse en CI porque este entorno sigue sin intérprete Python. La
+  compilación versionada no se ha modificado.
+
 ## 2026-12-03 — Rebuild limpio y política de coherencia de assets
 
 - Base y alcance: `origin/main` y `HEAD` partieron de
   `e88422766403598da726b61d3330158a7de633ad`; la rama de trabajo es
-  `fix/production-assets-consistency` y el commit final local es
-  `694e57cb1c2babe759e7de3070968b3898e676ec`. Se revisó el diff completo, sin acceso a
+  `fix/production-assets-consistency` y el commit publicado de la implementación es
+  `b67d316e207d25194dfa48fbcbd44a069d650d1a`. Se revisó el diff completo, sin acceso a
   producción, Salesforce ni bases de datos, y sin ejecutar migraciones,
   sincronizaciones, backfills o despliegues.
 - Delegación documental: se invocó `report_docs_maintainer` con el diff y el

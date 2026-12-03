@@ -214,8 +214,22 @@ class IntegrityTests(unittest.TestCase):
             checker.Change("D", "public/build/assets/obsolete.js"),
             checker.Change("R100", "public/build/assets/current.js",
                            "public/build/assets/previous.js"),
+            checker.Change("M", checker.GUIDE),
+            checker.Change("M", checker.VALIDATOR_TEST),
         ]
         self.assertEqual([], self.check(changes, updated()))
+
+    def test_generated_asset_cleanup_without_docs_uses_outside_reports_contract(self) -> None:
+        asset = "public/build/assets/obsolete.js"
+        body = no_impact("outside-reports", asset)
+        self.assertEqual([], self.check([checker.Change("D", asset)], body))
+
+    def test_generated_asset_cleanup_rejects_updated_without_documentation(self) -> None:
+        errors = self.check(
+            [checker.Change("D", "public/build/assets/obsolete.js")],
+            updated(),
+        )
+        self.assertIn("sin ningún documento actualizado", " ".join(errors))
 
     def test_generated_asset_rename_cannot_escape_build(self) -> None:
         change = checker.Change("R100", "scripts/unsafe.js", "public/build/assets/unsafe.js")

@@ -13,6 +13,10 @@
   ignorados y un árbol Git limpio. No publica ni modifica automáticamente
   artefactos. El rollback conserva el commit de aplicación y el conjunto de
   assets/manifiestos como una unidad.
+- La recuperación TAR es únicamente una contingencia del mismo commit: se
+  valida primero en una carpeta aislada, se compara el inventario completo, se
+  conserva el build activo y se intercambian directorios solo tras validar el
+  candidato. La reversión Git sigue siendo la vía normal.
 - La vista de fuentes resuelve `fonts-manifest.json` de forma determinista y
   solo emite rutas `assets/fonts-<hash>.css` existentes; un manifiesto inválido
   o ausente falla cerrado sin construir una URL arbitraria.

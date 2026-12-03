@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+    appendFileSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -11,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { build as viteBuild } from 'vite';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const checker = join(repositoryRoot, 'scripts', 'verify-built-assets.mjs');
@@ -58,6 +60,22 @@ function runChecker(root) {
     return spawnSync(process.execPath, [checker], {
         cwd: root,
         encoding: 'utf8',
+    });
+}
+
+async function runViteCssBuild(root, input) {
+    await viteBuild({
+        configFile: false,
+        logLevel: 'silent',
+        root,
+        build: {
+            emptyOutDir: true,
+            manifest: 'manifest.json',
+            outDir: join(root, 'public', 'build'),
+            rollupOptions: {
+                input,
+            },
+        },
     });
 }
 
@@ -184,6 +202,52 @@ test('compiled asset check fails when a new generated asset is not versioned', (
 
         assert.notEqual(result.status, 0);
         assert.match(result.stderr, /public\/build is not clean in Git/);
+    } finally {
+        cleanup(root);
+    }
+});
+
+test('compiled asset check detects a stale build after rebuilding a real project CSS input with Vite', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'hrmotor-vite-asset-check-'));
+    const input = join(root, 'resources', 'css', 'reports', 'leads-dashboard.css');
+
+    try {
+        mkdirSync(dirname(input), { recursive: true });
+        writeFileSync(
+            input,
+            readFileSync(join(repositoryRoot, 'resources', 'css', 'reports', 'leads-dashboard.css')),
+        );
+        await runViteCssBuild(root, input);
+
+        const build = join(root, 'public', 'build');
+        const manifestPath = join(build, 'manifest.json');
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        const cssAsset = Object.values(manifest).find((entry) => entry.file?.endsWith('.css'))?.file;
+
+        assert.ok(cssAsset, 'Vite should publish a CSS asset in its manifest');
+        writeFileSync(join(build, 'fonts-manifest.json'), JSON.stringify({
+            version: 1,
+            style: { file: cssAsset },
+            preloads: [],
+        }, null, 2));
+
+        git(root, 'init', '-q');
+        git(root, 'config', 'user.email', 'asset-check@example.invalid');
+        git(root, 'config', 'user.name', 'Asset Check');
+        git(root, 'add', '.');
+        git(root, 'commit', '-qm', 'canonical Vite build');
+
+        const clean = runChecker(root);
+        assert.equal(clean.status, 0, clean.stderr);
+
+        appendFileSync(input, '\n.asset-check-regression { color: rgb(1 2 3); }\n');
+        await runViteCssBuild(root, input);
+
+        const stale = runChecker(root);
+
+        assert.notEqual(stale.status, 0);
+        assert.match(stale.stderr, /Versioned build differs from HEAD/);
+        assert.match(stale.stderr, /public\/build is not clean in Git/);
     } finally {
         cleanup(root);
     }

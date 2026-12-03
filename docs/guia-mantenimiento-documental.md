@@ -409,3 +409,9 @@ eliminar o renombrar sus hashes obsoletos; el validador permite esas operaciones
 documentación, código, controles y cualquier cambio de tipo Git, y la
 verificación de assets comprueba después que los manifiestos y las referencias
 queden completos.
+
+El rollback de un build debe preferir un commit Git compatible. Si se usa un
+TAR como contingencia, el runbook de producción exige metadatos de commit,
+validación aislada del inventario y de ambos manifests, conservación del build
+actual y restauración ante fallos parciales; nunca se extrae directamente sobre
+`public/build` ni se usa npm/Vite en producción.
