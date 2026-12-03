@@ -209,6 +209,19 @@ class IntegrityTests(unittest.TestCase):
                 errors = self.check([change], updated())
                 self.assertTrue(any("prohibid" in item for item in errors))
 
+    def test_generated_asset_cleanup_allows_deletion_and_rename_inside_build(self) -> None:
+        changes = [
+            checker.Change("D", "public/build/assets/obsolete.js"),
+            checker.Change("R100", "public/build/assets/current.js",
+                           "public/build/assets/previous.js"),
+        ]
+        self.assertEqual([], self.check(changes, updated()))
+
+    def test_generated_asset_rename_cannot_escape_build(self) -> None:
+        change = checker.Change("R100", "scripts/unsafe.js", "public/build/assets/unsafe.js")
+        errors = self.check([change], updated())
+        self.assertIn("Renombrado prohibido", " ".join(errors))
+
     def test_document_only_and_tests_only(self) -> None:
         self.assertEqual([], self.check([checker.Change("M", checker.DOCS["calls"])], updated()))
         path = "tests/Feature/SalesforceCallSyncServiceTest.php"

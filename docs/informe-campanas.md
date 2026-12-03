@@ -103,6 +103,30 @@ La evidencia sintética es `tests/js/campaign-presentation.test.mjs`: los casos
 `reset filters restores the current natural month and clears campaign state`.
 No se consultaron Salesforce ni bases de datos productivas.
 
+## Alineación de artefactos compilados (2026-12-03)
+
+La reconstrucción y limpieza de `public/build` alinea los hashes del
+`manifest.json` con las fuentes vigentes; no añade una fuente de datos ni un
+contrato KPI. El entry de Campañas pasa a
+`assets/campaigns-dashboard-BXjVG1r7.js` y el CSS compartido pasa a
+`assets/leads-dashboard-BTnaqA1L.css`. El delta efectivo de ese CSS se limita a
+selectores de `.campaigns-report` y `.campaign-filter-actions`, y el bundle JS
+recoge el comportamiento de periodo y estado ya descrito arriba. Los artefactos
+históricos duplicados de `public/build/assets` se eliminan por limpieza del
+conjunto versionado, no como una eliminación de una pestaña o de un KPI.
+
+`leads-dashboard.css` también se carga en Intereses, Llamadas, Comisiones y
+Stock; la comparación de reglas no muestra cambios efectivos fuera de
+Campañas. Reservas/Ventas usa su hoja específica. Las seis superficies sí
+comparten `x-reports.app-shell` y, por tanto, el parcial de fuentes: ahora
+resuelve `fonts-manifest.json` y solo emite el CSS de fuentes si la referencia
+validada existe. Esto afecta a la entrega tipográfica, no al origen, universo,
+filtros, fórmula, nulos, redondeos, auditoría o exportación de ningún informe.
+La evidencia es `resources/views/components/reports/app-shell.blade.php`,
+`resources/views/partials/font-assets.blade.php`,
+`tests/Feature/FontAssetsTest.php` y
+`tests/js/compiled-assets.test.mjs`.
+
 ## Contrato vigente de habilitación mensual reutilizable (2026-12-01)
 
 La habilitación operativa de Campañas se resuelve por mes mediante el contrato

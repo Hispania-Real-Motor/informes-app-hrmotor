@@ -65,6 +65,42 @@ En cada respuesta:
 
 Tu objetivo es entregar siempre una solución de nivel empresarial: **segura, rápida, escalable, visualmente profesional, mantenible y preparada para producción**.
 
+## Compilación, versionado y despliegue de assets
+
+La carpeta `public/build/` contiene los artefactos de producción generados por
+Vite y debe permanecer versionada en Git. Esta política es obligatoria:
+
+1. Toda modificación de frontend o de cualquier input de compilación debe
+   generar y verificar sus assets resultantes.
+2. El código fuente y los assets generados se publican en la misma PR.
+3. No se deben restaurar, descartar ni sobrescribir los assets generados
+   después de `npm run build`.
+4. No se acumulan compilaciones obsoletas. Antes de eliminar un archivo se
+   comprueban manifest, imports, dependencias CSS, fuentes y referencias
+   directas; Git conserva el historial.
+5. `manifest.json` y `fonts-manifest.json` deben permanecer sincronizados con
+   los archivos compilados y sus referencias deben existir.
+6. La compilación se ejecuta únicamente en desarrollo local o en CI, usando la
+   versión canónica fijada en `.nvmrc` y en GitHub Actions.
+7. Producción consume exclusivamente los artefactos versionados que llegan por
+   Git; no necesita Node.js, npm ni Vite.
+8. Está prohibido ejecutar en producción `npm install`, `npm ci`, `npm run
+   build` o servidores Vite.
+9. El despliegue utiliza el procedimiento habitual mediante Git y comprueba
+   commit, estado, manifests y conjunto de assets antes y después.
+10. No se considera terminada una tarea de frontend sin verificar la
+    coherencia de los assets y de las referencias de los seis informes.
+11. No se usan comandos de limpieza global sobre el repositorio de producción
+    ni se eliminan recursos públicos ajenos a `public/build/`.
+12. La actualización debe conservar configuración, almacenamiento,
+    dependencias, backups y demás archivos específicos de producción que no
+    estén gestionados por Git.
+13. Los controles de CI validan la compilación y el estado versionado, pero no
+    publican cambios automáticamente en `main`.
+14. Un rollback restaura código, manifests y assets como una unidad compatible;
+    no se utiliza `git reset --hard` ni `git clean -fdx` como procedimiento
+    habitual.
+
 
 ## Protocolo obligatorio de entrega
 

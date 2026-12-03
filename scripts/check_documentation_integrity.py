@@ -30,6 +30,7 @@ CONTROL_PATHS = {
     GUIDE,
 }
 VALIDATOR_TEST = "tests/documentation/test_check_documentation_integrity.py"
+GENERATED_ASSET_PREFIX = "public/build/"
 DOCS = {
     "interests": "docs/reglas-negocio-leads.md",
     "reservations": "docs/informe-reservas-ventas.md",
@@ -288,6 +289,10 @@ def functional_candidate(path: str) -> bool:
     return path.startswith("resources/views/") and path.endswith(".blade.php")
 
 
+def generated_asset_path(path: str | None) -> bool:
+    return bool(path) and path.startswith(GENERATED_ASSET_PREFIX)
+
+
 def unknown_functional(path: str) -> bool:
     return functional_candidate(path) and not domains_for(path)
 
@@ -372,13 +377,16 @@ def validate(changes: list[Change], body: str, root: Path = ROOT) -> list[str]:
     paths = {change.path for change in changes}
     for change in changes:
         status = change.status[0] if change.status else "?"
-        if status == "D":
+        asset_change = generated_asset_path(change.path) and (
+            change.old_path is None or generated_asset_path(change.old_path)
+        )
+        if status == "D" and not asset_change:
             errors.append(f"Eliminación prohibida: {change.path}")
-        elif status == "R":
+        elif status == "R" and not asset_change:
             errors.append(f"Renombrado prohibido: {change.old_path} -> {change.path}")
         elif status == "T":
             errors.append(f"Cambio de tipo prohibido (Git T): {change.path}")
-        elif status not in {"A", "M"}:
+        elif status not in {"A", "D", "M", "R"}:
             errors.append(f"Estado Git no permitido ({change.status}): {change.path}")
         if change.new_mode == "120000":
             errors.append(f"Enlace simbólico prohibido (modo Git 120000): {change.path}")

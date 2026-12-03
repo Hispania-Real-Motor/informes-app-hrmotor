@@ -1,6 +1,6 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-01.
+Actualizado: 2026-12-03.
 
 ## Resolución mensual operativa compartida (2026-12-01)
 
@@ -871,6 +871,11 @@ la latencia real y la activación quedan pendientes de autorización.
   escritorio persiste el estado abierto/cerrado en `localStorage`; en movil es
   un drawer superpuesto. Los fallos de almacenamiento se ignoran de forma
   segura y no existe estado de navegacion en servidor.
+- `resources/views/partials/font-assets.blade.php` resuelve el CSS de fuentes
+  desde `public/build/fonts-manifest.json`, valida que la referencia sea un
+  asset CSS compilado existente y omite el enlace si el manifiesto no es
+  legible. El parcial lo consume el `app-shell` compartido por las seis áreas
+  de informes y por las pantallas de autenticación; no es una fuente de KPI.
 - La navegacion se resuelve en servidor mediante `ReportUserAccess` y se
   materializa una sola vez por request. Ocultar un enlace no sustituye al
   middleware o control de autorizacion de la ruta.
@@ -878,9 +883,12 @@ la latencia real y la activación quedan pendientes de autorización.
 ## Operación transversal
 
 - GitHub Actions es la CI canónica: PHP 8.4, Composer bloqueado, audit runtime
-  `composer audit --locked --no-dev`, SQLite de testing, suite, Pint, Vite y
-  `git diff --check` con permisos de solo lectura.
-- Producción no dispone de Node/npm; despliega `public/build` ya construido.
+  `composer audit --locked --no-dev`, SQLite de testing, suite, Pint, Vite,
+  verificación de assets y `git diff --check` con permisos de solo lectura.
+- `.nvmrc` y `actions/setup-node` fijan Node.js `22.12.0` para compilaciones
+  reproducibles. `public/build` y sus manifests son artefactos versionados;
+  producción no dispone de Node/npm y despliega exclusivamente el conjunto
+  construido y validado que llega por Git.
 - Las APIs internas entrantes usan credenciales de entorno identificables por
   integración/versión, rate limit por integración y audit log diario sin body.
 - `OperationalAlert` centraliza alertas técnicas deduplicadas visibles solo a

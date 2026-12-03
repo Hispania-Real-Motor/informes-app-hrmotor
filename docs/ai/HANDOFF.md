@@ -1,5 +1,79 @@
 # Handoff para agentes
 
+## 2026-12-03 — Rebuild limpio y política de coherencia de assets
+
+- Base y alcance: `origin/main` y `HEAD` partieron de
+  `e88422766403598da726b61d3330158a7de633ad`; la rama de trabajo es
+  `fix/production-assets-consistency` y el commit final local es
+  `694e57cb1c2babe759e7de3070968b3898e676ec`. Se revisó el diff completo, sin acceso a
+  producción, Salesforce ni bases de datos, y sin ejecutar migraciones,
+  sincronizaciones, backfills o despliegues.
+- Delegación documental: se invocó `report_docs_maintainer` con el diff y el
+  alcance de los seis informes. El agente dejó las actualizaciones de
+  `docs/informe-campanas.md` y `docs/ai/PROJECT_CONTEXT.md`, pero no entregó un
+  cierre antes del límite de espera y fue cerrado. El agente principal revisó
+  esos cambios, corrigió el estado de la delegación y completó el procedimiento
+  de fallback manual conforme a `docs/guia-mantenimiento-documental.md`.
+- Assets: el build canónico con Node `22.12.0` deja 29 ficheros en
+  `public/build` (27 bajo `assets/` y dos manifiestos), frente a 62 ficheros
+  previos. El tamaño pasa de 2.404.316 a 539.835 bytes. Se eliminaron 35
+  hashes obsoletos y se incorporaron los dos hashes actuales de Campañas y
+  Leads (Git detecta el CSS de Leads como un renombrado); `manifest.json` apunta a
+  `campaigns-dashboard-BXjVG1r7.js` y `leads-dashboard-BTnaqA1L.css`.
+  `fonts-manifest.json` permanece estable.
+- Impacto de informes: Campañas es la única superficie con delta efectivo de
+  presentación en los bundles recompilados; las diferencias CSS quedan
+  limitadas a `.campaigns-report` y `.campaign-filter-actions`. Intereses,
+  Llamadas, Comisiones y Stock comparten el CSS de Leads sin que las reglas
+  modificadas seleccionen sus superficies; Reservas/Ventas mantiene su hoja
+  específica. La resolución tipográfica común pasa a leer de forma determinista
+  `fonts-manifest.json`, sin cambiar KPI, filtros de datos ni contratos.
+- Trazabilidad: no cambian fuente externa/campo API, sincronizadores, tablas,
+  columnas, normalizadores, configuración de negocio, fechas pivote, universos,
+  exclusiones, identidad, deduplicación, fórmulas, redondeos, auditorías o
+  exportaciones. `docs/matriz-trazabilidad-kpi.md` permanece sin cambios por
+  `Docs-Matrix-Impact: unchanged`; `docs/informe-campanas.md` documenta el
+  alcance de presentación y los artefactos vigentes.
+- Política y seguridad: `.nvmrc` y CI fijan Node `22.12.0`; producción consume
+  únicamente el build versionado y no ejecuta Node/npm/Vite. El parcial de
+  fuentes usa `JSON_THROW_ON_ERROR`, valida el patrón de ruta y comprueba la
+  existencia del fichero antes de emitir la URL. El verificador rechaza
+  manifiestos incompletos, referencias fuera del build, assets no referenciados,
+  symlinks, ficheros ignorados y diferencias respecto al árbol Git.
+- Decisiones persistentes: `docs/ai/DECISIONS.md` registra el versionado
+  canónico de assets, la paridad local/CI, la resolución determinista de fuentes
+  y el rollback conjunto de código, manifiestos y assets. La guía documental
+  permite la eliminación/renombrado de hashes únicamente dentro de
+  `public/build`; documentos, código y controles siguen protegidos.
+- Verificaciones ejecutadas:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.915 pruebas, 1.914 correctas, 1 omitida y 16.653
+    aserciones.
+  - `php artisan test --filter=FontAssetsTest`: 1/1 correcta, 3 aserciones;
+    Pint focal y `php -l` también correctos.
+  - `node --test tests/js/*.test.mjs`: 106/106 correctas, incluidos los ocho
+    casos del verificador de assets.
+  - `npm run build`: correcto con Vite `8.3.4`; dos builds consecutivos con
+    Node `22.12.0` produjeron hashes idénticos.
+  - `npm run verify:assets`: correcto después del commit y después de una
+    segunda compilación limpia; no quedan diferencias, ficheros no versionados
+    ni ignorados bajo `public/build`.
+  - `git diff --check`: correcto tras el último ajuste documental.
+  - La suite completa de Pint se mantiene como deuda previa en ficheros PHP no
+    modificados; el archivo PHP nuevo sí pasa Pint focal. No hay intérprete
+    Python disponible para ejecutar localmente el validador documental y sus
+    pruebas; CI debe ejecutarlos con el contrato de PR.
+- Validación visual: el lanzador CUA de Windows falló con
+  `CreateProcessWithLogonW failed: 32`; no se afirma validación visual. Quedan
+  pendientes las comprobaciones manuales de los seis informes en los anchos
+  definidos por la tarea.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio actualiza artefactos versionados, resolución tipográfica y presentación de Campañas, sin alterar fuentes, universos, KPI, filtros de backend, fórmulas, redondeos ni auditorías.
+Docs-Matrix-Evidence: ["resources/views/partials/font-assets.blade.php", "public/build/manifest.json"]
+
 ## 2026-12-03 — Integración del parche de seguridad en la PR de Campañas
 
 - Alcance y ramas: se revisó la PR #173 (`fix/security-laravel-cve-2026-142611`)
