@@ -1840,3 +1840,38 @@ privilegio temporal para crear triggers queda confinado al contenedor efímero
 de CI; la aplicación de producción requiere autorización explícita del DBA y
 no puede resolver el error 1419 desactivando binlog ni elevando la cuenta de
 aplicación.
+
+## 2026-12-02 — aislamiento de setup y preflight por proceso
+
+Se decidió no generar ni copiar `.env` en nuevos worktrees. El setup y el
+launcher establecen variables sintéticas únicamente en el proceso hijo,
+fuerzan `APP_ENV=testing`, SQLite aislado, caches independientes, correo/cola
+de pruebas y flags de integraciones externas desactivados. Un probe de Laravel
+comprueba la configuración efectiva sin imprimir secretos. La decisión evita
+que una sesión futura herede valores de producción y mantiene compatible el
+`phpunit.xml` existente sin duplicar su estrategia.
+
+Composer se valida contra `composer.lock` y el autoload; frontend se instala
+solo bajo demanda con `npm ci --ignore-scripts`. La versión comparable de CI
+es Node 22, por lo que Node 26 local produce advertencia para PHP y bloqueo
+solo cuando se solicita validar frontend. El estado de hashes y versiones se
+guarda bajo `.codex/testing`, ignorado y no portable; no se modifican
+lockfiles, CI, configuración global ni dependencias compartidas por junction.
+
+La configuración de Local Environments se deja al mecanismo soportado de la
+interfaz de Codex. No se edita manualmente el TOML autogenerado; se documenta
+la asociación del setup Windows y el nombre `HRMotor - Informes Testing`.
+
+## 2026-12-03 — launcher restringido y telemetría de preflight
+
+La interfaz `run-testing-command.ps1` se limita deliberadamente a `php artisan`.
+Aceptar ejecutables arbitrarios u opciones de PHP/PHPUnit permitiría sustituir
+el bootstrap o el entorno después de haber aplicado las variables sintéticas.
+Se rechazan esos argumentos y cualquier `--env` distinto de `testing`, se
+conserva el código `2` para bloqueos y se emite el diagnóstico por stderr sin
+volver a lanzar una excepción.
+
+El preflight registra tiempos por fase sin cambiar sus comprobaciones. Esta
+telemetría permite distinguir setup completo, setup incremental, validación
+ligera y ejecución de tests; no se eliminan validaciones para alcanzar los
+objetivos orientativos de tiempo.

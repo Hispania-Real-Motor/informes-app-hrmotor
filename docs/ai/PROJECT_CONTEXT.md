@@ -1,6 +1,33 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-01.
+Actualizado: 2026-12-03.
+
+## Infraestructura local de testing aislado (2026-12-02)
+
+La preparación reproducible de worktrees se realiza con
+`scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
+`scripts/run-testing-command.ps1` y `scripts/testing-env.ps1`. Los scripts
+resuelven dinámicamente la raíz Git y solo actúan sobre
+`informes-app-hrmotor`; no crean worktrees ni ramas.
+
+El proceso de testing no copia `.env` y se detiene si lo encuentra. PHPUnit
+conserva su `APP_KEY` sintética forzada, SQLite en memoria y caches
+`testing-*`. Los lanzadores vuelven a establecer variables seguras por
+proceso: cache/sesión array, cola sync, correo array, flags externos false y
+URLs Salesforce locales no enrutable. El estado local ignorado registra hashes
+de `composer.lock` y `package-lock.json`, versiones de herramientas y éxito de
+las instalaciones para que el setup sea idempotente.
+
+`run-testing-command.ps1` solo ejecuta `php artisan` y rechaza opciones que
+puedan sustituir el entorno, el bootstrap o la configuración de PHPUnit. El
+preflight mantiene sus comprobaciones y expone tiempos por fase para separar
+setup completo, setup incremental y validación ligera.
+
+Composer usa `composer install` con el lockfile y comprueba la plataforma;
+frontend solo se prepara bajo demanda con `npm ci --ignore-scripts`. CI usa
+Node 22; Node 26 local se acepta como advertencia para pruebas PHP, pero no se
+certifica frontend sin Node 22. No se modifican lockfiles, `.github/workflows`
+ni la configuración global de Git/Herd.
 
 ## Resolución mensual operativa compartida (2026-12-01)
 

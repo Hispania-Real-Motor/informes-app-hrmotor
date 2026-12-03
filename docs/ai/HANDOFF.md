@@ -11250,3 +11250,204 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
 - Contrato previsto de PR:
   `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`, con razón y
   evidencia en `resources/js/reports/campaigns-dashboard.js`.
+
+## Fase 04 — infraestructura local de testing aislado — 2026-12-02
+
+### Base, worktree y límites
+
+- `main` se actualizó desde `origin/main` mediante `git fetch origin main` y
+  `git merge --ff-only origin/main`; `HEAD`, `main`, `origin/main` y la
+  referencia remota quedaron en `924448163aade2c00e3d40607ca8744933770c2f`
+  (PR #171). El repositorio principal quedó limpio en `main`.
+- La implementación se realizó en el worktree detached
+  `C:\Users\Usuario\.codex\worktrees\phase04-testing-infra\informes-app-hrmotor`,
+  basado en el mismo SHA. No se creó ni se fusionó ninguna rama de la
+  implementación.
+- No se ejecutaron despliegues, sincronizaciones Salesforce/Ads/Meta,
+  migraciones manuales, builds frontend ni cambios sobre producción. No se
+  modificaron GitHub Actions, lockfiles, instalaciones globales ni
+  `.codex/environments/environment.toml`.
+
+### Implementación
+
+- Se añadieron `scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
+  `scripts/run-testing-command.ps1`, `scripts/testing-env.ps1` y
+  `scripts/testing-config-probe.php`.
+- El setup es idempotente, usa `composer.lock`, comprueba la plataforma,
+  rechaza `.env`, no copia secretos y registra hashes/versiones solo en el
+  estado ignorado `.codex/testing/setup-state.json`. Composer quedó instalado
+  correctamente con PHP 8.4.28 y Composer 2.10.1.
+- El preflight confirma APP_ENV/APP_KEY sintéticos, SQLite en memoria,
+  caches `testing-*`, mail/cache/session/queue aislados, flags externos
+  desactivados, credenciales vacías de Salesforce/Meta/Google/AWS/OpenAI y
+  servicios internos, logging/SEO sin destinos externos, URLs Salesforce
+  locales no enrutable, autoload y junctions propias del worktree. El launcher
+  reaplica estas variables por proceso para comandos Artisan.
+- Se documentó el protocolo en `docs/ai/TESTING_PROTOCOL.md` y se actualizaron
+  `AGENTS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff. Se añadió la
+  decisión técnica correspondiente en `docs/ai/DECISIONS.md`.
+- No se invocó `report_docs_maintainer`: no hubo cambio funcional de informes,
+  KPI, payload, fórmula o matriz de trazabilidad; la documentación añadida es
+  exclusivamente de infraestructura.
+
+### Verificaciones
+
+- Sintaxis PowerShell: los cuatro scripts nuevos pasan el parser. `php -l`
+  y Pint focalizado sobre `scripts/testing-config-probe.php` pasan.
+- Diagnóstico local no sensible: PHP 8.4.28 con `pdo_sqlite`/`sqlite3`,
+  Composer 2.10.1 (caché `C:\Users\Usuario\AppData\Local\Composer`), Node
+  v26.1.0, npm 11.13.0 (caché `C:\Users\Usuario\AppData\Local\npm-cache`),
+  PowerShell 7.6.9, Git 2.54.0, ParaTest 7.20.0, 12 CPU lógicos, 31,44 GB
+  de RAM y 700,52 GB libres en C:.
+- Preflight normal: `READY`, sin fallos y con tres advertencias no bloqueantes:
+  Node local `v26.1.0` frente a Node 22 de CI y frontend no instalado. El
+  preflight `-RequireFrontend` bloquea correctamente por esa diferencia y no
+  instala ningún gestor de Node.
+- Mediciones reproducibles en la misma máquina y SHA: setup exitoso con
+  instalación PHP fría `57,574 s` (`composer install` `38,009 s`, plataforma
+  `6,811 s`), segundo setup caliente completo `20,623 s` (plataforma `2,985 s`,
+  preflight `9,728 s`) y preflight independiente `7,869 s`. El frontend no se
+  midió porque requiere Node 22 y la máquina solo tiene Node 26.
+- El launcher ejecutó `artisan about` con entorno sintético. Un sentinel
+  temporal `OPENAI_API_KEY` heredado provocó `PREFLIGHT_STATUS=BLOCKED` y
+  código 2 sin imprimir su valor. ParaTest está disponible (`v7.20.0`), pero
+  la suite se ejecutó serialmente para conservar el baseline.
+- Pruebas focalizadas mediante el launcher: `MonthlyOperationalPeriodTest`
+  2/2 y 9 assertions; `MonthlyOperationalPeriodCommandTest` 5/5 y 10;
+  `ReportsAuthMiddlewareTest` 9/9 y 51; `CredentialSecurityTest` 5/5 y 27;
+  `CampaignDashboardTest` 74/74 y 782. Todas pasaron.
+- Tras la ampliación final de variables aisladas, la prueba combinada unitaria
+  y de autenticación volvió a pasar: 11/11 tests y 60 assertions.
+- Suite PHP completa con SQLite aislado: 1.914 tests en `1.414,702 s`, 1.912 pasados, 1
+  omitido y una prueba fallida por rendimiento, no por aserción funcional:
+  `StockRecommendationCandidatePaginationTest::test_calcula_un_volumen_equivalente_a_produccion_sin_agotar_el_tiempo_de_peticion`
+  midió 33,08 s frente al umbral de 20 s. La repetición focalizada midió
+  28,84 s (1 test, 3 assertions) y reprodujo el límite; no se modificó el
+  test ni se relajó su protección. Debe revisarse con un baseline de máquina
+  antes de atribuirlo a una regresión.
+- `git diff --check` quedó limpio. El validador documental no pudo ejecutarse
+  porque Windows solo expone el alias de Microsoft Store y no hay Python
+  instalado; queda pendiente de `docs-integrity` en CI.
+- No se creó un worktree temporal adicional solo para una ruta con espacios ni
+  se simularon instalaciones corruptas modificando el estado ignorado; los
+  scripts usan `LiteralPath`, hashes y comprobaciones de junctions para esos
+  casos y deben cubrirse en una validación dedicada posterior.
+
+### Local Environments y siguientes pasos
+
+La asociación de Local Environments debe hacerse desde Codex Desktop:
+**Settings → Local environments**, nombre `HRMotor - Informes Testing`, setup
+Windows `pwsh -NoProfile -File scripts/setup-worktree.ps1`, guardar desde la
+interfaz y verificar `SETUP_OK`. No se afirma que esté activo hasta esa
+verificación. Antes de integrar, preparar frontend con Node 22 y ejecutar las
+validaciones frontend/CI correspondientes; después revisar el fallo de
+rendimiento y crear una PR explícita. El worktree no debe fusionarse ni
+eliminarse automáticamente.
+
+## Fase 04.1 — revisión y cierre de la infraestructura — 2026-12-03
+
+### Alcance y revisión
+
+- Se revisó el diff completo de Fase 04 y las dependencias relevantes sin
+  tocar lógica de negocio, Stock, `phpunit.xml`, lockfiles, GitHub Actions,
+  `.env` ni `.codex/environments/environment.toml`.
+- El repositorio principal y todos los worktrees previos quedaron intactos;
+  la revisión continuó en el worktree detached de Fase 04 sobre
+  `924448163aade2c00e3d40607ca8744933770c2f`.
+- No se invocaron agentes especializados ni se modificó la matriz de
+  trazabilidad: el cambio sigue siendo exclusivamente de infraestructura de
+  desarrollo y testing.
+
+### Correcciones aplicadas
+
+- `scripts/run-testing-command.ps1` ya no acepta ejecutables arbitrarios:
+  exige `php`/`php.exe`, el primer argumento `artisan` y rechaza opciones PHP,
+  bootstrap/configuración de PHPUnit y cualquier `--env` distinto de
+  `--env=testing`. Las variables sintéticas y la comprobación de credenciales
+  heredadas se ejecutan antes de resolver o iniciar la herramienta.
+- El catch del launcher y el catch inesperado de `test-preflight.ps1` emiten
+  el mensaje por stderr sin lanzar una segunda excepción; los bloqueos del
+  contrato devuelven código `2` (los comandos Artisan exitosos conservan su
+  código de salida).
+- `test-preflight.ps1` conserva las mismas comprobaciones y añade únicamente
+  telemetría de fases: raíz/entorno, herramientas/PHP, lockfiles,
+  dependencias, frontend, bootstrap/probe Laravel, filesystem y Git/CI. No
+  reinstala dependencias ni cambia la configuración que valida.
+- `docs/ai/TESTING_PROTOCOL.md` aclara el límite seguro del launcher y se
+  actualizó este handoff. No hay migraciones ni cambios de base de datos.
+
+### Rendimiento medido
+
+- Setup frío exitoso conservado de Fase 04: `57,574 s` (Composer `38,009 s`,
+  plataforma `6,811 s`).
+- Setup caliente completo instrumentado (tres ejecuciones):
+  `11,547 s`, `8,563 s`, `9,372 s` (mediana `9,372 s`). La última ejecución
+  posterior a restaurar el estado final fue `10,403 s`; la variación procede
+  de cachés y del arranque de procesos PowerShell. En caliente Composer y npm
+  no reinstalan; plataforma `1,216–1,890 s` y el hijo de preflight
+  `4,884–5,616 s`. El residuo estructural (resolución de herramientas,
+  hashes, estado, directorios y serialización) queda entre `2,372–4,041 s`.
+- Setup incremental con `-SkipPreflight`: `3,596 s`; no ejecuta Laravel ni
+  reinstala dependencias.
+- Preflight ligero independiente (tres ejecuciones): `2,777 s`, `3,678 s`,
+  `4,044 s` (mediana `3,678 s`). El objetivo orientativo de 3 s no es estable
+  en Windows; no se sacrifican comprobaciones para forzarlo. En una ejecución
+  representativa de `2,691 s`, el desglose fue: herramientas/PHP `1,951 s`,
+  bootstrap/probe Laravel `0,395 s`, raíz `0,119 s`, lockfiles `0,062 s`,
+  frontend `0,047 s`, filesystem `0,044 s`, Git/CI `0,066 s`, dependencias
+  `0,005 s` y residuo `0,001 s`.
+- La ejecución de tests no invoca setup completo: usa PHPUnit/Pest con
+  `phpunit.xml` aislado o el launcher sólo para Artisan.
+
+### Skip y comparación controlada de Stock
+
+- El único skip local de la suite Feature fue
+  `October2026ProvisionalInterestReaderTest::test_mariadb_can_reapply_the_additive_evidence_migration_without_row_triggers`.
+  Su guard exige MySQL/MariaDB; con SQLite local se omite expresamente porque
+  la aserción se ejecuta en el job MariaDB de CI. No se añadió ninguna nueva
+  exclusión.
+- Se creó y retiró un worktree temporal detached del SHA base en una ruta con
+  espacios; no tenía `.env`, procesos activos ni cambios tracked y usó un
+  `vendor` propio generado desde `composer.lock` (sin scripts de Composer para
+  evitar bootstrap externo durante la preparación). Se retiró tras las
+  mediciones y no queda registrado en `git worktree list`.
+- Método ejecutado exclusivamente:
+  `tests/Unit/StockRecommendationCandidatePaginationTest.php::test_calcula_un_volumen_equivalente_a_produccion_sin_agotar_el_tiempo_de_peticion`.
+
+| Entorno | Wall (s) | Pest (s) | Resultado |
+| --- | --- | --- | --- |
+| SHA base `9244481` — 1 | 21,153 | 19,395 | 1/1, 3 assertions |
+| SHA base `9244481` — 2 | 9,967 | 8,695 | 1/1, 3 assertions |
+| SHA base `9244481` — 3 | 12,173 | 10,748 | 1/1, 3 assertions |
+| **Mediana base** | **12,173** | **10,748** | **pasa** |
+| Fase 04 — 1 | 9,173 | 7,371 | 1/1, 3 assertions |
+| Fase 04 — 2 | 16,338 | 12,883 | 1/1, 3 assertions |
+| Fase 04 — 3 | 9,481 | 7,844 | 1/1, 3 assertions |
+| **Mediana Fase 04** | **9,481** | **7,844** | **pasa** |
+
+El fallo de `33,08 s` de la suite completa no apareció en esta comparación y
+no puede atribuirse a la infraestructura Fase 04. El algoritmo, el volumen y
+el umbral de 20 s permanecen sin cambios; la optimización de Stock queda como
+tarea independiente si vuelve a reproducirse bajo carga comparable.
+
+### Seguridad, validaciones y pendientes
+
+- Positivo: `artisan about` mostró `testing`, SQLite, mail/cache/session/queue
+  aislados y sin destinos externos. Negativos: un sentinel heredado de
+  `OPENAI_API_KEY` bloquea el preflight sin imprimir su valor; el launcher
+  bloquea `powershell`, `--env=production`, `--configuration` y opciones PHP.
+  `-RequireFrontend` bloquea correctamente con Node 26 frente a Node 22 y no
+  instala gestores globales.
+- Sintaxis PowerShell de los cuatro scripts, `php -l`, Pint focalizado del
+  probe PHP y `git diff --check`: correctos. `OperationsPreflightTest` pasó
+  `4/4` y `13` assertions; el archivo Feature del skip pasó `27/28` con un
+  skip esperado. No se repitió la suite completa de 1.914 tests porque las
+  correcciones fueron de scripts y la comparación focalizada cubre el riesgo.
+- No se ejecutó el frontend por Node local `v26.1.0` frente a Node 22 de CI ni
+  el validador documental porque Python no está disponible. Quedan pendientes
+  exclusivamente en CI: `npm ci`/build con Node 22, MariaDB/MySQL y
+  `docs-integrity`. La activación de Local Environments sigue siendo manual
+  desde la interfaz de Codex; el TOML autogenerado no se editó.
+- No se detectaron riesgos críticos pendientes. Antes de integrar, revisar la
+  PR borrador, ejecutar las validaciones CI anteriores y conservar el fallo de
+  Stock como incidencia separada si reaparece.
