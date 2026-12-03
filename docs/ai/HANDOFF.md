@@ -1,5 +1,62 @@
 # Handoff para agentes
 
+## 2026-12-03 — Integración del parche de seguridad en la PR de Campañas
+
+- Alcance y ramas: se revisó la PR #173 (`fix/security-laravel-cve-2026-142611`)
+  y se incorporó su merge de GitHub, `bdc2b873405d07b44e014eec8e2d75bd85eafa77`,
+  en el worktree existente de `feat/campaign-dashboard-ui-refinement`. La rama
+  de Campañas quedó integrada mediante `d3ddcea`; no se creó otra rama,
+  worktree ni PR, no se utilizó force push y la PR #172 no se fusionó.
+- Conflicto: el único conflicto fue `docs/ai/HANDOFF.md`. Se conservaron
+  íntegramente la entrada de seguridad, las entradas de Campañas y el historial;
+  se ordenó la entrada de seguridad antes de las de Campañas y no quedaron
+  marcadores de conflicto ni duplicados producidos por la integración. No hubo
+  conflictos en código de aplicación.
+- Archivos de integración: `composer.lock` incorpora Laravel `v13.45.0` desde
+  `origin/main` y `composer.json` permanece sin cambios; `docs/ai/HANDOFF.md`
+  contiene la evidencia combinada y esta actualización. No se modificaron los
+  archivos funcionales de Campañas durante la integración: se conserva
+  `grid-column: span 3` en escritorio, el comportamiento de tablet/móvil y el
+  resto de correcciones de la PR #172.
+- Seguridad, base de datos y rendimiento: `composer audit --locked --no-dev`
+  no encuentra advisories. No hay migraciones, backfills, cambios de variables
+  de entorno, sincronizaciones, accesos a servicios externos ni despliegues;
+  la actualización de framework no añade trabajo en runtime ni cambia
+  autenticación, autorización, permisos, fórmulas o reglas de negocio.
+- Dependencias: `composer install --prefer-dist --no-interaction` se intentó
+  sobre este worktree, pero no terminó en un tiempo razonable; se detuvo solo
+  el proceso exacto de Composer de esta tarea y se completó
+  `composer install --prefer-dist --no-interaction --no-scripts`, con generación
+  correcta del autoloader. No se ejecutó `composer update` en esta integración.
+- Verificaciones locales del commit integrado:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.913 correctas, 1 omitida, 1.914 pruebas y 16.650
+    aserciones.
+  - `node --test tests/js/*.test.mjs`: 98/98 correctas.
+  - `npm run build`: correcto con Vite `8.3.4` en 3,43 s; el warning de
+    deprecación de `module.register()` de Node no impidió el build. Los assets
+    regenerados se restauraron y no forman parte del diff.
+  - `git diff --check`: correcto y sin marcadores de conflicto.
+- Validación visual: se intentó el navegador local, pero el lanzador CUA de
+  Windows volvió a fallar con `trusted Node process exited unexpectedly` y
+  `CreateProcessWithLogonW failed: 32`; no se afirma validación visual. Quedan
+  pendientes las comprobaciones manuales en 1920, 1440, 1280, 1024, 768, 390 y
+  360 px: alineación de Limpiar filtros, gaps, selector de detalle, rankings,
+  recarga sin persistencia, fuente operativa inicial, navegación atrás/adelante
+  y BFCache, errores JavaScript y desbordamientos.
+- Documentación: la integración no cambia el origen, cálculo, presentación ni
+  auditoría de los seis informes; por ello no se invoca `report_docs_maintainer`
+  ni se modifican `docs/informe-*.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/PROJECT_CONTEXT.md` o `docs/ai/DECISIONS.md`. La comprobación de
+  protección de `main` mediante la API configurada devolvió 404, por lo que no
+  se pudo confirmar su configuración desde este entorno; la PR #173 ya figuraba
+  como `merged` al iniciar esta integración y no se forzó ningún bypass.
+- Estado remoto pendiente: tras publicar la rama se comprobarán exclusivamente
+  en el nuevo SHA de la PR #172 los jobs `test`, `docs-integrity`,
+  `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0`. La PR #172 debe permanecer abierta.
+
 ## 2026-12-03 — Parche de Laravel para CVE-2026-142611
 
 - Base y alcance: worktree independiente desde `origin/main` actualizado en
