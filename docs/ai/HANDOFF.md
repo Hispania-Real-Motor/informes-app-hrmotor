@@ -4,7 +4,7 @@
 
 - Alcance y estado: se revisó el diff completo desde la base indicada
   `43936688b56fc2c37dbf2a50c55cdadf1068967f` y se creó el commit local
-  `19ba1ce` en la rama independiente
+  `29418c3` en la rama independiente
   `feat/campaigns-ux-filters-rankings-refinement`. El worktree
   `C:\Users\Usuario\.codex\worktrees\318b\informes-app-hrmotor` quedó limpio;
   no se modificó el otro worktree ni se hizo merge, despliegue o acceso a
@@ -61,8 +61,9 @@
   resources/js/reports/campaigns-dashboard.js`, `composer validate --strict`,
   `composer audit --locked --no-dev`, `git diff --check`, `npm run build` y
   `npm run verify:assets` pasan. El validador documental no pudo ejecutarse
-  porque este entorno no tiene `python` ni `py`; queda pendiente en CI con
-  Python.
+  localmente porque este entorno no tiene `python` ni `py`, pero el check
+  `docs-integrity` de la PR #176 terminó correctamente: sus 55 pruebas
+  documentales y la validación del contrato de la PR pasaron en CI.
 - Validación visual: se intentó iniciar la superficie CUA para revisar 1920,
   1440, 1024, 768 y 390px, pero el kernel Windows terminó con
   `CreateProcessWithLogonW failed: 32`; no se presenta esa comprobación como
