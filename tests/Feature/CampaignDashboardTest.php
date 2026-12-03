@@ -592,8 +592,8 @@ class CampaignDashboardTest extends TestCase
         $this->assertStringNotContainsString('id="campaignNamesSelectAll"', $html);
         $this->assertStringNotContainsString('id="campaignNamesClear"', $html);
         $this->assertStringNotContainsString('id="advancedFiltersApply"', $html);
-        $this->assertStringContainsString('campaigns.dailyChart.visibleSeries', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
-        $this->assertStringContainsString('campaigns.dailyChart.chartType', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
+        $this->assertStringContainsString('clearCampaignPreferenceStorage', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
+        $this->assertStringNotContainsString('localStorage.setItem', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString('data-series', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString('data-chart-type', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringNotContainsString('campaign-detail-toggle', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
@@ -602,7 +602,10 @@ class CampaignDashboardTest extends TestCase
         $this->assertStringContainsString('campaignPointIcon', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString("{ value: 'current_year', label: 'Año actual' }", file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString('Evolución de tasaciones y compras', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
-        $this->assertStringContainsString('const monthlyChartEnabled = false;', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
+        $this->assertStringContainsString("select.value = 'current_month';", file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
+        $this->assertStringNotContainsString('campaignOperationalNotice', $html);
+        $this->assertStringNotContainsString('Export CSV', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
+        $this->assertStringNotContainsString('Auditar atribuciones', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString('summaryLoadingController?.abort()', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringContainsString('requestId !== latestReloadRequestId', file_get_contents(resource_path('js/reports/campaigns-dashboard.js')));
         $this->assertStringNotContainsString('id="reviewCampaigns"', $html);

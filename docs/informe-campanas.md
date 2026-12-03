@@ -7,6 +7,102 @@ deben recibir un valor implícito del motor. Esto permite ejecutar el esquema
 completo en MariaDB 10.6 con modo estricto sin crear fechas cero; no cambia la
 fecha pivote, el universo, las fórmulas ni el contenido económico del informe.
 
+## Refinamiento visual y estado inicial vigente (2026-12-02)
+
+Esta sección describe el comportamiento vigente de la interfaz tras el
+refinamiento del informe. Las secciones fechadas anteriormente que mencionen
+persistencia de preferencias, avisos genéricos, evolución mensual vacía o
+acciones de exportación/auditoría dentro del detalle se conservan como
+histórico y quedan supersedidas por estas reglas de presentación. No cambia el
+dataset, las fórmulas, los cierres, la atribución, los contratos JSON ni los
+endpoints.
+
+- El bloque técnico superior de disponibilidad y el aviso genérico inferior de
+  provisionalidad no se renderizan en la interfaz. El summary conserva la
+  disponibilidad, la evidencia y los avisos accionables para que los controles
+  puedan aplicar sus restricciones; los endpoints, permisos y evidencias de
+  exportación/auditoría permanecen vigentes. La indicación contextual de una
+  métrica operativa provisional no certificada no convierte esa fuente en
+  histórica ni certificada.
+- La fuente mensual del backend permanece en
+  `CampaignDashboardDatasetService` y conserva `charts.monthly_evolution`.
+  La sección **Evolución mensual** solo se crea cuando existen filas y al menos
+  un valor numérico utilizable en las métricas visibles. El cero numérico es un
+  valor válido; valores nulos, ausentes o no numéricos no fabrican una serie.
+  La regla se aplica a todos los roles y no altera la respuesta del servicio.
+- La cabecera del detalle usa exactamente **Detalle de campañas**; mantiene el
+  selector visual de detalle y el botón **Filtro** a la derecha en escritorio,
+  con apilado responsive en móvil. Los enlaces **Export CSV** y **Auditar
+  atribuciones** se retiran únicamente de esta cabecera; sus rutas, controles
+  de autorización, exportaciones y auditorías internas no se eliminan.
+- Una visita nueva parte del mes natural actual calculado en `Europe/Madrid`,
+  desde el primer hasta el último día del mes. Plataformas, tipos, estado y
+  búsqueda empiezan sin restricción; el detalle comienza en **Con resultados
+  comerciales**. Los parámetros iniciales `period`, `start_date`, `end_date` y
+  `source` siguen siendo compatibles para la primera carga y se consumen de la
+  URL después de aplicarse, por lo que no restauran estado al recargar.
+- La interfaz ya no escribe preferencias de Campañas en `localStorage` y al
+  iniciar elimina solo las claves históricas de este informe, sin limpiar el
+  almacenamiento global ni tocar preferencias de otros informes. El contexto,
+  columnas, gráficos, detalle, nombres, filtros y rankings viven únicamente
+  durante la visita actual. El conjunto inicial de rankings, en este orden, es:
+  `top_spend`, `top_impressions`, `top_leads_salesforce`,
+  `top_opportunities`, `top_reservations`, `top_sales`, `top_purchases`,
+  `best_ctr` y `best_cpc`. Las fichas adicionales siguen disponibles desde su
+  control y las que no tienen datos válidos se omiten sin inventar ceros.
+- **Limpiar filtros** conserva el ancho natural y la alineación responsive: el
+  bloque ocupa tres columnas del grid de seis en escritorio, el rango completo
+  en tablet con contenido a la derecha y el comportamiento de contenedor en
+  móvil. La rejilla de KPI comparte `14px` de separación horizontal y vertical
+  con Rankings; los títulos de las fichas no reservan una altura mínima
+  artificial.
+
+No se requieren migraciones, backfills, nuevas variables de entorno,
+sincronizaciones ni acciones sobre producción. La matriz de trazabilidad no
+cambia en sus fichas KPI: no se modifica ninguna fuente, KPI, universo, filtro
+de backend, fórmula o contrato de auditoría. Sí se añade en la matriz la
+trazabilidad del contrato de selección inicial de periodo/origen corregido en
+esta revisión.
+
+## Corrección de compatibilidad de `current_month` y fuente operativa (2026-12-03)
+
+Esta corrección afecta únicamente al contrato de presentación y disponibilidad
+inicial del informe de Campañas. No cambia fuentes externas, sincronizadores,
+tablas, columnas, normalizadores, fecha pivote, universo, deduplicación,
+fórmulas, umbrales, nulos, redondeos, exportaciones ni auditorías.
+
+- Una visita sin `period`, fechas ni `source`, y **Limpiar filtros**, conservan
+  siempre `current_month` como periodo: el primer y último día del mes natural
+  actual en `Europe/Madrid`. El controlador solo expone
+  `campaignOperationalDefaultMonth` para un mes de Campañas habilitado cuyo
+  `active_run_id` apunta a una ejecución `completed`, priorizando el mes actual
+  y después el más reciente.
+- El cliente selecciona automáticamente `operational` únicamente cuando el
+  usuario está autorizado, el rango mensual actual está en la allowlist y el
+  mes natural seleccionado coincide exactamente con
+  `campaignOperationalDefaultMonth`. Si el controlador solo encuentra una
+  ejecución completada de un mes anterior, la interfaz no cambia de periodo:
+  mantiene el mes natural actual y `official`. La allowlist por sí sola no
+  acredita disponibilidad.
+- Los deep links explícitos se respetan una vez: `period` o fechas fijan el
+  periodo indicado y evitan la selección operativa implícita; `source=operational`
+  conserva el origen solicitado solo si el rango mensual está permitido por la
+  selección local y después supera la revalidación del servidor. La query se
+  consume de la URL tras inicializar el estado.
+- Un cambio manual de `campaignDataSource` se marca como explícito y recarga el
+  informe. La selección manual no se sustituye por el helper de default mientras
+  el usuario siga autorizado y el mes/rango siga siendo elegible; al salir de
+  ese ámbito el control se oculta y vuelve a `official`. El reset recalcula la
+  misma regla para el mes natural actual y limpia el estado de campaña asociado
+  al origen operativo.
+
+La evidencia sintética es `tests/js/campaign-presentation.test.mjs`: los casos
+`the current natural month keeps an authorized operational default available`,
+`an enabled current month without a completed operational default stays official`,
+`manual source changes are explicit and cannot survive an unavailable month` y
+`reset filters restores the current natural month and clears campaign state`.
+No se consultaron Salesforce ni bases de datos productivas.
+
 ## Contrato vigente de habilitación mensual reutilizable (2026-12-01)
 
 La habilitación operativa de Campañas se resuelve por mes mediante el contrato
@@ -95,12 +191,15 @@ no puede sustituir la más reciente.
 
 Si la vista se abre sin `period`, fechas ni `source`, el controlador busca un
 mes habilitado con run activo `completed`: prioriza el mes actual de
-`Europe/Madrid` y, si no existe, el más reciente. Si no encuentra ninguno, la
-interfaz conserva el periodo oficial por defecto. Ante un bloqueo de la lectura
-operativa, la recuperación automática a `official` solo se aplica cuando la
-selección operativa era implícita; con `source=operational` explícito el servicio
-devuelve el payload de fallback de métricas de plataforma y un aviso público,
-sin presentarlo como atribución comercial certificada.
+`Europe/Madrid` y, si no existe, el más reciente. La interfaz mantiene siempre
+`current_month` como periodo inicial; solo elige `operational` si el mes natural
+seleccionado coincide con el mes completado que el controlador expone. Si el
+controlador solo expone un mes anterior, el periodo no salta a ese mes y la
+fuente queda en `official`. Ante un bloqueo de la lectura operativa, la
+recuperación automática a `official` solo se aplica cuando la selección
+operativa era implícita; con `source=operational` explícito el servicio devuelve
+el payload de fallback de métricas de plataforma y un aviso público, sin
+presentarlo como atribución comercial certificada.
 
 Con `availability.mode=operational_provisional`, las columnas, el filtro de tipo
 y la tarjeta **Intereses generados** se habilitan solo si

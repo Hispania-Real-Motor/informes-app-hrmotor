@@ -1,5 +1,64 @@
 # Handoff para agentes
 
+## 2026-12-03 — Integración del parche de seguridad en la PR de Campañas
+
+- Alcance y ramas: se revisó la PR #173 (`fix/security-laravel-cve-2026-142611`)
+  y se incorporó su merge de GitHub, `bdc2b873405d07b44e014eec8e2d75bd85eafa77`,
+  en el worktree existente de `feat/campaign-dashboard-ui-refinement`. La rama
+  de Campañas quedó integrada mediante `d3ddcea`; no se creó otra rama,
+  worktree ni PR, no se utilizó force push y la PR #172 no se fusionó.
+- Conflicto: el único conflicto fue `docs/ai/HANDOFF.md`. Se conservaron
+  íntegramente la entrada de seguridad, las entradas de Campañas y el historial;
+  se ordenó la entrada de seguridad antes de las de Campañas y no quedaron
+  marcadores de conflicto ni duplicados producidos por la integración. No hubo
+  conflictos en código de aplicación.
+- Archivos de integración: `composer.lock` incorpora Laravel `v13.45.0` desde
+  `origin/main` y `composer.json` permanece sin cambios; `docs/ai/HANDOFF.md`
+  contiene la evidencia combinada y esta actualización. No se modificaron los
+  archivos funcionales de Campañas durante la integración: se conserva
+  `grid-column: span 3` en escritorio, el comportamiento de tablet/móvil y el
+  resto de correcciones de la PR #172.
+- Seguridad, base de datos y rendimiento: `composer audit --locked --no-dev`
+  no encuentra advisories. No hay migraciones, backfills, cambios de variables
+  de entorno, sincronizaciones, accesos a servicios externos ni despliegues;
+  la actualización de framework no añade trabajo en runtime ni cambia
+  autenticación, autorización, permisos, fórmulas o reglas de negocio.
+- Dependencias: `composer install --prefer-dist --no-interaction` se intentó
+  sobre este worktree, pero no terminó en un tiempo razonable; se detuvo solo
+  el proceso exacto de Composer de esta tarea y se completó
+  `composer install --prefer-dist --no-interaction --no-scripts`, con generación
+  correcta del autoloader. No se ejecutó `composer update` en esta integración.
+- Verificaciones locales del commit integrado:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.913 correctas, 1 omitida, 1.914 pruebas y 16.650
+    aserciones.
+  - `node --test tests/js/*.test.mjs`: 98/98 correctas.
+  - `npm run build`: correcto con Vite `8.3.4` en 3,43 s; el warning de
+    deprecación de `module.register()` de Node no impidió el build. Los assets
+    regenerados se restauraron y no forman parte del diff.
+  - `git diff --check`: correcto y sin marcadores de conflicto.
+- Validación visual: se intentó el navegador local, pero el lanzador CUA de
+  Windows volvió a fallar con `trusted Node process exited unexpectedly` y
+  `CreateProcessWithLogonW failed: 32`; no se afirma validación visual. Quedan
+  pendientes las comprobaciones manuales en 1920, 1440, 1280, 1024, 768, 390 y
+  360 px: alineación de Limpiar filtros, gaps, selector de detalle, rankings,
+  recarga sin persistencia, fuente operativa inicial, navegación atrás/adelante
+  y BFCache, errores JavaScript y desbordamientos.
+- Documentación: la integración no cambia el origen, cálculo, presentación ni
+  auditoría de los seis informes; por ello no se invoca `report_docs_maintainer`
+  ni se modifican `docs/informe-*.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/PROJECT_CONTEXT.md` o `docs/ai/DECISIONS.md`. La comprobación de
+  protección de `main` mediante la API configurada devolvió 404, por lo que no
+  se pudo confirmar su configuración desde este entorno; la PR #173 ya figuraba
+  como `merged` al iniciar esta integración y no se forzó ningún bypass.
+- GitHub: los seis jobs requeridos de la PR #172 terminaron correctamente sobre
+  el head publicado: `test`, `docs-integrity`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6` y `stock-mysql-8-0`.
+  El job `test` ejecutó y superó instalación PHP, `composer audit`, suite PHP,
+  Pint, instalación frontend, build Vite y pruebas JavaScript. La PR #172
+  permanece abierta y sin fusionar.
+
 ## 2026-12-03 — Parche de Laravel para CVE-2026-142611
 
 - Base y alcance: worktree independiente desde `origin/main` actualizado en
@@ -57,6 +116,146 @@
 - Riesgos pendientes: el parche de framework puede cambiar detalles internos,
   aunque la suite local completa pasa. Debe completarse la CI remota de la PR;
   cualquier fallo de `composer audit` en GitHub debe tratarse como bloqueante.
+
+## 2026-12-03 — Corrección de `current_month` y fuente operativa de Campañas
+
+- Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`, con
+  `origin/main` en `924448163aade2c00e3d40607ca8744933770c2f`. La corrección
+  funcional quedó publicada en `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`
+  dentro de `feat/campaign-dashboard-ui-refinement`, en el worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
+- Resumen: la interfaz conserva el mes natural actual como `current_month` al
+  iniciar y al resetear. Solo auto-selecciona `operational` para un usuario
+  autorizado cuando el mes natural coincide con el mes completado que el
+  controlador expone en `campaignOperationalDefaultMonth`; no salta a un mes
+  anterior aunque exista una ejecución válida allí. Se respetan allowlist,
+  permiso, deep links explícitos, cambios manuales y reset.
+- Archivos documentales modificados: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff. No se modifican
+  `docs/ai/PROJECT_CONTEXT.md` ni `docs/ai/DECISIONS.md`: no cambia arquitectura,
+  módulos ni una decisión irreversible.
+- Evidencia contrastada: `CampaignDashboardController::operationalDefaultMonth()`
+  solo expone meses habilitados con `active_run_id` y run `completed`, con
+  prioridad del mes actual; la vista expone permiso, allowlist y mes por defecto;
+  `applyInitialCampaignPeriod()`, `defaultCampaignSourceForCurrentSelection()`,
+  `operationalMonthForSelection()`, `syncCampaignOperationalSelector()`, el
+  listener de `campaignDataSource` y el reset implementan la selección descrita.
+  Los tests JS añadidos cubren mes natural operativo, mes sin ejecución
+  completada, cambios manuales y reset; también se contrastó el deep link
+  operativo existente.
+- KPIs y auditoría: sin cambio de fuente externa/campo API, sincronizador,
+  tabla/columna local, normalizador, fecha pivote, universo, filtros de datos,
+  identidad, deduplicación, fórmula, umbral, nulos, redondeos, exportaciones ni
+  auditorías. La matriz solo actualiza el contrato de presentación/selección
+  inicial; no promueve ninguna ficha KPI.
+- Base de datos/configuración/operaciones: sin migraciones, backfills, cambios
+  de configuración, sincronizaciones, consultas Salesforce, consultas de base
+  de datos ni datos productivos.
+- Seguridad y rendimiento: se mantiene la allowlist y la autorización del
+  controlador/servidor; el control cliente no concede acceso. La corrección no
+  añade peticiones ni trabajo backend; el cambio manual recarga el dataset como
+  antes y el reset limpia el estado operativo de presentación.
+- Validación local completada: `node --test
+  tests/js/campaign-presentation.test.mjs` — 64/64 correctas; `node --test
+  tests/js/*.test.mjs` — 98/98 correctas; `php artisan test
+  tests/Feature/CampaignDashboardTest.php` — 74/74, 785 aserciones; batería
+  afectada de Campañas (10 archivos Feature) — 190/190, 1.857 aserciones;
+  suite PHP completa — 1.913 correctas, 1 omitida, 1.914 pruebas y 16.764
+  aserciones; `npm run build` — correcto con Vite; `git diff --check` —
+  correcto. Los artefactos generados por Vite se restauraron y no forman parte
+  del diff.
+- Docs-Impact: `updated`.
+- Docs-Matrix-Impact: `updated` (se corrige la trazabilidad del contrato de
+  periodo/origen inicial; las fichas KPI permanecen sin cambios).
+- Mantenimiento documental: se invocó `report_docs_maintainer` tras estabilizar
+  código y pruebas. La ejecución quedó bloqueada sin devolver resultado final y
+  se cerró; dejó cambios en `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff, que fueron revisados por el
+  agente principal. Se aplicó el fallback de revisión manual conforme a
+  `docs/guia-mantenimiento-documental.md`. La matriz se actualiza únicamente
+  en el contrato de periodo/origen inicial; las fichas KPI permanecen sin
+  cambios. El validador documental Python queda pendiente: en este entorno no
+  hay intérprete Python disponible.
+- Validación visual: no pudo ejecutarse navegador end-to-end; el lanzador CUA
+  falló con `trusted Node process exited unexpectedly; kernel reset` y el
+  entorno registró `CreateProcessWithLogonW failed: 32`. No se afirma una
+  comprobación visual ni se añadió un listener especulativo de `pageshow`/
+  BFCache sin reproducibilidad. Las reglas de estado quedan cubiertas por los
+  tests sintéticos y el build.
+- GitHub final: la PR #172 permanece abierta, no es draft, no está mergeada y
+  es mergeable; `base_sha` es `924448163aade2c00e3d40607ca8744933770c2f` y
+  `head_sha` es `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`. Los cuatro jobs de
+  integración (`october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0`) terminaron en `success` y el último
+  `Documentation integrity` (run 588) terminó en `success`. El job `test`
+  terminó en `failure` antes de las pruebas, en `composer audit --locked
+  --no-dev`, por el advisory medio `CVE-2026-142611` de
+  `laravel/framework`; no se modifican dependencias ni workflows por esta
+  tarea. El run documental anterior fallido (586) quedó superseded por los
+  runs 587/588 tras corregir el contrato de la descripción. No se modifican
+  workflows ni permisos, ni se hizo merge o despliegue.
+
+## 2026-12-02 — Refinamiento visual y funcional del informe de Campañas
+
+- Base, rama y worktree: `origin/main` en
+  `924448163aade2c00e3d40607ca8744933770c2f`, rama
+  `feat/campaign-dashboard-ui-refinement`, worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
+- Resumen: se retiraron de la interfaz los bloques genéricos de aviso
+  provisional; se ajustaron la rejilla de filtros, el espaciado KPI/Rankings y
+  los títulos de las fichas; se normalizó la cabecera de detalle y se retiraron
+  solo de ella los enlaces de exportación/auditoría; se establecieron defaults
+  de Campañas sin persistencia entre visitas; y se ocultó Evolución mensual
+  solo cuando no hay ningún valor numérico utilizable, aceptando el cero.
+- Archivos de aplicación: `resources/css/reports/leads-dashboard.css`,
+  `resources/js/reports/campaigns-dashboard.js` y
+  `resources/views/reports/campaigns/index.blade.php`. Pruebas actualizadas:
+  `tests/js/campaign-presentation.test.mjs` y
+  `tests/Feature/CampaignDashboardTest.php`. Documentación actualizada:
+  `docs/informe-campanas.md` y este handoff.
+- Decisiones: se conserva sin cambios `CampaignDashboardDatasetService` y su
+  `charts.monthly_evolution`, porque las pruebas del servicio ya acreditan la
+  fuente mensual; la UI decide únicamente si existe una serie renderizable.
+  El mes inicial es el mes natural actual de `Europe/Madrid`; una query inicial
+  explícita se aplica una vez y se elimina de la URL. Las claves de preferencias
+  de Campañas se eliminan/ignoran selectivamente y no se usa `localStorage.clear`.
+  Los nueve rankings iniciales son, en orden: `top_spend`,
+  `top_impressions`, `top_leads_salesforce`, `top_opportunities`,
+  `top_reservations`, `top_sales`, `top_purchases`, `best_ctr`, `best_cpc`.
+- Base de datos/configuración: sin migraciones, backfills, cambios de esquema,
+  variables de entorno, sincronizaciones, comandos productivos ni despliegues.
+- Seguridad: no se tocaron autenticación, autorización, CSRF, permisos,
+  endpoints, rutas de exportación, auditorías internas ni el JSON del backend.
+  No se añadieron secretos, datos productivos ni dependencias.
+- Rendimiento: no se añadieron peticiones ni cálculos backend; se conservaron
+  la cancelación de solicitudes, el identificador de versión de recarga y la
+  protección contra respuestas tardías. La limpieza de almacenamiento se limita
+  a las claves conocidas de Campañas.
+- Pruebas y verificaciones:
+  - `node --test tests/js/campaign-presentation.test.mjs`: 61/61 correctas.
+  - `php artisan test tests/Feature/CampaignDashboardTest.php`: 74/74,
+    785 aserciones.
+  - Batería afectada de Campañas (10 archivos Feature): 190/190,
+    1.857 aserciones.
+  - `npm run build`: correcto con Vite; los artefactos generados se restauraron
+    y no forman parte del diff de la PR.
+  - `git diff --check`: correcto.
+- Revisión documental: se invocó `report_docs_maintainer` conforme a la guía,
+  pero no pudo iniciar ningún proceso por `CreateProcessWithLogonW failed: 32`
+  y no modificó archivos. Se aplicó el fallback del agente principal: se revisó
+  `docs/guia-mantenimiento-documental.md`, la evidencia de
+  `CampaignDashboardDatasetService`, `docs/matriz-trazabilidad-kpi.md` y las
+  secciones históricas de `docs/informe-campanas.md`; se añadió la sección
+  vigente sin cambiar la matriz porque no cambian KPI, fuente, universo,
+  fórmula, filtro backend ni auditoría. El validador Python queda pendiente si
+  el intérprete no está disponible en el entorno local.
+- Acciones manuales: ninguna. La inspección visual end-to-end en navegador no
+  pudo ejecutarse por el mismo bloqueo del lanzador Windows; se cubrieron las
+  reglas responsive mediante aserciones estáticas y el build Vite.
+- Riesgos pendientes: validar visualmente en navegador la anchura natural del
+  botón, el salto tablet/móvil y la cabecera del detalle. El comportamiento de
+  ocultamiento contextual de rankings existente se conserva; el conjunto
+  inicial del contexto `all` es el contrato de nueve fichas indicado arriba.
 
 ## 2026-12-02 — Alineación del botón «Limpiar filtros» de Campañas
 
