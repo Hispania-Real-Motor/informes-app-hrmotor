@@ -11782,3 +11782,79 @@ Se invocó `report_docs_maintainer` con el diff, la base y el alcance de
 Reservas/Ventas; produjo los cambios de informe y matriz que fueron revisados
 por el agente principal. El hilo documental se cerró después de aplicar esos
 cambios y de continuar la validación final desde el agente principal.
+
+## Cierre documental — corrección final de PR #177 (2026-12-04)
+
+### Resumen y archivos modificados
+
+- Se corrigió exclusivamente la disponibilidad parcial de Rendimiento
+  comercial, el alcance de `data_incident` en modo completo y la protección
+  de errores de peticiones obsoletas del navegador.
+- Se añadió la cobertura focalizada para un comercial con actividad basada
+  únicamente en Interests, la regresión de incidencias con filtros de Zona y
+  Delegación y la prueba JavaScript del `requestId`.
+- Se actualizaron `docs/informe-reservas-ventas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este `docs/ai/HANDOFF.md` para reflejar
+  el contrato corregido (`null`/N/D, universo parcial y alcance de
+  incidencias). No cambian `PROJECT_CONTEXT.md` ni `DECISIONS.md`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- En modo parcial, `excluded_no_activity_commercials` permanece `null`:
+  sin una generación Interest publicada no se puede demostrar que un
+  comercial observado sin Opportunities carezca de actividad real. Los
+  recuentos observables se conservan y la vista presenta `N/D`.
+- `dataIncidentSummary()` vuelve a recibir el universo de acceso original
+  (`currentRows`), de modo que Zona y Delegación no reducen el alcance de
+  incidencias en modo completo; las restricciones server-side de acceso se
+  conservan.
+- El `catch` de `reloadCommercialPerformance()` solo actualiza el error si
+  su `requestId` sigue siendo el vigente; `AbortController` permanece activo.
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones, publicación de generaciones, acceso a producción ni
+  despliegue. No se modifican fórmulas, permisos, fuentes, deduplicación ni
+  `InterestGenerationReader`. No se exponen secretos, PII ni detalles de
+  errores.
+- El cambio no añade consultas ni dependencias. El build sustituyó únicamente
+  el asset JavaScript del informe: se elimina
+  `public/build/assets/reservations-sales-dashboard-B4lA-5b3.js`, se genera
+  `public/build/assets/reservations-sales-dashboard-CmhBPxfn.js` y se actualiza
+  `manifest.json`; los manifests y el resto de assets se conservan.
+
+### Pruebas y verificaciones
+
+- Pruebas PHP focalizadas: 3 pruebas/26 aserciones para el modo parcial y 2
+  pruebas/14 aserciones para la regresión de modo completo; todas pasaron.
+- Suite PHP completa: **1.935 pruebas, 1.934 correctas, 1 omitida y 16.834
+  aserciones**.
+- Suite JavaScript completa: **119/119**; incluye las 2 pruebas nuevas del
+  dashboard de Reservas/Ventas.
+- `composer validate --strict`, `composer audit --locked --no-dev`, `php -l`
+  de los dos PHP modificados y `git diff --check` pasaron.
+- `npm run build` pasó. `npm run verify:assets` se ejecutó antes de versionar
+  el único commit y rechazó correctamente el estado transitorio porque el
+  manifest y el hash nuevo aún no estaban en Git; debe repetirse después del
+  commit, cuando el árbol de `public/build` quede limpio.
+- Se invocó `report_docs_maintainer` con el diff, la base y el alcance de
+  Reservas/Ventas. Produjo los cambios de `docs/informe-reservas-ventas.md` y
+  `docs/matriz-trazabilidad-kpi.md`, pero no devolvió un resultado final tras
+  esperas acotadas; el agente principal revisó esos cambios y completó este
+  HANDOFF mediante el procedimiento **fallback**, sin afirmar una delegación
+  finalizada.
+- El validador documental local no está disponible porque Windows solo expone
+  el alias de Microsoft Store y no hay un intérprete Python utilizable. Debe
+  ejecutarse mediante `docs-integrity` en GitHub sobre el SHA final.
+
+### Acciones manuales, riesgos y contrato de PR
+
+1. Repetir `npm run verify:assets` después del commit y comprobar los seis
+   checks de GitHub Actions sobre el SHA final.
+2. Mantener el informe en modo parcial mientras no exista una generación
+   Interest publicada; no publicar generaciones ni tratar `N/D` como cero.
+3. La única validación pendiente local es el validador documental; CI debe
+   confirmar `Docs-Impact: updated` para el PR acumulado y el alcance
+   `reservations`.
+
+La documentación funcional y la matriz quedan incluidas en esta corrección;
+el contrato acumulado de la PR conserva `Docs-Impact: updated`,
+`Docs-Scope: reservations` y `Docs-Matrix-Impact: updated`.

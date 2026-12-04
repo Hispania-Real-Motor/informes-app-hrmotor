@@ -196,7 +196,7 @@ class CommercialPerformanceDatasetService
             $interestAvailable,
         );
         $dataIncident = $this->dataIncidentSummary(
-            $ranked,
+            $currentRows,
             $historyCoverage[$filters['month']]['status'] === 'covered',
             $interestAvailable,
         );
@@ -759,6 +759,7 @@ class CommercialPerformanceDatasetService
 
         return $rows->map(fn (array $row): array => array_replace($row, [
             'leads' => null,
+            'lead_to_reservation_pct' => null,
             'ranking' => null,
             'ranking_eligible' => false,
             'team_average_reservations' => null,
@@ -903,7 +904,9 @@ class CommercialPerformanceDatasetService
         return [
             'evaluable_commercials' => $evaluable->count(),
             'active_not_evaluable_commercials' => $activeNotEvaluable->count(),
-            'excluded_no_activity_commercials' => $excludedNoActivity->count(),
+            'excluded_no_activity_commercials' => $interestAvailable
+                ? $excludedNoActivity->count()
+                : null,
             'individual_target' => $individualTarget,
             'global_target' => $interestAvailable ? $globalTarget : null,
             'global_reservations_valid_for_objective' => $interestAvailable ? $globalReservations : null,

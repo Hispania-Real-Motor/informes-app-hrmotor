@@ -84,10 +84,61 @@ class ReservationsSalesCommercialPerformanceTest extends TestCase
         $this->assertNull($payload['universe']['global_target']);
         $this->assertNull($payload['universe']['global_fulfillment_pct']);
         $this->assertNull($payload['items'][0]['leads']);
+        $this->assertNull($payload['items'][0]['lead_to_reservation_pct']);
         $this->assertNull($payload['items'][0]['ranking']);
         $this->assertNull($payload['items'][0]['team_opportunity_to_reservation_pct']);
         $this->assertSame(18, $payload['items'][0]['objective']);
         $this->assertSame(5.56, $payload['items'][0]['fulfillment_pct']);
+    }
+
+    public function test_modo_parcial_no_afirma_ausencia_de_actividad_para_comercial_con_interests(): void
+    {
+        $this->commercial('005-interest-only', 'Solo Interests');
+        $this->snapshot('005-interest-only', 'Alicante', 'Zona Mediterraneo', '2026-05-01');
+        $this->interestFromLegacyFixture([
+            'salesforce_id' => '00Q-interest-only',
+            'name' => 'Interest solo',
+            'created_date' => '2026-08-01',
+            'fecha_asignacion' => '2026-08-05',
+            'status' => 'Potencial',
+            'record_type_name' => 'Venta',
+            'record_type_normalized' => 'venta',
+            'owner_id' => '005-interest-only',
+            'owner_name' => 'Solo Interests',
+            'is_deleted' => false,
+        ]);
+
+        Cache::flush();
+        $complete = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('complete', $complete['dataset_mode']);
+        $this->assertSame('005-interest-only', $complete['items'][0]['commercial_id']);
+        $this->assertSame(1, $complete['items'][0]['leads']);
+        $this->assertSame(0, $complete['universe']['excluded_no_activity_commercials']);
+
+        DB::table('salesforce_interest_publication')->where('id', 1)->update(['generation_id' => null]);
+        app()->forgetInstance(InterestGenerationReader::class);
+        Cache::flush();
+
+        $partial = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08')
+            ->assertOk()
+            ->json();
+        $currentMonth = collect($partial['evolution'])->firstWhere('month', '2026-08');
+
+        $this->assertSame('partial', $partial['dataset_mode']);
+        $this->assertCount(0, $partial['items']);
+        $this->assertSame(1, $partial['universe']['observed_commercials']);
+        $this->assertSame(0, $partial['universe']['evaluable_commercials']);
+        $this->assertSame(0, $partial['universe']['active_not_evaluable_commercials']);
+        $this->assertNull($partial['universe']['excluded_no_activity_commercials']);
+        $this->assertNull($partial['summary']['leads']);
+        $this->assertNull($partial['summary']['lead_to_reservation_pct']);
+        $this->assertNull($currentMonth['leads']);
+        $this->assertNull($currentMonth['lead_to_reservation_pct']);
+        $this->assertNull($partial['universe']['global_target']);
+        $this->assertNull($partial['universe']['global_fulfillment_pct']);
     }
 
     public function test_la_auditoria_parcial_conserva_oportunidades_y_omite_eventos_de_interests(): void
@@ -1760,6 +1811,37 @@ class ReservationsSalesCommercialPerformanceTest extends TestCase
         $this->assertSame(2, $currentMonth['reservations_total']);
         $this->assertSame(18, $payload['universe']['global_target']);
         $this->assertSame(5.56, $payload['universe']['global_fulfillment_pct']);
+    }
+
+    public function test_modo_completo_con_filtros_de_zona_y_delegacion_preserva_el_universo_de_incidencias(): void
+    {
+        $this->commercial('005-filtered-incident', 'Comercial filtrado');
+        $this->snapshot('005-filtered-incident', 'Alicante', 'Zona Mediterraneo', '2026-05-01');
+        $this->opportunity('006-filtered-commercial', [
+            'owner_id' => '005-filtered-incident',
+            'owner_name' => 'Comercial filtrado',
+            'reservation' => true,
+            'reservation_date' => '2026-08-10',
+        ]);
+        $this->opportunity('006-filtered-incident', [
+            'owner_id' => '005-filtered-missing',
+            'owner_name' => 'Responsable no resoluble',
+            'reservation' => true,
+            'reservation_date' => '2026-08-11',
+        ]);
+
+        $payload = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08&zone=Zona%20Mediterraneo&delegation=Alicante')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('complete', $payload['dataset_mode']);
+        $this->assertCount(1, $payload['items']);
+        $this->assertSame('005-filtered-incident', $payload['items'][0]['commercial_id']);
+        $this->assertSame(1, $payload['summary']['reservations_total']);
+        $this->assertSame(1, $payload['data_incident']['opportunities']);
+        $this->assertSame(1, $payload['data_incident']['reservations_total']);
+        $this->assertNull($payload['data_incident']['objective']);
+        $this->assertNull($payload['data_incident']['fulfillment_pct']);
     }
 
     public function test_duplicado_con_atribucion_conflictiva_cuenta_una_vez_y_sale_del_ranking(): void

@@ -447,13 +447,18 @@ universo se marca `partial`/`complete = false`, no se declara completo y no
 produce ranking ni comparativas de equipo/delegación. El objetivo individual y
 el cumplimiento de un comercial seleccionado sí pueden calcularse con las
 reservas locales y el objetivo mensual; el cumplimiento global permanece
-`null` y la interfaz lo presenta como **N/D**.
+`null` y la interfaz lo presenta como **N/D**. `observed_commercials` puede
+conservar responsables observados por el roster, pero
+`excluded_no_activity_commercials` queda `null`: sin la fuente de Interests no
+se puede afirmar que un comercial observado carezca de actividad.
 
-Las filas con actividad y un histórico no certificable se muestran como **No
-evaluable**, sin objetivo, cumplimiento, estado, ranking ni referencia de
-delegación. Las filas certificadas sin actividad se excluyen de tabla y filtro
-Comercial, y se contabilizan en la metadata del universo. `Incidencia de datos`
-se publica en un bloque separado de calidad, fuera del universo evaluable.
+En modo completo, las filas con actividad y un histórico no certificable se
+muestran como **No evaluable**, sin objetivo, cumplimiento, estado, ranking ni
+referencia de delegación. Las filas certificadas sin actividad se excluyen de
+tabla y filtro Comercial, y se contabilizan en la metadata del universo. En
+parcial, esa ausencia no demostrable no se convierte en cero. `Incidencia de
+datos` se publica en un bloque separado de calidad, fuera del universo
+evaluable.
 
 El ranking y las comparativas se calculan tras Zona/Delegación y antes de
 Comercial. Cada referencia de delegación incluye solo comerciales evaluables de la
@@ -469,9 +474,18 @@ global usa `universe.global_reservations_valid_for_objective`,
 global sigue publicándose sin cambios en `universe` como
 `SUM(reservations_valid_for_objective) / SUM(objective)` del universo evaluable
 y devuelve `null` cuando no existe objetivo global o cuando el dataset está en
-modo parcial. En parcial, `leads`/Intereses, `interest_to_reservation_pct`,
-ranking, comparativas de equipo y referencias de delegación se publican como
-`null`; los formateadores de la vista muestran **N/D**, nunca cero sintético.
+modo parcial. En parcial, `leads`/Intereses, `lead_to_reservation_pct` —el
+alias de `interest_to_reservation_pct`, tanto por fila como en Resumen y
+Evolución—, ranking, comparativas de equipo y referencias de delegación se
+publican como `null`; los formateadores de la vista muestran **N/D**, nunca
+cero sintético.
+
+`data_incident` se calcula sobre las filas del alcance de acceso antes de
+aplicar los filtros organizativos seleccionados. Así, en modo completo una
+incidencia de atribución conserva su alcance original aunque Zona, Delegación o
+Comercial oculten la fila normal correspondiente; sigue fuera del universo
+evaluable y no recibe objetivo, ranking ni cumplimiento. El alcance de acceso
+del Area Manager continúa siendo el límite del servidor.
 
 Esta pestaña es independiente de la cohorte de las tres pestañas legacy. La
 política se separa por capacidad: Administrador puede ver todas las zonas,
@@ -596,6 +610,10 @@ ofrece `Reintentar` con los filtros actuales. La auditoría acepta los mismos
 filtros de Zona, Delegación y Comercial, los aplica tras resolver la atribución
 y antes de ordenar y paginar. Sus incidencias sin comercial se mantienen cuando
 no hay filtro organizativo que las excluya naturalmente.
+Cada recarga de Rendimiento identifica su petición con un `requestId`; un error
+de una petición obsoleta se ignora y solo la petición vigente puede mostrar el
+error o cerrar el indicador de carga. Es una protección de estado de la interfaz
+y no cambia el payload, el universo ni las reglas de auditoría.
 
 La dimensión técnica mantiene `Zona Mediterraneo` en filtros, payload, caché y
 agrupaciones; la interfaz la presenta como **Zona Mediterráneo**. Los estados
@@ -668,12 +686,15 @@ Cada hito pertenece a su propio mes natural `Europe/Madrid`:
 - Margen medio = margen informado / ventas con margen informado.
 
 En modo parcial no se ejecuta la fila de Intereses y, por tanto, quedan en
-`null` el recuento de Intereses, `Interés → Reserva` y cualquier comparativa
-que necesite ese denominador. Oportunidades, reservas, ventas y margen se
-agregan desde `salesforce_opportunities`; las cancelaciones siguen dependiendo
-de la cobertura certificada de `OpportunityHistory`. El objetivo individual y
-su cumplimiento no requieren el recuento de Interests, pero el cumplimiento
-global y el ranking sí requieren el universo completo y quedan en `null`/N/D.
+`null` el recuento de Intereses, `Interés → Reserva` —incluido
+`lead_to_reservation_pct` por comercial, Resumen y Evolución— y cualquier
+comparativa que necesite ese denominador. Oportunidades, reservas, ventas y
+margen se agregan desde `salesforce_opportunities`; las cancelaciones siguen
+dependiendo de la cobertura certificada de `OpportunityHistory`. El objetivo
+individual y su cumplimiento no requieren el recuento de Interests, pero el
+cumplimiento global y el ranking sí requieren el universo completo y quedan en
+`null`/N/D. `excluded_no_activity_commercials` también permanece `null` en
+parcial porque la ausencia de actividad no es demostrable.
 
 Una Venta caída con reserva no demostrada se imputa a la fecha de CV si existe,
 no cuenta como reserva ni cumplimiento y queda identificada así en la auditoría.
@@ -1193,3 +1214,31 @@ publicación y otras generaciones en `failed`. No se registran identificadores,
 PII ni payloads, y esta sesión no verificó ese estado contra producción. Hasta
 que exista una generación publicada, Rendimiento se debe interpretar según el
 modo parcial y sus límites, no como certificación completa.
+
+### Corrección posterior al HEAD revisado — 2026-12-04
+
+La corrección final de la PR sobre el HEAD revisado
+`e5f632689c7b8dcdd3356ed9a07ac4a949429845` conserva el alcance de la PR y no
+introduce una nueva fuente ni una nueva fórmula:
+
+- `CommercialPerformanceDatasetService::present()` pasa a
+  `dataIncidentSummary()` las filas `currentRows`, es decir, después del límite
+  de acceso y antes de los filtros organizativos. En modo completo se conserva
+  así la incidencia original aun cuando Zona o Delegación filtren las filas
+  visibles; sus métricas siguen sin objetivo ni cumplimiento.
+- `applyPartialAvailability()` fuerza `leads`, `lead_to_reservation_pct`,
+  ranking y comparativas a `null` cuando falta la generación Interest. El mismo
+  contrato ya se refleja en Resumen y Evolución mediante `evolutionRow()`.
+- `universeMetadata()` deja `excluded_no_activity_commercials` en `null` en
+  parcial. El frontend aplica `formatAvailableNumber()` a los contadores del
+  universo, por lo que la ausencia se muestra como **N/D**, no como cero,
+  guion ambiguo o `undefined`.
+- `reloadCommercialPerformance()` solo publica errores de la petición cuyo
+  `requestId` sigue siendo el último. La prueba JS focalizada añadida cubre que
+  un fallo obsoleto no sustituya el estado de la petición vigente.
+
+Las pruebas nuevas de `ReservationsSalesCommercialPerformanceTest` cubren el
+ratio explícitamente nulo, la ausencia de actividad no demostrable en parcial y
+la conservación de incidencias con filtros en completo. La auditoría no cambia
+en esta corrección: mantiene el contrato de HEAD, omite eventos Interest solo
+en parcial y conserva los eventos locales auditables.

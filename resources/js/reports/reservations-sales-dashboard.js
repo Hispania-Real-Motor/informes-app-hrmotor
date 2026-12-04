@@ -195,7 +195,7 @@ async function reloadCommercialPerformance() {
 
         renderCommercialPerformance(data);
     } catch (error) {
-        if (error?.name !== 'AbortError') {
+        if (error?.name !== 'AbortError' && requestId === latestPerformanceReloadRequestId) {
             const loadError = document.getElementById('performanceLoadError');
             loadError.querySelector('[data-performance-load-error-message]').textContent = error?.code === 'interest_dataset_unavailable'
                 ? 'El rendimiento comercial no puede mostrar datos certificados de Interests actualmente. Puedes reintentarlo cuando exista una generación publicada.'
@@ -509,7 +509,7 @@ function renderPerformanceUniverse(universe, commercialSelected) {
     const partialNotice = universe.complete === false
         ? ' El universo comercial observado es parcial; no se muestran ranking ni cumplimiento global certificado.'
         : '';
-    note.textContent = `${formatNumber(universe.evaluable_commercials || 0)} comerciales evaluables · ${formatNumber(universe.active_not_evaluable_commercials || 0)} con actividad no evaluable · ${formatNumber(universe.excluded_no_activity_commercials || 0)} excluidos sin actividad · objetivo individual ${formatNumber(universe.individual_target || 0)} · objetivo global ${formatAvailableNumber(universe.global_target)} · cumplimiento global ${formatAvailablePercent(universe.global_fulfillment_pct)}.${commercialExplanation}${partialNotice}`;
+    note.textContent = `${formatAvailableNumber(universe.evaluable_commercials)} comerciales evaluables · ${formatAvailableNumber(universe.active_not_evaluable_commercials)} con actividad no evaluable · ${formatAvailableNumber(universe.excluded_no_activity_commercials)} excluidos sin actividad · objetivo individual ${formatNumber(universe.individual_target || 0)} · objetivo global ${formatAvailableNumber(universe.global_target)} · cumplimiento global ${formatAvailablePercent(universe.global_fulfillment_pct)}.${commercialExplanation}${partialNotice}`;
     note.classList.remove('is-hidden');
 }
 
