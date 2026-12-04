@@ -193,17 +193,46 @@ test('activating a column rerenders its header and cells from the in-memory rows
     assert.equal((isolatedRoot.innerHTML.match(/data-column=\"spend\"/g) || []).length, 2);
 });
 
-test('column selector marks unavailable context columns as disabled instead of active', () => {
+test('column selector excludes unavailable context columns and keeps available selection states', () => {
     const popover = { innerHTML: '' };
     const isolated = createDashboardSandbox({ getElementById: (id) => id === 'columnsPopover' ? popover : null, addEventListener() {}, querySelectorAll: () => [] });
-    vm.runInContext("currentContext = 'all'; platformOnlyMode = false; visibleColumns = ['campaign', 'appraisals_generated']; renderColumnsPopover();", isolated);
+    vm.runInContext("currentContext = 'all'; platformOnlyMode = false; opportunityMetricsAvailable = true; visibleColumns = ['campaign', 'spend']; renderColumnsPopover();", isolated);
 
-    const unavailable = popover.innerHTML.match(/<input[^>]+data-column-toggle=\"appraisals_generated\"[^>]*>/)?.[0] || '';
+    assert.equal((popover.innerHTML.match(/data-column-toggle=\"appraisals_generated\"/g) || []).length, 0);
     const available = popover.innerHTML.match(/<input[^>]+data-column-toggle=\"campaign\"[^>]*>/)?.[0] || '';
-    assert.match(unavailable, /disabled/);
-    assert.doesNotMatch(unavailable, /checked/);
     assert.match(available, /checked/);
-    assert.match(popover.innerHTML, /Tasaciones generadas · no disponible en esta vista/);
+    assert.match(popover.innerHTML, /data-column-toggle=\"spend\"[^>]*checked/);
+
+    vm.runInContext("visibleColumns = ['campaign']; renderColumnsPopover();", isolated);
+    assert.match(popover.innerHTML, /data-column-toggle=\"spend\"/);
+    assert.doesNotMatch(popover.innerHTML.match(/<input[^>]+data-column-toggle=\"spend\"[^>]*>/)?.[0] || '', /checked/);
+});
+
+test('column selector restores columns when availability returns and rejects manipulated unavailable events', () => {
+    const listeners = {};
+    const popover = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'columnsPopover' ? popover : null,
+        addEventListener: (type, handler) => { listeners[type] = handler; },
+        querySelectorAll: () => [],
+    });
+    vm.runInContext("currentContext = 'all'; visibleColumns = ['campaign']; opportunityMetricsAvailable = false; renderColumnsPopover();", isolated);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
+
+    vm.runInContext("opportunityMetricsAvailable = true; renderColumnsPopover();", isolated);
+    assert.match(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
+
+    class FakeHTMLInputElement {}
+    isolated.HTMLInputElement = FakeHTMLInputElement;
+    const manipulated = new FakeHTMLInputElement();
+    manipulated.dataset = { columnToggle: 'opportunities' };
+    manipulated.checked = true;
+    manipulated.matches = (selector) => selector === '[data-column-toggle]';
+    vm.runInContext("opportunityMetricsAvailable = false; visibleColumns = ['campaign']; bindColumns();", isolated);
+    listeners.change({ target: manipulated });
+    assert.equal(manipulated.checked, false);
+    assert.deepEqual(Array.from(vm.runInContext('visibleColumns', isolated)), ['campaign']);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
 });
 
 test('a real checkbox change rerenders the table and retains its natural scroll', () => {
@@ -518,6 +547,112 @@ test('detail filter defaults to commercial results and can show all without chan
     assert.match(detailRoot.innerHTML, /Todas las campañas/);
 });
 
+test('detail filter uses the shared filter control, preserves options and keeps the Filter button', () => {
+    const detailRoot = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'campaignTables' ? detailRoot : null,
+        addEventListener() {},
+        querySelectorAll: () => [],
+    });
+
+    vm.runInContext("renderCampaignTables([{platform: 'meta', campaign_name: 'RESULT', spend: 10, sales: 1}])", isolated);
+    assert.match(detailRoot.innerHTML, /<div class="filter-group campaign-detail-filter">[\s\S]*<label for="campaignDetailFilter">Detalle<\/label>/);
+    assert.doesNotMatch(detailRoot.innerHTML, /class="main-tab campaign-detail-filter"/);
+    assert.match(detailRoot.innerHTML, /<option value="with_results" selected>Con resultados comerciales<\/option>/);
+    assert.match(detailRoot.innerHTML, /<option value="all"\s*>Todas las campañas<\/option>/);
+    assert.match(detailRoot.innerHTML, /id="columnsToggle">Filtro<\/button>/);
+});
+
+test('campaign presentation keeps conversion arrows and scopes the requested CSS refinements', () => {
+    const css = fs.readFileSync(new URL('../../resources/css/reports/leads-dashboard.css', import.meta.url), 'utf8');
+    const conversionLabels = Array.from(vm.runInContext("columnDefinitions.filter((column) => column.key.includes('_to_')).map((column) => column.label)", sandbox));
+
+    assert.deepEqual(conversionLabels, [
+        'Interés → oportunidad',
+        'Oportunidad → reserva',
+        'Reserva → venta',
+        'Interés → venta',
+        'Interés → compra',
+        'Oportunidad → compra',
+    ]);
+    assert.match(css, /\.campaigns-report \.campaign-table-card \.panel-title\s*\{[\s\S]*?margin-bottom:\s*20px;/);
+    assert.match(css, /\.campaigns-report \.campaign-table-card table\s*\{[\s\S]*?border-collapse:\s*separate;[\s\S]*?border-spacing:\s*0;/);
+    assert.match(css, /\.campaigns-report \.platform-comparison-brand--google img\s*\{[\s\S]*?height:\s*60px;/);
+    assert.match(css, /\.campaigns-report \.platform-comparison-brand img\s*\{[\s\S]*?height:\s*34px;/);
+    assert.match(css, /\.campaigns-report \.filter-group select\s*\{[\s\S]*?border-radius:\s*18px;/);
+});
+
+test('Google Ads uses the larger scoped logo while fallback and other logos stay intact', () => {
+    const google = vm.runInContext("platformComparisonCardHtml({platform: 'google_ads', spend: 10}, 10, 0, 0, 0)", sandbox);
+    const meta = vm.runInContext("platformComparisonCardHtml({platform: 'meta', spend: 10}, 10, 0, 0, 0)", sandbox);
+    assert.match(google, /\/brand\/google-ads-logo\.png/);
+    assert.match(google, /alt="Google Ads"/);
+    assert.match(google, /height="60"/);
+    assert.match(meta, /\/brand\/meta-logo\.webp/);
+    assert.match(meta, /height="34"/);
+
+    const logo = {
+        hidden: false,
+        complete: true,
+        naturalWidth: 0,
+        nextElementSibling: { hidden: true },
+        addEventListener(_event, handler) { this.errorHandler = handler; },
+    };
+    const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [] });
+    isolated.logo = logo;
+    vm.runInContext('bindPlatformLogoFallbacks({ querySelectorAll: () => [logo] })', isolated, { filename: 'campaigns-dashboard.js' });
+    assert.equal(logo.hidden, true);
+    assert.equal(logo.nextElementSibling.hidden, false);
+});
+
+test('ranking catalog exposes thirteen allowed definitions and blocks hidden ranking events', () => {
+    const expectedExposed = [
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
+        'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
+        'best_cost_per_lead', 'best_cost_per_opportunity', 'high_spend_low_conversion',
+        'review_tracking',
+    ];
+    const hidden = [
+        'top_sale_amount', 'best_roas', 'worst_ctr', 'worst_cpc',
+        'best_lead_to_opportunity', 'worst_lead_to_opportunity', 'best_cost_per_sale',
+        'best_cost_per_purchase', 'best_cost_per_result', 'best_lead_to_purchase',
+        'worst_cost_per_sale', 'many_leads_few_sales', 'many_leads_few_purchases',
+        'review_campaigns', 'boost', 'review', 'stop',
+    ];
+    assert.deepEqual(Array.from(vm.runInContext('exposedRankingDefinitions().map((ranking) => ranking.key)', sandbox)), expectedExposed);
+    assert.deepEqual(Array.from(vm.runInContext('defaultRankingKeys()', sandbox)), expectedExposed.slice(0, 9));
+
+    const popover = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'rankingsPopover' ? popover : null,
+        addEventListener() {},
+        querySelectorAll: () => [],
+    });
+    vm.runInContext('renderRankingsPopover()', isolated);
+    assert.equal((popover.innerHTML.match(/data-ranking-toggle=/g) || []).length, 13);
+    for (const key of hidden) assert.doesNotMatch(popover.innerHTML, new RegExp(`data-ranking-toggle="${key}"`));
+    assert.match(popover.innerHTML, /Mejor coste por interés/);
+    assert.match(popover.innerHTML, /Revisar tracking/);
+
+    const listeners = {};
+    const guarded = createDashboardSandbox({
+        getElementById: (id) => id === 'rankingsPopover' ? popover : null,
+        addEventListener: (type, handler) => { listeners[type] = handler; },
+        querySelectorAll: () => [],
+    });
+    class FakeHTMLInputElement {}
+    guarded.HTMLInputElement = FakeHTMLInputElement;
+    const manipulated = new FakeHTMLInputElement();
+    manipulated.dataset = { rankingToggle: 'stop' };
+    manipulated.checked = true;
+    manipulated.matches = (selector) => selector === '[data-ranking-toggle]';
+    vm.runInContext("visibleRankings = ['top_spend']; bindRankingSettings();", guarded);
+    listeners.change({ target: manipulated });
+    assert.equal(manipulated.checked, false);
+    assert.deepEqual(Array.from(vm.runInContext('visibleRankings', guarded)), ['top_spend']);
+    assert.doesNotMatch(popover.innerHTML, /data-ranking-toggle="stop"/);
+});
+
 
 test('current status uses independent metadata, expires at 24 hours and never falls back to history', () => {
     const now = Date.parse('2026-10-25T12:00:00Z');
@@ -701,8 +836,8 @@ test('operational availability unlocks only metrics supported by the current res
     isolated.availability = { ...available, opportunity_dependent: { status: 'blocked' } };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
     assert.equal(controls.leadType.disabled, false);
-    assert.doesNotMatch(popover.innerHTML.match(/<input[^>]+data-column-toggle="leads_salesforce"[^>]*>/)?.[0] || '', /disabled/);
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="sales"[^>]*>/)?.[0] || '', /disabled/);
+    assert.match(popover.innerHTML, /data-column-toggle="leads_salesforce"/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="sales"/);
     const partialTable = vm.runInContext("renderCampaignTable('all', 'Detalle', '', [{platform:'meta', campaign_name:'Synthetic', spend:10, leads_salesforce:2, opportunities:null, sales:null}])", isolated);
     assert.ok(partialTable.includes('<th data-column="leads_salesforce"'));
     assert.ok(!partialTable.includes('<th data-column="sales"'));
@@ -711,7 +846,7 @@ test('operational availability unlocks only metrics supported by the current res
     isolated.availability = { mode: 'platform_independent_only' };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
     assert.equal(controls.leadType.disabled, true);
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="leads_salesforce"[^>]*>/)?.[0] || '', /disabled/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="leads_salesforce"/);
 
     isolated.availability = { mode: 'official_complete' };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
@@ -773,7 +908,7 @@ test('a definitive load failure fails closed without inventing column persistenc
     vm.runInContext('renderWarnings = () => {}; renderKpisState = () => {}; renderCharts = () => {}; renderPlatformComparison = () => {}; renderReviewCampaigns = () => {}; renderDiagnostics = () => {}; renderRankings = () => {}; renderCampaignTables = () => {}; showStatusMessage = () => {};', isolated);
     vm.runInContext("renderLoadFailure(new Error('network unavailable'));", isolated);
     assert.equal(controls.leadType.disabled, true);
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="sales"[^>]*>/)?.[0] || '', /disabled/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="sales"/);
     assert.equal(vm.runInContext('JSON.stringify(visibleColumns)', isolated), '["campaign","leads_salesforce","sales"]');
 });
 
@@ -810,14 +945,14 @@ test('selected rankings are optional and empty rankings are hidden without inven
     const rankings = { innerHTML: '' };
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => id === 'rankingsGrid' ? rankings : null });
-    vm.runInContext("visibleRankings = ['best_ctr', 'worst_ctr', 'best_cpc', 'worst_cpc', 'best_lead_to_opportunity', 'worst_lead_to_opportunity']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
+    vm.runInContext("visibleRankings = ['best_ctr', 'best_cpc', 'best_cost_per_lead', 'review_tracking']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
     vm.runInContext(`renderRankings({
-        best_ctr: [{campaign_name:'A', ctr:0.2}], worst_ctr: [{campaign_name:'B', ctr:0.01}],
-        best_cpc: [{campaign_name:'C', cpc:2}], worst_cpc: [{campaign_name:'D', cpc:20}],
-        best_lead_to_opportunity: [{campaign_name:'E', lead_to_opportunity:0.5}, {campaign_name:'N', lead_to_opportunity:null}],
-        worst_lead_to_opportunity: [{campaign_name:'F', lead_to_opportunity:0.01}, {campaign_name:'N', lead_to_opportunity:null}]
+        best_ctr: [{campaign_name:'A', ctr:0.2}, {campaign_name:'N', ctr:null}],
+        best_cpc: [{campaign_name:'C', cpc:2}],
+        best_cost_per_lead: [{campaign_name:'E', cost_per_lead:5}],
+        review_tracking: [{campaign_name:'F', spend:100}]
     })`, isolated);
-    for (const title of ['Mejor CTR', 'Peor CTR', 'Mejor CPC', 'Peor CPC', 'Mayor porcentaje de oportunidades', 'Menor porcentaje de oportunidades']) {
+    for (const title of ['Mejor CTR', 'Mejor CPC', 'Mejor coste por interés', 'Revisar tracking']) {
         assert.ok(rankings.innerHTML.includes(title), title);
     }
     assert.equal((rankings.innerHTML.match(/>N<\/span>/g) || []).length, 0);
