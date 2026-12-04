@@ -342,6 +342,15 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual([], self.check([change, checker.Change("M", checker.GUIDE),
                                          checker.Change("M", checker.VALIDATOR_TEST)], updated()))
 
+    def test_phase04_testing_controls_keep_protocol_and_matrix_boundary_documented(self) -> None:
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        protocol = (ROOT / "docs/ai/TESTING_PROTOCOL.md").read_text(encoding="utf-8")
+        handoff = (ROOT / "docs/ai/HANDOFF.md").read_text(encoding="utf-8")
+        self.assertIn("scripts/run-testing-tests.ps1", agents)
+        self.assertIn("fail-fast", protocol)
+        self.assertIn("no constituye aislamiento de red absoluto", protocol)
+        self.assertIn("Fase 04.2", handoff)
+
     def test_functional_doc_without_matrix_requires_explicit_decision(self) -> None:
         source = "app/Services/Reports/Calls/CallMetricsAggregator.php"
         changes = [checker.Change("M", source), checker.Change("M", checker.DOCS["calls"])]

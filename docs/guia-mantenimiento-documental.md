@@ -398,3 +398,20 @@ El job focalizado `october-provisional-mysql` usa MySQL 8.4 con `pdo_mysql` y
 ejecuta el endpoint de octubre bajo el modo SQL estricto para detectar
 incompatibilidades entre `DISTINCT` y `ORDER BY`; no sustituye las pruebas
 MariaDB ni se conecta a producción.
+
+### Infraestructura local de testing y controles de documentación (Fase 04.2)
+
+Los cambios en `AGENTS.md`, `docs/ai/TESTING_PROTOCOL.md` o los launchers de
+testing se consideran cambios de control documental aunque no afecten a los
+seis informes. La descripción de la PR debe conservar el contrato literal
+`Docs-Impact: updated` y `Docs-Matrix-Impact: unchanged`, justificar que no
+cambia la matriz KPI y enlazar la evidencia del handoff y del protocolo. La
+validación se ejecuta en `tests/documentation/` y no se modifica el validador
+para silenciar un fallo.
+
+La guía funcional no debe afirmar que el setup local aísla la red: el límite
+solo evita credenciales, configuraciones, cachés y rutas externas conocidas.
+Las comprobaciones de `scripts/testing-env.ps1`, el preflight fail-fast y el
+runner seguro se documentan en `docs/ai/TESTING_PROTOCOL.md`; la matriz de
+trazabilidad solo se modifica si cambia el comportamiento o la procedencia de
+un KPI de los seis informes.
