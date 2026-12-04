@@ -1121,3 +1121,33 @@ El contrato de compatibilidad de esta ruta se prueba en jobs aislados
 de la cobertura SQLite. La preparación de triggers con binlog activo usa root
 solo en los contenedores efímeros de CI; producción depende de una cuenta y
 privilegios aprobados por DBA.
+
+## Convención de testing aislado — integración Fase 04.3 (2026-12-04)
+
+La rama de infraestructura se integra sobre el `main` vigente mediante merge
+normal, conservando el `composer.lock`, `package-lock.json`, Actions y assets
+versionados que llegan desde `main`. El repositorio principal permanece en su
+checkout de `main`; la preparación y las comprobaciones se ejecutan en el
+worktree de la PR.
+
+La infraestructura local de PHP/Laravel continúa ejecutándose por worktree y
+por proceso con `scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
+`scripts/run-testing-command.ps1`, `scripts/run-testing-tests.ps1` y
+`scripts/testing-env.ps1`. Se valida antes del bootstrap que las cachés,
+reparse points, bases SQLite, `.env*`, dependencias y variables heredadas
+pertenezcan al entorno sintético admisible. El mecanismo protege configuración,
+filesystem y datos de prueba conocidos; no es un sandbox de seguridad ni un
+aislamiento absoluto de red.
+
+El estado PHP y frontend se acredita de forma independiente: Composer exige
+autoload e instalación completa y el frontend exige su lockfile, procedencia y
+metadatos actuales. Un cambio exclusivo de `package-lock.json` invalida la
+evidencia frontend sin forzar una reinstalación de Composer. Las cachés de
+testing no verificables, incluyendo `testing-config.php`, se bloquean antes de
+arrancar Laravel. Los runners aceptan únicamente argumentos explícitos y
+seguros por runner, validan archivos dentro del worktree, conservan el código
+de salida y no ejecutan setup completo antes de cada test.
+
+La actualización de `main` incorpora Laravel `v13.45.0` y los assets/lockfiles
+vigentes; no se ejecuta `composer update` ni se modifica la lógica funcional.
+La matriz de trazabilidad de los seis informes no cambia por esta integración.

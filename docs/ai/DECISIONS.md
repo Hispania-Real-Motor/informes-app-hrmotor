@@ -1863,3 +1863,92 @@ privilegio temporal para crear triggers queda confinado al contenedor efímero
 de CI; la aplicación de producción requiere autorización explícita del DBA y
 no puede resolver el error 1419 desactivando binlog ni elevando la cuenta de
 aplicación.
+
+## 2026-12-02 — aislamiento de setup y preflight por proceso
+
+Se decidió no generar ni copiar `.env` en nuevos worktrees. El setup y el
+launcher establecen variables sintéticas únicamente en el proceso hijo,
+fuerzan `APP_ENV=testing`, SQLite aislado, caches independientes, correo/cola
+de pruebas y flags de integraciones externas desactivados. Un probe de Laravel
+comprueba la configuración efectiva sin imprimir secretos. La decisión evita
+que una sesión futura herede valores de producción y mantiene compatible el
+`phpunit.xml` existente sin duplicar su estrategia.
+
+Composer se valida contra `composer.lock` y el autoload; frontend se instala
+solo bajo demanda con `npm ci --ignore-scripts`. La versión comparable de CI
+es Node 22, por lo que Node 26 local produce advertencia para PHP y bloqueo
+solo cuando se solicita validar frontend. El estado de hashes y versiones se
+guarda bajo `.codex/testing`, ignorado y no portable; no se modifican
+lockfiles, CI, configuración global ni dependencias compartidas por junction.
+
+La configuración de Local Environments se deja al mecanismo soportado de la
+interfaz de Codex. No se edita manualmente el TOML autogenerado; se documenta
+la asociación del setup Windows y el nombre `HRMotor - Informes Testing`.
+
+## 2026-12-03 — launcher restringido y telemetría de preflight
+
+La interfaz `run-testing-command.ps1` se limita deliberadamente a `php artisan`.
+Aceptar ejecutables arbitrarios u opciones de PHP/PHPUnit permitiría sustituir
+el bootstrap o el entorno después de haber aplicado las variables sintéticas.
+Se rechazan esos argumentos y cualquier `--env` distinto de `testing`, se
+conserva el código `2` para bloqueos y se emite el diagnóstico por stderr sin
+volver a lanzar una excepción.
+
+El preflight registra tiempos por fase sin cambiar sus comprobaciones. Esta
+telemetría permite distinguir setup completo, setup incremental, validación
+ligera y ejecución de tests; no se eliminan validaciones para alcanzar los
+objetivos orientativos de tiempo.
+
+## 2026-12-04 — frontera de seguridad y runner de Fase 04.2
+
+Se adopta una frontera previa y fail-closed para todo el testing local. La
+identidad se comprueba por raíz, `composer.json` y remoto `origin`; las rutas
+se normalizan y se validan por segmentos, no por substrings. Las bases SQLite
+persistentes solo pueden vivir bajo `storage/framework/testing`; `:memory:` es
+la opción por defecto. La misma regla se aplica al probe PHP para evitar que
+una comprobación posterior contradiga al launcher.
+
+La frontera inspecciona el entorno heredado, archivos `.env*`, cachés Laravel,
+Composer/PHP y reparse points de las rutas de dependencias, almacenamiento y
+estado. Se eligió bloquear enlaces externos/no verificables y conservar los
+internos verificables: seguir o reparar un enlace podría modificar otro
+worktree o una instalación compartida. El contrato no pretende aislar la red;
+solo garantiza que el proceso controlado no recibe credenciales ni destinos
+externos conocidos.
+
+El launcher se mantiene como interfaz no genérica: PHP y `artisan` se resuelven
+por identidad exacta y solo `about`/`test` con opciones de testing explícitas
+son admisibles. Pest/PHPUnit disponen de `run-testing-tests.ps1`, que establece
+el entorno en el mismo proceso que lanza el runner, permite focalización y
+paralelo controlado y preserva códigos de salida. Un filtro vacío o sin
+coincidencias no es evidencia de ejecución.
+
+El estado de setup separa PHP de frontend y exige autoload y metadatos Composer
+completos. El hash de cada lockfile, la versión/plataforma de la herramienta y
+la evidencia de instalación deben coincidir antes de reutilizar dependencias;
+una modificación del lockfile frontend invalida su estado aunque no se solicite
+instalar npm. Esta decisión conserva el rendimiento incremental sin aceptar
+instalaciones antiguas o parciales.
+
+## 2026-12-04 — endurecimiento final de cachés, evidencia y runners (Fase 04.3)
+
+Las cachés PHP bajo `bootstrap/cache` se tratan como configuración ejecutable:
+un archivo `testing-*.php`, incluido `testing-config.php`, no se considera
+seguro solo por estar dentro del worktree. El preflight lo bloquea antes del
+bootstrap; la regeneración, si procede, debe limitarse a archivos sintéticos y
+regenerables del propio entorno.
+
+La evidencia de setup se divide en dos contratos independientes. Composer solo
+se reutiliza cuando coinciden su lockfile, versión, instalación completa y
+metadatos; npm solo se reutiliza cuando coinciden `package-lock.json`, Node,
+`node_modules/.package-lock.json` y el indicador de instalación completa. Así,
+un cambio frontend no fuerza Composer, pero tampoco permite acreditar un
+frontend stale o una instalación interrumpida.
+
+`run-testing-tests.ps1` usa una allowlist positiva por runner. Solo se aceptan
+opciones de focalización, filtros, diagnóstico, perfilado, salida compacta,
+parada temprana y paralelo compatible; se rechazan opciones PHP, sustitución
+de bootstrap/configuración, destinos de cobertura o logs externos y rutas
+posicionales. Los archivos/directorios de tests atraviesan la comprobación de
+la cadena completa de reparse points, con límite y detección de ciclos, antes
+de ejecutar el proceso hijo.

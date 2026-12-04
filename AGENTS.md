@@ -101,6 +101,56 @@ Vite y debe permanecer versionada en Git. Esta política es obligatoria:
     no se utiliza `git reset --hard` ni `git clean -fdx` como procedimiento
     habitual.
 
+## Protocolo incremental de desarrollo y testing
+
+Este repositorio utiliza un entorno de testing local aislado y reproducible.
+Antes de implementar una tarea en un worktree:
+
+1. Identifica la rama (o indica que el checkout está detached), el commit base y
+   el estado del worktree. Ejecuta `pwsh -NoProfile -File
+   scripts/test-preflight.ps1` cuando el cambio afecte a PHP, Laravel,
+   dependencias o infraestructura de pruebas.
+2. No copies `.env`, credenciales ni configuraciones de producción. El setup
+   seguro es `pwsh -NoProfile -File scripts/setup-worktree.ps1`; rechaza un
+   worktree que ya contenga `.env`, usa únicamente variables de proceso
+   sintéticas y conserva el aislamiento de SQLite, correo, cache, sesiones y
+   colas.
+3. Para comandos Artisan de sólo lectura/testing utiliza
+   `scripts/run-testing-command.ps1`, que valida el PHP y el `artisan` del
+   worktree y rechaza subcomandos operativos. Para Pest, PHPUnit y suites
+   focalizadas utiliza `scripts/run-testing-tests.ps1`; vuelve a configurar el
+   mismo proceso hijo en cada ejecución y conserva el código de salida. Nunca
+   dependas de variables exportadas por una sesión anterior.
+
+Durante el desarrollo ejecuta primero las pruebas focalizadas relacionadas con
+el cambio. Un filtro sin tests coincidentes no es una validación: confirma que
+se ejecutó al menos un test y registra tests, fallos, omisiones, assertions y
+duración cuando estén disponibles. No ejecutes la suite completa después de
+cada modificación.
+
+Ante un fallo, separa primero infraestructura, dependencias, configuración y
+código. Corrige la causa raíz, reejecuta inicialmente la prueba fallida y
+amplía la cobertura de forma progresiva. Tras dos intentos fallidos por la
+misma causa, detén los cambios especulativos y vuelve a diagnosticar.
+
+Antes de finalizar una tarea ejecuta las pruebas del módulo afectado, las de
+módulos dependientes cuando corresponda, las comprobaciones de permisos y
+seguridad relevantes, Pint sobre los PHP afectados, las pruebas frontend y el
+build solo si el cambio los requiere, además de `git diff --check` y el
+protocolo documental aplicable.
+
+La suite completa local solo es obligatoria cuando se modifica infraestructura
+transversal, dependencias críticas o mecanismos compartidos de testing, cuando
+la cobertura focalizada no es suficiente o cuando el usuario la solicita.
+GitHub Actions conserva todas sus validaciones y debe pasar para el commit
+correspondiente antes de integrar una PR; no se certifica CI por un filtro
+vacío ni por resultados de otro SHA.
+
+No se eliminan tests, assertions, protecciones, datos de producción ni
+integraciones para reducir tiempos. No se invocan agentes adicionales de forma
+rutinaria. Las oportunidades de optimización interna de la suite se registran
+para una fase posterior y no se mezclan con la preparación del entorno.
+
 
 ## Protocolo obligatorio de entrega
 

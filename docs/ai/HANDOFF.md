@@ -11858,3 +11858,107 @@ cambios y de continuar la validación final desde el agente principal.
 La documentación funcional y la matriz quedan incluidas en esta corrección;
 el contrato acumulado de la PR conserva `Docs-Impact: updated`,
 `Docs-Scope: reservations` y `Docs-Matrix-Impact: updated`.
+
+## Fase 04.3 — integración con main y cierre técnico de PR #174 (2026-12-04)
+
+### Integración controlada
+
+- El worktree `codex/testing-infrastructure-worktrees` partió limpio en
+  `a1bd9aef35b2b95aa1419e741c9e4cfa393af734`. Se actualizó únicamente la
+  referencia `origin/main`, que quedó en `4a80aa04fa74ba5ff7c5c9da2f71f7441d1f3b23`
+  (PR #177), y se integró mediante un merge normal en este worktree. El
+  repositorio principal se mantuvo en `main`, sin cambios, y no se hizo
+  rebase, force-push ni merge de la PR hacia `main`.
+- El merge quedó registrado como `57a1072ea23cff5434a90f7e4f4df47db4ff27b6`.
+  Tras reproducir el único fallo de CI, se versionó la salida exacta de
+  Node `22.12.0`/`package-lock.json` en `b749886fbf72a8f69f963cd59ee3789afa700051`;
+  no se hizo force-push.
+- Los cambios de Laravel `v13.45.0`, lockfiles, Actions, assets versionados y
+  funcionalidad reciente de `main` se conservaron. Los únicos conflictos fueron
+  documentales (`AGENTS.md`, este handoff, `PROJECT_CONTEXT.md` y la guía); se
+  combinaron las políticas de assets de `main` con el protocolo de testing de
+  Fase 04.2. No se revirtió lógica de negocio ni se modificaron otros worktrees.
+
+### Correcciones B1–B3
+
+- B1: `testing-*.php`, incluido `bootstrap/cache/testing-config.php`, se trata
+  como configuración ejecutable no verificable y bloquea antes del bootstrap.
+  Composer/Laravel puede regenerar las cuatro cachés sintéticas conocidas; los
+  launchers, preflight y setup las retiran únicamente al finalizar su propio
+  proceso, sin seguir ni borrar destinos externos.
+- B2: el estado de setup separa evidencia PHP y frontend. Composer solo se
+  reutiliza con su lockfile, versión, autoload y `installed.php` vigentes;
+  `package-lock.json` ya no fuerza su reinstalación. La evidencia frontend
+  exige su hash, Node, `frontendPrepared`, `npm ci` y
+  `node_modules/.package-lock.json`; un cambio exclusivo del lockfile frontend
+  invalida esa evidencia y `-RequireFrontend` lo bloquea. Los estados parciales
+  no se acreditan.
+- B3: `run-testing-tests.ps1` sustituyó la lista negativa por una allowlist
+  positiva específica para Artisan/Pest/PHPUnit. Admite focalización, filtros,
+  suites, diagnóstico, perfilado, salida compacta, parada temprana y paralelo
+  únicamente donde el runner lo soporta. Rechaza opciones PHP/bootstrap,
+  destinos de cobertura o logs externos, extensiones, rutas posicionales y
+  archivos fuera de `tests/`. Las rutas se validan atravesando cadenas de
+  reparse points con límite y detección de ciclos; se conserva el código de
+  salida del proceso hijo.
+
+### Archivos propios de la fase
+
+`scripts/testing-env.ps1`, `scripts/setup-worktree.ps1`,
+`scripts/test-preflight.ps1`, `scripts/run-testing-command.ps1`,
+`scripts/run-testing-tests.ps1`, `scripts/test-phase04-infrastructure.ps1`,
+`docs/ai/TESTING_PROTOCOL.md`, `docs/ai/DECISIONS.md`,
+`docs/ai/PROJECT_CONTEXT.md`, `docs/guia-mantenimiento-documental.md` y
+`AGENTS.md`. Como corrección de consistencia producida por el build se
+actualizaron únicamente `public/build/manifest.json`,
+`public/build/assets/app-BF55ePsE.css` y la sustitución de
+`public/build/assets/app-_yTmnPyL.css`. No se modifican `composer.json`,
+`package.json`, lockfiles, workflows, `phpunit.xml`, lógica de informes, Stock,
+producción ni variables de entorno.
+
+### Validación disponible
+
+- `composer audit --locked --no-dev`: correcto, sin avisos.
+- `scripts/setup-worktree.ps1 -IncludeFrontend`: `SETUP_OK`; Composer y npm
+  se reutilizaron desde sus lockfiles, PHP 8.4.28, Node 22.12.0 y 9,522 s
+  en la ejecución incremental final (la primera preparación frontend tardó
+  48,632 s instalando exactamente `npm ci --ignore-scripts`).
+- `scripts/test-phase04-infrastructure.ps1`: `READY`, **42 PASS y 0 SKIP**;
+  incluye las regresiones de caché, estado independiente, allowlist, paralelo
+  incompatible, destinos externos y cadenas de reparse points.
+- `scripts/test-preflight.ps1 -NoDependencyInstall -RequireFrontend -Json`:
+  `READY`, 3,554 s; todas las comprobaciones obligatorias pasan y queda solo
+  la advertencia informativa de caches Laravel por defecto, que los launchers
+  mantienen aislados.
+- `npm run build` reprodujo el cambio de `app-_yTmnPyL.css` a
+  `app-BF55ePsE.css`; `npm run verify:assets` pasó con el árbol limpio.
+  Los tres runners seguros sobre `tests/Unit/MonthlyOperationalPeriodTest.php`
+  pasaron (Artisan, Pest y PHPUnit: 2 tests y 9 aserciones cada uno).
+- También pasaron `php -l scripts/testing-config-probe.php`, Pint focalizado,
+  `git diff --check` y `composer audit --locked --no-dev`. No se ejecutaron
+  migraciones, sincronizaciones ni despliegues; el validador documental local
+  permanece condicionado a la disponibilidad de Python.
+- En GitHub, `Documentation integrity` run `47341561885` y CI run
+  `47341561838` terminaron en `success`; los cinco jobs de CI (`test`, los dos
+  provisionales y los dos Stock) quedaron verdes. El fallo anterior del run
+  `47339313857` estaba limitado a la consistencia del asset CSS y quedó
+  resuelto mediante `b749886`.
+
+### Seguridad, rendimiento y pendientes
+
+El setup conserva el fail-fast de credenciales, `.env*`, bases SQLite externas,
+reparse points y configuración cacheada. La recursión de enlaces está acotada a
+16 niveles y falla cerrado ante ciclos o destinos no verificables. La limpieza
+de cachés solo afecta archivos sintéticos propios del worktree. La separación
+PHP/frontend evita reinstalaciones innecesarias sin aceptar evidencia stale.
+
+El cierre técnico de Fase 04.3 queda completado en el worktree de la PR: merge
+normal de `origin/main`, controles B1–B3 validados, assets versionados de forma
+reproducible, checks remotos verdes y sin cambios en el repositorio principal.
+La PR #174 debe permanecer draft y sin merge automático; no hay acciones de
+producción ni migraciones pendientes.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: Fase 04.3 corrige únicamente controles de testing, cachés y runners; la integración de main conserva los contratos funcionales y la matriz KPI.
+Docs-Matrix-Evidence: ["scripts/testing-env.ps1", "scripts/run-testing-tests.ps1"]
