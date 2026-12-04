@@ -34,9 +34,44 @@ try {
     $defaultConnection = (string) $config->get('database.default', '');
     $connection = (array) $config->get('database.connections.'.$defaultConnection, []);
     $database = (string) ($connection['database'] ?? '');
-    $databasePath = $database === ':memory:'
-        ? ':memory:'
-        : str_replace('\\', '/', $database);
+
+    $normalizePath = static function (string $path): ?string {
+        $real = realpath($path);
+        if ($real === false) {
+            return null;
+        }
+
+        return rtrim(str_replace('\\', '/', $real), '/');
+    };
+    $pathContained = static function (string $base, string $candidate): bool {
+        $base = rtrim(str_replace('\\', '/', $base), '/');
+        $candidate = rtrim(str_replace('\\', '/', $candidate), '/');
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $base = strtolower($base);
+            $candidate = strtolower($candidate);
+        }
+
+        return $candidate === $base || str_starts_with($candidate, $base.'/');
+    };
+    $testingDirectory = $normalizePath($root.'/storage/framework/testing');
+    $databasePath = $database === ':memory:' ? ':memory:' : str_replace('\\', '/', $database);
+    $databaseIsSafe = $database === ':memory:';
+    $driveRelativeDatabase = strlen($databasePath) >= 2
+        && ctype_alpha($databasePath[0])
+        && $databasePath[1] === ':'
+        && (strlen($databasePath) === 2 || ! in_array($databasePath[2], ['/', '\\'], true));
+    if (! $databaseIsSafe && ! $driveRelativeDatabase && $testingDirectory !== null) {
+        $databaseCandidate = str_starts_with($databasePath, '/') || preg_match('/^[A-Za-z]:[\\\/]/', $databasePath) === 1
+            ? $databasePath
+            : $root.'/'.$databasePath;
+        $databaseParent = $normalizePath(dirname($databaseCandidate));
+        $databaseExisting = $normalizePath($databaseCandidate);
+        $databaseIsSafe = $databaseParent !== null
+            && $pathContained($testingDirectory, $databaseParent)
+            && ! is_dir($databaseCandidate)
+            && ! is_link($databaseCandidate)
+            && ($databaseExisting === null || $pathContained($testingDirectory, $databaseExisting));
+    }
 
     $localHosts = ['', 'localhost', '127.0.0.1', '::1'];
     $classifyUrl = static function (mixed $url) use ($localHosts): bool {
@@ -95,8 +130,7 @@ try {
     $appKey = (string) $config->get('app.key', '');
     $configCache = str_replace('\\', '/', (string) getenv('APP_CONFIG_CACHE'));
     $testingCache = str_contains($configCache, 'bootstrap/cache/testing-');
-    $databaseIsSafe = $defaultConnection === 'sqlite'
-        && ($database === ':memory:' || str_contains($databasePath, '/storage/framework/testing/'));
+    $databaseIsSafe = $defaultConnection === 'sqlite' && $databaseIsSafe;
     $externalFlagsDisabled = ! (bool) $config->get('salesforce.interest_provisional_preview_enabled', false)
         && ! (bool) $config->get('salesforce.october_2026_provisional_enabled', false)
         && ! (bool) $config->get('salesforce.november_2026_provisional_enabled', false)

@@ -11451,3 +11451,90 @@ tarea independiente si vuelve a reproducirse bajo carga comparable.
 - No se detectaron riesgos críticos pendientes. Antes de integrar, revisar la
   PR borrador, ejecutar las validaciones CI anteriores y conservar el fallo de
   Stock como incidencia separada si reaparece.
+
+## Fase 04.2 — correcciones de revisión independiente de PR #174 — 2026-12-04
+
+### Resumen y alcance
+
+- Se corrigieron los hallazgos de aislamiento, fail-fast, reparse points,
+  launcher, estado de dependencias y ejecución segura de tests sin modificar
+  lógica de negocio, Stock, `phpunit.xml`, lockfiles, GitHub Actions, `.env`,
+  `main` ni otros worktrees.
+- La identidad del worktree valida ahora el remoto `origin` autorizado,
+  además del nombre y `composer.json`. Las rutas se normalizan con contención
+  por separadores y comparación insensible a mayúsculas en Windows; no se
+  aceptan UNC, traversal fuera del worktree, rutas drive-relative ni destinos
+  externos.
+- `vendor`, `node_modules`, `storage`, `bootstrap/cache`, `.codex/testing` y
+  `storage/framework/testing` (incluidos sus padres) se comprueban antes de
+  Composer/npm/Artisan/PHP bootstrap. Se rechazan reparse points externos o
+  no verificables y se conservan los internos verificables; no se siguen ni se
+  eliminan enlaces externos.
+- `test-preflight.ps1` bloquea en la fase inicial con código 2 ante entorno,
+  credenciales heredadas, caché no verificable, rutas inseguras o identidad
+  incorrecta. No imprime valores de variables. El setup limpia sus valores
+  sintéticos antes de lanzar el preflight hijo para no confundirlos con
+  configuración heredada.
+
+### Archivos modificados
+
+- `scripts/testing-env.ps1`: contención de rutas, DB SQLite, entorno
+  sintético, identidad del repositorio, cachés y reparse points.
+- `scripts/setup-worktree.ps1`: estado PHP/frontend separado, evidencia de
+  `vendor/autoload.php` y `vendor/composer/installed.php`, validación `npm
+  ls`, preflight hijo controlado y ausencia de whitelist de cambios tracked.
+- `scripts/test-preflight.ps1`: límite fail-fast previo a herramientas y
+  bootstrap, comprobación de metadatos Composer y telemetría existente.
+- `scripts/run-testing-command.ps1`: PHP y Artisan exactos del worktree,
+  subcomandos `about`/`test` y opciones de testing explícitas.
+- `scripts/run-testing-tests.ps1`: runner seguro para Artisan/Pest/PHPUnit,
+  suites Unit/Feature/completa, archivo/filtro, paralelo y propagación de
+  códigos de salida.
+- `scripts/test-phase04-infrastructure.ps1`: arnés reproducible con 32
+  comprobaciones de aislamiento, junctions, bloqueos, setup repetido y tests.
+- `scripts/testing-config-probe.php`: validación efectiva de SQLite y cachés
+  sin comprobación por substring.
+- `AGENTS.md` y `docs/ai/TESTING_PROTOCOL.md`: protocolo de uso de los
+  launchers, fail-fast, argumentos JSON y límites de aislamiento.
+
+### Seguridad, rendimiento y configuración
+
+- No se ejecutan conexiones externas, migraciones, sincronizaciones,
+  instalaciones frontend ni comandos productivos. El protocolo no afirma
+  aislamiento de red absoluto: solo evita credenciales, configuraciones y
+  rutas externas conocidas en el proceso controlado.
+- PHP 8.4.28, Composer 2.10.1 y Node 22.12.0 coinciden con la plataforma
+  validada; no se instalaron gestores ni herramientas globales. `package-lock`
+  y `composer.lock` permanecieron sin cambios.
+- Preflight final: `READY`, 2.649 s internos (wall 3.442 s), sin fallos; las
+  advertencias son frontend no exigido, `node_modules` ausente y cachés Laravel
+  por defecto informativas. Setup completo incremental: `SETUP_OK`, 6.670 s;
+  Composer no reinstaló dependencias. No se repitió la comparación de Stock.
+
+### Pruebas ejecutadas
+
+- Sintaxis PowerShell de los seis scripts, `php -l scripts/testing-config-probe.php`,
+  Pint focalizado y `git diff --check`: correctos.
+- `test-phase04-infrastructure.ps1`: `READY`, 33 PASS, 0 SKIP; cubre
+  `:memory:`, rutas con espacios, traversal/prefijo/UNC/drive-relative,
+  archivos/directorios, junctions externas e internas en todas las rutas
+  protegidas, `.env`/`.env.testing`, caché Laravel, APP_KEY sintética,
+  credencial heredada fail-fast, launcher, argumento externo, bloqueo sin
+  efectos secundarios, setup repetido, Pest y filtro sin coincidencias.
+- Runner seguro: Artisan, Pest y PHPUnit focalizados sobre
+  `tests/Unit/MonthlyOperationalPeriodTest.php`, cada uno `2 tests / 9
+  assertions`, con código 0. El caso sin coincidencias devolvió código no cero
+  y `tests=0`, por lo que no se certificó como validación.
+- No se ejecutó la suite PHP completa ni se modificó producción; la validación
+  transversal de CI corresponde al SHA publicado.
+
+### Acciones manuales, riesgos y publicación
+
+- La asociación de Local Environments continúa siendo manual desde Codex
+  Desktop; no se editó `.codex/environments/environment.toml`.
+- Antes de integrar, revisar la PR borrador #174 y sus checks remotos. Node/npm
+  frontend queda pendiente de una ejecución explícita con Node 22 si se desea
+  preparar `node_modules`; la advertencia no bloquea PHP.
+- La PR debe conservar literalmente `Docs-Impact: updated` y
+  `Docs-Matrix-Impact: unchanged`, con justificación técnica, y permanecer en
+  borrador. No hay migraciones ni variables de entorno manuales necesarias.

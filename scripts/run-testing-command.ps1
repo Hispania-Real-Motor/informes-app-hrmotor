@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string] $Command,
     [string[]] $Arguments = @(),
+    [string] $ArgumentsJson = '',
     [string] $Database = ':memory:'
 )
 
@@ -22,37 +23,21 @@ try {
         throw ('El proceso heredó variables sensibles: ' + ($environment.InheritedDangerousNames -join ', ') + '.')
     }
 
-    $commandLeaf = [IO.Path]::GetFileName($Command).ToLowerInvariant()
-    if ($commandLeaf -notin @('php', 'php.exe')) {
-        throw 'El launcher solo permite ejecutar PHP mediante php artisan; no acepta ejecutables arbitrarios.'
-    }
-
-    if ($Arguments.Count -eq 0 -or [IO.Path]::GetFileName(([string] $Arguments[0]).Trim('"')) -ne 'artisan') {
-        throw 'El launcher requiere que el primer argumento sea artisan.'
-    }
-
-    $forbiddenPhpOrBootstrapOptions = @(
-        '-d', '-r', '-R', '-f', '-S', '--ini', '--no-php-ini', '--define',
-        '--configuration', '-c', '--prepend', '--bootstrap', '--php-ini'
-    )
-    $unsafeArguments = @(
-        $Arguments | Where-Object {
-            $argument = [string] $_
-            $isForbiddenPhpOrBootstrapOption = $forbiddenPhpOrBootstrapOptions -contains $argument -or
-                @($forbiddenPhpOrBootstrapOptions | Where-Object { $argument.StartsWith($_ + '=', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
-            $isForbiddenPhpOrBootstrapOption -or
-                $argument -match '^--env(?:=|$)' -and $argument -ne '--env=testing'
+    if (-not [string]::IsNullOrWhiteSpace($ArgumentsJson)) {
+        if ($Arguments.Count -gt 0) {
+            throw 'Use Arguments o ArgumentsJson, no ambos.'
         }
-    )
-    if ($unsafeArguments.Count -gt 0) {
-        throw ('Argumentos no permitidos para el launcher aislado: ' + ($unsafeArguments -join ', ') + '.')
+        try { $parsedArguments = ConvertFrom-Json -InputObject $ArgumentsJson } catch { throw 'ArgumentsJson no contiene JSON válido.' }
+        $Arguments = @($parsedArguments | ForEach-Object { if ($_ -isnot [string]) { throw 'ArgumentsJson debe contener únicamente cadenas.' }; [string] $_ })
     }
 
-    if ($null -eq (Get-Phase04Tool $Command)) {
-        throw "Herramienta no disponible: $Command."
-    }
+    $phpPath = Resolve-Phase04PhpExecutable -RequestedCommand $Command
+    $subcommand = Assert-Phase04ArtisanArguments -Root $root -Arguments $Arguments
+    $artisanPath = Resolve-Phase04ArtisanPath -Root $root -ProvidedPath ([string] $Arguments[0])
+    $safeArguments = @($Arguments)
+    $safeArguments[0] = $artisanPath
 
-    & $Command @Arguments
+    & $phpPath @safeArguments
     exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine([string] $_.Exception.Message)

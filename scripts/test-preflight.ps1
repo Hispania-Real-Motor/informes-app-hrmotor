@@ -93,6 +93,31 @@ try {
 
     Add-Phase04Check 'project-root' 'PASS' $root
 
+    $initialSecurityFailures = @(Get-Phase04SecurityFailures -Root $root)
+    if ($initialSecurityFailures.Count -gt 0) {
+        Add-Phase04Check 'security-boundary' 'FAIL' ($initialSecurityFailures -join ' | ')
+        $timer.Stop()
+        $blockedSummary = [ordered] @{
+            status = 'BLOCKED'
+            root = $root
+            head = (git rev-parse HEAD).Trim()
+            branch = ('' + (git branch --show-current)).Trim()
+            elapsedSeconds = [Math]::Round($timer.Elapsed.TotalSeconds, 3)
+            phaseSeconds = [ordered] @{ securityBoundary = [Math]::Round($timer.Elapsed.TotalSeconds, 3) }
+            checks = $checks.ToArray()
+            failures = $failures.ToArray()
+            warnings = @()
+        }
+        if ($Json) {
+            $blockedSummary | ConvertTo-Json -Depth 8
+        } else {
+            Write-Host ('PREFLIGHT_STATUS=BLOCKED')
+            Write-Host ('PREFLIGHT_SECONDS=' + $blockedSummary.elapsedSeconds)
+        }
+        exit 2
+    }
+    Add-Phase04Check 'security-boundary' 'PASS' 'Rutas, entorno heredado, cachés y reparse points validados antes del bootstrap.'
+
     if (Test-Path -LiteralPath (Join-Path $root '.env') -PathType Leaf) {
         Add-Phase04Check 'no-production-env' 'FAIL' '.env existe; no se puede certificar aislamiento.'
     } else {
@@ -168,8 +193,10 @@ try {
             Add-Phase04Check 'setup-provenance' 'PASS' 'Hashes de lockfiles y estado de setup coinciden.'
         }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf)) {
-        Add-Phase04Check 'composer-autoload' 'FAIL' 'vendor/autoload.php ausente.'
+    $autoloadAvailable = Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf
+    $installedMetadataAvailable = Test-Path -LiteralPath (Join-Path $root 'vendor/composer/installed.php') -PathType Leaf
+    if (-not $autoloadAvailable -or -not $installedMetadataAvailable) {
+        Add-Phase04Check 'composer-autoload' 'FAIL' 'Faltan vendor/autoload.php o vendor/composer/installed.php.'
     } elseif ($NoDependencyInstall) {
         Add-Phase04Check 'composer-autoload' 'PASS' 'Autoload disponible; no se reinstala durante preflight.'
     } else {

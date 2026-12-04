@@ -41,28 +41,35 @@ function Invoke-Phase04Command {
     }
 }
 
+function Invoke-Phase04Preflight {
+    param([Parameter(Mandatory)][string] $Path)
+
+    # The setup process has already installed synthetic APP/DB/cache values.
+    # Remove those process-local values while starting the independent
+    # preflight so its inherited-environment fail-fast remains meaningful.
+    $names = @($script:Phase04DangerousEnvironmentNames + $script:Phase04ConfigurationEnvironmentNames | Sort-Object -Unique)
+    $savedValues = @{}
+    foreach ($name in $names) {
+        $savedValues[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+
+    try {
+        Invoke-Phase04Command -FilePath 'pwsh' -Arguments @('-NoProfile', '-File', $Path, '-NoDependencyInstall') -Label 'preflight'
+    } finally {
+        foreach ($entry in $savedValues.GetEnumerator()) {
+            [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+        }
+    }
+}
+
 try {
     $root = Resolve-Phase04Root
     Set-Location -LiteralPath $root
 
-    if (Test-Path -LiteralPath (Join-Path $root '.env') -PathType Leaf) {
-        throw 'Se encontró .env. El setup no continúa para evitar reutilizar configuración o secretos locales.'
-    }
-
-    $trackedChanges = @(git status --porcelain=v1 --untracked-files=no)
-    $allowedPhase04TrackedPaths = @(
-        'AGENTS.md',
-        'docs/ai/DECISIONS.md',
-        'docs/ai/HANDOFF.md',
-        'docs/ai/PROJECT_CONTEXT.md'
-    )
-    $unexpectedTrackedChanges = @(
-        $trackedChanges |
-            ForEach-Object { $_.Substring([Math]::Min(3, $_.Length)).Trim().Trim('"') } |
-            Where-Object { $_ -notin $allowedPhase04TrackedPaths }
-    )
-    if ($unexpectedTrackedChanges.Count -gt 0) {
-        throw ('El worktree contiene cambios tracked fuera del alcance permitido; el setup no los sobrescribe: ' + ($unexpectedTrackedChanges -join ', '))
+    $securityFailures = @(Get-Phase04SecurityFailures -Root $root)
+    if ($securityFailures.Count -gt 0) {
+        throw ('Bloqueo de seguridad previo: ' + ($securityFailures -join ' | '))
     }
 
     $environment = Set-Phase04TestingEnvironment -Root $root
@@ -117,7 +124,8 @@ try {
         [string] $state.phpVersion -eq $phpVersion -and
         [string] $state.composerVersion -eq $composerVersion -and
         [bool] $state.composerInstallSucceeded -and
-        (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf)
+        (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $root 'vendor/composer/installed.php') -PathType Leaf)
 
     if ($stateMatches) {
         Write-Host 'Composer: instalación vigente según lockfile, versión y estado guardado; no se reinstala.'
@@ -150,6 +158,7 @@ try {
         } else {
             Invoke-Phase04Command -FilePath 'npm' -Arguments @('ci', '--ignore-scripts') -Label 'npm'
         }
+        Invoke-Phase04Command -FilePath 'npm' -Arguments @('ls', '--depth=0', '--json') -Label 'npmValidate'
     } else {
         Write-Host 'Frontend: omitido. Use -IncludeFrontend con Node 22 para preparar dependencias comparables con CI.'
         $phaseTimes['npm'] = 0
@@ -170,8 +179,14 @@ try {
         throw 'package-lock.json cambió durante setup; se detiene la preparación.'
     }
 
-    if (-not (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf)) {
-        throw 'vendor/autoload.php no está disponible tras Composer.'
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $root 'vendor/composer/installed.php') -PathType Leaf)) {
+        throw 'La instalación PHP no tiene autoload y metadatos Composer completos.'
+    }
+
+    $postInstallSecurityFailures = @(Get-Phase04SecurityFailures -Root $root -IgnoreProcessEnvironment)
+    if ($postInstallSecurityFailures.Count -gt 0) {
+        throw ('El estado de seguridad cambió durante la instalación: ' + ($postInstallSecurityFailures -join ' | '))
     }
 
     if (-not $SkipPreflight) {
@@ -194,7 +209,7 @@ try {
         }
         $provisionalState | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $statePath -Encoding UTF8
         $preflight = Join-Path $scriptRoot 'test-preflight.ps1'
-        Invoke-Phase04Command -FilePath 'pwsh' -Arguments @('-NoProfile', '-File', $preflight, '-NoDependencyInstall') -Label 'preflight'
+        Invoke-Phase04Preflight -Path $preflight
     }
 
     $totalTimer.Stop()

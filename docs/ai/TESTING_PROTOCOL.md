@@ -1,6 +1,6 @@
 # Entorno local de testing y protocolo incremental
 
-Actualizado: 2026-12-03.
+Actualizado: 2026-12-04.
 
 ## Alcance
 
@@ -30,6 +30,7 @@ Desde la raíz del worktree:
 pwsh -NoProfile -File scripts/setup-worktree.ps1
 pwsh -NoProfile -File scripts/test-preflight.ps1
 pwsh -NoProfile -File scripts/test-preflight.ps1 -RequireFrontend
+pwsh -NoProfile -File scripts/run-testing-tests.ps1 -Runner artisan -Suite Unit -NoAnsi
 ```
 
 El setup es idempotente. Guarda únicamente metadatos locales ignorados en
@@ -44,30 +45,79 @@ prepara solo con `-IncludeFrontend`, usando `npm ci --ignore-scripts` y
 requiriendo Node 22, la versión comparable con CI. Node 26 local se registra
 como advertencia para PHP y no bloquea las pruebas exclusivamente PHP.
 
-Para comandos Artisan fuera de PHPUnit, que no heredan la configuración de
-`phpunit.xml`, usar el launcher:
+Para comandos Artisan de sólo lectura/testing, que no heredan la configuración
+de `phpunit.xml`, usar el launcher validado:
 
 ```powershell
 pwsh -NoProfile -File scripts/run-testing-command.ps1 `
   -Command php `
-  -Arguments @('artisan', 'about')
+  -ArgumentsJson '["artisan", "about", "--no-ansi"]'
+```
+
+Cuando se invoca directamente desde la misma sesión PowerShell también se
+puede pasar un array real; al envolver con `pwsh -File` se recomienda
+`ArgumentsJson` para evitar que el parser de PowerShell mezcle los elementos
+con parámetros posteriores:
+
+```powershell
+& .\scripts\run-testing-command.ps1 -Command php `
+  -Arguments @('artisan', 'about', '--no-ansi')
 ```
 
 El launcher vuelve a establecer las variables en cada ejecución y solo permite
-`php artisan`. Rechaza ejecutables arbitrarios, opciones del intérprete PHP,
-selección de un `--env` distinto de `testing` y opciones que sustituyan el
-bootstrap o la configuración de PHPUnit. Si un comando necesita una base
-SQLite aislada persistente, pasar una ruta bajo
-`storage/framework/testing` mediante `-Database`; el launcher no ejecuta
+`php artisan about` o `php artisan test`. Valida la ruta real de PHP, el
+`artisan` exacto del worktree y rechaza ejecutables arbitrarios, comandos
+operativos, opciones del intérprete PHP, selección de un `--env` distinto de
+`testing` y opciones que sustituyan el bootstrap o la configuración de
+PHPUnit. Si un comando necesita una base SQLite aislada persistente, pasar una
+ruta bajo `storage/framework/testing` mediante `-Database`; se normaliza y se
+comprueba su contención antes de establecer `DB_DATABASE`. No se ejecutan
 migraciones automáticamente.
+
+## Runner seguro de tests
+
+`run-testing-tests.ps1` establece el entorno sintético y ejecuta el runner en
+el mismo proceso hijo, sin llamar al setup completo antes de cada test. Admite
+`artisan` (Pest vía `php artisan test`), `pest` y `phpunit`, además de `-Suite
+Unit|Feature`, `-TestFile`, `-Filter`, `-Parallel` y `-Processes`.
+
+Ejemplos reproducibles desde PowerShell:
+
+```powershell
+pwsh -NoProfile -File scripts/run-testing-tests.ps1 `
+  -Runner pest `
+  -TestFile tests/Unit/MonthlyOperationalPeriodTest.php `
+  -Filter test_calcula_algo `
+  -NoAnsi
+
+pwsh -NoProfile -File scripts/run-testing-tests.ps1 `
+  -Runner phpunit -Suite Feature -NoAnsi
+
+pwsh -NoProfile -File scripts/run-testing-tests.ps1 `
+  -Runner artisan -ArgumentsJson '["--parallel"]' -Parallel -Processes 4
+```
+
+Los argumentos posicionales de archivos no se aceptan: usar `-TestFile` o
+`-Suite`. `-ArgumentsJson` sólo admite opciones del runner y bloquea bootstrap,
+configuración, cobertura con destinos externos y entornos alternativos. Un
+filtro sin coincidencias conserva el código de salida no satisfactorio y no
+acredita ejecución.
 
 ## Preflight
 
 `test-preflight.ps1` distingue `PASS`, `WARN` y `FAIL`. Comprueba herramientas,
 PHP/extensiones, Composer, hashes de lockfiles, autoload, plataforma efectiva,
 APP_ENV/APP_KEY, base de datos, mail/cache/session/queue, flags y URLs externas,
-permisos, caches, junctions de dependencias, estado Git y compatibilidad
-documentada con CI. Nunca imprime valores de credenciales.
+permisos, caches, junctions/reparse points de todas las rutas de trabajo,
+estado Git y compatibilidad documentada con CI. Nunca imprime valores de
+credenciales.
+
+Antes de Composer, npm, Artisan, PHPUnit o el bootstrap de Laravel se ejecuta
+un límite fail-fast que rechaza `.env`, `.env.testing` y otros entornos
+seleccionables, variables heredadas, caché de configuración no verificable,
+rutas externas, junctions inseguras y dependencias compartidas. Las
+advertencias no críticas pueden continuar; los fallos de aislamiento detienen
+el proceso con código `2`.
 
 Un preflight sin `-RequireFrontend` puede quedar `READY` con una advertencia
 por Node 26; un preflight que vaya a ejecutar frontend exige Node 22 y
@@ -136,3 +186,11 @@ explícitamente aislada; no se conectan a producción.
 
 La optimización interna de migraciones, fixtures, `RefreshDatabase` y procesos
 paralelos queda para una fase posterior. No se crea todavía `test_optimizer`.
+
+El límite de seguridad evita credenciales, archivos `.env*`, cachés no
+verificables, rutas externas y reparse points conocidos dentro del proceso
+controlado; no constituye aislamiento de red absoluto. Los bloqueos de
+seguridad devuelven código `2`, mientras que el runner conserva el código de
+salida real de Pest/PHPUnit/Artisan. El setup limpia sus variables sintéticas
+antes de iniciar el preflight hijo para que la comprobación de herencia siga
+siendo efectiva.

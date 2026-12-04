@@ -79,10 +79,12 @@ Antes de implementar una tarea en un worktree:
    worktree que ya contenga `.env`, usa únicamente variables de proceso
    sintéticas y conserva el aislamiento de SQLite, correo, cache, sesiones y
    colas.
-3. Para comandos Artisan fuera de PHPUnit utiliza
-   `scripts/run-testing-command.ps1`, que vuelve a configurar el proceso en
-   cada ejecución. Nunca dependas de variables exportadas por una sesión
-   anterior.
+3. Para comandos Artisan de sólo lectura/testing utiliza
+   `scripts/run-testing-command.ps1`, que valida el PHP y el `artisan` del
+   worktree y rechaza subcomandos operativos. Para Pest, PHPUnit y suites
+   focalizadas utiliza `scripts/run-testing-tests.ps1`; vuelve a configurar el
+   mismo proceso hijo en cada ejecución y conserva el código de salida. Nunca
+   dependas de variables exportadas por una sesión anterior.
 
 Durante el desarrollo ejecuta primero las pruebas focalizadas relacionadas con
 el cambio. Un filtro sin tests coincidentes no es una validación: confirma que

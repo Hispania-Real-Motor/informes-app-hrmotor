@@ -1875,3 +1875,34 @@ El preflight registra tiempos por fase sin cambiar sus comprobaciones. Esta
 telemetría permite distinguir setup completo, setup incremental, validación
 ligera y ejecución de tests; no se eliminan validaciones para alcanzar los
 objetivos orientativos de tiempo.
+
+## 2026-12-04 — frontera de seguridad y runner de Fase 04.2
+
+Se adopta una frontera previa y fail-closed para todo el testing local. La
+identidad se comprueba por raíz, `composer.json` y remoto `origin`; las rutas
+se normalizan y se validan por segmentos, no por substrings. Las bases SQLite
+persistentes solo pueden vivir bajo `storage/framework/testing`; `:memory:` es
+la opción por defecto. La misma regla se aplica al probe PHP para evitar que
+una comprobación posterior contradiga al launcher.
+
+La frontera inspecciona el entorno heredado, archivos `.env*`, cachés Laravel,
+Composer/PHP y reparse points de las rutas de dependencias, almacenamiento y
+estado. Se eligió bloquear enlaces externos/no verificables y conservar los
+internos verificables: seguir o reparar un enlace podría modificar otro
+worktree o una instalación compartida. El contrato no pretende aislar la red;
+solo garantiza que el proceso controlado no recibe credenciales ni destinos
+externos conocidos.
+
+El launcher se mantiene como interfaz no genérica: PHP y `artisan` se resuelven
+por identidad exacta y solo `about`/`test` con opciones de testing explícitas
+son admisibles. Pest/PHPUnit disponen de `run-testing-tests.ps1`, que establece
+el entorno en el mismo proceso que lanza el runner, permite focalización y
+paralelo controlado y preserva códigos de salida. Un filtro vacío o sin
+coincidencias no es evidencia de ejecución.
+
+El estado de setup separa PHP de frontend y exige autoload y metadatos Composer
+completos. El hash de cada lockfile, la versión/plataforma de la herramienta y
+la evidencia de instalación deben coincidir antes de reutilizar dependencias;
+una modificación del lockfile frontend invalida su estado aunque no se solicite
+instalar npm. Esta decisión conserva el rendimiento incremental sin aceptar
+instalaciones antiguas o parciales.

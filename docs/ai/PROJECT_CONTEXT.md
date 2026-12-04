@@ -1140,3 +1140,33 @@ El contrato de compatibilidad de esta ruta se prueba en jobs aislados
 de la cobertura SQLite. La preparación de triggers con binlog activo usa root
 solo en los contenedores efímeros de CI; producción depende de una cuenta y
 privilegios aprobados por DBA.
+
+## Convención de testing aislado — Fase 04.2 (2026-12-04)
+
+La infraestructura local de PHP/Laravel se ejecuta por worktree y por proceso.
+`scripts/setup-worktree.ps1` prepara Composer con `composer.lock`, conserva la
+separación de evidencia PHP/frontend y guarda únicamente hashes/versiones en
+`.codex/testing/setup-state.json` (ignorado). Un cambio de `package-lock.json`
+invalida la evidencia frontend aunque la ejecución actual solo prepare PHP;
+ningún estado parcial se registra como instalación completa.
+
+Antes de Composer, npm, Artisan o bootstrap Laravel se valida la identidad del
+repositorio, la ausencia de `.env*` seleccionables, las variables heredadas,
+las cachés y las rutas de trabajo/reparse points. Solo `:memory:` o SQLite bajo
+`storage/framework/testing` del worktree son bases persistentes admisibles. Los
+enlaces internos verificables pueden conservarse; los externos o no
+verificables bloquean sin seguirlos ni eliminarlos.
+
+`scripts/run-testing-command.ps1` tiene una superficie deliberadamente pequeña:
+usa el PHP y `artisan` exactos del worktree y solo admite `about`/`test` con
+opciones de testing explícitas. `scripts/run-testing-tests.ps1` es el contrato
+para Artisan/Pest/PHPUnit, suites Unit/Feature/completa, archivos, filtros y
+ejecuciones paralelas; hereda las variables sintéticas al único proceso hijo y
+propaga el código de salida. Un filtro sin coincidencias no acredita una
+validación.
+
+Este mecanismo garantiza aislamiento de configuración, filesystem y datos de
+prueba conocidos, no aislamiento de red absoluto. La asociación de Local
+Environments sigue haciéndose desde la interfaz de Codex y no se editan a mano
+sus archivos autogenerados. No cambia la arquitectura funcional ni la matriz de
+trazabilidad de los seis informes.
