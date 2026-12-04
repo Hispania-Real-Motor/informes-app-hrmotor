@@ -1,22 +1,39 @@
 # Informe de Reservas / Ventas
 
-## Alcance del contrato mensual — 2026-12-01
+## Alcance vigente del selector y de la disponibilidad — 2026-12-04
 
-Esta entrega limita el contrato mensual reutilizable a Leads/Intereses y
-Campañas. Reservas/Ventas no consume `MonthlyOperationalPeriod`, sus
-allowlists ni `config/monthly_operational.php`; no cambian su generación
-Interest publicada, Opportunity, snapshots directos, atribución, filtros,
-fórmulas, auditoría, CSV, permisos ni disponibilidad. La configuración común
-de Salesforce añadida no altera este informe.
+Esta revisión afecta a las pestañas **Resumen**, **Comerciales**, **Portales** y
+**Rendimiento comercial**. Reservas/Ventas no consume `MonthlyOperationalPeriod`,
+sus allowlists ni `config/monthly_operational.php`: el selector común del
+informe usa `ReservationsSalesPeriodService`, con meses naturales desde
+`2026-01` hasta el mes natural actual de `Europe/Madrid`, y conserva los
+presets `last_30_days`, `current_month`, `previous_month` y `custom`.
+
+La ampliación del selector no cambia las fuentes, filtros, fórmulas,
+deduplicación, redondeos, nulos, permisos, auditoría o exportación de las tres
+pestañas legacy. Rendimiento comercial mantiene su control independiente de
+mes natural y su dataset separado.
+
+Rendimiento comercial conserva el modo completo cuando existe una generación
+Interest publicada y, cuando no existe, sirve un modo **parcial** construido
+con las fuentes locales independientes que siguen disponibles. La ausencia de
+generación no activa una sincronización, no lee la proyección operativa
+mensual y no publica una generación. `InterestGenerationReader` global y el
+puntero de publicación permanecen sin cambios.
 
 ## Dependencia de la nueva fuente operativa mensual de Interests
 
 La nueva fuente operativa de noviembre conserva IDs de Interest, Account, Lead,
 vehículo y Opportunity inversa observados, con estado y fuente, sólo para su
 proyección provisional administrativa. `OpportunityInterestAttributionService`
-y Rendimiento comercial continúan exigiendo generación Interest publicada y
+y la atribución de portal continúan exigiendo generación Interest publicada y
 snapshot directo Opportunity/Interest coherente; no consumen el puntero
-operativo ni modifican atribución, reservas, ventas, objetivos, auditoría o CSV.
+operativo. Rendimiento comercial sí puede responder en modo parcial sin esa
+fuente: omite la actividad de Interests y conserva sólo sus métricas locales
+independientes. No se usa la fuente provisional para rellenar esos huecos.
+El modo parcial deja `null` las métricas dependientes de Interests y no altera
+la atribución, reservas, ventas, objetivos, auditoría o CSV de las pestañas
+legacy.
 Los IDs observados no acreditan por sí solos vigencia de relación, venta ni
 estado histórico; cualquier integración posterior exige reconciliación y
 cutoffs compatibles antes de cambiar una fuente o fórmula económica.
@@ -79,41 +96,63 @@ owner incluido tiene una observación anterior al fin funcional del mes; el
 rollback revierte esa revocación. El control sólo protege la lectura aislada de
 Interests y no cambia resultados ni fuentes de Reservas/Ventas.
 
-## Selector fijo de octubre de 2026
+## Selector mensual dinámico y límites del período
 
-`/informes/reservas-ventas?period=october_2026` es un preset del informe de
-Reservas/Ventas, no la vista provisional de Interests. Fija el período actual
-en `[2026-10-01 00:00:00, 2026-11-01 00:00:00)` y el comparado en
-`[2026-09-01 00:00:00, 2026-10-01 00:00:00)`, construidos en
-`Europe/Madrid`. La URL directa selecciona el preset antes de la primera carga
-de datos; al elegir otro período o restablecer filtros se elimina sólo este
-parámetro de la URL.
+El selector común de las pestañas **Resumen**, **Comerciales** y **Portales**
+conserva los presets `last_30_days`, `current_month`, `previous_month` y
+`custom`, y añade un catálogo mensual descendente desde `2026-01` hasta el
+mes natural actual de `Europe/Madrid`. El servidor genera ese catálogo en
+`ReservationsSalesPeriodService`; no se materializan meses futuros. La vista
+recibe las opciones ya resueltas y el JavaScript sólo conserva en la URL los
+identificadores mensuales válidos.
 
-Los campos de fecha sin hora de Opportunity mantienen estos límites civiles de
-Madrid: Producción compara `reservation_date` y `cv_signed_date` contra las
-fechas del período. Cuando Cohorte consulta el datetime `created_date`, usa
-límites UTC convertidos: octubre `[2026-09-30 22:00:00Z,
-2026-10-31 23:00:00Z)` y comparado `[2026-08-31 22:00:00Z,
-2026-09-30 22:00:00Z)`. El payload técnico declara `Europe/Madrid` y conserva
-los límites civiles de presentación; no mezcla esos valores con los datetimes
-UTC de consulta.
+El identificador mensual canónico es `YYYY-MM`. Se mantiene el alias histórico
+`october_2026` para `2026-10`; ambos producen exactamente el mismo período y
+comparado, y octubre aparece una sola vez en la lista. Los presets fijos no
+son aliases de meses. Un mes inválido, anterior a `2026-01` o posterior al
+mes natural actual se rechaza con validación `422`; no se degrada
+silenciosamente a `last_30_days`.
 
-Se aplican las reglas ya vigentes: Producción toma reservas por
-`reservation_date` y ventas por `cv_signed_date`; Cohorte de oportunidades usa
-`created_date`; y las pestañas legacy conservan el criterio de fecha elegido.
-La selección no crea una fuente histórica ni certifica cobertura: los totales
-se calculan exclusivamente sobre `salesforce_opportunities` local y conservan
-filtros, deduplicación, redondeos, nulos, auditorías y CSV existentes.
+Cada mes usa límites civiles de Madrid `[inicio incluido, fin excluido)`:
+`start` es el primer día a las `00:00` y `end` el primer día del mes
+siguiente. El payload conserva `inicio`/`fin` como fechas visibles inclusivas,
+pero expone además `technical.start_inclusive`, `technical.end_exclusive`,
+`technical.semantics = "[start,end)"` y `technical.timezone = "Europe/Madrid"`.
+Para `created_date` esos límites se convierten a UTC antes de consultar la
+tabla local; `reservation_date` y `cv_signed_date` son campos civiles y se
+comparan con las fechas del mes. El cambio de horario de marzo/octubre forma
+parte de los límites técnicos y no se resuelve con `23:59:59`.
 
-La ausencia de una generación Interest publicada no bloquea esos totales
-nativos de Opportunity. No obstante, tampoco habilita atribución desde el
-inventario mensual ni la proyección provisional de Interests: para resolver
-`Interest.source` en el portal siguen siendo obligatorios el snapshot directo
-Opportunity→Interest completo y la generación Interest publicada. Si faltan,
-la relación queda sin resolver y sólo continúan las fuentes propias de
-Opportunity y sus fallbacks ya documentados.
+La URL directa, por ejemplo
+`/informes/reservas-ventas?period=2026-10` o
+`?period=october_2026`, se aplica antes de la primera carga. Al seleccionar un
+preset fijo o `custom`, o al limpiar filtros, se elimina el parámetro mensual;
+al seleccionar otro mes se conserva. El período comparado de un mes cerrado
+es el mes natural anterior. El control de **Rendimiento comercial** es
+independiente: usa un `input type="month"`, abre por defecto el último mes
+natural cerrado de Madrid y mantiene su propia evolución de cuatro meses.
 
-Actualizado: 2026-11-12.
+Las reglas de datos no cambian por el selector: Producción toma reservas por
+`reservation_date`, ventas por `cv_signed_date`, Cohorte usa `created_date` y
+las pestañas legacy conservan el criterio de fecha elegido. Los resultados se
+calculan sobre `salesforce_opportunities` local y mantienen filtros,
+deduplicación, redondeos, nulos, auditoría y CSV.
+
+### Preset histórico `october_2026`
+
+El alias histórico sigue resolviendo el período actual
+`[2026-10-01 00:00:00, 2026-11-01 00:00:00)` y el comparado
+`[2026-09-01 00:00:00, 2026-10-01 00:00:00)`, ambos construidos en
+`Europe/Madrid`. La implementación ya no limita el selector a octubre: el
+alias se conserva sólo por compatibilidad de enlaces y pruebas existentes.
+
+La ausencia de una generación Interest publicada no bloquea los totales
+nativos de Opportunity ni la pestaña Portales en lo que pueda resolver con sus
+fuentes propias y fallbacks documentados. Tampoco habilita atribución desde un
+inventario mensual provisional: `Interest.source` sigue requiriendo el
+snapshot directo Opportunity→Interest completo y una generación publicada.
+
+Actualizado: 2026-12-04.
 
 ## Fuente y datos locales
 
@@ -367,10 +406,20 @@ Salesforce. La herramienta está preparada, pero no se ha ejecutado el históric
 ni un dry-run productivo.
 
 El dataset de Resumen usa el namespace de caché
-`reservas-ventas-dashboard-v7`; V6 queda intacto hasta expirar. Este cambio no
-afecta a la caché V4 independiente de Rendimiento comercial. La identidad V7
-usa fechas visibles/canónicas estables y excluye timestamps técnicos variables;
-el payload cacheado conserva los límites exactos del cálculo realmente servido.
+`reservas-ventas-dashboard-v7`; V6 queda intacto hasta expirar. La identidad
+V7 usa las fechas visibles de los períodos actual y comparado, por lo que el
+alias `october_2026` y `2026-10` comparten respuesta; excluye timestamps
+técnicos variables y el payload cacheado conserva los límites exactos del
+cálculo realmente servido.
+
+La base de Rendimiento comercial usa por separado
+`reservas-ventas-commercial-performance-base-v6`. Su identidad incluye el mes,
+las versiones locales y el contexto de la fuente Interest: generación/cutoff
+cuando existe o estado `unavailable` cuando no existe. Por ello una respuesta
+parcial no puede reutilizar una base completa ni al revés. La validación del
+contexto se repite antes y después de construir/leer la base; una generación
+publicada posterior permite volver al modo completo sin limpiar la caché del
+Resumen.
 
 Archivos principales:
 
@@ -380,20 +429,36 @@ Archivos principales:
 
 ## Pestaña Rendimiento comercial
 
-### Universo evaluable mensual
+### Universo evaluable mensual y modos de disponibilidad
 
 El roster histórico se conserva para explicar cobertura y exclusiones, pero no
-concede por sí mismo objetivo, ranking ni presencia en la tabla. Un comercial
-solo es evaluable si tiene identidad válida, al menos un Lead elegible,
-Opportunity elegible, reserva total, venta válida o venta caída imputados al
-mes, y una asignación mensual `observed` o `bootstrap_approved`. Las
-cancelaciones aisladas, margen y métricas derivadas no activan actividad real.
+concede por sí mismo objetivo, ranking ni presencia en la tabla. En **modo
+completo**, una fila comercial es evaluable si tiene identidad válida, al menos
+un Interest elegible, Opportunity elegible, reserva total, venta válida o venta
+caída imputados al mes, y una asignación mensual `observed` o
+`bootstrap_approved`. Las cancelaciones aisladas, margen y métricas derivadas
+no activan actividad real.
 
-Las filas con actividad y un histórico no certificable se muestran como **No
-evaluable**, sin objetivo, cumplimiento, estado, ranking ni referencia de
-delegación. Las filas certificadas sin actividad se excluyen de tabla y filtro
-Comercial, y se contabilizan en la metadata del universo. `Incidencia de datos`
-se publica en un bloque separado de calidad, fuera del universo evaluable.
+En **modo parcial**, la generación Interest publicada no está disponible. El
+roster, la identidad y la evaluación mensual pueden seguir construyéndose con
+la actividad local independiente de Opportunities, reservas, ventas y ventas
+caídas, pero la ausencia de Interests no se trata como cero. Por tanto el
+universo se marca `partial`/`complete = false`, no se declara completo y no
+produce ranking ni comparativas de equipo/delegación. El objetivo individual y
+el cumplimiento de un comercial seleccionado sí pueden calcularse con las
+reservas locales y el objetivo mensual; el cumplimiento global permanece
+`null` y la interfaz lo presenta como **N/D**. `observed_commercials` puede
+conservar responsables observados por el roster, pero
+`excluded_no_activity_commercials` queda `null`: sin la fuente de Interests no
+se puede afirmar que un comercial observado carezca de actividad.
+
+En modo completo, las filas con actividad y un histórico no certificable se
+muestran como **No evaluable**, sin objetivo, cumplimiento, estado, ranking ni
+referencia de delegación. Las filas certificadas sin actividad se excluyen de
+tabla y filtro Comercial, y se contabilizan en la metadata del universo. En
+parcial, esa ausencia no demostrable no se convierte en cero. `Incidencia de
+datos` se publica en un bloque separado de calidad, fuera del universo
+evaluable.
 
 El ranking y las comparativas se calculan tras Zona/Delegación y antes de
 Comercial. Cada referencia de delegación incluye solo comerciales evaluables de la
@@ -408,7 +473,19 @@ global usa `universe.global_reservations_valid_for_objective`,
 `universe.global_target` y `universe.global_fulfillment_pct`. El cumplimiento
 global sigue publicándose sin cambios en `universe` como
 `SUM(reservations_valid_for_objective) / SUM(objective)` del universo evaluable
-y devuelve `null` cuando no existe objetivo global.
+y devuelve `null` cuando no existe objetivo global o cuando el dataset está en
+modo parcial. En parcial, `leads`/Intereses, `lead_to_reservation_pct` —el
+alias de `interest_to_reservation_pct`, tanto por fila como en Resumen y
+Evolución—, ranking, comparativas de equipo y referencias de delegación se
+publican como `null`; los formateadores de la vista muestran **N/D**, nunca
+cero sintético.
+
+`data_incident` se calcula sobre las filas del alcance de acceso antes de
+aplicar los filtros organizativos seleccionados. Así, en modo completo una
+incidencia de atribución conserva su alcance original aunque Zona, Delegación o
+Comercial oculten la fila normal correspondiente; sigue fuera del universo
+evaluable y no recibe objetivo, ranking ni cumplimiento. El alcance de acceso
+del Area Manager continúa siendo el límite del servidor.
 
 Esta pestaña es independiente de la cohorte de las tres pestañas legacy. La
 política se separa por capacidad: Administrador puede ver todas las zonas,
@@ -460,10 +537,40 @@ no constituyen un cierre del mes. Los meses anteriores no muestran ese aviso.
 Durante loading o error el aviso previo se oculta junto con los datos de la
 carga anterior.
 
+### Disponibilidad de la fuente Interest
+
+El endpoint `GET /informes/reservas-ventas/data/commercial-performance` expone
+`dataset_mode`, `availability.status`, `interest_source_available`,
+`commercial_universe_complete` y `unavailable_metrics`. En modo completo,
+`InterestGenerationReader` fija la generación publicada de la petición y la
+base agrega Interests activos por `functional_created_at` y responsable. En
+modo parcial, `availableInterestSourceContext()` captura la indisponibilidad
+certificada sólo cuando no se ha solicitado una generación explícita; el
+dataset omite `aggregateInterests()` y continúa con Opportunities locales,
+objetivos, roster, margen y transiciones locales.
+
+La respuesta parcial conserva `opportunities`, `reservations_total`,
+`reservations_active`, `reservations_dropped`, `sales`, `sales_dropped` y
+`margin_total`/`average_margin_per_sale` cuando sus fuentes locales y reglas de
+cobertura los permiten. `cancellations` y su porcentaje son `null` si
+`OpportunityHistory` no está certificado para el mes, igual que en modo
+completo. `leads`/Intereses, `interest_to_reservation_pct`, ranking,
+comparativas de equipo y referencias de delegación se dejan `null`; el
+universo global (`global_target`, reservas globales y `global_fulfillment_pct`)
+también queda `null`. Los objetivos y el cumplimiento individual de una fila
+seleccionada se conservan cuando la fila es evaluable por actividad local.
+
+La vista anuncia **Datos parciales: los indicadores dependientes de intereses
+no están disponibles actualmente** y formatea los `null` como **N/D**. No
+convierte ausencia, división por cero o falta de cobertura en cero. Si la
+petición incluye `X-Interest-Generation` o `interest_generation`, una fuente
+inválida no se degrada silenciosamente: responde `503` con el error
+sanitizado `interest_dataset_unavailable` y `Cache-Control: no-store`.
+
 ### Resiliencia de filtros y auditoría
 
 La base de Rendimiento comercial se cachea con el namespace
-`reservas-ventas-commercial-performance-base-v4`. El valor cacheado contiene
+`reservas-ventas-commercial-performance-base-v6`. El valor cacheado contiene
 solo arrays y escalares; las `Collection` se crean únicamente al presentar las
 filas recuperadas. Esto mantiene `cache.serializable_classes=false` y permite
 usar stores persistentes sin deserializar clases PHP.
@@ -473,6 +580,17 @@ payload. El bloque público contiene exclusivamente el mes seleccionado:
 atribución no resuelta, histórico no certificable, conflictos de grupo/margen,
 cronología de cancelación y estados de roster. `data_incident` sigue siendo el
 agregado reconciliable del mes seleccionado y no recibe objetivo.
+
+La auditoría de Rendimiento (`GET
+/informes/reservas-ventas/data/commercial-performance/audit`) comparte la
+resolución de disponibilidad. En modo parcial no ejecuta `appendInterests()`:
+omite los eventos de Interests, conserva oportunidades, reservas/ventas,
+transiciones y deduplicación local, y devuelve `dataset_mode = partial`,
+`availability.status = partial` e IDs/cutoffs de Interest nulos. La interfaz
+lo comunica como «eventos de Interests no disponibles» y pagina sólo los
+eventos locales auditables. No se presenta la ausencia de eventos como una
+certificación de cero Interests ni como una cobertura completa. En modo
+completo se conserva la auditoría de Interest y la generación/cutoff publicada.
 
 Los filtros de la pestaña son dependientes: Zona limita Delegación y ambas
 limitan Comercial. Comercial solo limita las filas visibles y no recalcula
@@ -492,6 +610,10 @@ ofrece `Reintentar` con los filtros actuales. La auditoría acepta los mismos
 filtros de Zona, Delegación y Comercial, los aplica tras resolver la atribución
 y antes de ordenar y paginar. Sus incidencias sin comercial se mantienen cuando
 no hay filtro organizativo que las excluya naturalmente.
+Cada recarga de Rendimiento identifica su petición con un `requestId`; un error
+de una petición obsoleta se ignora y solo la petición vigente puede mostrar el
+error o cerrar el indicador de carga. Es una protección de estado de la interfaz
+y no cambia el payload, el universo ni las reglas de auditoría.
 
 La dimensión técnica mantiene `Zona Mediterraneo` en filtros, payload, caché y
 agrupaciones; la interfaz la presenta como **Zona Mediterráneo**. Los estados
@@ -537,7 +659,7 @@ Cada hito pertenece a su propio mes natural `Europe/Madrid`:
 
 | KPI | Universo/fecha local | Fórmula |
 |---|---|---|
-| Leads | Venta, Venta con cambio, Lead y Ayvens; `fecha_asignacion` | recuento por comercial efectivo consolidado |
+| Intereses (clave interna `leads`) | filas de la generación Interest publicada, tipos admitidos por `LeadRecordTypeNormalizer::ventaFilterTypes()`; `functional_created_at` | recuento por comercial efectivo consolidado |
 | Oportunidades | `record_type_name IN (Venta, Cambio)`; `created_date` | recuento de Opportunity |
 | Reservas totales | reserva true; `reservation_date` | evento deduplicado por vehículo+fecha |
 | Reservas vivas | reserva del mes, CV false y no Cerrada Perdida | evento deduplicado por vehículo+fecha |
@@ -562,6 +684,17 @@ Cada hito pertenece a su propio mes natural `Europe/Madrid`:
   reclasifica retrospectivamente agosto como reserva caída y deja de aportarla
   al cumplimiento; no cambia `reservation_date` ni duplica la Opportunity.
 - Margen medio = margen informado / ventas con margen informado.
+
+En modo parcial no se ejecuta la fila de Intereses y, por tanto, quedan en
+`null` el recuento de Intereses, `Interés → Reserva` —incluido
+`lead_to_reservation_pct` por comercial, Resumen y Evolución— y cualquier
+comparativa que necesite ese denominador. Oportunidades, reservas, ventas y
+margen se agregan desde `salesforce_opportunities`; las cancelaciones siguen
+dependiendo de la cobertura certificada de `OpportunityHistory`. El objetivo
+individual y su cumplimiento no requieren el recuento de Interests, pero el
+cumplimiento global y el ranking sí requieren el universo completo y quedan en
+`null`/N/D. `excluded_no_activity_commercials` también permanece `null` en
+parcial porque la ausencia de actividad no es demostrable.
 
 Una Venta caída con reserva no demostrada se imputa a la fecha de CV si existe,
 no cuenta como reserva ni cumplimiento y queda identificada así en la auditoría.
@@ -884,11 +1017,11 @@ apply, realiza UPDATE masivo por lotes y nunca consulta ni escribe Salesforce.
 
 La atribución y auditoría que consultan `salesforce_interests` dependen de la tabla viva F2. Cada bloque de persistencia F2 se ejecuta en una transacción y un fallo general ya no repite filas con escrituras para diagnóstico. Un fallo posterior puede dejar persistidos bloques anteriores; no existe aislamiento por generaciones. El último run completado por sí solo no certifica el contenido actual de la tabla tras una ejecución fallida. La respuesta HTTP 503 específica del dashboard de Interests no se extiende por este cambio a este informe. No cambian las reglas de atribución, los filtros, fórmulas ni exportaciones de este informe. Véase [disponibilidad de Interests](reglas-negocio-leads.md#disponibilidad-del-dashboard).
 
-## Fuente Interest por generación — PR #92 (2026-10-28)
+## Fuente Interest por generación — PR #92 (2026-10-28, regla del modo completo)
 
-La atribución Opportunity/Interest, Rendimiento comercial y su auditoría consultan
-`InterestGenerationReader`, fijado a la generación publicada durante la petición.
-La caché de Rendimiento incluye su ID. Se mantienen fecha pivote
+En el modo completo, la atribución Opportunity/Interest, Rendimiento comercial y
+su auditoría consultan `InterestGenerationReader`, fijado a la generación
+publicada durante la petición. La caché de Rendimiento incluye su ID. Se mantienen fecha pivote
 `functional_created_at`, límites UTC derivados de Europe/Madrid, exclusión de
 eliminados y reglas de atribución; cambia la versión local de la fuente, que ya
 no es la tabla viva. Una candidata fallida no sustituye el F2 certificado.
@@ -904,7 +1037,7 @@ están acreditados.
 
 Las revisiones de ese inventario limitan `CreatedDate` a un cutoff UTC, sin
 congelar `SystemModstamp` ni el contenido actual. No constituyen historia
-`as-of`, no cambian la generación publicada ni la vista fija de octubre, y no
+`as-of`, no cambian la generación publicada ni el selector mensual dinámico, y no
 alteran atribución, fórmulas, cierres, filtros, KPI o CSV de Reservas/Ventas.
 Sus diagnósticos mensuales son internos y seguros, clasificados por etapa; no
 alteran checkpoints, reanudación, fuente publicada ni KPI de este informe.
@@ -926,21 +1059,24 @@ regresión integral y contratos de varias peticiones siguen sujetos a validació
 Las notas anteriores sobre tabla viva describen la fase previa.
 [Contrato transversal y límites](salesforce-interest-generations.md).
 
-La recuperación inicial F2/F5 reanudable no cambia la fuente efectiva de esta
-atribución: su candidata se mantiene aislada mediante checkpoints/lease y no se
+La recuperación inicial F2/F5 reanudable no cambia la fuente efectiva del modo
+completo: su candidata se mantiene aislada mediante checkpoints/lease y no se
 lee hasta una publicación explícita. Los estados intermedios —incluido F5
-asociado sin verificar o candidata certificada no publicada— no habilitan una
-atribución, una auditoría ni un resultado comercial. Permanecen iguales fecha
-funcional, límites UTC/Madrid, exclusión de eliminados, filtros, universo,
-deduplicación, fórmulas, cierres y exportaciones.
+asociado sin verificar o candidata certificada no publicada— no habilitan la
+atribución Interest ni sus métricas dependientes, auditoría de eventos Interest,
+ranking, comparativas de equipo o cumplimiento global. El modo parcial puede
+servir mientras tanto las métricas independientes locales de Opportunity, sin
+leer esa candidata ni presentarla como fuente Interest.
 
 ### Recuperación diagnóstica progresiva de Interests (2026-11-03)
 
 La recuperación diagnóstica por períodos de Interests no modifica la
-atribución, filtros, universo ni resultados oficiales de Reservas/Ventas. Sus
-diferencias y vista provisional son aisladas; mientras la fuente no esté
-certificada y publicada, no puede alimentar este informe ni reemplazar la
-generación Interest publicada.
+atribución ni alimenta las métricas dependientes de Interests de
+Reservas/Ventas. Sus diferencias y vista provisional son aisladas; mientras la
+fuente no esté certificada y publicada, no puede reemplazar la generación
+Interest publicada. Esto no bloquea el modo parcial vigente de Rendimiento:
+ese modo sólo conserva métricas independientes de Opportunity y no consume el
+inventario provisional.
 
 ### Contrato operativo Interest preparado, aún no adoptado por Reservas/Ventas
 
@@ -966,11 +1102,15 @@ de esas evidencias cambia antes de activar un dataset dependiente.
 
 El refresco operacional de Interests puede preparar una fuente provisional para
 el mes vigente, pero Reservas/Ventas continúa leyendo sus fuentes certificadas y
-sus snapshots propios. El scheduler no adopta automáticamente el run provisional
-ni modifica atribución de oportunidades, ventas, portales, cierres o exportaciones.
-La cobertura de Opportunities debe verificarse antes de cualquier futura
-integración consumidora; mientras tanto, una fuente provisional o parcial no se
-presenta como dato oficial.
+sus snapshots propios; Rendimiento comercial sólo usa la generación publicada
+para el modo completo. El modo parcial no adopta el run provisional ni lo
+convierte en fuente de KPI: conserva únicamente actividad local independiente
+de Opportunities, reservas, ventas, margen y cancelaciones con su cobertura.
+El scheduler no adopta automáticamente el run provisional ni modifica
+atribución de oportunidades, ventas, portales, cierres o exportaciones. La
+cobertura de Opportunities debe verificarse antes de cualquier futura
+integración consumidora y una fuente provisional no se presenta como Interest
+oficial.
 
 ### Revisión de autorización compartida — 2026-11-30
 
@@ -987,3 +1127,118 @@ Las tarjetas mensuales de Reservas y Ventas siguen consumiendo este lector y
 su deduplicación vigente. Las incidencias de atribución que solo afectan a
 desgloses permanecen en calidad, pero no invalidan un total global acreditado;
 no se cambian fuentes, cierres ni fórmulas del informe.
+
+## Revisión focal — selector mensual y recuperación parcial de Rendimiento (2026-12-04)
+
+Esta sección prevalece sobre las notas históricas anteriores cuando describen
+la disponibilidad del dataset. La auditoría integral de los KPIs de 23 campos
+de la matriz sigue pendiente; aquí se registra sólo el impacto contrastado de
+la tarea.
+
+### Cadena contrastada
+
+- **Selector de Resumen, Comerciales y Portales:**
+  `ReservationsSalesPeriodService::{availablePeriods,forIdentifier,normalize}`
+  resuelve meses `YYYY-MM` desde `2026-01` hasta el mes actual en
+  `Europe/Madrid`, mantiene `october_2026` como alias de `2026-10` y genera
+  límites `[start,end)`. `ReservationsSalesDashboardController::index()` lo
+  pasa a la vista; Blade renderiza `$monthlyPeriods` y el JS valida el
+  deep-link, conserva meses en la URL y elimina presets fijos/custom. El
+  dataset usa esos límites en `ReservationsSalesDashboardDatasetService` para
+  `created_date`, `reservation_date` y `cv_signed_date`.
+- **Fuente local de las pestañas legacy:** la fuente funcional sigue siendo
+  `Opportunity` sincronizada a `salesforce_opportunities` por el sincronizador
+  existente. No se modifican sincronizador ni normalizadores. La cohorte usa
+  `created_date`; producción usa `reservation_date` para reservas y
+  `cv_signed_date` para ventas; portal continúa con
+  `OpportunityPortalNormalizer` y sus fallbacks propios. Deduplicación,
+  exclusiones, fórmulas, auditoría JSON/CSV y permisos permanecen vigentes.
+- **Rendimiento completo:** `Interes__c` ya materializado por el pipeline de
+  Interests llega a las versiones/pertenencias seleccionadas por
+  `InterestGenerationReader`; `CommercialPerformanceDatasetService::aggregateInterests()`
+  lee `salesforce_id`, `type`, `is_deleted`, `owner_salesforce_id`, `owner_name`
+  y `functional_created_at`, normaliza el tipo con
+  `LeadRecordTypeNormalizer::ventaFilterTypes()` y atribuye por roster mensual.
+  El modo completo conserva esa fuente, el objetivo mensual, la actividad de
+  Opportunity, `OpportunityHistory` y el resto de reglas existentes.
+- **Rendimiento parcial:** si el lector no encuentra una generación publicada,
+  `availableInterestSourceContext()` devuelve contexto nulo sólo para una
+  petición sin generación explícita. Se omite la agregación de Interests, pero
+  se mantienen Opportunities de tipo Venta/Cambio y sus columnas locales de
+  creación, reserva, firma, etapa, owner, identidad de vehículo y
+  `informe_rentabilidad`; el objetivo proviene de
+  `commercial_performance_monthly_targets`, el roster de
+  `commercial_delegation_snapshots` y la cobertura de
+  `salesforce_opportunity_stage_transitions`.
+
+### Contrato parcial y auditoría
+
+`dataset_mode` y `availability.status` distinguen `complete` de `partial`.
+En parcial, oportunidades, reservas/ventas, margen y cancelaciones continúan
+siendo independientes cuando sus fuentes locales están cubiertas; cancelación
+mantiene `null`/N/D si `OpportunityHistory` no certifica el mes. Intereses,
+`interest_to_reservation_pct`, ranking, comparativas de equipo/delegación y
+cumplimiento global quedan `null`/N/D. No se sustituyen por cero ni por datos
+de la fuente operativa provisional. La UI muestra el aviso de datos parciales,
+el contexto de fuente y el límite del universo.
+
+`CommercialPerformanceAuditService::payload()` no llama a
+`appendInterests()` en parcial: conserva eventos locales de Opportunity,
+reservas/ventas, transiciones, deduplicación y evaluación mensual, pero omite
+eventos de Interest y deja sus metadatos de run/cutoff nulos. Esto no certifica
+que el número de Interests sea cero. Con una generación publicada vuelve a
+incluir los eventos y el contrato completo. Una generación explícita inválida
+produce `503 interest_dataset_unavailable` sin degradación silenciosa.
+
+La caché de la base de Rendimiento cambia a
+`reservas-ventas-commercial-performance-base-v6` y separa el estado de fuente
+disponible/no disponible, generación y cutoff; no comparte una base parcial
+con una completa. No se modifica `InterestGenerationReader` global, no se
+publican generaciones automáticamente y no se ejecutaron sincronizaciones,
+consultas Salesforce ni consultas de base productiva durante esta revisión.
+
+### Pruebas y estado operativo
+
+La evidencia de código y pruebas contrastada incluye
+`tests/Feature/ReservationsSalesPeriodSelectorTest.php`,
+`tests/Feature/ReservationsSalesCommercialPerformanceTest.php` y
+`tests/js/reservations-sales-period-selector.test.mjs`. Cubren catálogo
+descendente, rollover de año, alias/canónico de octubre, DST y límites
+exclusivos, rechazo `422`, modo parcial, auditoría sin eventos Interest,
+aislamiento de caché, recuperación del modo completo, token explícito inválido
+y presentación `N/D`/aviso parcial.
+
+La evidencia operativa aportada para producción indica que no hay generación
+Interest publicada; existe una generación en `validating` sin fecha de
+publicación y otras generaciones en `failed`. No se registran identificadores,
+PII ni payloads, y esta sesión no verificó ese estado contra producción. Hasta
+que exista una generación publicada, Rendimiento se debe interpretar según el
+modo parcial y sus límites, no como certificación completa.
+
+### Corrección posterior al HEAD revisado — 2026-12-04
+
+La corrección final de la PR sobre el HEAD revisado
+`e5f632689c7b8dcdd3356ed9a07ac4a949429845` conserva el alcance de la PR y no
+introduce una nueva fuente ni una nueva fórmula:
+
+- `CommercialPerformanceDatasetService::present()` pasa a
+  `dataIncidentSummary()` las filas `currentRows`, es decir, después del límite
+  de acceso y antes de los filtros organizativos. En modo completo se conserva
+  así la incidencia original aun cuando Zona o Delegación filtren las filas
+  visibles; sus métricas siguen sin objetivo ni cumplimiento.
+- `applyPartialAvailability()` fuerza `leads`, `lead_to_reservation_pct`,
+  ranking y comparativas a `null` cuando falta la generación Interest. El mismo
+  contrato ya se refleja en Resumen y Evolución mediante `evolutionRow()`.
+- `universeMetadata()` deja `excluded_no_activity_commercials` en `null` en
+  parcial. El frontend aplica `formatAvailableNumber()` a los contadores del
+  universo, por lo que la ausencia se muestra como **N/D**, no como cero,
+  guion ambiguo o `undefined`.
+- `reloadCommercialPerformance()` solo publica errores de la petición cuyo
+  `requestId` sigue siendo el último. La prueba JS focalizada añadida cubre que
+  un fallo obsoleto no sustituya el estado de la petición vigente.
+
+Las pruebas nuevas de `ReservationsSalesCommercialPerformanceTest` cubren el
+ratio explícitamente nulo, la ausencia de actividad no demostrable en parcial y
+la conservación de incidencias con filtros en completo. La auditoría no cambia
+en esta corrección: mantiene el contrato de HEAD, omite eventos Interest solo
+en parcial y conserva los eventos locales auditables.

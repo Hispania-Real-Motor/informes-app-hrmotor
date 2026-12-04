@@ -82,8 +82,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindReservationsCommercialSearch();
     bindCommercialPerformance();
     const requestedPeriod = new URLSearchParams(window.location.search).get('period');
-    if (requestedPeriod === 'october_2026' && document.getElementById('period')) {
-        document.getElementById('period').value = requestedPeriod;
+    const periodSelect = document.getElementById('period');
+    if (requestedPeriod && periodSelect && Array.from(periodSelect.options || []).some((option) => option.value === requestedPeriod)) {
+        periodSelect.value = requestedPeriod;
     }
     setFilterMode('panel-resumen');
     toggleCustomPeriods();
@@ -194,9 +195,11 @@ async function reloadCommercialPerformance() {
 
         renderCommercialPerformance(data);
     } catch (error) {
-        if (error?.name !== 'AbortError') {
+        if (error?.name !== 'AbortError' && requestId === latestPerformanceReloadRequestId) {
             const loadError = document.getElementById('performanceLoadError');
-            loadError.querySelector('[data-performance-load-error-message]').textContent = 'No se pudo cargar el rendimiento comercial con los filtros seleccionados.';
+            loadError.querySelector('[data-performance-load-error-message]').textContent = error?.code === 'interest_dataset_unavailable'
+                ? 'El rendimiento comercial no puede mostrar datos certificados de Interests actualmente. Puedes reintentarlo cuando exista una generación publicada.'
+                : 'No se pudo cargar el rendimiento comercial con los filtros seleccionados.';
             loadError.classList.remove('is-hidden');
         }
     } finally {
@@ -211,7 +214,7 @@ function clearPerformancePresentation() {
         const element = document.getElementById(id);
         if (element) element.innerHTML = '';
     });
-    ['performanceUniverse', 'performanceFreshness', 'performanceCancellationCoverage', 'performanceDataIncident', 'performanceQualityWarning', 'performanceCurrentMonthNotice', 'performanceDataContextSummary'].forEach((id) => {
+    ['performanceUniverse', 'performanceFreshness', 'performanceCancellationCoverage', 'performanceDataIncident', 'performanceQualityWarning', 'performanceCurrentMonthNotice', 'performancePartialModeNotice', 'performanceDataContextSummary'].forEach((id) => {
         const element = document.getElementById(id);
         if (!element) return;
         element.textContent = '';
@@ -277,6 +280,7 @@ function renderCommercialPerformance(data) {
 
     setPerformanceTargetState('available', data.objective?.reservations_target);
     renderPerformanceCurrentMonthNotice(data.month);
+    renderPerformanceAvailabilityNotice(data);
     renderPerformanceUniverse(data.universe || {}, commercialSelected);
     renderPerformanceFreshness(data);
     renderPerformanceDataIncident(data.data_incident);
@@ -321,9 +325,25 @@ function renderPerformanceContextSummary(data, quality) {
     if (!summary) return;
 
     const parts = [formatCoverageStatus(quality.cancellation_coverage_status)];
+    if (data.dataset_mode === 'partial' || data.availability?.status === 'partial') {
+        parts.unshift('Datos parciales: Interests no certificados');
+    }
     if (data.dataset_generated_at) parts.push(`Informe generado ${formatDateTime(data.dataset_generated_at)}`);
     summary.textContent = parts.join(' · ');
     summary.classList.remove('is-hidden');
+}
+
+function renderPerformanceAvailabilityNotice(data) {
+    const notice = document.getElementById('performancePartialModeNotice');
+    if (!notice) return;
+
+    const isPartial = data.dataset_mode === 'partial'
+        || data.availability?.status === 'partial'
+        || data.data_quality?.interest_source_available === false;
+    notice.textContent = isPartial
+        ? 'Datos parciales: los indicadores dependientes de intereses no están disponibles actualmente.'
+        : '';
+    notice.classList.toggle('is-hidden', !isPartial);
 }
 
 function renderPerformanceLimitationNotice(quality) {
@@ -363,9 +383,14 @@ async function reloadCommercialPerformanceAudit() {
         setParam(params, 'commercial', document.getElementById('commercial').value);
         const data = await fetchJson(`/informes/reservas-ventas/data/commercial-performance/audit?${params}`);
         renderCommercialPerformanceAudit(data);
-        status.textContent = `${formatNumber(data.pagination?.total || 0)} eventos auditables. Cobertura de cancelaciones: ${formatCoverageStatus(data.coverage_status)}.`;
+        const availability = data.dataset_mode === 'partial' || data.availability?.status === 'partial'
+            ? ' Datos parciales: los eventos de Interests no están disponibles.'
+            : '';
+        status.textContent = `${formatNumber(data.pagination?.total || 0)} eventos auditables. Cobertura de cancelaciones: ${formatCoverageStatus(data.coverage_status)}.${availability}`;
     } catch (error) {
-        status.textContent = 'No se pudo cargar la auditoría con los filtros seleccionados.';
+        status.textContent = error?.code === 'interest_dataset_unavailable'
+            ? 'La auditoría no puede mostrar datos certificados de Interests actualmente.'
+            : 'No se pudo cargar la auditoría con los filtros seleccionados.';
         status.classList.remove('performance-note--info');
         status.classList.add('performance-note--error');
     } finally {
@@ -481,7 +506,10 @@ function renderPerformanceUniverse(universe, commercialSelected) {
     const commercialExplanation = commercialSelected
         ? ' El KPI superior de cumplimiento muestra al comercial seleccionado; el universo, ranking y referencias de delegación no se recalculan.'
         : ' El universo, ranking y referencias de delegación corresponden a los filtros de Zona y Delegación.';
-    note.textContent = `${formatNumber(universe.evaluable_commercials || 0)} comerciales evaluables · ${formatNumber(universe.active_not_evaluable_commercials || 0)} con actividad no evaluable · ${formatNumber(universe.excluded_no_activity_commercials || 0)} excluidos sin actividad · objetivo individual ${formatNumber(universe.individual_target || 0)} · objetivo global ${formatNumber(universe.global_target || 0)} · cumplimiento global ${formatAvailablePercent(universe.global_fulfillment_pct)}.${commercialExplanation}`;
+    const partialNotice = universe.complete === false
+        ? ' El universo comercial observado es parcial; no se muestran ranking ni cumplimiento global certificado.'
+        : '';
+    note.textContent = `${formatAvailableNumber(universe.evaluable_commercials)} comerciales evaluables · ${formatAvailableNumber(universe.active_not_evaluable_commercials)} con actividad no evaluable · ${formatAvailableNumber(universe.excluded_no_activity_commercials)} excluidos sin actividad · objetivo individual ${formatNumber(universe.individual_target || 0)} · objetivo global ${formatAvailableNumber(universe.global_target)} · cumplimiento global ${formatAvailablePercent(universe.global_fulfillment_pct)}.${commercialExplanation}${partialNotice}`;
     note.classList.remove('is-hidden');
 }
 
@@ -490,7 +518,9 @@ function renderPerformanceFreshness(data) {
     if (!note) return;
 
     const generatedAt = data.dataset_generated_at;
-    const source = data.dataset_source === 'local_snapshot' ? 'Informe generado con la fotografía local' : 'Informe generado';
+    const source = data.dataset_mode === 'partial'
+        ? 'Informe parcial generado con la fotografía local de oportunidades'
+        : (data.dataset_source === 'local_snapshot' ? 'Informe generado con la fotografía local' : 'Informe generado');
     note.textContent = generatedAt
         ? `${source}: ${formatDateTime(generatedAt)}.`
         : '';
@@ -515,7 +545,7 @@ function renderPerformanceKpis(summary, universe, commercialSelected) {
         : ['Cumplimiento global', formatFulfillmentCalculation(universe.global_reservations_valid_for_objective, universe.global_target, universe.global_fulfillment_pct)];
     const marginCoverage = formatSummaryMarginCoverage(summary);
     const cards = [
-        ['Intereses', formatNumber(summary.leads)],
+        ['Intereses', formatAvailableNumber(summary.leads)],
         ['Oportunidades', formatNumber(summary.opportunities)],
         ['Reservas totales', formatNumber(summary.reservations_total)],
         ['Reservas vivas', formatNumber(summary.reservations_active)],
@@ -566,7 +596,7 @@ function renderPerformanceRows(rows) {
         <td class="report-ui-table__numeric" data-column="ranking">${escapeHtml(row.ranking ?? '-')}</td>
         <td data-column="traffic_light">${performanceLight(row.traffic_light)}</td>
         <td data-column="commercial"><strong>${escapeHtml(row.commercial || '-')}</strong>${row.evaluable ? '' : `<br><small>${escapeHtml(formatEvaluationStatus(row.evaluation_status, row.evaluation_reason))}</small>`}</td><td data-column="delegation">${escapeHtml(row.delegation || '-')}</td><td data-column="zone">${escapeHtml(formatPerformanceZone(row.zone || '-'))}</td>
-        <td class="report-ui-table__numeric" data-column="leads">${formatNumber(row.leads)}</td><td class="report-ui-table__numeric" data-column="opportunities">${formatNumber(row.opportunities)}</td><td class="report-ui-table__numeric" data-column="reservations_total">${formatNumber(row.reservations_total)}</td><td class="report-ui-table__numeric" data-column="team_average_reservations">${formatTeamNumber(row.team_average_reservations)}</td><td class="report-ui-table__numeric" data-column="team_reservations_deviation">${formatReservationsDeviation(row.team_reservations_deviation, row.team_reservations_deviation_pct)}</td><td class="report-ui-table__numeric" data-column="reservations_active">${formatNumber(row.reservations_active)}</td><td class="report-ui-table__numeric" data-column="reservations_dropped">${formatNumber(row.reservations_dropped)}</td>
+        <td class="report-ui-table__numeric" data-column="leads">${formatAvailableNumber(row.leads)}</td><td class="report-ui-table__numeric" data-column="opportunities">${formatNumber(row.opportunities)}</td><td class="report-ui-table__numeric" data-column="reservations_total">${formatNumber(row.reservations_total)}</td><td class="report-ui-table__numeric" data-column="team_average_reservations">${formatTeamNumber(row.team_average_reservations)}</td><td class="report-ui-table__numeric" data-column="team_reservations_deviation">${formatReservationsDeviation(row.team_reservations_deviation, row.team_reservations_deviation_pct)}</td><td class="report-ui-table__numeric" data-column="reservations_active">${formatNumber(row.reservations_active)}</td><td class="report-ui-table__numeric" data-column="reservations_dropped">${formatNumber(row.reservations_dropped)}</td>
         <td class="report-ui-table__numeric" data-column="objective">${formatAvailableNumber(row.objective)}</td><td class="report-ui-table__numeric" data-column="fulfillment_pct">${formatAvailablePercent(row.fulfillment_pct)}</td>
         <td class="report-ui-table__numeric" data-column="lead_to_reservation_pct">${formatAvailablePercent(row.lead_to_reservation_pct)}</td><td class="report-ui-table__numeric" data-column="lead_to_reservation_vs_team">${formatDelegationRatioComparison(row.lead_to_reservation_pct, row.team_lead_to_reservation_pct, row.lead_to_reservation_vs_team_pp)}</td><td class="report-ui-table__numeric" data-column="opportunity_to_reservation_pct">${formatAvailablePercent(row.opportunity_to_reservation_pct)}</td><td class="report-ui-table__numeric" data-column="opportunity_to_reservation_vs_team">${formatDelegationRatioComparison(row.opportunity_to_reservation_pct, row.team_opportunity_to_reservation_pct, row.opportunity_to_reservation_vs_team_pp)}</td>
         <td class="report-ui-table__numeric" data-column="sales">${formatNumber(row.sales)}</td><td class="report-ui-table__numeric" data-column="sales_dropped">${formatNumber(row.sales_dropped)}</td><td class="report-ui-table__numeric" data-column="reservation_to_sale_pct">${formatAvailablePercent(row.reservation_to_sale_pct)}</td><td class="report-ui-table__numeric" data-column="reservation_drop_pct">${formatAvailablePercent(row.reservation_drop_pct)}</td><td class="report-ui-table__numeric" data-column="sale_drop_pct">${formatAvailablePercent(row.sale_drop_pct)}</td><td class="report-ui-table__numeric" data-column="reservation_to_sale_vs_team">${formatDelegationRatioComparison(row.reservation_to_sale_pct, row.team_reservation_to_sale_pct, row.reservation_to_sale_vs_team_pp)}</td>
@@ -636,7 +666,7 @@ function formatEvaluationStatus(status, reason) {
 function renderPerformanceEvolution(rows, coverageByMonth) {
     const root = document.getElementById('performanceEvolutionRows');
     root.innerHTML = rows.map((row) => `<tr>
-        <td title="${escapeHtml(formatPerformanceMonth(row.month, true))}"><strong>${escapeHtml(formatPerformanceMonth(row.month))}</strong></td><td class="report-ui-table__numeric">${formatNumber(row.leads)}</td><td class="report-ui-table__numeric">${formatNumber(row.opportunities)}</td>
+        <td title="${escapeHtml(formatPerformanceMonth(row.month, true))}"><strong>${escapeHtml(formatPerformanceMonth(row.month))}</strong></td><td class="report-ui-table__numeric">${formatAvailableNumber(row.leads)}</td><td class="report-ui-table__numeric">${formatNumber(row.opportunities)}</td>
         <td class="report-ui-table__numeric">${formatNumber(row.reservations_total)}</td><td class="report-ui-table__numeric">${formatNumber(row.reservations_active)}</td><td class="report-ui-table__numeric">${formatNumber(row.reservations_dropped)}</td><td class="report-ui-table__numeric">${formatNumber(row.sales)}</td><td class="report-ui-table__numeric">${formatNumber(row.sales_dropped)}</td><td class="report-ui-table__numeric">${formatEvolutionCancellations(row, coverageByMonth[row.month])}</td>
         <td class="report-ui-table__numeric">${formatAvailablePercent(row.fulfillment_pct)}</td><td class="report-ui-table__numeric">${formatAvailablePercent(row.lead_to_reservation_pct)}</td><td class="report-ui-table__numeric">${formatAvailablePercent(row.opportunity_to_reservation_pct)}</td>
         <td class="report-ui-table__numeric">${formatAvailablePercent(row.reservation_to_sale_pct)}</td><td class="report-ui-table__numeric">${formatAvailablePercent(row.reservation_drop_pct)}</td><td class="report-ui-table__numeric">${formatAvailablePercent(row.sale_drop_pct)}</td><td class="report-ui-table__numeric">${formatAvailablePercent(row.cancellation_pct)}</td><td class="report-ui-table__numeric">${formatCurrency(row.margin_total)}</td><td class="report-ui-table__numeric">${formatCurrency(row.average_margin_per_sale)}</td>
@@ -865,12 +895,16 @@ function bindFilters() {
 function syncPeriodUrl() {
     const url = new URL(window.location.href);
     const period = document.getElementById('period')?.value;
-    if (period === 'october_2026') {
+    if (isMonthlyPeriodIdentifier(period)) {
         url.searchParams.set('period', period);
     } else {
         url.searchParams.delete('period');
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+}
+
+function isMonthlyPeriodIdentifier(value) {
+    return value === 'october_2026' || /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || ''));
 }
 
 async function reloadAllData() {
@@ -1431,7 +1465,16 @@ async function fetchJson(url, options = {}) {
     });
 
     if (!response.ok) {
-        throw new Error(`Error cargando ${url}`);
+        let payload = null;
+        try {
+            payload = await response.json();
+        } catch {
+            // Keep the client error generic when the server does not return JSON.
+        }
+        const error = new Error(`Error cargando ${url}`);
+        error.code = typeof payload?.error === 'string' ? payload.error : null;
+        error.status = response.status;
+        throw error;
     }
 
     return response.json();
