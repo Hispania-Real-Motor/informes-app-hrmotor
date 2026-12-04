@@ -327,6 +327,7 @@
         <section id="panel-rendimiento-comercial" data-report-panel>
             <div class="report-ui-card reservations-message is-hidden" id="performanceLoading" role="status">Cargando rendimiento comercial local...</div>
             <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performanceCurrentMonthNotice"></div>
+            <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performancePartialModeNotice" role="status"></div>
             <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performanceLimitationNotice">
                 Existen limitaciones de calidad o cobertura. Consulta “Información y calidad de datos”.
             </div>

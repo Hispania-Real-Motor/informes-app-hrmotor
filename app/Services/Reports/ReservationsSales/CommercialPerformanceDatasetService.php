@@ -6,6 +6,7 @@ use App\Models\CommercialPerformanceMonthlyTarget;
 use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceOpportunityHistorySyncInterval;
 use App\Models\SalesforceOpportunityStageTransition;
+use App\Services\Reports\Leads\InterestDatasetUnavailable;
 use App\Services\Reports\Leads\LeadRecordTypeNormalizer;
 use App\Services\Salesforce\InterestGenerationReader;
 use Carbon\CarbonImmutable;
@@ -51,12 +52,12 @@ class CommercialPerformanceDatasetService
 
     private function basePayload(string $month): array
     {
-        $interestContext = $this->interestSourceContext();
-        $version = $this->cacheVersion();
-        $key = 'reservas-ventas-commercial-performance-base-v5:'.hash('sha256', json_encode([
+        $interestContext = $this->availableInterestSourceContext();
+        $version = $this->cacheVersion($interestContext);
+        $key = 'reservas-ventas-commercial-performance-base-v6:'.hash('sha256', json_encode([
             'month' => $month,
             'version' => $version,
-            'interest_source' => $interestContext,
+            'interest_source' => $interestContext ?? ['status' => 'unavailable'],
         ]));
         $cached = Cache::get($key);
         if (is_array($cached)) {
@@ -84,8 +85,8 @@ class CommercialPerformanceDatasetService
         return $base;
     }
 
-    /** @param array<string,mixed> $interestContext */
-    private function buildBase(string $month, array $interestContext): array
+    /** @param array<string,mixed>|null $interestContext */
+    private function buildBase(string $month, ?array $interestContext): array
     {
         $selected = CarbonImmutable::createFromFormat('!Y-m', $month, self::DATASET_TIMEZONE)->startOfMonth();
         $months = collect(range(3, 0))->map(fn (int $offset): CarbonImmutable => $selected->subMonthsNoOverflow($offset));
@@ -119,7 +120,9 @@ class CommercialPerformanceDatasetService
         }
 
         $this->seedCertifiedRoster($buckets, $monthKeys, $rosterContext);
-        $this->aggregateInterests($buckets, $qualityByMonth, $start, $end, $rosterContext);
+        if ($interestContext !== null) {
+            $this->aggregateInterests($buckets, $qualityByMonth, $start, $end, $rosterContext);
+        }
         $this->aggregateOpportunities($buckets, $qualityByMonth, $start, $end, $rosterContext);
         $this->aggregateCancellations($buckets, $qualityByMonth, $start, $end, $rosterContext);
 
@@ -176,7 +179,10 @@ class CommercialPerformanceDatasetService
             : $historyCoverage;
         $filterOptions = $this->filterOptions($currentRows, $filters);
         $rankUniverse = $this->applyOrganisationFilters($currentRows, $filters);
-        $ranked = $this->applyTeamComparisonsAndRanking($rankUniverse);
+        $interestAvailable = $interestContext !== null;
+        $ranked = $interestAvailable
+            ? $this->applyTeamComparisonsAndRanking($rankUniverse)
+            : $this->applyPartialAvailability($rankUniverse, false);
         $commercialRows = $ranked
             ->filter(fn (array $row): bool => filled($row['commercial_id']) && $row['has_real_activity'])
             ->values();
@@ -184,10 +190,18 @@ class CommercialPerformanceDatasetService
             ? $commercialRows->where('commercial_id', $filters['commercial'])->values()
             : $commercialRows;
         $summaryRows = filled($filters['commercial']) ? $displayRows : $rankUniverse;
-        $universe = $this->universeMetadata($rankUniverse, $targets[$filters['month']]['value']);
-        $dataIncident = $this->dataIncidentSummary($currentRows, $historyCoverage[$filters['month']]['status'] === 'covered');
+        $universe = $this->universeMetadata(
+            $ranked,
+            $targets[$filters['month']]['value'],
+            $interestAvailable,
+        );
+        $dataIncident = $this->dataIncidentSummary(
+            $ranked,
+            $historyCoverage[$filters['month']]['status'] === 'covered',
+            $interestAvailable,
+        );
 
-        $evolution = collect($monthKeys)->map(function (string $monthKey) use ($rowsByMonth, $filters, $historyCoverage): array {
+        $evolution = collect($monthKeys)->map(function (string $monthKey) use ($rowsByMonth, $filters, $historyCoverage, $interestAvailable): array {
             $rows = $this->applyOrganisationFilters(
                 $this->applyAccessScope(collect($rowsByMonth[$monthKey] ?? []), $filters),
                 $filters,
@@ -200,8 +214,18 @@ class CommercialPerformanceDatasetService
                 $monthKey,
                 $rows,
                 $historyCoverage[$monthKey]['status'] === 'covered',
+                $interestAvailable,
+                $interestAvailable,
             );
         })->all();
+
+        $summary = $this->evolutionRow(
+            $filters['month'],
+            $summaryRows,
+            $historyCoverage[$filters['month']]['status'] === 'covered',
+            $interestAvailable,
+            $interestAvailable || filled($filters['commercial']),
+        );
 
         return [
             'ok' => true,
@@ -216,11 +240,7 @@ class CommercialPerformanceDatasetService
             'data_incident' => $dataIncident,
             'evolution' => $evolution,
             'filters' => $filterOptions,
-            'summary' => $this->evolutionRow(
-                $filters['month'],
-                $summaryRows,
-                $historyCoverage[$filters['month']]['status'] === 'covered',
-            ),
+            'summary' => $summary,
             'data_quality' => $quality + [
                 'cancellations_available' => $historyCoverage[$filters['month']]['status'] === 'covered',
                 'cancellation_coverage_status' => $historyCoverage[$filters['month']]['status'],
@@ -233,9 +253,30 @@ class CommercialPerformanceDatasetService
                 'cancellation_source' => 'OpportunityHistory',
                 ...$delegationHistory,
                 'delegation_history_limitation' => 'Desde 2026-04-01 se admite el bootstrap aprobado por negocio cuando la primera asignación fiable no tiene evidencias contradictorias; se distingue de la observación Salesforce.',
-                'interest_sync_run_id' => $interestContext['id'],
-                'interest_sync_cutoff_at' => $interestContext['cutoff'],
-                'interest_owner_semantics' => 'current_interest_owner_at_last_sync',
+                'interest_source_available' => $interestAvailable,
+                'interest_sync_run_id' => $interestContext['id'] ?? null,
+                'interest_sync_cutoff_at' => $interestContext['cutoff'] ?? null,
+                'interest_owner_semantics' => $interestAvailable ? 'current_interest_owner_at_last_sync' : null,
+                'dataset_mode' => $interestAvailable ? 'complete' : 'partial',
+                'commercial_universe_complete' => $interestAvailable,
+                'partial_limitations' => $interestAvailable ? [] : [
+                    'interest_metrics_unavailable',
+                    'commercial_universe_incomplete',
+                    'ranking_unavailable',
+                    'team_comparisons_unavailable',
+                ],
+            ],
+            'availability' => [
+                'status' => $interestAvailable ? 'complete' : 'partial',
+                'interest_source_available' => $interestAvailable,
+                'commercial_universe_complete' => $interestAvailable,
+                'unavailable_metrics' => $interestAvailable ? [] : [
+                    'interests',
+                    'interest_to_reservation',
+                    'ranking',
+                    'team_comparisons',
+                    'global_objective_fulfillment',
+                ],
             ],
             'semantics' => [
                 'activity_monthly' => true,
@@ -244,8 +285,18 @@ class CommercialPerformanceDatasetService
                 'leads_alias' => 'interests',
                 'lead_to_reservation_pct_alias' => 'interest_to_reservation_pct',
                 'cancellation_date_field' => 'salesforce_opportunity_stage_transitions.transitioned_at',
+                'dataset_mode' => $interestAvailable ? 'complete' : 'partial',
+                'interest_source_available' => $interestAvailable,
+                'unavailable_metrics' => $interestAvailable ? [] : [
+                    'interests',
+                    'interest_to_reservation_pct',
+                    'ranking',
+                    'team_comparisons',
+                    'global_objective_fulfillment',
+                ],
             ],
-            'dataset_source' => 'local_snapshot',
+            'dataset_source' => $interestAvailable ? 'local_snapshot' : 'local_snapshot_partial_without_interest',
+            'dataset_mode' => $interestAvailable ? 'complete' : 'partial',
             'dataset_generated_at' => $generatedAt,
             'dataset_timezone' => self::DATASET_TIMEZONE,
         ];
@@ -700,6 +751,31 @@ class CommercialPerformanceDatasetService
         ]);
     }
 
+    private function applyPartialAvailability(Collection $rows, bool $interestAvailable): Collection
+    {
+        if ($interestAvailable) {
+            return $rows;
+        }
+
+        return $rows->map(fn (array $row): array => array_replace($row, [
+            'leads' => null,
+            'ranking' => null,
+            'ranking_eligible' => false,
+            'team_average_reservations' => null,
+            'team_reservations_deviation' => null,
+            'team_reservations_deviation_pct' => null,
+            'team_lead_to_reservation_pct' => null,
+            'lead_to_reservation_vs_team_pp' => null,
+            'team_opportunity_to_reservation_pct' => null,
+            'opportunity_to_reservation_vs_team_pp' => null,
+            'team_reservation_to_sale_pct' => null,
+            'reservation_to_sale_vs_team_pp' => null,
+            'delegation_cancellation_pct' => null,
+            'delegation_margin_total' => null,
+            'delegation_average_margin_per_sale' => null,
+        ]))->values();
+    }
+
     private function applyTeamComparisonsAndRanking(Collection $rows): Collection
     {
         $teamPopulation = $rows
@@ -810,7 +886,7 @@ class CommercialPerformanceDatasetService
         ])->sum(fn (string $metric): int => (int) ($row[$metric] ?? 0)) > 0;
     }
 
-    private function universeMetadata(Collection $rows, int $individualTarget): array
+    private function universeMetadata(Collection $rows, int $individualTarget, bool $interestAvailable): array
     {
         $evaluable = $rows->where('evaluable', true)->values();
         $activeNotEvaluable = $rows
@@ -829,14 +905,17 @@ class CommercialPerformanceDatasetService
             'active_not_evaluable_commercials' => $activeNotEvaluable->count(),
             'excluded_no_activity_commercials' => $excludedNoActivity->count(),
             'individual_target' => $individualTarget,
-            'global_target' => $globalTarget,
-            'global_reservations_valid_for_objective' => $globalReservations,
-            'global_fulfillment_pct' => $this->percentage($globalReservations, $globalTarget),
+            'global_target' => $interestAvailable ? $globalTarget : null,
+            'global_reservations_valid_for_objective' => $interestAvailable ? $globalReservations : null,
+            'global_fulfillment_pct' => $interestAvailable ? $this->percentage($globalReservations, $globalTarget) : null,
             'commercial_filter_affects_global_universe' => false,
+            'status' => $interestAvailable ? 'complete' : 'partial',
+            'complete' => $interestAvailable,
+            'observed_commercials' => $rows->filter(fn (array $row): bool => filled($row['commercial_id']))->count(),
         ];
     }
 
-    private function dataIncidentSummary(Collection $rows, bool $cancellationsAvailable): ?array
+    private function dataIncidentSummary(Collection $rows, bool $cancellationsAvailable, bool $interestAvailable): ?array
     {
         $incidents = $rows->whereNull('commercial_id')->values();
 
@@ -845,13 +924,18 @@ class CommercialPerformanceDatasetService
         }
 
         return array_merge(
-            $this->evolutionRow('incident', $incidents, $cancellationsAvailable),
+            $this->evolutionRow('incident', $incidents, $cancellationsAvailable, $interestAvailable, false),
             ['objective' => null, 'fulfillment_pct' => null],
         );
     }
 
-    private function evolutionRow(string $month, Collection $rows, bool $cancellationsAvailable): array
-    {
+    private function evolutionRow(
+        string $month,
+        Collection $rows,
+        bool $cancellationsAvailable,
+        bool $interestAvailable = true,
+        bool $objectiveAvailable = true,
+    ): array {
         $reservations = (int) $rows->sum('reservations_total');
         $validReservations = (int) $rows->sum('reservations_valid_for_objective');
         $evaluable = $rows->where('evaluable', true);
@@ -866,7 +950,7 @@ class CommercialPerformanceDatasetService
 
         return [
             'month' => $month,
-            'leads' => $leads,
+            'leads' => $interestAvailable ? $leads : null,
             'opportunities' => $opportunities,
             'reservations_total' => $reservations,
             'reservations_active' => (int) $rows->sum('reservations_active'),
@@ -877,9 +961,9 @@ class CommercialPerformanceDatasetService
             'sales_dropped' => (int) $rows->sum('sales_dropped'),
             'sales_signed_reference' => (int) $rows->sum('sales_signed_reference'),
             'cancellations' => $cancellations,
-            'objective' => $objective,
-            'fulfillment_pct' => $this->percentage($objectiveReservations, $objective),
-            'lead_to_reservation_pct' => $this->percentage($reservations, $leads),
+            'objective' => $objectiveAvailable ? $objective : null,
+            'fulfillment_pct' => $objectiveAvailable ? $this->percentage($objectiveReservations, $objective) : null,
+            'lead_to_reservation_pct' => $interestAvailable ? $this->percentage($reservations, $leads) : null,
             'opportunity_to_reservation_pct' => $this->percentage($reservations, $opportunities),
             'reservation_to_sale_pct' => $this->percentage($sales, $reservations),
             'reservation_drop_pct' => $this->percentage((int) $rows->sum('reservations_dropped'), $reservations),
@@ -1180,13 +1264,28 @@ class CommercialPerformanceDatasetService
         };
     }
 
-    private function cacheVersion(): array
+    private function cacheVersion(?array $interestContext): array
     {
         return [
             'reservas_ventas_dashboard' => (int) Cache::get('reservas_ventas_dashboard_cache_version', 1),
             'commercial_performance' => (int) Cache::get('commercial_performance_cache_version', 1),
-            'interest_generation' => app(InterestGenerationReader::class)->generation()->id,
+            'interest_generation' => $interestContext['id'] ?? null,
+            'interest_source_available' => $interestContext !== null,
         ];
+    }
+
+    /** @return array{id:int,cutoff:string}|null */
+    public function availableInterestSourceContext(): ?array
+    {
+        try {
+            return $this->interestSourceContext();
+        } catch (InterestDatasetUnavailable $exception) {
+            if ($this->hasRequestedInterestGenerationOverride()) {
+                throw $exception;
+            }
+
+            return null;
+        }
     }
 
     /** @return array{id:int,cutoff:string} */
@@ -1195,18 +1294,30 @@ class CommercialPerformanceDatasetService
         $run = app(InterestGenerationReader::class)->f2();
 
         if ($run === null || $run->status !== 'completed' || $run->source_cutoff_at === null) {
-            throw new \RuntimeException('El snapshot F2 de Interests no está disponible para Rendimiento comercial.');
+            throw new InterestDatasetUnavailable('Certified F2 evidence is unavailable.');
         }
 
         return ['id' => (int) $run->id, 'cutoff' => $run->source_cutoff_at->toIso8601String()];
     }
 
-    /** @param array{id:int,cutoff:string} $context */
-    public function validateInterestSourceContext(array $context): void
+    /** @param array{id:int,cutoff:string}|null $context */
+    public function validateInterestSourceContext(?array $context): void
     {
-        if ($this->interestSourceContext() !== $context) {
+        $current = $context === null
+            ? $this->availableInterestSourceContext()
+            : $this->interestSourceContext();
+
+        if ($current !== $context) {
             throw new \RuntimeException('El snapshot F2 cambió durante la construcción de Rendimiento comercial.');
         }
+    }
+
+    private function hasRequestedInterestGenerationOverride(): bool
+    {
+        $request = request();
+
+        return $request->headers->has('X-Interest-Generation')
+            || $request->query->has('interest_generation');
     }
 
     private function incrementCacheVersion(): void

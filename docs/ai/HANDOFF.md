@@ -11703,3 +11703,82 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
 - Contrato previsto de PR:
   `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`, con razón y
   evidencia en `resources/js/reports/campaigns-dashboard.js`.
+
+## Revisión documental — selector mensual y Rendimiento parcial de Reservas/Ventas (2026-12-04)
+
+### Resumen y archivos modificados
+
+- Se revisó el diff funcional desde la base
+  `363d3624b6f1f1bdbf1176d19765bb18b3b767fa` hasta el primer commit funcional
+  `261848c49ec200f4e22a86655816b245e2f0c54b`, y el árbol documental posterior.
+- Se actualizó únicamente `docs/informe-reservas-ventas.md` con el selector
+  mensual dinámico (`2026-01` → mes actual de `Europe/Madrid`), el alias
+  histórico `october_2026`, límites `[start,end)`, y el modo
+  `complete/partial` de Rendimiento comercial.
+- Se actualizó `docs/matriz-trazabilidad-kpi.md` con la cadena de fuentes,
+  disponibilidad, auditoría parcial, caché y pruebas. La matriz sigue sin
+  fichas KPI completas verificadas de 23 campos; el registro es focal y marca
+  esa auditoría como pendiente.
+- Este archivo, `docs/ai/HANDOFF.md`, se actualiza como cierre documental.
+  No se modificaron PHP, Blade, JavaScript, assets, tests funcionales,
+  migraciones, configuración ni datos en esta revisión.
+
+### Decisiones, base de datos y seguridad
+
+- Se conserva el modo completo cuando `InterestGenerationReader` encuentra
+  una generación publicada. Sin ella, Rendimiento agrega sólo las fuentes
+  locales independientes disponibles; no consume la fuente operativa
+  provisional ni publica una generación.
+- En parcial, Interests, interés→reserva, ranking, comparativas de
+  equipo/delegación y cumplimiento global quedan `null`/N/D; oportunidades,
+  reservas/ventas, margen y cancelaciones continúan sólo cuando su cobertura
+  local lo permite. No se convierte indisponibilidad en cero.
+- La caché `reservas-ventas-commercial-performance-base-v6` separa estado de
+  fuente, generación y cutoff. La auditoría parcial omite eventos de Interest
+  sin certificar cero eventos. Un token de generación explícito inválido
+  conserva el fallo cerrado `503 interest_dataset_unavailable`.
+- No hay cambios de base de datos, migraciones, configuración ni sincronización.
+  No se consultaron Salesforce ni bases de datos productivas. La evidencia
+  operativa aportada por el usuario indica ausencia de generación publicada,
+  una generación `validating` sin fecha de publicación y otras `failed`; no
+  se registran IDs, PII ni payloads y no se verificó remotamente en esta sesión.
+
+### Rendimiento, pruebas y verificación
+
+- El selector usa resolución local de meses y el dataset mantiene consultas a
+  las tablas locales existentes; no añade consultas remotas ni cambia la
+  deduplicación. La caché parcial/completa evita mezclar contratos de fuente.
+- Se ejecutó `git diff --check -- docs`: correcto.
+- El validador documental y sus pruebas no pudieron ejecutarse localmente: el
+  entorno Windows sólo expone los alias de Microsoft Store y no tiene un
+  intérprete Python utilizable. `docs-integrity` debe ejecutarse en GitHub
+  contra el SHA final de la PR; no se confunde el error local de runtime con un
+  fallo documental.
+- La suite focal PHP pasó con **96/96 tests y 1.541 aserciones**; la suite PHP
+  completa pasó con **1.932/1.933 tests, 16.806 aserciones y 1 omitido**. La
+  suite JavaScript completa pasó con **117/117 tests**. La prueba focal y el
+  build se repitieron después del formateo PHP.
+- `composer validate --strict` pasó; `composer audit --locked --no-dev` no
+  encontró advisories.
+- Pint sobre los PHP modificados pasó; Pint global conserva deuda de formato
+  preexistente en archivos ajenos.
+- `npm run build` y `npm run verify:assets` pasaron después de los commits; el
+  árbol quedó limpio.
+
+### Acciones manuales y riesgos pendientes
+
+1. Ejecutar `scripts/check_documentation_integrity.py` y
+   `python -m unittest discover -s tests/documentation -p "test_*.py"` contra
+   el SHA final de la PR, con su contrato `Docs-Impact: updated`,
+   `Docs-Scope: reservations`, `Docs-Matrix-Impact: updated` y evidencias.
+2. Revisar el diff documental junto con el diff funcional antes de fusionar;
+   los resultados productivos de disponibilidad no quedan certificados por
+   fixtures ni por esta revisión.
+3. Mientras no exista una generación publicada, interpretar Rendimiento como
+   parcial y no usar el panel para afirmar cobertura completa de Interests,
+   ranking o cumplimiento global.
+
+Se invocó `report_docs_maintainer` con el diff, la base y el alcance de
+Reservas/Ventas; produjo los cambios de informe y matriz que fueron revisados
+por el agente principal. El hilo documental se cerró después de aplicar esos
+cambios y de continuar la validación final desde el agente principal.

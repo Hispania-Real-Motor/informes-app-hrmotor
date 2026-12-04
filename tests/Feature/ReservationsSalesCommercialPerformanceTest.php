@@ -50,6 +50,108 @@ class ReservationsSalesCommercialPerformanceTest extends TestCase
         SalesforceInterest::created(fn (SalesforceInterest $row) => InterestGenerationFixture::row($row));
     }
 
+    public function test_sin_generacion_publicada_expone_metricas_independientes_como_dataset_parcial(): void
+    {
+        $this->commercial('005-partial', 'Comercial parcial');
+        $this->snapshot('005-partial', 'Alicante', 'Zona Mediterraneo', '2026-05-01');
+        $this->opportunity('006-partial', [
+            'owner_id' => '005-partial',
+            'owner_name' => 'Comercial parcial',
+            'created_date' => '2026-08-01 10:00:00',
+            'reservation' => true,
+            'reservation_date' => '2026-08-05',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-08-10',
+            'stage_name' => 'Contrato',
+            'informe_rentabilidad' => 1250,
+        ]);
+        DB::table('salesforce_interest_publication')->where('id', 1)->update(['generation_id' => null]);
+        app()->forgetInstance(InterestGenerationReader::class);
+
+        $payload = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('partial', $payload['dataset_mode']);
+        $this->assertSame('partial', $payload['availability']['status']);
+        $this->assertFalse($payload['availability']['interest_source_available']);
+        $this->assertFalse($payload['availability']['commercial_universe_complete']);
+        $this->assertNull($payload['summary']['leads']);
+        $this->assertSame(1, $payload['summary']['opportunities']);
+        $this->assertSame(1, $payload['summary']['reservations_total']);
+        $this->assertSame(1, $payload['summary']['sales']);
+        $this->assertEquals(1250, $payload['summary']['margin_total']);
+        $this->assertNull($payload['universe']['global_target']);
+        $this->assertNull($payload['universe']['global_fulfillment_pct']);
+        $this->assertNull($payload['items'][0]['leads']);
+        $this->assertNull($payload['items'][0]['ranking']);
+        $this->assertNull($payload['items'][0]['team_opportunity_to_reservation_pct']);
+        $this->assertSame(18, $payload['items'][0]['objective']);
+        $this->assertSame(5.56, $payload['items'][0]['fulfillment_pct']);
+    }
+
+    public function test_la_auditoria_parcial_conserva_oportunidades_y_omite_eventos_de_interests(): void
+    {
+        $this->commercial('005-partial-audit', 'Comercial auditoría parcial');
+        $this->snapshot('005-partial-audit', 'Alicante', 'Zona Mediterraneo', '2026-05-01');
+        $this->opportunity('006-partial-audit', [
+            'owner_id' => '005-partial-audit',
+            'owner_name' => 'Comercial auditoría parcial',
+            'created_date' => '2026-08-01 10:00:00',
+        ]);
+        DB::table('salesforce_interest_publication')->where('id', 1)->update(['generation_id' => null]);
+        app()->forgetInstance(InterestGenerationReader::class);
+
+        $payload = $this->getJson('/informes/reservas-ventas/data/commercial-performance/audit?month=2026-08')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('partial', $payload['dataset_mode']);
+        $this->assertSame('partial', $payload['availability']['status']);
+        $this->assertTrue(collect($payload['items'])->every(fn (array $row): bool => $row['event_type'] !== 'interest'));
+        $this->assertTrue(collect($payload['items'])->contains(fn (array $row): bool => $row['event_type'] === 'opportunity'));
+        $this->assertNull($payload['interest_sync_run_id']);
+    }
+
+    public function test_la_cache_parcial_se_aísla_y_recupera_el_modo_completo_al_publicarse_una_generacion(): void
+    {
+        DB::table('salesforce_interest_publication')->where('id', 1)->update(['generation_id' => null]);
+        app()->forgetInstance(InterestGenerationReader::class);
+
+        $partial = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08')
+            ->assertOk()
+            ->json();
+
+        $nextF2 = ReportSyncRun::query()->create([
+            'dataset' => 'salesforce_interests',
+            'source' => 'salesforce',
+            'status' => 'completed',
+            'source_cutoff_at' => '2026-10-10 09:00:00',
+            'started_at' => '2026-10-10 09:00:00',
+            'completed_at' => '2026-10-10 09:01:00',
+        ]);
+        InterestGenerationFixture::published($nextF2);
+        app()->forgetInstance(InterestGenerationReader::class);
+
+        $complete = $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('partial', $partial['dataset_mode']);
+        $this->assertSame('complete', $complete['dataset_mode']);
+        $this->assertTrue($complete['availability']['interest_source_available']);
+    }
+
+    public function test_token_de_generacion_invalido_no_se_degrada_silenciosamente_a_modo_parcial(): void
+    {
+        DB::table('salesforce_interest_publication')->where('id', 1)->update(['generation_id' => null]);
+        app()->forgetInstance(InterestGenerationReader::class);
+
+        $this->getJson('/informes/reservas-ventas/data/commercial-performance?month=2026-08&interest_generation=invalid')
+            ->assertStatus(503)
+            ->assertJsonPath('error', 'interest_dataset_unavailable');
+    }
+
     public function test_cache_base_no_reconstruye_interests_para_filtros_y_se_invalida_por_version(): void
     {
         Cache::flush();
@@ -1320,6 +1422,19 @@ class ReservationsSalesCommercialPerformanceTest extends TestCase
         $this->assertStringNotContainsString('reservations_target ?? 18', $javascript);
         $this->assertMatchesRegularExpression('/id="performanceTarget"[^>]+disabled/', $html);
         $this->assertStringContainsString('id="savePerformanceTarget" disabled', $html);
+    }
+
+    public function test_frontend_identifica_el_modo_parcial_y_el_error_de_interests_sin_exponer_detalles(): void
+    {
+        $javascript = file_get_contents(resource_path('js/reports/reservations-sales-dashboard.js'));
+        $blade = file_get_contents(resource_path('views/reports/reservations-sales/index.blade.php'));
+
+        $this->assertStringContainsString('id="performancePartialModeNotice"', $blade);
+        $this->assertStringContainsString("data.dataset_mode === 'partial'", $javascript);
+        $this->assertStringContainsString('Datos parciales: los indicadores dependientes de intereses no están disponibles actualmente.', $javascript);
+        $this->assertStringContainsString("error?.code === 'interest_dataset_unavailable'", $javascript);
+        $this->assertStringContainsString("error.code = typeof payload?.error === 'string' ? payload.error : null;", $javascript);
+        $this->assertStringNotContainsString('payload?.message', $javascript);
     }
 
     public function test_rendimiento_comercial_usa_el_ultimo_mes_cerrado_en_europe_madrid_por_defecto(): void
