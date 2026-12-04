@@ -82,8 +82,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindReservationsCommercialSearch();
     bindCommercialPerformance();
     const requestedPeriod = new URLSearchParams(window.location.search).get('period');
-    if (requestedPeriod === 'october_2026' && document.getElementById('period')) {
-        document.getElementById('period').value = requestedPeriod;
+    const periodSelect = document.getElementById('period');
+    if (requestedPeriod && periodSelect && Array.from(periodSelect.options || []).some((option) => option.value === requestedPeriod)) {
+        periodSelect.value = requestedPeriod;
     }
     setFilterMode('panel-resumen');
     toggleCustomPeriods();
@@ -865,12 +866,16 @@ function bindFilters() {
 function syncPeriodUrl() {
     const url = new URL(window.location.href);
     const period = document.getElementById('period')?.value;
-    if (period === 'october_2026') {
+    if (isMonthlyPeriodIdentifier(period)) {
         url.searchParams.set('period', period);
     } else {
         url.searchParams.delete('period');
     }
     window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+}
+
+function isMonthlyPeriodIdentifier(value) {
+    return value === 'october_2026' || /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || ''));
 }
 
 async function reloadAllData() {
