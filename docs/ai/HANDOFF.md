@@ -11553,3 +11553,7 @@ tarea independiente si vuelve a reproducirse bajo carga comparable.
 - Impedimento pendiente: preparar una actualización de dependencias y su
   revisión de seguridad en una tarea autorizada separada; después repetir CI
   completo antes de integrar.
+- La simulación contra la base real de la PR (`e884227`) no presenta conflictos.
+  `origin/main` ya avanzó hasta `4a80aa0` con cambios funcionales, assets,
+  lockfiles y Actions fuera de esta fase; su merge produciría conflictos
+  documentales y arrastraría cambios no autorizados, por lo que no se incorporó.
