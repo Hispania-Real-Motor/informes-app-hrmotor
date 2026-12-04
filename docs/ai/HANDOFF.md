@@ -11538,3 +11538,18 @@ tarea independiente si vuelve a reproducirse bajo carga comparable.
 - La PR debe conservar literalmente `Docs-Impact: updated` y
   `Docs-Matrix-Impact: unchanged`, con justificación técnica, y permanecer en
   borrador. No hay migraciones ni variables de entorno manuales necesarias.
+
+### Estado CI remoto del SHA final
+
+- `docs-integrity` del SHA final terminó correctamente: 51 pruebas del
+  validador y contrato de descripción aceptado.
+- Los jobs `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0` terminaron correctamente.
+- El job `test` se detuvo antes de PHPUnit en `composer audit --locked --no-dev`
+  por 14 avisos nuevos publicados el 2026-12-03/04 para la versión de
+  `laravel/framework` ya fijada en `composer.lock`; `composer audit` local
+  reproduce el mismo resultado. No es una regresión introducida por esta PR y
+  no se modifica el lockfile ni se desactiva el audit para ocultarlo.
+- Impedimento pendiente: preparar una actualización de dependencias y su
+  revisión de seguridad en una tarea autorizada separada; después repetir CI
+  completo antes de integrar.
