@@ -91,7 +91,11 @@ try {
     Set-Content -LiteralPath (Join-Path $temporaryRoot 'bootstrap/cache/config.php') -Value '<?php return [];' -Encoding UTF8
     Assert-Phase04Condition -Condition (@(Get-Phase04SecurityFailures -Root $temporaryRoot | Where-Object { $_ -match 'configuración cacheada no verificable' }).Count -gt 0) -Name 'rechazo de caché Laravel no verificable'
     Remove-Item -LiteralPath (Join-Path $temporaryRoot 'bootstrap/cache/config.php') -Force
+    Set-Content -LiteralPath (Join-Path $temporaryRoot 'bootstrap/cache/testing-config.php') -Value '<?php return [];' -Encoding UTF8
+    Assert-Phase04Condition -Condition (@(Get-Phase04SecurityFailures -Root $temporaryRoot | Where-Object { $_ -match 'testing-config\.php: configuración cacheada no verificable' }).Count -gt 0) -Name 'rechazo de caché testing-config no verificable'
+    Remove-Item -LiteralPath (Join-Path $temporaryRoot 'bootstrap/cache/testing-config.php') -Force
 
+    $testRunner = Join-Path $actualRoot 'scripts/run-testing-tests.ps1'
     $junctionCreated = $false
     foreach ($junctionRelativePath in @(
         'vendor/external', 'node_modules/external', 'storage/external',
@@ -117,6 +121,18 @@ try {
             Assert-Phase04Condition -Condition (@(Get-Phase04SecurityFailures -Root $temporaryRoot | Where-Object { $_ -match 'reparse_externo_o_no_verificable' }).Count -eq 0) -Name 'conservación de junction interna verificable'
         } finally {
             Remove-Item -LiteralPath (Join-Path $temporaryRoot 'vendor/internal') -Force -ErrorAction SilentlyContinue
+        }
+
+        $chainOne = Join-Path $actualRoot 'tests/.phase04-chain-one'
+        $chainTwo = Join-Path $actualRoot 'tests/.phase04-chain-two'
+        try {
+            New-Item -ItemType Junction -Path $chainTwo -Target (Join-Path $temporaryExternal 'outside') -Force | Out-Null
+            New-Item -ItemType Junction -Path $chainOne -Target $chainTwo -Force | Out-Null
+            $chainedTest = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'pest', '-TestFile', 'tests/.phase04-chain-one/synthetic.php', '-NoAnsi')
+            Assert-Phase04Condition -Condition ($chainedTest.ExitCode -eq 2) -Name 'runner rechaza cadena de reparse points externa'
+        } finally {
+            Remove-Item -LiteralPath $chainOne -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $chainTwo -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -148,12 +164,39 @@ try {
     $externalArgument = Invoke-Phase04Child -File $launcher -Arguments @('-Command', 'php', '-ArgumentsJson', '["artisan","about","C:\\outside"]')
     Assert-Phase04Condition -Condition ($externalArgument.ExitCode -eq 2) -Name 'launcher rechaza argumentos posicionales externos'
 
-    $testRunner = Join-Path $actualRoot 'scripts/run-testing-tests.ps1'
     $focused = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'pest', '-TestFile', 'tests/Unit/MonthlyOperationalPeriodTest.php', '-NoAnsi')
     Assert-Phase04Condition -Condition ($focused.ExitCode -eq 0 -and $focused.Output -match '"tests":2') -Name 'test focalizado mediante Pest seguro'
+    $compact = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'pest', '-TestFile', 'tests/Unit/MonthlyOperationalPeriodTest.php', '-ArgumentsJson', '["--compact"]', '-NoAnsi')
+    Assert-Phase04Condition -Condition ($compact.ExitCode -eq 0 -and $compact.Output -match '"tests":2') -Name 'opción compacta admitida por Pest'
+    $externalTestFile = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'pest', '-TestFile', (Join-Path $temporaryExternal 'outside.php'), '-NoAnsi')
+    Assert-Phase04Condition -Condition ($externalTestFile.ExitCode -eq 2) -Name 'runner rechaza archivo de test externo'
+    $externalCoverage = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'pest', '-TestFile', 'tests/Unit/MonthlyOperationalPeriodTest.php', '-ArgumentsJson', '["--coverage-html=C:\\outside"]', '-NoAnsi')
+    Assert-Phase04Condition -Condition ($externalCoverage.ExitCode -eq 2) -Name 'runner rechaza destino de cobertura externo'
+    $phpunitParallel = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'phpunit', '-TestFile', 'tests/Unit/MonthlyOperationalPeriodTest.php', '-Parallel', '-NoAnsi')
+    Assert-Phase04Condition -Condition ($phpunitParallel.ExitCode -eq 2) -Name 'runner bloquea paralelo no compatible con PHPUnit'
     $noMatch = Invoke-Phase04Child -File $testRunner -Arguments @('-Runner', 'artisan', '-TestFile', 'tests/Unit/MonthlyOperationalPeriodTest.php', '-Filter', 'phase04_no_match_synthetic', '-NoAnsi')
     Assert-Phase04Condition -Condition ($noMatch.ExitCode -ne 0 -and $noMatch.Output -match '"tests":0') -Name 'filtro sin coincidencias no acredita ejecución'
     $statePath = Join-Path $actualRoot '.codex/testing/setup-state.json'
+    $stateBackup = Get-Content -LiteralPath $statePath -Raw
+    try {
+        $staleFrontendState = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        $staleFrontendState.packageLockSha256 = 'phase04-stale-package-lock'
+        $staleFrontendState.frontendInstallSucceeded = $false
+        $staleFrontendState.frontendPrepared = $false
+        $staleFrontendState | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $statePath -Encoding UTF8
+        $phpOnlyPreflight = Invoke-Phase04Child -File $preflight -Arguments @('-NoDependencyInstall', '-Json')
+        Assert-Phase04Condition -Condition ($phpOnlyPreflight.Output -match '"Name"\s*:\s*"setup-provenance"\s*,\s*"Status"\s*:\s*"PASS"' -and $phpOnlyPreflight.Output -match '"Name"\s*:\s*"frontend-provenance"\s*,\s*"Status"\s*:\s*"WARN"') -Name 'PHP independiente de lockfile frontend desactualizado'
+
+        $staleFrontendPreflight = Invoke-Phase04Child -File $preflight -Arguments @('-NoDependencyInstall', '-RequireFrontend', '-Json')
+        Assert-Phase04Condition -Condition ($staleFrontendPreflight.ExitCode -eq 2 -and $staleFrontendPreflight.Output -match '"Name"\s*:\s*"frontend-provenance"\s*,\s*"Status"\s*:\s*"FAIL"') -Name 'frontend desactualizado bloquea RequireFrontend'
+
+        $staleFrontendState.composerInstallSucceeded = $false
+        $staleFrontendState | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $statePath -Encoding UTF8
+        $incompletePhpPreflight = Invoke-Phase04Child -File $preflight -Arguments @('-NoDependencyInstall', '-Json')
+        Assert-Phase04Condition -Condition ($incompletePhpPreflight.ExitCode -eq 2 -and $incompletePhpPreflight.Output -match '"Name"\s*:\s*"setup-provenance"\s*,\s*"Status"\s*:\s*"FAIL"') -Name 'estado PHP incompleto no se acredita'
+    } finally {
+        Set-Content -LiteralPath $statePath -Value $stateBackup -NoNewline -Encoding UTF8
+    }
     $stateHashBeforeBlock = Get-Phase04FileHash -Path $statePath
     $unauthorizedEnvPath = Join-Path $actualRoot '.env.testing'
     if (Test-Path -LiteralPath $unauthorizedEnvPath) {

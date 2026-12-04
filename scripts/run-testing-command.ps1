@@ -37,8 +37,14 @@ try {
     $safeArguments = @($Arguments)
     $safeArguments[0] = $artisanPath
 
-    & $phpPath @safeArguments
-    exit $LASTEXITCODE
+    $commandExitCode = 1
+    try {
+        & $phpPath @safeArguments
+        $commandExitCode = $LASTEXITCODE
+    } finally {
+        Remove-Phase04SyntheticTestingCaches -Root $root
+    }
+    exit $commandExitCode
 } catch {
     [Console]::Error.WriteLine([string] $_.Exception.Message)
     exit 2

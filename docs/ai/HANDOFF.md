@@ -1,5 +1,458 @@
 # Handoff para agentes
 
+## 2026-12-03 — Refinamiento UX/UI del informe de Campañas
+
+- Alcance y estado: se revisó el diff completo desde la base indicada
+  `43936688b56fc2c37dbf2a50c55cdadf1068967f` y se creó el commit local
+  `29418c3` en la rama independiente
+  `feat/campaigns-ux-filters-rankings-refinement`. El worktree
+  `C:\Users\Usuario\.codex\worktrees\318b\informes-app-hrmotor` quedó limpio;
+  no se modificó el otro worktree ni se hizo merge, despliegue o acceso a
+  producción. El agente documental se limitó a modificar documentación.
+- Delegación documental: se invocó `report_docs_maintainer` con el diff completo
+  y el alcance de Campañas. El agente modificó exclusivamente este handoff y
+  `docs/informe-campanas.md`, sin tocar código, tests, assets ni la matriz KPI.
+- Presentación vigente documentada en `docs/informe-campanas.md`: Detalle usa
+  el patrón común `filter-group`, conserva las opciones y el evento `change`,
+  mantiene el botón Filtro y se adapta a móvil; el panel separa el título de la
+  tabla `20px` y la tabla usa `border-collapse: separate` con
+  `border-spacing: 0`. Google Ads usa logo de `60px`; Meta Ads y ChatGPT
+  mantienen sus recursos, tamaño y fallback.
+- El selector de columnas solo expone claves disponibles para la vista y la
+  disponibilidad actual. Conserva en memoria las seleccionadas que quedan
+  temporalmente fuera de disponibilidad para restaurarlas al volver, y rechaza
+  eventos manipulados sin alterar `visibleColumns`. Las seis etiquetas de
+  conversión usan `→`.
+- El selector de rankings expone 13 claves exactas, oculta 17 claves, conserva
+  nueve predeterminadas en su orden (`top_spend`, `top_impressions`,
+  `top_leads_salesforce`, `top_opportunities`, `top_reservations`, `top_sales`,
+  `top_purchases`, `best_ctr`, `best_cpc`) y deja cuatro opt-in
+  (`best_cost_per_lead`, `best_cost_per_opportunity`,
+  `high_spend_low_conversion`, `review_tracking`). La guardia rechaza la
+  activación manipulada de las claves ocultas.
+- Evidencia contrastada: `resources/js/reports/campaigns-dashboard.js`,
+  `resources/css/reports/leads-dashboard.css` y
+  `tests/js/campaign-presentation.test.mjs`. Las pruebas cubren el HTML del
+  control Detalle, spacing y etiquetas, fallback de logos, catálogo de
+  rankings, selección/restauración de columnas y eventos manipulados.
+  Aunque la hoja CSS es compartida, el delta está acotado a `.campaigns-report`;
+  no se identifica impacto efectivo en los otros cinco informes.
+- Artefactos Vite: el `public/build/manifest.json` de este estado apunta a
+  `assets/app-_yTmnPyL.css`, `assets/leads-dashboard-DuuN-UNK.css` y
+  `assets/campaigns-dashboard-CZ4ff3fA.js`; los 27 assets y 2 manifests están
+  versionados. La compilación posterior al commit fue reproducible después de
+  completar Composer, que aporta las plantillas usadas por Tailwind.
+- Trazabilidad y base de datos: no cambian fuente externa/campo API,
+  sincronizadores, tablas/columnas locales, normalizadores, configuración,
+  fecha pivote, universo, filtros de backend, exclusiones, identidad,
+  deduplicación, fórmulas, umbrales, nulos, redondeos, auditorías,
+  exportaciones, migraciones, backfills, variables de entorno ni datos. Se
+  mantiene `Docs-Matrix-Impact: unchanged`; la razón y las rutas de evidencia
+  quedaron en el documento funcional. No se modifica
+  `docs/matriz-trazabilidad-kpi.md`, porque no hay discrepancia KPI real.
+- Seguridad y rendimiento: no cambia autorización ni acceso a datos. Las
+  guardas de presentación evitan activar claves no permitidas desde eventos
+  manipulados y el selector filtra opciones sin realizar nuevas peticiones.
+  No se consultaron Salesforce ni bases de datos, ni se ejecutaron
+  sincronizaciones.
+- Verificaciones: `php artisan test` pasa 1.915 pruebas (1.914 correctas y 1
+  omitida); `node --test tests/js/campaign-presentation.test.mjs` pasa 69/69;
+  `node --test tests/js/*.test.mjs` pasa 112/112; `node --check
+  resources/js/reports/campaigns-dashboard.js`, `composer validate --strict`,
+  `composer audit --locked --no-dev`, `git diff --check`, `npm run build` y
+  `npm run verify:assets` pasan. El validador documental no pudo ejecutarse
+  localmente porque este entorno no tiene `python` ni `py`, pero el check
+  `docs-integrity` de la PR #176 terminó correctamente: sus 55 pruebas
+  documentales y la validación del contrato de la PR pasaron en CI.
+- Validación visual: se intentó iniciar la superficie CUA para revisar 1920,
+  1440, 1024, 768 y 390px, pero el kernel Windows terminó con
+  `CreateProcessWithLogonW failed: 32`; no se presenta esa comprobación como
+  ejecutada. La hoja compartida queda acotada a `.campaigns-report`, por lo
+  que no se requiere una corrección equivalente en los otros informes.
+- Documentación modificada: `docs/informe-campanas.md` y este archivo.
+  `PROJECT_CONTEXT.md`, `DECISIONS.md`, `docs/decisiones-negocio-pendientes.md`
+  y `docs/matriz-trazabilidad-kpi.md` no cambian: no hay cambio de arquitectura,
+  decisión irreversible, estado de negocio pendiente ni contrato KPI.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio ajusta exclusivamente la presentación UX/UI de Campañas y sus guardas de selección; no cambia origen, cálculo, universo, filtros de backend, fórmulas ni contratos KPI o de auditoría.
+Docs-Matrix-Evidence: ["resources/js/reports/campaigns-dashboard.js", "resources/css/reports/leads-dashboard.css"]
+
+## 2026-12-03 — Corrección final de la PR #175
+
+- Se continúa en la misma rama `fix/production-assets-consistency`, sin crear
+  otra rama, worktree o PR, y sin force-push. La corrección parte del head
+  publicado `b67d316e207d25194dfa48fbcbd44a069d650d1a`; no se accedió a
+  producción ni se ejecutaron migraciones, sincronizaciones, backfills o
+  despliegues.
+- Causa del fallo documental: la prueba de limpieza de assets usaba
+  `Docs-Impact: updated` con solo eliminaciones/renombrados de
+  `public/build`, por lo que el validador rechazaba correctamente la ausencia
+  de documentación. La fixture válida incorpora la guía y la prueba del
+  validador; además se cubren la limpieza exclusiva con
+  `Docs-Impact: none`/`outside-reports` y el rechazo negativo del contrato
+  `updated` sin documento.
+- El validador no se debilita: siguen bloqueadas eliminaciones de código o
+  documentación, renombrados fuera de `public/build`, cambios de tipo,
+  symlinks y controles documentales.
+- El runbook de rollback TAR se corrige para validar metadatos de commit,
+  contenido e inventario en una carpeta temporal, ambos manifests y todas las
+  referencias antes de intercambiar directorios. Conserva el build sustituido,
+  restaura automáticamente ante fallos parciales y solo elimina la carpeta
+  temporal aislada después de validar el build activo. El rollback Git sigue
+  siendo la vía preferida.
+- Se añadió una prueba de integración aislada que copia el CSS real de Leads,
+  ejecuta Vite, valida el build limpio, modifica el input y confirma que
+  `verify:assets` detecta la compilación versionada obsoleta. No modifica los
+  assets del repositorio.
+- La descripción publicada de la PR #175 se revisó contra el validador:
+  `Docs-Impact`, `Docs-Matrix-Impact` y la excepción
+  `Docs-Outside-Paths` para `resources/views/partials/font-assets.blade.php`
+  son compatibles; no requiere cambios de contrato. El parcial es
+  infraestructura tipográfica sin lógica de negocio.
+- Verificaciones de esta corrección: la prueba de assets aislada pasa 9/9;
+  `node --test tests/js/*.test.mjs` pasa 107/107; `php artisan test` pasa con
+  1.914 correctas, 1 omitida y 16.653 aserciones; `composer audit --locked --no-dev`,
+  `npm run build`, `npm run verify:assets` y `git diff --check`
+  también son correctos. El head publicado de la PR, `0bee9a1906fb1b2dce7a990cc6d46455b9abf4d7`,
+  obtuvo los seis checks remotos en verde: `test`, `docs-integrity`,
+  `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0`. Este entorno sigue sin intérprete
+  Python local; la evidencia CI cubre la suite documental y el validador real.
+  La compilación versionada no se ha modificado.
+
+## 2026-12-03 — Rebuild limpio y política de coherencia de assets
+
+- Base y alcance: `origin/main` y `HEAD` partieron de
+  `e88422766403598da726b61d3330158a7de633ad`; la rama de trabajo es
+  `fix/production-assets-consistency` y el commit publicado de la implementación es
+  `b67d316e207d25194dfa48fbcbd44a069d650d1a`. Se revisó el diff completo, sin acceso a
+  producción, Salesforce ni bases de datos, y sin ejecutar migraciones,
+  sincronizaciones, backfills o despliegues.
+- Delegación documental: se invocó `report_docs_maintainer` con el diff y el
+  alcance de los seis informes. El agente dejó las actualizaciones de
+  `docs/informe-campanas.md` y `docs/ai/PROJECT_CONTEXT.md`, pero no entregó un
+  cierre antes del límite de espera y fue cerrado. El agente principal revisó
+  esos cambios, corrigió el estado de la delegación y completó el procedimiento
+  de fallback manual conforme a `docs/guia-mantenimiento-documental.md`.
+- Assets: el build canónico con Node `22.12.0` deja 29 ficheros en
+  `public/build` (27 bajo `assets/` y dos manifiestos), frente a 62 ficheros
+  previos. El tamaño pasa de 2.404.316 a 539.835 bytes. Se eliminaron 35
+  hashes obsoletos y se incorporaron los dos hashes actuales de Campañas y
+  Leads (Git detecta el CSS de Leads como un renombrado); `manifest.json` apunta a
+  `campaigns-dashboard-BXjVG1r7.js` y `leads-dashboard-BTnaqA1L.css`.
+  `fonts-manifest.json` permanece estable.
+- Impacto de informes: Campañas es la única superficie con delta efectivo de
+  presentación en los bundles recompilados; las diferencias CSS quedan
+  limitadas a `.campaigns-report` y `.campaign-filter-actions`. Intereses,
+  Llamadas, Comisiones y Stock comparten el CSS de Leads sin que las reglas
+  modificadas seleccionen sus superficies; Reservas/Ventas mantiene su hoja
+  específica. La resolución tipográfica común pasa a leer de forma determinista
+  `fonts-manifest.json`, sin cambiar KPI, filtros de datos ni contratos.
+- Trazabilidad: no cambian fuente externa/campo API, sincronizadores, tablas,
+  columnas, normalizadores, configuración de negocio, fechas pivote, universos,
+  exclusiones, identidad, deduplicación, fórmulas, redondeos, auditorías o
+  exportaciones. `docs/matriz-trazabilidad-kpi.md` permanece sin cambios por
+  `Docs-Matrix-Impact: unchanged`; `docs/informe-campanas.md` documenta el
+  alcance de presentación y los artefactos vigentes.
+- Política y seguridad: `.nvmrc` y CI fijan Node `22.12.0`; producción consume
+  únicamente el build versionado y no ejecuta Node/npm/Vite. El parcial de
+  fuentes usa `JSON_THROW_ON_ERROR`, valida el patrón de ruta y comprueba la
+  existencia del fichero antes de emitir la URL. El verificador rechaza
+  manifiestos incompletos, referencias fuera del build, assets no referenciados,
+  symlinks, ficheros ignorados y diferencias respecto al árbol Git.
+- Decisiones persistentes: `docs/ai/DECISIONS.md` registra el versionado
+  canónico de assets, la paridad local/CI, la resolución determinista de fuentes
+  y el rollback conjunto de código, manifiestos y assets. La guía documental
+  permite la eliminación/renombrado de hashes únicamente dentro de
+  `public/build`; documentos, código y controles siguen protegidos.
+- Verificaciones ejecutadas:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.915 pruebas, 1.914 correctas, 1 omitida y 16.653
+    aserciones.
+  - `php artisan test --filter=FontAssetsTest`: 1/1 correcta, 3 aserciones;
+    Pint focal y `php -l` también correctos.
+  - `node --test tests/js/*.test.mjs`: 106/106 correctas, incluidos los ocho
+    casos del verificador de assets.
+  - `npm run build`: correcto con Vite `8.3.4`; dos builds consecutivos con
+    Node `22.12.0` produjeron hashes idénticos.
+  - `npm run verify:assets`: correcto después del commit y después de una
+    segunda compilación limpia; no quedan diferencias, ficheros no versionados
+    ni ignorados bajo `public/build`.
+  - `git diff --check`: correcto tras el último ajuste documental.
+  - La suite completa de Pint se mantiene como deuda previa en ficheros PHP no
+    modificados; el archivo PHP nuevo sí pasa Pint focal. No hay intérprete
+    Python disponible para ejecutar localmente el validador documental y sus
+    pruebas; CI debe ejecutarlos con el contrato de PR.
+- Validación visual: el lanzador CUA de Windows falló con
+  `CreateProcessWithLogonW failed: 32`; no se afirma validación visual. Quedan
+  pendientes las comprobaciones manuales de los seis informes en los anchos
+  definidos por la tarea.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio actualiza artefactos versionados, resolución tipográfica y presentación de Campañas, sin alterar fuentes, universos, KPI, filtros de backend, fórmulas, redondeos ni auditorías.
+Docs-Matrix-Evidence: ["resources/views/partials/font-assets.blade.php", "public/build/manifest.json"]
+
+## 2026-12-03 — Integración del parche de seguridad en la PR de Campañas
+
+- Alcance y ramas: se revisó la PR #173 (`fix/security-laravel-cve-2026-142611`)
+  y se incorporó su merge de GitHub, `bdc2b873405d07b44e014eec8e2d75bd85eafa77`,
+  en el worktree existente de `feat/campaign-dashboard-ui-refinement`. La rama
+  de Campañas quedó integrada mediante `d3ddcea`; no se creó otra rama,
+  worktree ni PR, no se utilizó force push y la PR #172 no se fusionó.
+- Conflicto: el único conflicto fue `docs/ai/HANDOFF.md`. Se conservaron
+  íntegramente la entrada de seguridad, las entradas de Campañas y el historial;
+  se ordenó la entrada de seguridad antes de las de Campañas y no quedaron
+  marcadores de conflicto ni duplicados producidos por la integración. No hubo
+  conflictos en código de aplicación.
+- Archivos de integración: `composer.lock` incorpora Laravel `v13.45.0` desde
+  `origin/main` y `composer.json` permanece sin cambios; `docs/ai/HANDOFF.md`
+  contiene la evidencia combinada y esta actualización. No se modificaron los
+  archivos funcionales de Campañas durante la integración: se conserva
+  `grid-column: span 3` en escritorio, el comportamiento de tablet/móvil y el
+  resto de correcciones de la PR #172.
+- Seguridad, base de datos y rendimiento: `composer audit --locked --no-dev`
+  no encuentra advisories. No hay migraciones, backfills, cambios de variables
+  de entorno, sincronizaciones, accesos a servicios externos ni despliegues;
+  la actualización de framework no añade trabajo en runtime ni cambia
+  autenticación, autorización, permisos, fórmulas o reglas de negocio.
+- Dependencias: `composer install --prefer-dist --no-interaction` se intentó
+  sobre este worktree, pero no terminó en un tiempo razonable; se detuvo solo
+  el proceso exacto de Composer de esta tarea y se completó
+  `composer install --prefer-dist --no-interaction --no-scripts`, con generación
+  correcta del autoloader. No se ejecutó `composer update` en esta integración.
+- Verificaciones locales del commit integrado:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.913 correctas, 1 omitida, 1.914 pruebas y 16.650
+    aserciones.
+  - `node --test tests/js/*.test.mjs`: 98/98 correctas.
+  - `npm run build`: correcto con Vite `8.3.4` en 3,43 s; el warning de
+    deprecación de `module.register()` de Node no impidió el build. Los assets
+    regenerados se restauraron y no forman parte del diff.
+  - `git diff --check`: correcto y sin marcadores de conflicto.
+- Validación visual: se intentó el navegador local, pero el lanzador CUA de
+  Windows volvió a fallar con `trusted Node process exited unexpectedly` y
+  `CreateProcessWithLogonW failed: 32`; no se afirma validación visual. Quedan
+  pendientes las comprobaciones manuales en 1920, 1440, 1280, 1024, 768, 390 y
+  360 px: alineación de Limpiar filtros, gaps, selector de detalle, rankings,
+  recarga sin persistencia, fuente operativa inicial, navegación atrás/adelante
+  y BFCache, errores JavaScript y desbordamientos.
+- Documentación: la integración no cambia el origen, cálculo, presentación ni
+  auditoría de los seis informes; por ello no se invoca `report_docs_maintainer`
+  ni se modifican `docs/informe-*.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/PROJECT_CONTEXT.md` o `docs/ai/DECISIONS.md`. La comprobación de
+  protección de `main` mediante la API configurada devolvió 404, por lo que no
+  se pudo confirmar su configuración desde este entorno; la PR #173 ya figuraba
+  como `merged` al iniciar esta integración y no se forzó ningún bypass.
+- GitHub: los seis jobs requeridos de la PR #172 terminaron correctamente sobre
+  el head publicado: `test`, `docs-integrity`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6` y `stock-mysql-8-0`.
+  El job `test` ejecutó y superó instalación PHP, `composer audit`, suite PHP,
+  Pint, instalación frontend, build Vite y pruebas JavaScript. La PR #172
+  permanece abierta y sin fusionar.
+
+## 2026-12-03 — Parche de Laravel para CVE-2026-142611
+
+- Base y alcance: worktree independiente desde `origin/main` actualizado en
+  `924448163aade2c00e3d40607ca8744933770c2f`, rama
+  `fix/security-laravel-cve-2026-142611`, ruta
+  `C:\Users\Usuario\.codex\worktrees\fix-security-laravel-cve-2026-142611\informes-app-hrmotor`.
+  No se modificó la PR #172 ni su worktree.
+- Problema: `composer audit --locked --no-dev` detectaba
+  `CVE-2026-142611` / `PKSA-nbbk-znnv-3y2b` en `laravel/framework v13.42.0`.
+  El rango afectado comunicado por Composer es `<12.73.0|>=13.0.0,<13.43.0`.
+- Solución: Composer resolvió `laravel/framework` a `v13.45.0`, primera versión
+  disponible comprobada fuera del rango vulnerable y todavía dentro de
+  Laravel 13. `composer.json` no cambia porque `^13.12` ya permite la versión
+  corregida. Composer informó una operación de lockfile de una actualización,
+  sin instalaciones ni eliminaciones; el diff solo contiene el registro de
+  Laravel y una normalización de la URL de origen de `vlucas/phpdotenv` sin
+  cambiar su versión.
+- Seguridad: la auditoría base encontró una vulnerabilidad media; después de
+  la actualización `composer audit --locked --no-dev` no encuentra advisories.
+  No se ignoró el advisory, no se modificaron workflows, permisos ni controles
+  de seguridad, y no se añadieron credenciales, secretos o excepciones.
+- Compatibilidad y rendimiento: se mantiene PHP `^8.3`, Laravel 13 y todos los
+  contratos de la aplicación. No hay cambios en autenticación, autorización,
+  middleware, sesiones, consultas, sincronizadores, scheduler, comandos,
+  informes ni lógica de negocio; el cambio no añade trabajo en runtime.
+- Base de datos/configuración/operaciones: no hay migraciones, backfills,
+  variables de entorno, sincronizaciones, accesos a Salesforce/Meta/Google ni
+  acciones sobre producción. Las pruebas existentes usan fixtures y mocks.
+- Verificaciones locales:
+  - `composer validate --strict`: correcto.
+  - `composer audit --locked --no-dev`: correcto, sin advisories.
+  - `php artisan test`: 1.913 correctas, 1 omitida, 1.914 pruebas y 16.647
+    aserciones.
+  - `node --test tests/js/*.test.mjs`: 95/95 correctas.
+  - `npm run build`: correcto con Vite; los artefactos generados se restauraron.
+  - `git diff --check`: correcto.
+- Nota de Composer: la primera actualización resolvió correctamente el lockfile,
+  pero su hook existente `post-update-cmd` terminó con error porque ejecuta
+  `php artisan boost:update` y este proyecto no tiene el namespace `boost`.
+  La resolución final se verificó con la misma actualización localizada y
+  `--no-scripts`; no se modificó ese hook porque es ajeno al CVE y CI instala
+  desde el lockfile sin ejecutar `post-update-cmd`.
+- Documentación: este handoff se actualiza por el protocolo del repositorio.
+  No hay impacto documental en los seis informes, porque solo cambia una
+  dependencia de infraestructura y no cambia su comportamiento, origen,
+  cálculo, presentación, auditoría o trazabilidad KPI; por ello no se tocan
+  `docs/informe-*.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/PROJECT_CONTEXT.md` ni `docs/ai/DECISIONS.md`, y no se invoca
+  `report_docs_maintainer`.
+- Acciones manuales: desplegar el release aprobado con `composer.lock` y
+  ejecutar `composer install --no-dev --prefer-dist --no-interaction`; no
+  ejecutar migraciones ni sincronizaciones. Rollback: restaurar el release y
+  lockfile anteriores y repetir `composer install`; esto reintroduce el riesgo
+  CVE y requiere una nueva revisión de seguridad.
+- Riesgos pendientes: el parche de framework puede cambiar detalles internos,
+  aunque la suite local completa pasa. Debe completarse la CI remota de la PR;
+  cualquier fallo de `composer audit` en GitHub debe tratarse como bloqueante.
+
+## 2026-12-03 — Corrección de `current_month` y fuente operativa de Campañas
+
+- Base y referencia revisada: `1891f846553aae177949780b7e7bdcb635041faf`, con
+  `origin/main` en `924448163aade2c00e3d40607ca8744933770c2f`. La corrección
+  funcional quedó publicada en `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`
+  dentro de `feat/campaign-dashboard-ui-refinement`, en el worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
+- Resumen: la interfaz conserva el mes natural actual como `current_month` al
+  iniciar y al resetear. Solo auto-selecciona `operational` para un usuario
+  autorizado cuando el mes natural coincide con el mes completado que el
+  controlador expone en `campaignOperationalDefaultMonth`; no salta a un mes
+  anterior aunque exista una ejecución válida allí. Se respetan allowlist,
+  permiso, deep links explícitos, cambios manuales y reset.
+- Archivos documentales modificados: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff. No se modifican
+  `docs/ai/PROJECT_CONTEXT.md` ni `docs/ai/DECISIONS.md`: no cambia arquitectura,
+  módulos ni una decisión irreversible.
+- Evidencia contrastada: `CampaignDashboardController::operationalDefaultMonth()`
+  solo expone meses habilitados con `active_run_id` y run `completed`, con
+  prioridad del mes actual; la vista expone permiso, allowlist y mes por defecto;
+  `applyInitialCampaignPeriod()`, `defaultCampaignSourceForCurrentSelection()`,
+  `operationalMonthForSelection()`, `syncCampaignOperationalSelector()`, el
+  listener de `campaignDataSource` y el reset implementan la selección descrita.
+  Los tests JS añadidos cubren mes natural operativo, mes sin ejecución
+  completada, cambios manuales y reset; también se contrastó el deep link
+  operativo existente.
+- KPIs y auditoría: sin cambio de fuente externa/campo API, sincronizador,
+  tabla/columna local, normalizador, fecha pivote, universo, filtros de datos,
+  identidad, deduplicación, fórmula, umbral, nulos, redondeos, exportaciones ni
+  auditorías. La matriz solo actualiza el contrato de presentación/selección
+  inicial; no promueve ninguna ficha KPI.
+- Base de datos/configuración/operaciones: sin migraciones, backfills, cambios
+  de configuración, sincronizaciones, consultas Salesforce, consultas de base
+  de datos ni datos productivos.
+- Seguridad y rendimiento: se mantiene la allowlist y la autorización del
+  controlador/servidor; el control cliente no concede acceso. La corrección no
+  añade peticiones ni trabajo backend; el cambio manual recarga el dataset como
+  antes y el reset limpia el estado operativo de presentación.
+- Validación local completada: `node --test
+  tests/js/campaign-presentation.test.mjs` — 64/64 correctas; `node --test
+  tests/js/*.test.mjs` — 98/98 correctas; `php artisan test
+  tests/Feature/CampaignDashboardTest.php` — 74/74, 785 aserciones; batería
+  afectada de Campañas (10 archivos Feature) — 190/190, 1.857 aserciones;
+  suite PHP completa — 1.913 correctas, 1 omitida, 1.914 pruebas y 16.764
+  aserciones; `npm run build` — correcto con Vite; `git diff --check` —
+  correcto. Los artefactos generados por Vite se restauraron y no forman parte
+  del diff.
+- Docs-Impact: `updated`.
+- Docs-Matrix-Impact: `updated` (se corrige la trazabilidad del contrato de
+  periodo/origen inicial; las fichas KPI permanecen sin cambios).
+- Mantenimiento documental: se invocó `report_docs_maintainer` tras estabilizar
+  código y pruebas. La ejecución quedó bloqueada sin devolver resultado final y
+  se cerró; dejó cambios en `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este handoff, que fueron revisados por el
+  agente principal. Se aplicó el fallback de revisión manual conforme a
+  `docs/guia-mantenimiento-documental.md`. La matriz se actualiza únicamente
+  en el contrato de periodo/origen inicial; las fichas KPI permanecen sin
+  cambios. El validador documental Python queda pendiente: en este entorno no
+  hay intérprete Python disponible.
+- Validación visual: no pudo ejecutarse navegador end-to-end; el lanzador CUA
+  falló con `trusted Node process exited unexpectedly; kernel reset` y el
+  entorno registró `CreateProcessWithLogonW failed: 32`. No se afirma una
+  comprobación visual ni se añadió un listener especulativo de `pageshow`/
+  BFCache sin reproducibilidad. Las reglas de estado quedan cubiertas por los
+  tests sintéticos y el build.
+- GitHub final: la PR #172 permanece abierta, no es draft, no está mergeada y
+  es mergeable; `base_sha` es `924448163aade2c00e3d40607ca8744933770c2f` y
+  `head_sha` es `551b8b8fa4cae8c5d7f3281c3b6e3eb254ca13bc`. Los cuatro jobs de
+  integración (`october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0`) terminaron en `success` y el último
+  `Documentation integrity` (run 588) terminó en `success`. El job `test`
+  terminó en `failure` antes de las pruebas, en `composer audit --locked
+  --no-dev`, por el advisory medio `CVE-2026-142611` de
+  `laravel/framework`; no se modifican dependencias ni workflows por esta
+  tarea. El run documental anterior fallido (586) quedó superseded por los
+  runs 587/588 tras corregir el contrato de la descripción. No se modifican
+  workflows ni permisos, ni se hizo merge o despliegue.
+
+## 2026-12-02 — Refinamiento visual y funcional del informe de Campañas
+
+- Base, rama y worktree: `origin/main` en
+  `924448163aade2c00e3d40607ca8744933770c2f`, rama
+  `feat/campaign-dashboard-ui-refinement`, worktree aislado
+  `C:\Users\Usuario\.codex\worktrees\campaign-ui-refinement\informes-app-hrmotor`.
+- Resumen: se retiraron de la interfaz los bloques genéricos de aviso
+  provisional; se ajustaron la rejilla de filtros, el espaciado KPI/Rankings y
+  los títulos de las fichas; se normalizó la cabecera de detalle y se retiraron
+  solo de ella los enlaces de exportación/auditoría; se establecieron defaults
+  de Campañas sin persistencia entre visitas; y se ocultó Evolución mensual
+  solo cuando no hay ningún valor numérico utilizable, aceptando el cero.
+- Archivos de aplicación: `resources/css/reports/leads-dashboard.css`,
+  `resources/js/reports/campaigns-dashboard.js` y
+  `resources/views/reports/campaigns/index.blade.php`. Pruebas actualizadas:
+  `tests/js/campaign-presentation.test.mjs` y
+  `tests/Feature/CampaignDashboardTest.php`. Documentación actualizada:
+  `docs/informe-campanas.md` y este handoff.
+- Decisiones: se conserva sin cambios `CampaignDashboardDatasetService` y su
+  `charts.monthly_evolution`, porque las pruebas del servicio ya acreditan la
+  fuente mensual; la UI decide únicamente si existe una serie renderizable.
+  El mes inicial es el mes natural actual de `Europe/Madrid`; una query inicial
+  explícita se aplica una vez y se elimina de la URL. Las claves de preferencias
+  de Campañas se eliminan/ignoran selectivamente y no se usa `localStorage.clear`.
+  Los nueve rankings iniciales son, en orden: `top_spend`,
+  `top_impressions`, `top_leads_salesforce`, `top_opportunities`,
+  `top_reservations`, `top_sales`, `top_purchases`, `best_ctr`, `best_cpc`.
+- Base de datos/configuración: sin migraciones, backfills, cambios de esquema,
+  variables de entorno, sincronizaciones, comandos productivos ni despliegues.
+- Seguridad: no se tocaron autenticación, autorización, CSRF, permisos,
+  endpoints, rutas de exportación, auditorías internas ni el JSON del backend.
+  No se añadieron secretos, datos productivos ni dependencias.
+- Rendimiento: no se añadieron peticiones ni cálculos backend; se conservaron
+  la cancelación de solicitudes, el identificador de versión de recarga y la
+  protección contra respuestas tardías. La limpieza de almacenamiento se limita
+  a las claves conocidas de Campañas.
+- Pruebas y verificaciones:
+  - `node --test tests/js/campaign-presentation.test.mjs`: 61/61 correctas.
+  - `php artisan test tests/Feature/CampaignDashboardTest.php`: 74/74,
+    785 aserciones.
+  - Batería afectada de Campañas (10 archivos Feature): 190/190,
+    1.857 aserciones.
+  - `npm run build`: correcto con Vite; los artefactos generados se restauraron
+    y no forman parte del diff de la PR.
+  - `git diff --check`: correcto.
+- Revisión documental: se invocó `report_docs_maintainer` conforme a la guía,
+  pero no pudo iniciar ningún proceso por `CreateProcessWithLogonW failed: 32`
+  y no modificó archivos. Se aplicó el fallback del agente principal: se revisó
+  `docs/guia-mantenimiento-documental.md`, la evidencia de
+  `CampaignDashboardDatasetService`, `docs/matriz-trazabilidad-kpi.md` y las
+  secciones históricas de `docs/informe-campanas.md`; se añadió la sección
+  vigente sin cambiar la matriz porque no cambian KPI, fuente, universo,
+  fórmula, filtro backend ni auditoría. El validador Python queda pendiente si
+  el intérprete no está disponible en el entorno local.
+- Acciones manuales: ninguna. La inspección visual end-to-end en navegador no
+  pudo ejecutarse por el mismo bloqueo del lanzador Windows; se cubrieron las
+  reglas responsive mediante aserciones estáticas y el build Vite.
+- Riesgos pendientes: validar visualmente en navegador la anchura natural del
+  botón, el salto tablet/móvil y la cabecera del detalle. El comportamiento de
+  ocultamiento contextual de rankings existente se conserva; el conjunto
+  inicial del contexto `all` es el contrato de nueve fichas indicado arriba.
+
 ## 2026-12-02 — Alineación del botón «Limpiar filtros» de Campañas
 
 - Base y rama: `origin/main` en `14fecd346fd5ea255586dad6d55b440d9fb7ae61`,
@@ -11251,309 +11704,240 @@ una base dedicada; la suite SQLite y PHP completa sí queda validada arriba.
   `Docs-Impact: updated`, `Docs-Matrix-Impact: unchanged`, con razón y
   evidencia en `resources/js/reports/campaigns-dashboard.js`.
 
-## Fase 04 — infraestructura local de testing aislado — 2026-12-02
+## Revisión documental — selector mensual y Rendimiento parcial de Reservas/Ventas (2026-12-04)
 
-### Base, worktree y límites
+### Resumen y archivos modificados
 
-- `main` se actualizó desde `origin/main` mediante `git fetch origin main` y
-  `git merge --ff-only origin/main`; `HEAD`, `main`, `origin/main` y la
-  referencia remota quedaron en `924448163aade2c00e3d40607ca8744933770c2f`
-  (PR #171). El repositorio principal quedó limpio en `main`.
-- La implementación se realizó en el worktree detached
-  `C:\Users\Usuario\.codex\worktrees\phase04-testing-infra\informes-app-hrmotor`,
-  basado en el mismo SHA. No se creó ni se fusionó ninguna rama de la
-  implementación.
-- No se ejecutaron despliegues, sincronizaciones Salesforce/Ads/Meta,
-  migraciones manuales, builds frontend ni cambios sobre producción. No se
-  modificaron GitHub Actions, lockfiles, instalaciones globales ni
-  `.codex/environments/environment.toml`.
+- Se revisó el diff funcional desde la base
+  `363d3624b6f1f1bdbf1176d19765bb18b3b767fa` hasta el primer commit funcional
+  `261848c49ec200f4e22a86655816b245e2f0c54b`, y el árbol documental posterior.
+- Se actualizó únicamente `docs/informe-reservas-ventas.md` con el selector
+  mensual dinámico (`2026-01` → mes actual de `Europe/Madrid`), el alias
+  histórico `october_2026`, límites `[start,end)`, y el modo
+  `complete/partial` de Rendimiento comercial.
+- Se actualizó `docs/matriz-trazabilidad-kpi.md` con la cadena de fuentes,
+  disponibilidad, auditoría parcial, caché y pruebas. La matriz sigue sin
+  fichas KPI completas verificadas de 23 campos; el registro es focal y marca
+  esa auditoría como pendiente.
+- Este archivo, `docs/ai/HANDOFF.md`, se actualiza como cierre documental.
+  No se modificaron PHP, Blade, JavaScript, assets, tests funcionales,
+  migraciones, configuración ni datos en esta revisión.
 
-### Implementación
+### Decisiones, base de datos y seguridad
 
-- Se añadieron `scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
-  `scripts/run-testing-command.ps1`, `scripts/testing-env.ps1` y
-  `scripts/testing-config-probe.php`.
-- El setup es idempotente, usa `composer.lock`, comprueba la plataforma,
-  rechaza `.env`, no copia secretos y registra hashes/versiones solo en el
-  estado ignorado `.codex/testing/setup-state.json`. Composer quedó instalado
-  correctamente con PHP 8.4.28 y Composer 2.10.1.
-- El preflight confirma APP_ENV/APP_KEY sintéticos, SQLite en memoria,
-  caches `testing-*`, mail/cache/session/queue aislados, flags externos
-  desactivados, credenciales vacías de Salesforce/Meta/Google/AWS/OpenAI y
-  servicios internos, logging/SEO sin destinos externos, URLs Salesforce
-  locales no enrutable, autoload y junctions propias del worktree. El launcher
-  reaplica estas variables por proceso para comandos Artisan.
-- Se documentó el protocolo en `docs/ai/TESTING_PROTOCOL.md` y se actualizaron
-  `AGENTS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff. Se añadió la
-  decisión técnica correspondiente en `docs/ai/DECISIONS.md`.
-- No se invocó `report_docs_maintainer`: no hubo cambio funcional de informes,
-  KPI, payload, fórmula o matriz de trazabilidad; la documentación añadida es
-  exclusivamente de infraestructura.
+- Se conserva el modo completo cuando `InterestGenerationReader` encuentra
+  una generación publicada. Sin ella, Rendimiento agrega sólo las fuentes
+  locales independientes disponibles; no consume la fuente operativa
+  provisional ni publica una generación.
+- En parcial, Interests, interés→reserva, ranking, comparativas de
+  equipo/delegación y cumplimiento global quedan `null`/N/D; oportunidades,
+  reservas/ventas, margen y cancelaciones continúan sólo cuando su cobertura
+  local lo permite. No se convierte indisponibilidad en cero.
+- La caché `reservas-ventas-commercial-performance-base-v6` separa estado de
+  fuente, generación y cutoff. La auditoría parcial omite eventos de Interest
+  sin certificar cero eventos. Un token de generación explícito inválido
+  conserva el fallo cerrado `503 interest_dataset_unavailable`.
+- No hay cambios de base de datos, migraciones, configuración ni sincronización.
+  No se consultaron Salesforce ni bases de datos productivas. La evidencia
+  operativa aportada por el usuario indica ausencia de generación publicada,
+  una generación `validating` sin fecha de publicación y otras `failed`; no
+  se registran IDs, PII ni payloads y no se verificó remotamente en esta sesión.
 
-### Verificaciones
+### Rendimiento, pruebas y verificación
 
-- Sintaxis PowerShell: los cuatro scripts nuevos pasan el parser. `php -l`
-  y Pint focalizado sobre `scripts/testing-config-probe.php` pasan.
-- Diagnóstico local no sensible: PHP 8.4.28 con `pdo_sqlite`/`sqlite3`,
-  Composer 2.10.1 (caché `C:\Users\Usuario\AppData\Local\Composer`), Node
-  v26.1.0, npm 11.13.0 (caché `C:\Users\Usuario\AppData\Local\npm-cache`),
-  PowerShell 7.6.9, Git 2.54.0, ParaTest 7.20.0, 12 CPU lógicos, 31,44 GB
-  de RAM y 700,52 GB libres en C:.
-- Preflight normal: `READY`, sin fallos y con tres advertencias no bloqueantes:
-  Node local `v26.1.0` frente a Node 22 de CI y frontend no instalado. El
-  preflight `-RequireFrontend` bloquea correctamente por esa diferencia y no
-  instala ningún gestor de Node.
-- Mediciones reproducibles en la misma máquina y SHA: setup exitoso con
-  instalación PHP fría `57,574 s` (`composer install` `38,009 s`, plataforma
-  `6,811 s`), segundo setup caliente completo `20,623 s` (plataforma `2,985 s`,
-  preflight `9,728 s`) y preflight independiente `7,869 s`. El frontend no se
-  midió porque requiere Node 22 y la máquina solo tiene Node 26.
-- El launcher ejecutó `artisan about` con entorno sintético. Un sentinel
-  temporal `OPENAI_API_KEY` heredado provocó `PREFLIGHT_STATUS=BLOCKED` y
-  código 2 sin imprimir su valor. ParaTest está disponible (`v7.20.0`), pero
-  la suite se ejecutó serialmente para conservar el baseline.
-- Pruebas focalizadas mediante el launcher: `MonthlyOperationalPeriodTest`
-  2/2 y 9 assertions; `MonthlyOperationalPeriodCommandTest` 5/5 y 10;
-  `ReportsAuthMiddlewareTest` 9/9 y 51; `CredentialSecurityTest` 5/5 y 27;
-  `CampaignDashboardTest` 74/74 y 782. Todas pasaron.
-- Tras la ampliación final de variables aisladas, la prueba combinada unitaria
-  y de autenticación volvió a pasar: 11/11 tests y 60 assertions.
-- Suite PHP completa con SQLite aislado: 1.914 tests en `1.414,702 s`, 1.912 pasados, 1
-  omitido y una prueba fallida por rendimiento, no por aserción funcional:
-  `StockRecommendationCandidatePaginationTest::test_calcula_un_volumen_equivalente_a_produccion_sin_agotar_el_tiempo_de_peticion`
-  midió 33,08 s frente al umbral de 20 s. La repetición focalizada midió
-  28,84 s (1 test, 3 assertions) y reprodujo el límite; no se modificó el
-  test ni se relajó su protección. Debe revisarse con un baseline de máquina
-  antes de atribuirlo a una regresión.
-- `git diff --check` quedó limpio. El validador documental no pudo ejecutarse
-  porque Windows solo expone el alias de Microsoft Store y no hay Python
-  instalado; queda pendiente de `docs-integrity` en CI.
-- No se creó un worktree temporal adicional solo para una ruta con espacios ni
-  se simularon instalaciones corruptas modificando el estado ignorado; los
-  scripts usan `LiteralPath`, hashes y comprobaciones de junctions para esos
-  casos y deben cubrirse en una validación dedicada posterior.
+- El selector usa resolución local de meses y el dataset mantiene consultas a
+  las tablas locales existentes; no añade consultas remotas ni cambia la
+  deduplicación. La caché parcial/completa evita mezclar contratos de fuente.
+- Se ejecutó `git diff --check -- docs`: correcto.
+- El validador documental y sus pruebas no pudieron ejecutarse localmente: el
+  entorno Windows sólo expone los alias de Microsoft Store y no tiene un
+  intérprete Python utilizable. `docs-integrity` debe ejecutarse en GitHub
+  contra el SHA final de la PR; no se confunde el error local de runtime con un
+  fallo documental.
+- La suite focal PHP pasó con **96/96 tests y 1.541 aserciones**; la suite PHP
+  completa pasó con **1.932/1.933 tests, 16.806 aserciones y 1 omitido**. La
+  suite JavaScript completa pasó con **117/117 tests**. La prueba focal y el
+  build se repitieron después del formateo PHP.
+- `composer validate --strict` pasó; `composer audit --locked --no-dev` no
+  encontró advisories.
+- Pint sobre los PHP modificados pasó; Pint global conserva deuda de formato
+  preexistente en archivos ajenos.
+- `npm run build` y `npm run verify:assets` pasaron después de los commits; el
+  árbol quedó limpio.
 
-### Local Environments y siguientes pasos
+### Acciones manuales y riesgos pendientes
 
-La asociación de Local Environments debe hacerse desde Codex Desktop:
-**Settings → Local environments**, nombre `HRMotor - Informes Testing`, setup
-Windows `pwsh -NoProfile -File scripts/setup-worktree.ps1`, guardar desde la
-interfaz y verificar `SETUP_OK`. No se afirma que esté activo hasta esa
-verificación. Antes de integrar, preparar frontend con Node 22 y ejecutar las
-validaciones frontend/CI correspondientes; después revisar el fallo de
-rendimiento y crear una PR explícita. El worktree no debe fusionarse ni
-eliminarse automáticamente.
+1. Ejecutar `scripts/check_documentation_integrity.py` y
+   `python -m unittest discover -s tests/documentation -p "test_*.py"` contra
+   el SHA final de la PR, con su contrato `Docs-Impact: updated`,
+   `Docs-Scope: reservations`, `Docs-Matrix-Impact: updated` y evidencias.
+2. Revisar el diff documental junto con el diff funcional antes de fusionar;
+   los resultados productivos de disponibilidad no quedan certificados por
+   fixtures ni por esta revisión.
+3. Mientras no exista una generación publicada, interpretar Rendimiento como
+   parcial y no usar el panel para afirmar cobertura completa de Interests,
+   ranking o cumplimiento global.
 
-## Fase 04.1 — revisión y cierre de la infraestructura — 2026-12-03
+Se invocó `report_docs_maintainer` con el diff, la base y el alcance de
+Reservas/Ventas; produjo los cambios de informe y matriz que fueron revisados
+por el agente principal. El hilo documental se cerró después de aplicar esos
+cambios y de continuar la validación final desde el agente principal.
 
-### Alcance y revisión
+## Cierre documental — corrección final de PR #177 (2026-12-04)
 
-- Se revisó el diff completo de Fase 04 y las dependencias relevantes sin
-  tocar lógica de negocio, Stock, `phpunit.xml`, lockfiles, GitHub Actions,
-  `.env` ni `.codex/environments/environment.toml`.
-- El repositorio principal y todos los worktrees previos quedaron intactos;
-  la revisión continuó en el worktree detached de Fase 04 sobre
-  `924448163aade2c00e3d40607ca8744933770c2f`.
-- No se invocaron agentes especializados ni se modificó la matriz de
-  trazabilidad: el cambio sigue siendo exclusivamente de infraestructura de
-  desarrollo y testing.
+### Resumen y archivos modificados
 
-### Correcciones aplicadas
+- Se corrigió exclusivamente la disponibilidad parcial de Rendimiento
+  comercial, el alcance de `data_incident` en modo completo y la protección
+  de errores de peticiones obsoletas del navegador.
+- Se añadió la cobertura focalizada para un comercial con actividad basada
+  únicamente en Interests, la regresión de incidencias con filtros de Zona y
+  Delegación y la prueba JavaScript del `requestId`.
+- Se actualizaron `docs/informe-reservas-ventas.md`,
+  `docs/matriz-trazabilidad-kpi.md` y este `docs/ai/HANDOFF.md` para reflejar
+  el contrato corregido (`null`/N/D, universo parcial y alcance de
+  incidencias). No cambian `PROJECT_CONTEXT.md` ni `DECISIONS.md`.
 
-- `scripts/run-testing-command.ps1` ya no acepta ejecutables arbitrarios:
-  exige `php`/`php.exe`, el primer argumento `artisan` y rechaza opciones PHP,
-  bootstrap/configuración de PHPUnit y cualquier `--env` distinto de
-  `--env=testing`. Las variables sintéticas y la comprobación de credenciales
-  heredadas se ejecutan antes de resolver o iniciar la herramienta.
-- El catch del launcher y el catch inesperado de `test-preflight.ps1` emiten
-  el mensaje por stderr sin lanzar una segunda excepción; los bloqueos del
-  contrato devuelven código `2` (los comandos Artisan exitosos conservan su
-  código de salida).
-- `test-preflight.ps1` conserva las mismas comprobaciones y añade únicamente
-  telemetría de fases: raíz/entorno, herramientas/PHP, lockfiles,
-  dependencias, frontend, bootstrap/probe Laravel, filesystem y Git/CI. No
-  reinstala dependencias ni cambia la configuración que valida.
-- `docs/ai/TESTING_PROTOCOL.md` aclara el límite seguro del launcher y se
-  actualizó este handoff. No hay migraciones ni cambios de base de datos.
+### Decisiones, base de datos, seguridad y rendimiento
 
-### Rendimiento medido
+- En modo parcial, `excluded_no_activity_commercials` permanece `null`:
+  sin una generación Interest publicada no se puede demostrar que un
+  comercial observado sin Opportunities carezca de actividad real. Los
+  recuentos observables se conservan y la vista presenta `N/D`.
+- `dataIncidentSummary()` vuelve a recibir el universo de acceso original
+  (`currentRows`), de modo que Zona y Delegación no reducen el alcance de
+  incidencias en modo completo; las restricciones server-side de acceso se
+  conservan.
+- El `catch` de `reloadCommercialPerformance()` solo actualiza el error si
+  su `requestId` sigue siendo el vigente; `AbortController` permanece activo.
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones, publicación de generaciones, acceso a producción ni
+  despliegue. No se modifican fórmulas, permisos, fuentes, deduplicación ni
+  `InterestGenerationReader`. No se exponen secretos, PII ni detalles de
+  errores.
+- El cambio no añade consultas ni dependencias. El build sustituyó únicamente
+  el asset JavaScript del informe: se elimina
+  `public/build/assets/reservations-sales-dashboard-B4lA-5b3.js`, se genera
+  `public/build/assets/reservations-sales-dashboard-CmhBPxfn.js` y se actualiza
+  `manifest.json`; los manifests y el resto de assets se conservan.
 
-- Setup frío exitoso conservado de Fase 04: `57,574 s` (Composer `38,009 s`,
-  plataforma `6,811 s`).
-- Setup caliente completo instrumentado (tres ejecuciones):
-  `11,547 s`, `8,563 s`, `9,372 s` (mediana `9,372 s`). La última ejecución
-  posterior a restaurar el estado final fue `10,403 s`; la variación procede
-  de cachés y del arranque de procesos PowerShell. En caliente Composer y npm
-  no reinstalan; plataforma `1,216–1,890 s` y el hijo de preflight
-  `4,884–5,616 s`. El residuo estructural (resolución de herramientas,
-  hashes, estado, directorios y serialización) queda entre `2,372–4,041 s`.
-- Setup incremental con `-SkipPreflight`: `3,596 s`; no ejecuta Laravel ni
-  reinstala dependencias.
-- Preflight ligero independiente (tres ejecuciones): `2,777 s`, `3,678 s`,
-  `4,044 s` (mediana `3,678 s`). El objetivo orientativo de 3 s no es estable
-  en Windows; no se sacrifican comprobaciones para forzarlo. En una ejecución
-  representativa de `2,691 s`, el desglose fue: herramientas/PHP `1,951 s`,
-  bootstrap/probe Laravel `0,395 s`, raíz `0,119 s`, lockfiles `0,062 s`,
-  frontend `0,047 s`, filesystem `0,044 s`, Git/CI `0,066 s`, dependencias
-  `0,005 s` y residuo `0,001 s`.
-- La ejecución de tests no invoca setup completo: usa PHPUnit/Pest con
-  `phpunit.xml` aislado o el launcher sólo para Artisan.
+### Pruebas y verificaciones
 
-### Skip y comparación controlada de Stock
+- Pruebas PHP focalizadas: 3 pruebas/26 aserciones para el modo parcial y 2
+  pruebas/14 aserciones para la regresión de modo completo; todas pasaron.
+- Suite PHP completa: **1.935 pruebas, 1.934 correctas, 1 omitida y 16.834
+  aserciones**.
+- Suite JavaScript completa: **119/119**; incluye las 2 pruebas nuevas del
+  dashboard de Reservas/Ventas.
+- `composer validate --strict`, `composer audit --locked --no-dev`, `php -l`
+  de los dos PHP modificados y `git diff --check` pasaron.
+- `npm run build` pasó. `npm run verify:assets` se ejecutó antes de versionar
+  el único commit y rechazó correctamente el estado transitorio porque el
+  manifest y el hash nuevo aún no estaban en Git; debe repetirse después del
+  commit, cuando el árbol de `public/build` quede limpio.
+- Se invocó `report_docs_maintainer` con el diff, la base y el alcance de
+  Reservas/Ventas. Produjo los cambios de `docs/informe-reservas-ventas.md` y
+  `docs/matriz-trazabilidad-kpi.md`, pero no devolvió un resultado final tras
+  esperas acotadas; el agente principal revisó esos cambios y completó este
+  HANDOFF mediante el procedimiento **fallback**, sin afirmar una delegación
+  finalizada.
+- El validador documental local no está disponible porque Windows solo expone
+  el alias de Microsoft Store y no hay un intérprete Python utilizable. Debe
+  ejecutarse mediante `docs-integrity` en GitHub sobre el SHA final.
 
-- El único skip local de la suite Feature fue
-  `October2026ProvisionalInterestReaderTest::test_mariadb_can_reapply_the_additive_evidence_migration_without_row_triggers`.
-  Su guard exige MySQL/MariaDB; con SQLite local se omite expresamente porque
-  la aserción se ejecuta en el job MariaDB de CI. No se añadió ninguna nueva
-  exclusión.
-- Se creó y retiró un worktree temporal detached del SHA base en una ruta con
-  espacios; no tenía `.env`, procesos activos ni cambios tracked y usó un
-  `vendor` propio generado desde `composer.lock` (sin scripts de Composer para
-  evitar bootstrap externo durante la preparación). Se retiró tras las
-  mediciones y no queda registrado en `git worktree list`.
-- Método ejecutado exclusivamente:
-  `tests/Unit/StockRecommendationCandidatePaginationTest.php::test_calcula_un_volumen_equivalente_a_produccion_sin_agotar_el_tiempo_de_peticion`.
+### Acciones manuales, riesgos y contrato de PR
 
-| Entorno | Wall (s) | Pest (s) | Resultado |
-| --- | --- | --- | --- |
-| SHA base `9244481` — 1 | 21,153 | 19,395 | 1/1, 3 assertions |
-| SHA base `9244481` — 2 | 9,967 | 8,695 | 1/1, 3 assertions |
-| SHA base `9244481` — 3 | 12,173 | 10,748 | 1/1, 3 assertions |
-| **Mediana base** | **12,173** | **10,748** | **pasa** |
-| Fase 04 — 1 | 9,173 | 7,371 | 1/1, 3 assertions |
-| Fase 04 — 2 | 16,338 | 12,883 | 1/1, 3 assertions |
-| Fase 04 — 3 | 9,481 | 7,844 | 1/1, 3 assertions |
-| **Mediana Fase 04** | **9,481** | **7,844** | **pasa** |
+1. Repetir `npm run verify:assets` después del commit y comprobar los seis
+   checks de GitHub Actions sobre el SHA final.
+2. Mantener el informe en modo parcial mientras no exista una generación
+   Interest publicada; no publicar generaciones ni tratar `N/D` como cero.
+3. La única validación pendiente local es el validador documental; CI debe
+   confirmar `Docs-Impact: updated` para el PR acumulado y el alcance
+   `reservations`.
 
-El fallo de `33,08 s` de la suite completa no apareció en esta comparación y
-no puede atribuirse a la infraestructura Fase 04. El algoritmo, el volumen y
-el umbral de 20 s permanecen sin cambios; la optimización de Stock queda como
-tarea independiente si vuelve a reproducirse bajo carga comparable.
+La documentación funcional y la matriz quedan incluidas en esta corrección;
+el contrato acumulado de la PR conserva `Docs-Impact: updated`,
+`Docs-Scope: reservations` y `Docs-Matrix-Impact: updated`.
 
-### Seguridad, validaciones y pendientes
+## Fase 04.3 — integración con main y cierre técnico de PR #174 (2026-12-04)
 
-- Positivo: `artisan about` mostró `testing`, SQLite, mail/cache/session/queue
-  aislados y sin destinos externos. Negativos: un sentinel heredado de
-  `OPENAI_API_KEY` bloquea el preflight sin imprimir su valor; el launcher
-  bloquea `powershell`, `--env=production`, `--configuration` y opciones PHP.
-  `-RequireFrontend` bloquea correctamente con Node 26 frente a Node 22 y no
-  instala gestores globales.
-- Sintaxis PowerShell de los cuatro scripts, `php -l`, Pint focalizado del
-  probe PHP y `git diff --check`: correctos. `OperationsPreflightTest` pasó
-  `4/4` y `13` assertions; el archivo Feature del skip pasó `27/28` con un
-  skip esperado. No se repitió la suite completa de 1.914 tests porque las
-  correcciones fueron de scripts y la comparación focalizada cubre el riesgo.
-- No se ejecutó el frontend por Node local `v26.1.0` frente a Node 22 de CI ni
-  el validador documental porque Python no está disponible. Quedan pendientes
-  exclusivamente en CI: `npm ci`/build con Node 22, MariaDB/MySQL y
-  `docs-integrity`. La activación de Local Environments sigue siendo manual
-  desde la interfaz de Codex; el TOML autogenerado no se editó.
-- No se detectaron riesgos críticos pendientes. Antes de integrar, revisar la
-  PR borrador, ejecutar las validaciones CI anteriores y conservar el fallo de
-  Stock como incidencia separada si reaparece.
+### Integración controlada
 
-## Fase 04.2 — correcciones de revisión independiente de PR #174 — 2026-12-04
+- El worktree `codex/testing-infrastructure-worktrees` partió limpio en
+  `a1bd9aef35b2b95aa1419e741c9e4cfa393af734`. Se actualizó únicamente la
+  referencia `origin/main`, que quedó en `4a80aa04fa74ba5ff7c5c9da2f71f7441d1f3b23`
+  (PR #177), y se integró mediante un merge normal en este worktree. El
+  repositorio principal se mantuvo en `main`, sin cambios, y no se hizo
+  rebase, force-push ni merge de la PR hacia `main`.
+- Los cambios de Laravel `v13.45.0`, lockfiles, Actions, assets versionados y
+  funcionalidad reciente de `main` se conservaron. Los únicos conflictos fueron
+  documentales (`AGENTS.md`, este handoff, `PROJECT_CONTEXT.md` y la guía); se
+  combinaron las políticas de assets de `main` con el protocolo de testing de
+  Fase 04.2. No se revirtió lógica de negocio ni se modificaron otros worktrees.
 
-### Resumen y alcance
+### Correcciones B1–B3
 
-- Se corrigieron los hallazgos de aislamiento, fail-fast, reparse points,
-  launcher, estado de dependencias y ejecución segura de tests sin modificar
-  lógica de negocio, Stock, `phpunit.xml`, lockfiles, GitHub Actions, `.env`,
-  `main` ni otros worktrees.
-- La identidad del worktree valida ahora el remoto `origin` autorizado,
-  además del nombre y `composer.json`. Las rutas se normalizan con contención
-  por separadores y comparación insensible a mayúsculas en Windows; no se
-  aceptan UNC, traversal fuera del worktree, rutas drive-relative ni destinos
-  externos.
-- `vendor`, `node_modules`, `storage`, `bootstrap/cache`, `.codex/testing` y
-  `storage/framework/testing` (incluidos sus padres) se comprueban antes de
-  Composer/npm/Artisan/PHP bootstrap. Se rechazan reparse points externos o
-  no verificables y se conservan los internos verificables; no se siguen ni se
-  eliminan enlaces externos.
-- `test-preflight.ps1` bloquea en la fase inicial con código 2 ante entorno,
-  credenciales heredadas, caché no verificable, rutas inseguras o identidad
-  incorrecta. No imprime valores de variables. El setup limpia sus valores
-  sintéticos antes de lanzar el preflight hijo para no confundirlos con
-  configuración heredada.
+- B1: `testing-*.php`, incluido `bootstrap/cache/testing-config.php`, se trata
+  como configuración ejecutable no verificable y bloquea antes del bootstrap.
+  Composer/Laravel puede regenerar las cuatro cachés sintéticas conocidas; los
+  launchers, preflight y setup las retiran únicamente al finalizar su propio
+  proceso, sin seguir ni borrar destinos externos.
+- B2: el estado de setup separa evidencia PHP y frontend. Composer solo se
+  reutiliza con su lockfile, versión, autoload y `installed.php` vigentes;
+  `package-lock.json` ya no fuerza su reinstalación. La evidencia frontend
+  exige su hash, Node, `frontendPrepared`, `npm ci` y
+  `node_modules/.package-lock.json`; un cambio exclusivo del lockfile frontend
+  invalida esa evidencia y `-RequireFrontend` lo bloquea. Los estados parciales
+  no se acreditan.
+- B3: `run-testing-tests.ps1` sustituyó la lista negativa por una allowlist
+  positiva específica para Artisan/Pest/PHPUnit. Admite focalización, filtros,
+  suites, diagnóstico, perfilado, salida compacta, parada temprana y paralelo
+  únicamente donde el runner lo soporta. Rechaza opciones PHP/bootstrap,
+  destinos de cobertura o logs externos, extensiones, rutas posicionales y
+  archivos fuera de `tests/`. Las rutas se validan atravesando cadenas de
+  reparse points con límite y detección de ciclos; se conserva el código de
+  salida del proceso hijo.
 
-### Archivos modificados
+### Archivos propios de la fase
 
-- `scripts/testing-env.ps1`: contención de rutas, DB SQLite, entorno
-  sintético, identidad del repositorio, cachés y reparse points.
-- `scripts/setup-worktree.ps1`: estado PHP/frontend separado, evidencia de
-  `vendor/autoload.php` y `vendor/composer/installed.php`, validación `npm
-  ls`, preflight hijo controlado y ausencia de whitelist de cambios tracked.
-- `scripts/test-preflight.ps1`: límite fail-fast previo a herramientas y
-  bootstrap, comprobación de metadatos Composer y telemetría existente.
-- `scripts/run-testing-command.ps1`: PHP y Artisan exactos del worktree,
-  subcomandos `about`/`test` y opciones de testing explícitas.
-- `scripts/run-testing-tests.ps1`: runner seguro para Artisan/Pest/PHPUnit,
-  suites Unit/Feature/completa, archivo/filtro, paralelo y propagación de
-  códigos de salida.
-- `scripts/test-phase04-infrastructure.ps1`: arnés reproducible con 32
-  comprobaciones de aislamiento, junctions, bloqueos, setup repetido y tests.
-- `scripts/testing-config-probe.php`: validación efectiva de SQLite y cachés
-  sin comprobación por substring.
-- `AGENTS.md` y `docs/ai/TESTING_PROTOCOL.md`: protocolo de uso de los
-  launchers, fail-fast, argumentos JSON y límites de aislamiento.
+`scripts/testing-env.ps1`, `scripts/setup-worktree.ps1`,
+`scripts/test-preflight.ps1`, `scripts/run-testing-command.ps1`,
+`scripts/run-testing-tests.ps1`, `scripts/test-phase04-infrastructure.ps1`,
+`docs/ai/TESTING_PROTOCOL.md`, `docs/ai/DECISIONS.md`,
+`docs/ai/PROJECT_CONTEXT.md`, `docs/guia-mantenimiento-documental.md` y
+`AGENTS.md`. No se modifican `composer.json`, `package.json`, lockfiles,
+workflows, `phpunit.xml`, lógica de informes, Stock, producción ni variables
+de entorno.
 
-### Seguridad, rendimiento y configuración
+### Validación disponible
 
-- No se ejecutan conexiones externas, migraciones, sincronizaciones,
-  instalaciones frontend ni comandos productivos. El protocolo no afirma
-  aislamiento de red absoluto: solo evita credenciales, configuraciones y
-  rutas externas conocidas en el proceso controlado.
-- PHP 8.4.28, Composer 2.10.1 y Node 22.12.0 coinciden con la plataforma
-  validada; no se instalaron gestores ni herramientas globales. `package-lock`
-  y `composer.lock` permanecieron sin cambios.
-- Preflight final: `READY`, 2.649 s internos (wall 3.442 s), sin fallos; las
-  advertencias son frontend no exigido, `node_modules` ausente y cachés Laravel
-  por defecto informativas. Setup completo incremental: `SETUP_OK`, 6.670 s;
-  Composer no reinstaló dependencias. No se repitió la comparación de Stock.
+- `composer audit --locked --no-dev`: correcto, sin avisos.
+- `scripts/setup-worktree.ps1 -SkipPreflight`: `SETUP_OK`; Composer vigente
+  desde el lockfile de `main`, PHP 8.4.28 y `11,723 s` en la ejecución final.
+- `scripts/test-phase04-infrastructure.ps1`: `READY`, **42 PASS y 0 SKIP**;
+  incluye las regresiones de caché, estado independiente, allowlist, paralelo
+  incompatible, destinos externos y cadenas de reparse points.
+- El preflight normal durante el merge muestra correctamente `git-state` como
+  bloqueo; se repetirá tras crear el commit de integración. El mismo preflight
+  ya confirma compatibilidad con Node `22.12.0` de CI y limpia las cachés
+  sintéticas al finalizar.
+- No se ejecutan migraciones, sincronizaciones, builds frontend ni despliegues
+  en esta fase. El validador documental local permanece condicionado a la
+  disponibilidad de Python; CI debe certificar el SHA final.
 
-### Pruebas ejecutadas
+### Seguridad, rendimiento y pendientes
 
-- Sintaxis PowerShell de los seis scripts, `php -l scripts/testing-config-probe.php`,
-  Pint focalizado y `git diff --check`: correctos.
-- `test-phase04-infrastructure.ps1`: `READY`, 33 PASS, 0 SKIP; cubre
-  `:memory:`, rutas con espacios, traversal/prefijo/UNC/drive-relative,
-  archivos/directorios, junctions externas e internas en todas las rutas
-  protegidas, `.env`/`.env.testing`, caché Laravel, APP_KEY sintética,
-  credencial heredada fail-fast, launcher, argumento externo, bloqueo sin
-  efectos secundarios, setup repetido, Pest y filtro sin coincidencias.
-- Runner seguro: Artisan, Pest y PHPUnit focalizados sobre
-  `tests/Unit/MonthlyOperationalPeriodTest.php`, cada uno `2 tests / 9
-  assertions`, con código 0. El caso sin coincidencias devolvió código no cero
-  y `tests=0`, por lo que no se certificó como validación.
-- No se ejecutó la suite PHP completa ni se modificó producción; la validación
-  transversal de CI corresponde al SHA publicado.
+El setup conserva el fail-fast de credenciales, `.env*`, bases SQLite externas,
+reparse points y configuración cacheada. La recursión de enlaces está acotada a
+16 niveles y falla cerrado ante ciclos o destinos no verificables. La limpieza
+de cachés solo afecta archivos sintéticos propios del worktree. La separación
+PHP/frontend evita reinstalaciones innecesarias sin aceptar evidencia stale.
 
-### Acciones manuales, riesgos y publicación
+Pendiente de cierre: crear el commit de merge, ejecutar el preflight y las
+pruebas focalizadas después de cerrar la operación Git, actualizar la
+descripción de la PR #174 y comprobar los checks remotos del SHA final.
 
-- La asociación de Local Environments continúa siendo manual desde Codex
-  Desktop; no se editó `.codex/environments/environment.toml`.
-- Antes de integrar, revisar la PR borrador #174 y sus checks remotos. Node/npm
-  frontend queda pendiente de una ejecución explícita con Node 22 si se desea
-  preparar `node_modules`; la advertencia no bloquea PHP.
-- La PR debe conservar literalmente `Docs-Impact: updated` y
-  `Docs-Matrix-Impact: unchanged`, con justificación técnica, y permanecer en
-  borrador. No hay migraciones ni variables de entorno manuales necesarias.
-
-### Estado CI remoto del SHA final
-
-- `docs-integrity` del SHA final terminó correctamente: 51 pruebas del
-  validador y contrato de descripción aceptado.
-- Los jobs `october-provisional-mariadb`, `october-provisional-mysql`,
-  `stock-mariadb-10-6` y `stock-mysql-8-0` terminaron correctamente.
-- El job `test` se detuvo antes de PHPUnit en `composer audit --locked --no-dev`
-  por 14 avisos nuevos publicados el 2026-12-03/04 para la versión de
-  `laravel/framework` ya fijada en `composer.lock`; `composer audit` local
-  reproduce el mismo resultado. No es una regresión introducida por esta PR y
-  no se modifica el lockfile ni se desactiva el audit para ocultarlo.
-- Impedimento pendiente: preparar una actualización de dependencias y su
-  revisión de seguridad en una tarea autorizada separada; después repetir CI
-  completo antes de integrar.
-- La simulación contra la base real de la PR (`e884227`) no presenta conflictos.
-  `origin/main` ya avanzó hasta `4a80aa0` con cambios funcionales, assets,
-  lockfiles y Actions fuera de esta fase; su merge produciría conflictos
-  documentales y arrastraría cambios no autorizados, por lo que no se incorporó.
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: Fase 04.3 corrige únicamente controles de testing, cachés y runners; la integración de main conserva los contratos funcionales y la matriz KPI.
+Docs-Matrix-Evidence: ["scripts/testing-env.ps1", "scripts/run-testing-tests.ps1"]

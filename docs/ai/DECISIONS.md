@@ -1,5 +1,28 @@
 # Decisiones técnicas
 
+## 2026-12-03 — versionado canónico de assets y coherencia de despliegue
+
+- `public/build/` se considera un artefacto de producción versionado. La
+  compilación, los manifiestos y la limpieza de hashes obsoletos deben viajar en
+  la misma PR que la fuente que los genera; no se reconstruye ni se corrige a
+  mano el build en producción.
+- Se fija Node `22.12.0` mediante `.nvmrc` y CI. La paridad se obtiene con
+  `npm ci`, `npm run build` y `npm run verify:assets`; producción solo consume
+  los ficheros versionados y no necesita Node/npm/Vite.
+- El control CI valida manifiestos, referencias, ausencia de assets huérfanos o
+  ignorados y un árbol Git limpio. No publica ni modifica automáticamente
+  artefactos. El rollback conserva el commit de aplicación y el conjunto de
+  assets/manifiestos como una unidad.
+- La recuperación TAR es únicamente una contingencia del mismo commit: se
+  valida primero en una carpeta aislada, se compara el inventario completo, se
+  conserva el build activo y se intercambian directorios solo tras validar el
+  candidato. La reversión Git sigue siendo la vía normal.
+- La vista de fuentes resuelve `fonts-manifest.json` de forma determinista y
+  solo emite rutas `assets/fonts-<hash>.css` existentes; un manifiesto inválido
+  o ausente falla cerrado sin construir una URL arbitraria.
+- Esta decisión no cambia migraciones, tablas, datos productivos, fuentes de
+  KPI ni contratos de los seis informes.
+
 ## 2026-12-01 — contrato mensual canónico compartido para Intereses y Campañas
 
 - Se adopta `MonthlyOperationalPeriod` como resolutor común de meses operativos.
@@ -1906,3 +1929,26 @@ la evidencia de instalación deben coincidir antes de reutilizar dependencias;
 una modificación del lockfile frontend invalida su estado aunque no se solicite
 instalar npm. Esta decisión conserva el rendimiento incremental sin aceptar
 instalaciones antiguas o parciales.
+
+## 2026-12-04 — endurecimiento final de cachés, evidencia y runners (Fase 04.3)
+
+Las cachés PHP bajo `bootstrap/cache` se tratan como configuración ejecutable:
+un archivo `testing-*.php`, incluido `testing-config.php`, no se considera
+seguro solo por estar dentro del worktree. El preflight lo bloquea antes del
+bootstrap; la regeneración, si procede, debe limitarse a archivos sintéticos y
+regenerables del propio entorno.
+
+La evidencia de setup se divide en dos contratos independientes. Composer solo
+se reutiliza cuando coinciden su lockfile, versión, instalación completa y
+metadatos; npm solo se reutiliza cuando coinciden `package-lock.json`, Node,
+`node_modules/.package-lock.json` y el indicador de instalación completa. Así,
+un cambio frontend no fuerza Composer, pero tampoco permite acreditar un
+frontend stale o una instalación interrumpida.
+
+`run-testing-tests.ps1` usa una allowlist positiva por runner. Solo se aceptan
+opciones de focalización, filtros, diagnóstico, perfilado, salida compacta,
+parada temprana y paralelo compatible; se rechazan opciones PHP, sustitución
+de bootstrap/configuración, destinos de cobertura o logs externos y rutas
+posicionales. Los archivos/directorios de tests atraviesan la comprobación de
+la cadena completa de reparse points, con límite y detección de ciclos, antes
+de ejecutar el proceso hijo.

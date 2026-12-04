@@ -22,7 +22,7 @@ class CommercialPerformanceAuditService
 
     public function payload(array $filters): array
     {
-        $interestContext = $this->dataset->interestSourceContext();
+        $interestContext = $this->dataset->availableInterestSourceContext();
         $month = CarbonImmutable::createFromFormat('!Y-m', $filters['month'], self::DATASET_TIMEZONE)->startOfMonth();
         $end = $month->addMonth();
         $months = collect([$month]);
@@ -31,7 +31,9 @@ class CommercialPerformanceAuditService
         $rows = collect();
         $saleClassificationStates = [];
 
-        $this->appendInterests($rows, $month, $end, $context);
+        if ($interestContext !== null) {
+            $this->appendInterests($rows, $month, $end, $context);
+        }
         $this->appendOpportunities($rows, $month, $end, $context, $saleClassificationStates);
         $this->appendTransitions($rows, $month, $end, $context, $coverage['status']);
         $this->applyDeduplication($rows, $saleClassificationStates);
@@ -62,9 +64,26 @@ class CommercialPerformanceAuditService
                 'last_page' => max((int) ceil($rows->count() / $perPage), 1),
             ],
             'pii_excluded' => true,
-            'interest_sync_run_id' => $interestContext['id'],
-            'interest_sync_cutoff_at' => $interestContext['cutoff'],
-            'interest_owner_semantics' => 'current_interest_owner_at_last_sync',
+            'availability' => [
+                'status' => $interestContext === null ? 'partial' : 'complete',
+                'interest_source_available' => $interestContext !== null,
+                'commercial_universe_complete' => $interestContext !== null,
+                'unavailable_metrics' => $interestContext === null ? [
+                    'interests',
+                    'interest_to_reservation',
+                    'commercial_universe_completeness',
+                ] : [],
+            ],
+            'dataset_mode' => $interestContext === null ? 'partial' : 'complete',
+            'interest_source_available' => $interestContext !== null,
+            'interest_sync_run_id' => $interestContext['id'] ?? null,
+            'interest_sync_cutoff_at' => $interestContext['cutoff'] ?? null,
+            'interest_owner_semantics' => $interestContext === null ? null : 'current_interest_owner_at_last_sync',
+            'unavailable_metrics' => $interestContext === null ? [
+                'interests',
+                'interest_to_reservation_pct',
+                'commercial_universe_completeness',
+            ] : [],
         ];
     }
 

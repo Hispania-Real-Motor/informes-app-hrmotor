@@ -181,16 +181,42 @@ try {
     Mark-Phase04Timing 'lockfiles'
 
     $statePath = Join-Path $root '.codex/testing/setup-state.json'
+    $state = $null
     if (-not (Test-Path -LiteralPath $statePath -PathType Leaf)) {
-        Add-Phase04Check 'setup-provenance' 'FAIL' 'No existe el estado del setup; ejecute scripts/setup-worktree.ps1.'
-        $state = $null
+        Add-Phase04Check 'setup-provenance' 'FAIL' 'No existe el estado PHP del setup; ejecute scripts/setup-worktree.ps1.'
+        if ($RequireFrontend) {
+            Add-Phase04Check 'frontend-provenance' 'FAIL' 'No existe evidencia frontend; ejecute el setup con -IncludeFrontend.'
+        } else {
+            Add-Phase04Check 'frontend-provenance' 'WARN' 'No existe evidencia frontend; no se exige para este preflight PHP.'
+        }
     } else {
         try { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } catch { $state = $null }
-        if ($null -eq $state) { Add-Phase04Check 'setup-provenance' 'FAIL' 'El estado del setup no es JSON válido.' }
-        elseif ([string] $state.composerLockSha256 -ne $composerHash -or [string] $state.packageLockSha256 -ne $packageHash) {
-            Add-Phase04Check 'setup-provenance' 'FAIL' 'Los hashes de lockfiles no coinciden con el setup.'
+        if ($null -eq $state) {
+            Add-Phase04Check 'setup-provenance' 'FAIL' 'El estado del setup no es JSON válido.'
+            if ($RequireFrontend) { Add-Phase04Check 'frontend-provenance' 'FAIL' 'No se puede verificar la instalación frontend.' }
+            else { Add-Phase04Check 'frontend-provenance' 'WARN' 'No se puede verificar la instalación frontend; no se exige para este preflight PHP.' }
         } else {
-            Add-Phase04Check 'setup-provenance' 'PASS' 'Hashes de lockfiles y estado de setup coinciden.'
+            $phpStateValid = [string] $state.composerLockSha256 -eq $composerHash -and
+                [bool] $state.composerInstallSucceeded -and
+                (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $root 'vendor/composer/installed.php') -PathType Leaf)
+            if (-not $phpStateValid) {
+                Add-Phase04Check 'setup-provenance' 'FAIL' 'La evidencia PHP del setup no coincide con composer.lock o está incompleta.'
+            } else {
+                Add-Phase04Check 'setup-provenance' 'PASS' 'La evidencia PHP coincide con composer.lock y la instalación está completa.'
+            }
+
+            $frontendStateValid = [string] $state.packageLockSha256 -eq $packageHash -and
+                [bool] $state.frontendInstallSucceeded -and
+                [bool] $state.frontendPrepared -and
+                (Test-Path -LiteralPath (Join-Path $root 'node_modules/.package-lock.json') -PathType Leaf)
+            if (-not $frontendStateValid) {
+                $frontendMessage = 'La evidencia frontend está ausente, desactualizada o incompleta respecto a package-lock.json.'
+                if ($RequireFrontend) { Add-Phase04Check 'frontend-provenance' 'FAIL' $frontendMessage }
+                else { Add-Phase04Check 'frontend-provenance' 'WARN' ($frontendMessage + ' No se exige para este preflight PHP.') }
+            } else {
+                Add-Phase04Check 'frontend-provenance' 'PASS' 'La evidencia frontend coincide con package-lock.json y npm ci.'
+            }
         }
     }
     $autoloadAvailable = Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf
@@ -299,7 +325,9 @@ try {
 
     $ciPath = Join-Path $root '.github/workflows/ci.yml'
     $ciText = Get-Content -LiteralPath $ciPath -Raw
-    $ciCompatible = $ciText.Contains('php-version: "8.4"') -and $ciText.Contains('node-version: "22"') -and $ciText.Contains('pdo_sqlite')
+    $ciCompatible = $ciText -match 'php-version:\s*["'']?8\.4(?:["'']|\s|$)' -and
+        $ciText -match 'node-version:\s*["'']?22(?:\.\d+)*(?:["'']|\s|$)' -and
+        $ciText.Contains('pdo_sqlite')
     if (-not $ciCompatible) { Add-Phase04Check 'ci-compatibility' 'FAIL' 'No se pudo confirmar PHP 8.4, Node 22 y SQLite en CI.' } else { Add-Phase04Check 'ci-compatibility' 'PASS' 'CI mantiene PHP 8.4, Node 22 y SQLite/MariaDB/MySQL separados.' }
 
     $gitDir = (git rev-parse --git-dir).Trim()
@@ -308,6 +336,12 @@ try {
     $operationDirs = @(Get-ChildItem -LiteralPath $gitDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -and $_.Name -in @('rebase-merge','rebase-apply','sequencer') })
     if ($activity.Count -gt 0 -or $operationDirs.Count -gt 0) { Add-Phase04Check 'git-state' 'FAIL' 'Hay locks u operaciones Git activas.' } else { Add-Phase04Check 'git-state' 'PASS' 'Sin locks ni operaciones Git activas.' }
     Mark-Phase04Timing 'ci-and-git'
+
+    try {
+        Remove-Phase04SyntheticTestingCaches -Root $root
+    } catch {
+        Add-Phase04Check 'testing-cache-cleanup' 'FAIL' ([string] $_.Exception.Message)
+    }
 
     $timer.Stop()
     $totalSeconds = [Math]::Round($timer.Elapsed.TotalSeconds, 3)

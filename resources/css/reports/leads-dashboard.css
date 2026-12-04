@@ -1541,7 +1541,7 @@ th.num {
 }
 
 .campaign-filter-actions {
-    grid-column: -3 / -1;
+    grid-column: span 3;
     justify-self: end;
     justify-content: flex-end;
     gap: 10px;
@@ -3122,7 +3122,8 @@ th.num {
 }
 
 .campaigns-report .campaigns-filter-bar .filter-group input,
-.campaigns-report .campaigns-filter-bar .filter-group select {
+.campaigns-report .campaigns-filter-bar .filter-group select,
+.campaigns-report .campaign-detail-filter select {
     min-height: 42px;
     padding-block: 8px;
 }
@@ -3242,7 +3243,9 @@ th.num {
 }
 
 .campaigns-report .dashboard-kpis {
-    gap: 16px;
+    gap: 14px;
+    column-gap: 14px;
+    row-gap: 14px;
     margin-bottom: 24px;
 }
 
@@ -3340,7 +3343,6 @@ th.num {
 }
 
 .campaigns-report #campaignDataSourceGroup[hidden],
-.campaigns-report #campaignOperationalNotice[hidden],
 .campaigns-report .platform-comparison-brand [hidden] {
     display: none;
 }
@@ -3352,12 +3354,26 @@ th.num {
     height: 34px;
 }
 
+.campaigns-report .platform-comparison-head {
+    min-height: 60px;
+}
+
 .campaigns-report .platform-comparison-brand img {
     display: block;
     width: 126px;
     height: 34px;
     object-fit: contain;
     object-position: left center;
+}
+
+.campaigns-report .platform-comparison-brand--google {
+    height: 60px;
+}
+
+.campaigns-report .platform-comparison-brand--google img {
+    width: 126px;
+    max-width: 100%;
+    height: 60px;
 }
 
 .campaigns-report .platform-comparison-pending {
@@ -3448,7 +3464,35 @@ th.num {
 }
 
 .campaigns-report .campaign-table-card .panel-title {
-    margin-bottom: 0;
+    margin-bottom: 20px;
+}
+
+.campaigns-report .campaign-table-card table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.campaigns-report .campaign-table-card > .panel-title {
+    align-items: center;
+}
+
+.campaigns-report .campaign-table-card > .panel-title > :first-child {
+    min-width: 0;
+}
+
+.campaigns-report .campaign-table-card > .panel-title h2 {
+    white-space: nowrap;
+}
+
+.campaigns-report .campaign-table-card .campaign-table-actions {
+    flex: 0 1 auto;
+    align-items: center;
+    flex-wrap: nowrap;
+}
+
+.campaigns-report .campaign-detail-filter {
+    flex: 0 1 13rem;
+    min-width: 13rem;
 }
 
 .campaigns-report .campaign-table-card table thead th {
@@ -3506,8 +3550,8 @@ th.num {
 }
 
 .campaigns-report .priority-grid > .card .panel-title {
-    min-height: 3.2rem;
-    margin-bottom: 12px;
+    min-height: 0;
+    margin-bottom: 10px;
 }
 
 .campaigns-report .priority-grid > .card h3 {
@@ -4177,6 +4221,34 @@ th.num {
 
     .campaigns-report .campaign-diagnostics-drawer .campaign-diagnostics {
         grid-template-columns: 1fr;
+    }
+
+    .campaigns-report .campaign-table-card > .panel-title {
+        align-items: stretch;
+    }
+
+    .campaigns-report .campaign-table-card > .panel-title h2 {
+        white-space: normal;
+    }
+
+    .campaigns-report .campaign-table-card .campaign-table-actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .campaigns-report .campaign-detail-filter {
+        width: 100%;
+        min-width: 0;
+        flex-basis: 100%;
+    }
+
+    .campaigns-report .campaign-detail-filter select {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .campaigns-report .campaign-detail-filter {
+        justify-content: space-between;
     }
 }
 

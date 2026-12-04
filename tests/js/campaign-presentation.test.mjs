@@ -79,7 +79,7 @@ const createDashboardSandbox = (document) => {
     return isolated;
 };
 
-test('October deep link selects native campaign period before fetching and clears on change', () => {
+test('October deep link applies explicit period once and removes it from the page URL', () => {
     const select = { value: 'last_30_days', options: [{ value: 'month_2026_10', dataset: { start: '2026-10-01', end: '2026-10-31' } }] };
     const start = { value: '' };
     const end = { value: '' };
@@ -100,13 +100,10 @@ test('October deep link selects native campaign period before fetching and clear
     assert.equal(start.value, '2026-10-01');
     assert.equal(end.value, '2026-10-31');
     assert.match(vm.runInContext('currentFilters()', isolated), /start_date=2026-10-01&end_date=2026-10-31/);
-
-    select.value = 'custom';
-    vm.runInContext('syncCampaignPeriodUrl()', isolated);
-    assert.equal(urls.at(-1), '/informes/campanas?start_date=2026-10-01&end_date=2026-10-31');
+    assert.equal(urls.at(-1), '/informes/campanas');
 });
 
-test('November operational deep link retains its source for valid manual dates and returns to official outside the month', () => {
+test('November operational deep link retains its source in memory and returns to official outside the month', () => {
     const select = { value: 'last_30_days', options: [{ value: 'month_2026_11', dataset: { start: '2026-11-01', end: '2026-11-12' } }] };
     const sourceSelect = { value: 'official' };
     const sourceGroup = { hidden: true };
@@ -130,15 +127,11 @@ test('November operational deep link retains its source for valid manual dates a
     assert.equal(sourceSelect.value, 'operational');
     assert.equal(sourceGroup.hidden, false);
     assert.match(vm.runInContext('currentFilters()', isolated), /source=operational&start_date=2026-11-01&end_date=2026-11-12/);
-    select.value = 'custom';
-    vm.runInContext('syncCampaignPeriodUrl()', isolated);
-    assert.equal(sourceSelect.value, 'operational');
-    assert.equal(urls.at(-1), '/informes/campanas?source=operational&start_date=2026-11-01&end_date=2026-11-12');
     elements.startDate.value = '2026-09-01';
     elements.endDate.value = '2026-09-30';
-    vm.runInContext('syncCampaignPeriodUrl()', isolated);
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
     assert.equal(sourceSelect.value, 'official');
-    assert.equal(urls.at(-1), '/informes/campanas?start_date=2026-09-01&end_date=2026-09-30');
+    assert.equal(urls.at(-1), '/informes/campanas');
 });
 
 test('recovery mode remains technical state without a permanent public alert, while unavailable platforms stay visible', () => {
@@ -153,7 +146,7 @@ test('recovery mode remains technical state without a permanent public alert, wh
     assert.ok(!warnings.innerHTML.includes('is-error'));
 });
 
-test('Director hides only generic operational notices when the provisional dataset is usable', () => {
+test('generic operational notices are omitted while actionable availability warnings remain visible', () => {
     const warnings = {innerHTML: '', insertAdjacentHTML(_position, html) { this.innerHTML += html; }};
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => id === 'warnings' ? warnings : null });
@@ -162,16 +155,9 @@ test('Director hides only generic operational notices when the provisional datas
         'Datos operativos provisionales de 2026-11; no constituyen una certificación histórica.',
         'La cobertura de resultados comerciales puede estar incompleta.',
     ];
-    isolated.window.reportUserIsDirector = true;
-    const suppress = vm.runInContext("shouldSuppressDirectorOperationalNotice({ok:true, availability:{mode:'operational_provisional', interest_dependent:{status:'available'}, attribution:{status:'available'}}, operational_evidence:{month:'2026-11'}})", isolated);
-    assert.equal(suppress, true);
-    vm.runInContext(`renderWarnings(${JSON.stringify(genericWarnings)}, {mode:'operational_provisional'}, ${suppress})`, isolated);
+    vm.runInContext(`renderWarnings(${JSON.stringify(genericWarnings)}, {mode:'operational_provisional'})`, isolated);
     assert.doesNotMatch(warnings.innerHTML, /provisionales/);
     assert.match(warnings.innerHTML, /cobertura de resultados comerciales/);
-
-    isolated.window.reportUserIsDirector = false;
-    vm.runInContext(`renderWarnings(${JSON.stringify(genericWarnings.slice(0, 1))}, {mode:'operational_provisional'}, false)`, isolated);
-    assert.match(warnings.innerHTML, /Atribución operativa provisional/);
 });
 
 test('real detail rendering preserves shared rows, hides empty rows and escapes campaign names', () => {
@@ -189,7 +175,8 @@ test('real detail rendering preserves shared rows, hides empty rows and escapes 
     assert.ok(!root.innerHTML.includes('Estado actual'));
     assert.ok(root.innerHTML.includes('>—</td>'));
     assert.ok(root.innerHTML.includes(money(0)));
-    assert.ok(root.innerHTML.includes('/informes/campanas/export/campaigns.csv'));
+    assert.ok(!root.innerHTML.includes('Export CSV'));
+    assert.ok(!root.innerHTML.includes('Auditar atribuciones'));
     assert.equal(JSON.stringify(sandbox.rows), before);
 });
 
@@ -206,17 +193,46 @@ test('activating a column rerenders its header and cells from the in-memory rows
     assert.equal((isolatedRoot.innerHTML.match(/data-column=\"spend\"/g) || []).length, 2);
 });
 
-test('column selector marks unavailable context columns as disabled instead of active', () => {
+test('column selector excludes unavailable context columns and keeps available selection states', () => {
     const popover = { innerHTML: '' };
     const isolated = createDashboardSandbox({ getElementById: (id) => id === 'columnsPopover' ? popover : null, addEventListener() {}, querySelectorAll: () => [] });
-    vm.runInContext("currentContext = 'all'; platformOnlyMode = false; visibleColumns = ['campaign', 'appraisals_generated']; renderColumnsPopover();", isolated);
+    vm.runInContext("currentContext = 'all'; platformOnlyMode = false; opportunityMetricsAvailable = true; visibleColumns = ['campaign', 'spend']; renderColumnsPopover();", isolated);
 
-    const unavailable = popover.innerHTML.match(/<input[^>]+data-column-toggle=\"appraisals_generated\"[^>]*>/)?.[0] || '';
+    assert.equal((popover.innerHTML.match(/data-column-toggle=\"appraisals_generated\"/g) || []).length, 0);
     const available = popover.innerHTML.match(/<input[^>]+data-column-toggle=\"campaign\"[^>]*>/)?.[0] || '';
-    assert.match(unavailable, /disabled/);
-    assert.doesNotMatch(unavailable, /checked/);
     assert.match(available, /checked/);
-    assert.match(popover.innerHTML, /Tasaciones generadas · no disponible en esta vista/);
+    assert.match(popover.innerHTML, /data-column-toggle=\"spend\"[^>]*checked/);
+
+    vm.runInContext("visibleColumns = ['campaign']; renderColumnsPopover();", isolated);
+    assert.match(popover.innerHTML, /data-column-toggle=\"spend\"/);
+    assert.doesNotMatch(popover.innerHTML.match(/<input[^>]+data-column-toggle=\"spend\"[^>]*>/)?.[0] || '', /checked/);
+});
+
+test('column selector restores columns when availability returns and rejects manipulated unavailable events', () => {
+    const listeners = {};
+    const popover = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'columnsPopover' ? popover : null,
+        addEventListener: (type, handler) => { listeners[type] = handler; },
+        querySelectorAll: () => [],
+    });
+    vm.runInContext("currentContext = 'all'; visibleColumns = ['campaign']; opportunityMetricsAvailable = false; renderColumnsPopover();", isolated);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
+
+    vm.runInContext("opportunityMetricsAvailable = true; renderColumnsPopover();", isolated);
+    assert.match(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
+
+    class FakeHTMLInputElement {}
+    isolated.HTMLInputElement = FakeHTMLInputElement;
+    const manipulated = new FakeHTMLInputElement();
+    manipulated.dataset = { columnToggle: 'opportunities' };
+    manipulated.checked = true;
+    manipulated.matches = (selector) => selector === '[data-column-toggle]';
+    vm.runInContext("opportunityMetricsAvailable = false; visibleColumns = ['campaign']; bindColumns();", isolated);
+    listeners.change({ target: manipulated });
+    assert.equal(manipulated.checked, false);
+    assert.deepEqual(Array.from(vm.runInContext('visibleColumns', isolated)), ['campaign']);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
 });
 
 test('a real checkbox change rerenders the table and retains its natural scroll', () => {
@@ -410,16 +426,20 @@ test('advertising eligibility requires verified positive spend and never infers 
     assert.equal(JSON.stringify(source), before);
 });
 
-test('detail columns remove functional results, use purchase costs and migrate only their own preferences', () => {
+test('detail columns ignore legacy campaign preferences while preserving the in-memory defaults', () => {
     vm.runInContext('interestMetricsAvailable = true; opportunityMetricsAvailable = true;', sandbox);
     const memory = new Map([['hrmotor_campaign_columns_v5', JSON.stringify(['campaign', 'result_count', 'cost_per_result', 'sales'])], ['unrelated', 'keep']]);
     sandbox.localStorage = {getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value)};
     const migrated = Array.from(vm.runInContext('loadVisibleColumns()', sandbox));
-    assert.deepEqual(migrated, ['campaign', 'sales', 'cost_per_purchase', 'cost_per_lead', 'cost_per_opportunity']);
+    assert.ok(migrated.includes('campaign'));
+    assert.ok(migrated.includes('spend'));
+    assert.ok(migrated.includes('cost_per_lead'));
+    assert.ok(migrated.includes('cost_per_opportunity'));
+    assert.ok(!migrated.includes('result_count'));
     assert.equal(memory.get('unrelated'), 'keep');
     assert.ok(memory.has('hrmotor_campaign_columns_v5'));
     memory.set('hrmotor_campaign_columns_v7', JSON.stringify(['campaign']));
-    assert.deepEqual(Array.from(vm.runInContext('loadVisibleColumns()', sandbox)), ['campaign', 'cost_per_lead', 'cost_per_opportunity']);
+    assert.deepEqual(Array.from(vm.runInContext('loadVisibleColumns()', sandbox)), migrated);
     for (const context of ['all', 'tasacion', 'otros']) {
         assert.equal(vm.runInContext(`columnAllowedInContext('cost_per_purchase', '${context}')`, sandbox), true);
     }
@@ -527,6 +547,112 @@ test('detail filter defaults to commercial results and can show all without chan
     assert.match(detailRoot.innerHTML, /Todas las campañas/);
 });
 
+test('detail filter uses the shared filter control, preserves options and keeps the Filter button', () => {
+    const detailRoot = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'campaignTables' ? detailRoot : null,
+        addEventListener() {},
+        querySelectorAll: () => [],
+    });
+
+    vm.runInContext("renderCampaignTables([{platform: 'meta', campaign_name: 'RESULT', spend: 10, sales: 1}])", isolated);
+    assert.match(detailRoot.innerHTML, /<div class="filter-group campaign-detail-filter">[\s\S]*<label for="campaignDetailFilter">Detalle<\/label>/);
+    assert.doesNotMatch(detailRoot.innerHTML, /class="main-tab campaign-detail-filter"/);
+    assert.match(detailRoot.innerHTML, /<option value="with_results" selected>Con resultados comerciales<\/option>/);
+    assert.match(detailRoot.innerHTML, /<option value="all"\s*>Todas las campañas<\/option>/);
+    assert.match(detailRoot.innerHTML, /id="columnsToggle">Filtro<\/button>/);
+});
+
+test('campaign presentation keeps conversion arrows and scopes the requested CSS refinements', () => {
+    const css = fs.readFileSync(new URL('../../resources/css/reports/leads-dashboard.css', import.meta.url), 'utf8');
+    const conversionLabels = Array.from(vm.runInContext("columnDefinitions.filter((column) => column.key.includes('_to_')).map((column) => column.label)", sandbox));
+
+    assert.deepEqual(conversionLabels, [
+        'Interés → oportunidad',
+        'Oportunidad → reserva',
+        'Reserva → venta',
+        'Interés → venta',
+        'Interés → compra',
+        'Oportunidad → compra',
+    ]);
+    assert.match(css, /\.campaigns-report \.campaign-table-card \.panel-title\s*\{[\s\S]*?margin-bottom:\s*20px;/);
+    assert.match(css, /\.campaigns-report \.campaign-table-card table\s*\{[\s\S]*?border-collapse:\s*separate;[\s\S]*?border-spacing:\s*0;/);
+    assert.match(css, /\.campaigns-report \.platform-comparison-brand--google img\s*\{[\s\S]*?height:\s*60px;/);
+    assert.match(css, /\.campaigns-report \.platform-comparison-brand img\s*\{[\s\S]*?height:\s*34px;/);
+    assert.match(css, /\.campaigns-report \.filter-group select\s*\{[\s\S]*?border-radius:\s*18px;/);
+});
+
+test('Google Ads uses the larger scoped logo while fallback and other logos stay intact', () => {
+    const google = vm.runInContext("platformComparisonCardHtml({platform: 'google_ads', spend: 10}, 10, 0, 0, 0)", sandbox);
+    const meta = vm.runInContext("platformComparisonCardHtml({platform: 'meta', spend: 10}, 10, 0, 0, 0)", sandbox);
+    assert.match(google, /\/brand\/google-ads-logo\.png/);
+    assert.match(google, /alt="Google Ads"/);
+    assert.match(google, /height="60"/);
+    assert.match(meta, /\/brand\/meta-logo\.webp/);
+    assert.match(meta, /height="34"/);
+
+    const logo = {
+        hidden: false,
+        complete: true,
+        naturalWidth: 0,
+        nextElementSibling: { hidden: true },
+        addEventListener(_event, handler) { this.errorHandler = handler; },
+    };
+    const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [] });
+    isolated.logo = logo;
+    vm.runInContext('bindPlatformLogoFallbacks({ querySelectorAll: () => [logo] })', isolated, { filename: 'campaigns-dashboard.js' });
+    assert.equal(logo.hidden, true);
+    assert.equal(logo.nextElementSibling.hidden, false);
+});
+
+test('ranking catalog exposes thirteen allowed definitions and blocks hidden ranking events', () => {
+    const expectedExposed = [
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
+        'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
+        'best_cost_per_lead', 'best_cost_per_opportunity', 'high_spend_low_conversion',
+        'review_tracking',
+    ];
+    const hidden = [
+        'top_sale_amount', 'best_roas', 'worst_ctr', 'worst_cpc',
+        'best_lead_to_opportunity', 'worst_lead_to_opportunity', 'best_cost_per_sale',
+        'best_cost_per_purchase', 'best_cost_per_result', 'best_lead_to_purchase',
+        'worst_cost_per_sale', 'many_leads_few_sales', 'many_leads_few_purchases',
+        'review_campaigns', 'boost', 'review', 'stop',
+    ];
+    assert.deepEqual(Array.from(vm.runInContext('exposedRankingDefinitions().map((ranking) => ranking.key)', sandbox)), expectedExposed);
+    assert.deepEqual(Array.from(vm.runInContext('defaultRankingKeys()', sandbox)), expectedExposed.slice(0, 9));
+
+    const popover = { innerHTML: '' };
+    const isolated = createDashboardSandbox({
+        getElementById: (id) => id === 'rankingsPopover' ? popover : null,
+        addEventListener() {},
+        querySelectorAll: () => [],
+    });
+    vm.runInContext('renderRankingsPopover()', isolated);
+    assert.equal((popover.innerHTML.match(/data-ranking-toggle=/g) || []).length, 13);
+    for (const key of hidden) assert.doesNotMatch(popover.innerHTML, new RegExp(`data-ranking-toggle="${key}"`));
+    assert.match(popover.innerHTML, /Mejor coste por interés/);
+    assert.match(popover.innerHTML, /Revisar tracking/);
+
+    const listeners = {};
+    const guarded = createDashboardSandbox({
+        getElementById: (id) => id === 'rankingsPopover' ? popover : null,
+        addEventListener: (type, handler) => { listeners[type] = handler; },
+        querySelectorAll: () => [],
+    });
+    class FakeHTMLInputElement {}
+    guarded.HTMLInputElement = FakeHTMLInputElement;
+    const manipulated = new FakeHTMLInputElement();
+    manipulated.dataset = { rankingToggle: 'stop' };
+    manipulated.checked = true;
+    manipulated.matches = (selector) => selector === '[data-ranking-toggle]';
+    vm.runInContext("visibleRankings = ['top_spend']; bindRankingSettings();", guarded);
+    listeners.change({ target: manipulated });
+    assert.equal(manipulated.checked, false);
+    assert.deepEqual(Array.from(vm.runInContext('visibleRankings', guarded)), ['top_spend']);
+    assert.doesNotMatch(popover.innerHTML, /data-ranking-toggle="stop"/);
+});
+
 
 test('current status uses independent metadata, expires at 24 hours and never falls back to history', () => {
     const now = Date.parse('2026-10-25T12:00:00Z');
@@ -626,7 +752,10 @@ test('sync diagnostic distinguishes operational success from old metrics and fai
 test('current status is excluded while legacy identifiers remain safe', () => {
     const memory = new Map([['hrmotor_campaign_columns_v6', JSON.stringify(['campaign', 'campaign_status_label', 'spend'])]]);
     sandbox.localStorage = {getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value)};
-    assert.deepEqual(Array.from(vm.runInContext('loadVisibleColumns()', sandbox)), ['campaign', 'spend', 'cost_per_lead', 'cost_per_opportunity']);
+    const visibleColumns = Array.from(vm.runInContext('loadVisibleColumns()', sandbox));
+    assert.ok(visibleColumns.includes('campaign'));
+    assert.ok(visibleColumns.includes('spend'));
+    assert.ok(!visibleColumns.includes('current_status'));
     sandbox.currentRow = {platform: 'meta', campaign_id: '9007199254740993', spend: 1234.56, campaign_name: '<b>name</b>', current_status: {availability: 'fresh', verified_at: new Date().toISOString(), raw_status: 'PAUSED', label: '<img src=x>'}};
     const before = JSON.stringify(sandbox.currentRow);
     const html = vm.runInContext("renderCampaignTable('all', 'Detalle', '', [currentRow])", sandbox);
@@ -707,8 +836,8 @@ test('operational availability unlocks only metrics supported by the current res
     isolated.availability = { ...available, opportunity_dependent: { status: 'blocked' } };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
     assert.equal(controls.leadType.disabled, false);
-    assert.doesNotMatch(popover.innerHTML.match(/<input[^>]+data-column-toggle="leads_salesforce"[^>]*>/)?.[0] || '', /disabled/);
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="sales"[^>]*>/)?.[0] || '', /disabled/);
+    assert.match(popover.innerHTML, /data-column-toggle="leads_salesforce"/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="sales"/);
     const partialTable = vm.runInContext("renderCampaignTable('all', 'Detalle', '', [{platform:'meta', campaign_name:'Synthetic', spend:10, leads_salesforce:2, opportunities:null, sales:null}])", isolated);
     assert.ok(partialTable.includes('<th data-column="leads_salesforce"'));
     assert.ok(!partialTable.includes('<th data-column="sales"'));
@@ -717,7 +846,7 @@ test('operational availability unlocks only metrics supported by the current res
     isolated.availability = { mode: 'platform_independent_only' };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
     assert.equal(controls.leadType.disabled, true);
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="leads_salesforce"[^>]*>/)?.[0] || '', /disabled/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="leads_salesforce"/);
 
     isolated.availability = { mode: 'official_complete' };
     vm.runInContext('applyCampaignAvailability(availability); applyAvailabilityControls(); renderColumnsPopover();', isolated);
@@ -747,7 +876,7 @@ test('monthly charts preserve real zeroes and do not manufacture results from un
     assert.equal(vm.runInContext("metricChartRows([{result_count: 0, spend: 0}])[0].cost_per_result", isolated), null);
 });
 
-test('Director hides an unusable monthly evolution while Administration keeps the existing empty state', () => {
+test('monthly evolution is omitted for every role when no numeric historical value exists', () => {
     const charts = { innerHTML: '' };
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => id === 'campaignCharts' ? charts : null });
@@ -762,18 +891,16 @@ test('Director hides an unusable monthly evolution while Administration keeps th
 
     isolated.window.reportUserIsDirector = false;
     vm.runInContext('renderCharts({monthly_evolution: []})', isolated);
-    assert.match(charts.innerHTML, /Evolución mensual/);
-    assert.match(charts.innerHTML, /Sin datos/);
+    assert.equal(charts.innerHTML, '');
 });
 
-test('a definitive load failure fails closed without discarding column preferences', () => {
+test('a definitive load failure fails closed without inventing column persistence', () => {
     const popover = { innerHTML: '' };
     const controls = Object.fromEntries(['leadType', 'hasOpportunity', 'hasReservation', 'hasSale', 'classification']
         .map((id) => [id, { disabled: false }]));
-    const notice = { hidden: false, textContent: 'previous operational evidence' };
     const isolated = createDashboardSandbox({
         addEventListener() {},
-        getElementById: (id) => ({ columnsPopover: popover, campaignOperationalNotice: notice, ...controls })[id] || null,
+        getElementById: (id) => ({ columnsPopover: popover, ...controls })[id] || null,
         querySelectorAll: () => [],
     });
     vm.runInContext("currentContext = 'all'; visibleColumns = ['campaign', 'leads_salesforce', 'sales'];", isolated);
@@ -781,9 +908,7 @@ test('a definitive load failure fails closed without discarding column preferenc
     vm.runInContext('renderWarnings = () => {}; renderKpisState = () => {}; renderCharts = () => {}; renderPlatformComparison = () => {}; renderReviewCampaigns = () => {}; renderDiagnostics = () => {}; renderRankings = () => {}; renderCampaignTables = () => {}; showStatusMessage = () => {};', isolated);
     vm.runInContext("renderLoadFailure(new Error('network unavailable'));", isolated);
     assert.equal(controls.leadType.disabled, true);
-    assert.equal(notice.hidden, true);
-    assert.equal(notice.textContent, '');
-    assert.match(popover.innerHTML.match(/<input[^>]+data-column-toggle="sales"[^>]*>/)?.[0] || '', /disabled/);
+    assert.doesNotMatch(popover.innerHTML, /data-column-toggle="sales"/);
     assert.equal(vm.runInContext('JSON.stringify(visibleColumns)', isolated), '["campaign","leads_salesforce","sales"]');
 });
 
@@ -820,20 +945,20 @@ test('selected rankings are optional and empty rankings are hidden without inven
     const rankings = { innerHTML: '' };
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => id === 'rankingsGrid' ? rankings : null });
-    vm.runInContext("visibleRankings = ['best_ctr', 'worst_ctr', 'best_cpc', 'worst_cpc', 'best_lead_to_opportunity', 'worst_lead_to_opportunity']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
+    vm.runInContext("visibleRankings = ['best_ctr', 'best_cpc', 'best_cost_per_lead', 'review_tracking']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
     vm.runInContext(`renderRankings({
-        best_ctr: [{campaign_name:'A', ctr:0.2}], worst_ctr: [{campaign_name:'B', ctr:0.01}],
-        best_cpc: [{campaign_name:'C', cpc:2}], worst_cpc: [{campaign_name:'D', cpc:20}],
-        best_lead_to_opportunity: [{campaign_name:'E', lead_to_opportunity:0.5}, {campaign_name:'N', lead_to_opportunity:null}],
-        worst_lead_to_opportunity: [{campaign_name:'F', lead_to_opportunity:0.01}, {campaign_name:'N', lead_to_opportunity:null}]
+        best_ctr: [{campaign_name:'A', ctr:0.2}, {campaign_name:'N', ctr:null}],
+        best_cpc: [{campaign_name:'C', cpc:2}],
+        best_cost_per_lead: [{campaign_name:'E', cost_per_lead:5}],
+        review_tracking: [{campaign_name:'F', spend:100}]
     })`, isolated);
-    for (const title of ['Mejor CTR', 'Peor CTR', 'Mejor CPC', 'Peor CPC', 'Mayor porcentaje de oportunidades', 'Menor porcentaje de oportunidades']) {
+    for (const title of ['Mejor CTR', 'Mejor CPC', 'Mejor coste por interés', 'Revisar tracking']) {
         assert.ok(rankings.innerHTML.includes(title), title);
     }
     assert.equal((rankings.innerHTML.match(/>N<\/span>/g) || []).length, 0);
 });
 
-test('authorized empty URL defaults to the latest valid operational month', () => {
+test('authorized empty URL defaults to the current natural month without restoring operational state', () => {
     const select = { value: 'last_30_days', options: [{ value: 'month_2026_11', dataset: { start: '2026-11-01', end: '2026-11-30' } }] };
     const startDate = { value: '' };
     const endDate = { value: '' };
@@ -844,14 +969,116 @@ test('authorized empty URL defaults to the latest valid operational month', () =
     });
     isolated.window.reportUserCanViewOperationalCampaigns = true;
     isolated.window.campaignOperationalEnabledMonths = ['2026-11'];
-    isolated.window.campaignOperationalDefaultMonth = '2026-11';
     isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    isolated.Date = class extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
+        }
+    };
 
     vm.runInContext('applyInitialCampaignPeriod()', isolated);
 
-    assert.equal(select.value, 'month_2026_11');
-    assert.equal(startDate.value, '2026-11-01');
+    assert.equal(select.value, 'current_month');
+    assert.equal(startDate.value, '2026-12-01');
+    assert.equal(endDate.value, '2026-12-31');
+    assert.equal(sourceSelect.value, 'official');
+});
+
+test('the current natural month keeps an authorized operational default available', () => {
+    const select = { value: 'last_30_days', options: [{ value: 'current_month' }] };
+    const startDate = { value: '' };
+    const endDate = { value: '' };
+    const sourceSelect = { value: 'official' };
+    const sourceGroup = { hidden: true };
+    const isolated = createDashboardSandbox({ addEventListener() {},
+        getElementById: (id) => ({ periodPreset: select, startDate, endDate,
+            campaignDataSource: sourceSelect, campaignDataSourceGroup: sourceGroup })[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.window.campaignOperationalDefaultMonth = '2026-12';
+    isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    isolated.Date = class extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
+        }
+    };
+
+    vm.runInContext('applyInitialCampaignPeriod()', isolated);
+
+    assert.equal(select.value, 'current_month');
+    assert.equal(startDate.value, '2026-12-01');
+    assert.equal(endDate.value, '2026-12-31');
     assert.equal(sourceSelect.value, 'operational');
+    assert.equal(sourceGroup.hidden, false);
+    assert.equal(vm.runInContext("operationalMonthForSelection()", isolated), '2026-12');
+});
+
+test('an enabled current month without a completed operational default stays official', () => {
+    const select = { value: 'current_month', options: [{ value: 'current_month' }] };
+    const elements = {
+        periodPreset: select,
+        startDate: { value: '2026-12-01' },
+        endDate: { value: '2026-12-31' },
+        campaignDataSource: { value: 'official' },
+        campaignDataSourceGroup: { hidden: true },
+    };
+    const isolated = createDashboardSandbox({ addEventListener() {},
+        getElementById: (id) => elements[id] || null, querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    isolated.window.history = { replaceState() {} };
+
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+
+    assert.equal(elements.campaignDataSourceGroup.hidden, false);
+    assert.equal(elements.campaignDataSource.value, 'official');
+    assert.equal(vm.runInContext("operationalMonthForSelection()", isolated), '2026-12');
+
+    isolated.window.reportUserCanViewOperationalCampaigns = false;
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+    assert.equal(elements.campaignDataSourceGroup.hidden, true);
+    assert.equal(elements.campaignDataSource.value, 'official');
+});
+
+test('manual source changes are explicit and cannot survive an unavailable month', async () => {
+    const listeners = {};
+    const elements = {
+        campaignDataSource: { value: 'official', addEventListener: (_event, handler) => { listeners.source = handler; } },
+        campaignDataSourceGroup: { hidden: false },
+        periodPreset: { value: 'month_2026_12', addEventListener() {} },
+        startDate: { value: '2026-12-01', addEventListener() {} },
+        endDate: { value: '2026-12-31', addEventListener() {} },
+    };
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => elements[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.window.reportUserCanViewOperationalCampaigns = true;
+    isolated.window.campaignOperationalEnabledMonths = ['2026-12'];
+    isolated.reloadAllData = async () => {};
+
+    vm.runInContext('bindFilters()', isolated);
+    elements.campaignDataSource.value = 'operational';
+    await listeners.source({ target: elements.campaignDataSource });
+    assert.equal(vm.runInContext('campaignSourceExplicitlySelected', isolated), true);
+    assert.equal(elements.campaignDataSource.value, 'operational');
+
+    elements.campaignDataSource.value = 'official';
+    await listeners.source({ target: elements.campaignDataSource });
+    assert.equal(vm.runInContext('campaignSourceExplicitlySelected', isolated), true);
+    assert.equal(elements.campaignDataSource.value, 'official');
+
+    elements.periodPreset.value = 'month_2026_11';
+    elements.startDate.value = '2026-11-01';
+    elements.endDate.value = '2026-11-30';
+    vm.runInContext('syncCampaignOperationalSelector()', isolated);
+    assert.equal(elements.campaignDataSourceGroup.hidden, true);
+    assert.equal(elements.campaignDataSource.value, 'official');
 });
 
 test('configured future operational months are visible without adding month-specific branches', () => {
@@ -912,12 +1139,17 @@ test('campaign layout retains natural scroll and places rankings after detail', 
     assert.ok(!source.includes('bindTabs()'));
     assert.ok(!source.includes('syncContextTabs()'));
     assert.ok(!css.includes('.table-scroll-proxy'));
+    assert.ok(!blade.includes('campaignOperationalNotice'));
+    assert.ok(!source.includes('Export CSV'));
+    assert.ok(!source.includes('Auditar atribuciones'));
     assert.match(css, /#campaignDataSourceGroup\[hidden\][\s\S]*?display: none/);
     assert.match(css, /max-width: 1100px[\s\S]*?platform-comparison-grid[\s\S]*?repeat\(2/);
     assert.match(css, /\.campaigns-report \.campaign-filter-actions[\s\S]*?justify-content: flex-end;/);
+    assert.match(css, /\.campaign-filter-actions\s*\{\r?\n    grid-column: span 3;/);
     assert.match(css, /\.campaign-filter-actions \.filter-reset[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;/);
     assert.match(css, /@media \(max-width: 650px\)[\s\S]*?\.campaign-filter-actions\s*\{[\s\S]*?align-items: flex-end;[\s\S]*?justify-self: end;[\s\S]*?width: 100%;/);
     assert.match(css, /\.campaigns-report \.priority-grid \{\r?\n    align-items: stretch;\r?\n    gap: 14px;\r?\n    row-gap: 14px;\r?\n\}/);
+    assert.match(css, /\.campaigns-report \.dashboard-kpis \{\r?\n    gap: 14px;\r?\n    column-gap: 14px;\r?\n    row-gap: 14px;/);
     assert.match(css, /\.campaigns-report \.panel\s*\{\s*border-radius: 32px;\s*\}/);
     const campaignMarginRule = css.match(/\.campaigns-report \.app-header,\r?\n\.campaigns-report \.report-switch,\r?\n\.campaigns-report \.filters\.card,\r?\n(?:\.campaigns-report \.panel,\r?\n)?\.campaigns-report \.campaign-table-card,\r?\n\.campaigns-report \.campaign-drawer-panel \{\r?\n    border-radius: 32px;\r?\n    margin-bottom: 24px;\r?\n\}/)?.[0] || '';
     assert.ok(campaignMarginRule);
@@ -966,7 +1198,7 @@ test('campaign type select remains the sole context control and preserves sale s
     await listeners.campaignType({ target: elements.campaignType });
     assert.equal(vm.runInContext('currentContext', isolated), 'tasacion');
     assert.equal(elements.saleSubcategory.value, 'venta');
-    assert.ok(persisted.some(([key, value]) => key === 'campaigns.selectedContext.v1' && value === 'tasacion'));
+    assert.deepEqual(persisted, []);
 });
 
 test('custom operational URL restores source and dates only for an authorized month', () => {
@@ -1051,11 +1283,11 @@ test('explicit last-30-days selection does not trigger initial automatic recover
     assert.equal(vm.runInContext("shouldRecoverDefaultPeriod({type: 'partial_closed_month'})", isolated), false);
 });
 
-test('reset filters preserves an operational month, source and compatible dates', async () => {
+test('reset filters restores the current natural month and clears campaign state', async () => {
     const listeners = {};
     const elements = {
         resetFilters: { addEventListener: (_event, handler) => { listeners.click = handler; } },
-        periodPreset: { value: 'month_2026_10', options: [{ value: 'month_2026_10' }] },
+        periodPreset: { value: 'month_2026_10', options: [{ value: 'current_month' }, { value: 'month_2026_10' }] },
         startDate: { value: '2026-10-01' },
         endDate: { value: '2026-10-31' },
         campaignDataSource: { value: 'operational' },
@@ -1073,24 +1305,35 @@ test('reset filters preserves an operational month, source and compatible dates'
     });
     isolated.listeners = listeners;
     isolated.window.reportUserCanViewOperationalCampaigns = true;
-    isolated.window.campaignOperationalEnabledMonths = ['2026-10'];
+    isolated.window.campaignOperationalEnabledMonths = ['2026-10', '2026-12'];
+    isolated.window.campaignOperationalDefaultMonth = '2026-12';
     isolated.localStorage = { getItem: () => null, setItem() {} };
-    vm.runInContext("persistCampaignContext = () => {}; syncCampaignTypeSelect = () => {}; renderRankingsPopover = () => {}; renderCampaignNameChecklist = () => {}; persistCampaignNameSelections = () => {}; syncCampaignPeriodUrl = () => {}; reloadAllData = async () => {}; setDefaultDates = () => { defaultDatesCalled = true; };", isolated);
+    isolated.Date = class extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
+        }
+    };
+    vm.runInContext("syncCampaignTypeSelect = () => {}; renderRankingsPopover = () => {}; renderCampaignNameChecklist = () => {}; renderColumnsPopover = () => {}; applyColumnVisibility = () => {}; reloadAllData = async () => {};", isolated);
     vm.runInContext('bindResetFilters()', isolated);
 
     await vm.runInContext('listeners.click()', isolated);
 
-    assert.equal(elements.periodPreset.value, 'month_2026_10');
-    assert.equal(elements.startDate.value, '2026-10-01');
-    assert.equal(elements.endDate.value, '2026-10-31');
+    assert.equal(elements.periodPreset.value, 'current_month');
+    assert.equal(elements.startDate.value, '2026-12-01');
+    assert.equal(elements.endDate.value, '2026-12-31');
     assert.equal(elements.campaignDataSource.value, 'operational');
+    assert.equal(elements.campaignStatus.value, '');
     assert.equal(elements.campaignType.value, '');
     assert.equal(elements.leadType.value, '');
     assert.equal(elements.platform.value, '');
     assert.equal(elements.campaignSearch.value, '');
     assert.equal(elements.campaignStatus.value, '');
     assert.equal(elements.saleSubcategory.value, 'venta');
-    assert.equal(vm.runInContext('typeof defaultDatesCalled', isolated), 'undefined');
+    assert.equal(vm.runInContext('currentContext', isolated), 'all');
+    assert.deepEqual(Array.from(vm.runInContext('visibleRankings', isolated)), [
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
+        'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
+    ]);
 });
 
 test('an older summary response cannot restore stale availability or campaign rows', async () => {
@@ -1152,14 +1395,17 @@ test('rankings can be hidden and null percentage values are excluded', () => {
     assert.deepEqual(Array.from(vm.runInContext('visibleRankings', isolated)), []);
 });
 
-test('an empty saved ranking preference remains empty', () => {
+test('legacy ranking preferences are ignored and the nine defaults keep their order', () => {
     const isolated = createDashboardSandbox({
         addEventListener() {},
         getElementById: () => null,
         querySelectorAll: () => [],
     });
     isolated.localStorage = { getItem: () => '[]' };
-    assert.deepEqual(Array.from(vm.runInContext('loadVisibleRankings()', isolated)), []);
+    assert.deepEqual(Array.from(vm.runInContext('loadVisibleRankings()', isolated)), [
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
+        'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
+    ]);
 });
 
 test('formatDate does not turn null into the Unix epoch', () => {

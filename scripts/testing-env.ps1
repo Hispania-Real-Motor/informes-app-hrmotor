@@ -153,6 +153,56 @@ function Get-Phase04ReparseTargetPaths {
     return $resolved
 }
 
+function Test-Phase04ReparseChainContained {
+    param(
+        [Parameter(Mandatory)][string] $Root,
+        [Parameter(Mandatory)][IO.FileSystemInfo] $Item
+    )
+
+    $pending = New-Object 'System.Collections.Generic.Queue[object]'
+    $visited = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($target in @(Get-Phase04ReparseTargetPaths -Item $Item)) {
+        if (-not (Test-Phase04PathContained -Root $Root -Path $target)) {
+            return $false
+        }
+        $pending.Enqueue([pscustomobject] @{ Path = $target; Depth = 1 })
+    }
+
+    while ($pending.Count -gt 0) {
+        $entry = $pending.Dequeue()
+        $targetPath = [string] $entry.Path
+        $depth = [int] $entry.Depth
+        $normalizedTarget = Resolve-Phase04FullPath -Root $Root -Path $targetPath
+        if ($null -eq $normalizedTarget -or -not $visited.Add($normalizedTarget)) {
+            return $false
+        }
+        if ($depth -gt 16) {
+            return $false
+        }
+
+        $targetItem = Get-Item -LiteralPath $normalizedTarget -Force -ErrorAction SilentlyContinue
+        if ($null -eq $targetItem) {
+            return $false
+        }
+        if (($targetItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+            continue
+        }
+
+        $nestedTargets = @(Get-Phase04ReparseTargetPaths -Item $targetItem)
+        if ($nestedTargets.Count -eq 0) {
+            return $false
+        }
+        foreach ($nestedTarget in $nestedTargets) {
+            if (-not (Test-Phase04PathContained -Root $Root -Path $nestedTarget)) {
+                return $false
+            }
+            $pending.Enqueue([pscustomobject] @{ Path = $nestedTarget; Depth = $depth + 1 })
+        }
+    }
+
+    return $true
+}
+
 function Test-Phase04SafePath {
     param(
         [Parameter(Mandatory)][string] $Root,
@@ -186,7 +236,9 @@ function Test-Phase04SafePath {
         $isFinal = $current.TrimEnd('\', '/').Equals($fullPath.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             $targets = @(Get-Phase04ReparseTargetPaths -Item $item)
-            if ($targets.Count -eq 0 -or @($targets | Where-Object { -not (Test-Phase04PathContained -Root $Root -Path $_) }).Count -gt 0) {
+            if ($targets.Count -eq 0 -or
+                @($targets | Where-Object { -not (Test-Phase04PathContained -Root $Root -Path $_) }).Count -gt 0 -or
+                -not (Test-Phase04ReparseChainContained -Root $Root -Item $item)) {
                 return [pscustomobject] @{ Safe = $false; Path = $fullPath; Reason = 'reparse_externo_o_no_verificable'; Exists = $true }
             }
         }
@@ -298,7 +350,9 @@ function Get-Phase04SecurityFailures {
             $nestedReparsePoints = @(Get-ChildItem -LiteralPath $safetyPath -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
             foreach ($reparsePoint in $nestedReparsePoints) {
                 $targets = @(Get-Phase04ReparseTargetPaths -Item $reparsePoint)
-                if ($targets.Count -eq 0 -or @($targets | Where-Object { -not (Test-Phase04PathContained -Root $Root -Path $_) }).Count -gt 0) {
+                if ($targets.Count -eq 0 -or
+                    @($targets | Where-Object { -not (Test-Phase04PathContained -Root $Root -Path $_) }).Count -gt 0 -or
+                    -not (Test-Phase04ReparseChainContained -Root $Root -Item $reparsePoint)) {
                     $failures.Add($reparsePoint.FullName + ': reparse_externo_o_no_verificable')
                 }
             }
@@ -315,12 +369,27 @@ function Get-Phase04SecurityFailures {
         }
     }
     $cacheDirectoryValidation = Test-Phase04SafePath -Root $Root -Path 'bootstrap/cache' -ExpectedType Directory
+    $testingCacheNames = @(
+        'testing-config.php', 'testing-packages.php', 'testing-services.php',
+        'testing-routes.php'
+    )
     if ($cacheDirectoryValidation.Safe -and (Test-Path -LiteralPath $cacheDirectoryValidation.Path -PathType Container)) {
-        foreach ($cacheFile in @(Get-ChildItem -LiteralPath $cacheDirectoryValidation.Path -Filter 'testing-*.php' -File -Force -ErrorAction SilentlyContinue)) {
-            $validation = Test-Phase04SafePath -Root $Root -Path ('bootstrap/cache/' + $cacheFile.Name) -ExpectedType File
-            if (-not $validation.Safe) {
-                $failures.Add('bootstrap/cache/' + $cacheFile.Name + ': ' + $validation.Reason)
-            }
+        $testingCacheNames += @(
+            Get-ChildItem -LiteralPath $cacheDirectoryValidation.Path -Filter 'testing-*.php' -File -Force -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.Name }
+        )
+    }
+    foreach ($cacheFile in @($testingCacheNames | Sort-Object -Unique)) {
+        $relativeCachePath = 'bootstrap/cache/' + $cacheFile
+        $validation = Test-Phase04SafePath -Root $Root -Path $relativeCachePath -ExpectedType File
+        if (-not $validation.Safe) {
+            $failures.Add($relativeCachePath + ': ' + $validation.Reason)
+        } elseif ($validation.Exists) {
+            # A PHP cache is executable configuration. Its location may be
+            # contained while its contents still come from another checkout,
+            # credentials or a previous environment. Do not bootstrap Laravel
+            # until the cache is removed/regenerated by the controlled setup.
+            $failures.Add($relativeCachePath + ': configuración cacheada no verificable')
         }
     }
 
@@ -338,6 +407,28 @@ function Assert-Phase04SecurityBoundary {
     $failures = @(Get-Phase04SecurityFailures -Root $Root)
     if ($failures.Count -gt 0) {
         throw ('Bloqueo de seguridad previo: ' + ($failures -join ' | '))
+    }
+}
+
+function Remove-Phase04SyntheticTestingCaches {
+    param([Parameter(Mandatory)][string] $Root)
+
+    # Laravel package discovery may create these process-local cache files
+    # after the fail-fast check. They are regenerable outputs of the controlled
+    # runner; remove only the known names under this worktree before returning
+    # so the next invocation never trusts executable cache state.
+    foreach ($cacheName in @('testing-config.php', 'testing-packages.php', 'testing-services.php', 'testing-routes.php')) {
+        $relativePath = 'bootstrap/cache/' + $cacheName
+        $validation = Test-Phase04SafePath -Root $Root -Path $relativePath -ExpectedType File
+        if (-not $validation.Safe) {
+            throw ($relativePath + ': no se puede retirar la caché sintética: ' + $validation.Reason)
+        }
+        if (-not $validation.Exists) { continue }
+        $item = Get-Item -LiteralPath $validation.Path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw ($relativePath + ': la caché generada no es un archivo regular verificable.')
+        }
+        Remove-Item -LiteralPath $validation.Path -Force
     }
 }
 

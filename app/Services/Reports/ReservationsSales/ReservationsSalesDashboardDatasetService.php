@@ -39,6 +39,7 @@ class ReservationsSalesDashboardDatasetService
         private readonly LeadDelegationNormalizer $delegationNormalizer,
         private readonly OpportunityPortalNormalizer $portalNormalizer,
         private readonly OpportunityInterestAttributionService $interestAttribution,
+        private readonly ReservationsSalesPeriodService $periods,
     ) {}
 
     public function summary(Request $request): array
@@ -690,7 +691,7 @@ class ReservationsSalesDashboardDatasetService
     private function filters(Request $request): array
     {
         return [
-            'period' => $request->string('period')->toString() ?: 'last_30_days',
+            'period' => $this->periods->normalize($request->string('period')->toString(), null, true),
             'date_criterion' => $request->string('date_criterion')->toString() ?: 'created_date',
             'current_start' => $request->string('current_start')->toString(),
             'current_end' => $request->string('current_end')->toString(),
@@ -741,25 +742,12 @@ class ReservationsSalesDashboardDatasetService
     {
         $now = CarbonImmutable::now();
 
-        if ($filters['period'] === 'october_2026') {
-            $currentStart = CarbonImmutable::parse('2026-10-01', 'Europe/Madrid')->startOfDay();
-            $currentEnd = $currentStart->addMonth();
+        if ($monthly = $this->periods->forIdentifier($filters['period'])) {
+            $previousStart = $monthly['start']->subMonthNoOverflow()->startOfMonth();
 
             return [
-                'current' => [
-                    'start' => $currentStart,
-                    'end' => $currentEnd,
-                    'datetime_start' => $currentStart->utc(),
-                    'datetime_end' => $currentEnd->utc(),
-                    'timezone' => 'Europe/Madrid',
-                ],
-                'previous' => [
-                    'start' => $currentStart->subMonth(),
-                    'end' => $currentStart,
-                    'datetime_start' => $currentStart->subMonth()->utc(),
-                    'datetime_end' => $currentStart->utc(),
-                    'timezone' => 'Europe/Madrid',
-                ],
+                'current' => $monthly,
+                'previous' => $this->periodWithBoundaries($previousStart, $monthly['start']),
             ];
         }
 
@@ -803,6 +791,17 @@ class ReservationsSalesDashboardDatasetService
         return [
             'current' => ['start' => $now->subDays(30), 'end' => $now],
             'previous' => ['start' => $now->subDays(60), 'end' => $now->subDays(30)],
+        ];
+    }
+
+    private function periodWithBoundaries(CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        return [
+            'start' => $start,
+            'end' => $end,
+            'datetime_start' => $start->utc(),
+            'datetime_end' => $end->utc(),
+            'timezone' => ReservationsSalesPeriodService::TIMEZONE,
         ];
     }
 

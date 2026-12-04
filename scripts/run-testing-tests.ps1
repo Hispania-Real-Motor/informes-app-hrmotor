@@ -21,8 +21,11 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 function ConvertTo-Phase04ArgumentArray {
     param([Parameter(Mandatory)][string] $Json)
 
-    try { $parsed = ConvertFrom-Json -InputObject $Json } catch { throw 'ArgumentsJson no contiene JSON válido.' }
+    try { $parsed = ConvertFrom-Json -InputObject $Json -NoEnumerate } catch { throw 'ArgumentsJson no contiene JSON válido.' }
     if ($null -eq $parsed) { return @() }
+    if ($parsed -isnot [System.Array]) {
+        throw 'ArgumentsJson debe contener un array JSON.'
+    }
 
     $values = @($parsed)
     if (@($values | Where-Object { $_ -isnot [string] }).Count -gt 0) {
@@ -33,25 +36,58 @@ function ConvertTo-Phase04ArgumentArray {
 }
 
 function Assert-Phase04TestArguments {
-    param([string[]] $Arguments = @())
-
-    $forbiddenPrefixes = @(
-        '--configuration', '-c', '--prepend', '--bootstrap', '--php-ini', '--ini',
-        '--no-php-ini', '--define', '-d', '-r', '-R', '-f', '-S',
-        '--env', '--process-isolation', '--coverage', '--log-junit', '--testdox-html',
-        '--testdox-text', '--teamcity'
+    param(
+        [Parameter(Mandatory)][ValidateSet('artisan', 'pest', 'phpunit')][string] $Runner,
+        [string[]] $Arguments = @()
     )
+
+    # Keep this list deliberately positive. Any option not listed here is
+    # rejected, including PHP interpreter switches and output paths that could
+    # write outside the worktree. Values are inline (name=value) so a separate
+    # positional token can never be mistaken for a safe destination.
+    $allowedPatterns = @(
+        '^--(?:no-)?ansi$', '^--colors=(?:never|always|auto)$', '^-v{1,3}$',
+        '^--filter=[^\r\n]+$', '^--testsuite=[^\r\n]+$',
+        '^--(?:exclude-)?group=[^\r\n]+$', '^--testdox-group=[^\r\n]+$',
+        '^--(?:list-tests|list-groups)$', '^--(?:debug|profile|compact)$',
+        '^--testdox$', '^--bail$', '^--stop-on-(?:failure|error|defect)$',
+        '^--fail-on-(?:risk|risky|warning|deprecation)$',
+        '^--(?:dont|do-not)-report-useless-tests$', '^--(?:no-)?coverage$',
+        '^--coverage-text$', '^--min=[0-9]+(?:\.[0-9]+)?$',
+        '^--no-interaction$'
+    )
+    if ($Runner -eq 'artisan') {
+        $allowedPatterns += @('^--without-tty$', '^--env=testing$', '^--recreate-databases$', '^--drop-databases$')
+    }
+    if ($Runner -in @('artisan', 'pest')) {
+        $allowedPatterns += @('^--parallel$', '^--processes=[1-9][0-9]*$')
+    }
+
+    $hasParallel = $false
+    $processArgument = $null
     foreach ($argument in $Arguments) {
         $text = [string] $argument
         if (-not $text.StartsWith('-')) {
             throw 'Los archivos de test deben indicarse con -TestFile o -Suite; no se aceptan rutas posicionales.'
         }
-        if ($forbiddenPrefixes -contains $text -or
-            @($forbiddenPrefixes | Where-Object { $text.StartsWith($_ + '=', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 -or
-            ($text -match '^--env=' -and $text -ine '--env=testing')) {
-            throw 'Los argumentos del runner no pueden sustituir el entorno, bootstrap ni destinos de salida.'
+        if ($text.Contains("`r") -or $text.Contains("`n")) {
+            throw 'Los argumentos del runner no pueden contener saltos de línea.'
         }
+        if (@($allowedPatterns | Where-Object { $text -match $_ }).Count -eq 0) {
+            throw ("Opción no permitida para el runner {0}: {1}" -f $Runner, $text)
+        }
+        if ($text -eq '--parallel') { $hasParallel = $true }
+        if ($text -match '^--processes=') { $processArgument = $text }
     }
+
+    if ($Runner -eq 'phpunit' -and ($hasParallel -or $null -ne $processArgument)) {
+        throw 'PHPUnit no admite la ejecución paralela mediante este runner; use artisan o pest.'
+    }
+    if ($null -ne $processArgument -and -not $hasParallel) {
+        throw '--processes requiere --parallel.'
+    }
+
+    return [pscustomobject] @{ HasParallel = $hasParallel; ProcessArgument = $processArgument }
 }
 
 try {
@@ -68,14 +104,23 @@ try {
     }
 
     $rawArguments = ConvertTo-Phase04ArgumentArray -Json $ArgumentsJson
-    Assert-Phase04TestArguments -Arguments $rawArguments
+    $argumentValidation = Assert-Phase04TestArguments -Runner $Runner -Arguments $rawArguments
 
     $testArguments = New-Object System.Collections.Generic.List[string]
     foreach ($argument in $rawArguments) { [void] $testArguments.Add($argument) }
-    if ($Suite -ne 'All') { [void] $testArguments.Add((Join-Path $root ('tests/' + $Suite))) }
+    if ($Suite -ne 'All') {
+        $suiteValidation = Test-Phase04SafePath -Root $root -Path ('tests/' + $Suite) -ExpectedType Directory
+        if (-not $suiteValidation.Safe -or -not $suiteValidation.Exists) {
+            throw 'El directorio de suite debe existir dentro del worktree y ser regular.'
+        }
+        [void] $testArguments.Add($suiteValidation.Path)
+    }
     if (-not [string]::IsNullOrWhiteSpace($TestFile)) {
         $testFileValidation = Test-Phase04SafePath -Root $root -Path $TestFile -ExpectedType File
-        if (-not $testFileValidation.Safe -or -not $testFileValidation.Exists) {
+        $testsRoot = Test-Phase04SafePath -Root $root -Path 'tests' -ExpectedType Directory
+        if (-not $testsRoot.Safe -or -not $testsRoot.Exists -or
+            -not $testFileValidation.Safe -or -not $testFileValidation.Exists -or
+            -not (Test-Phase04PathContained -Root $testsRoot.Path -Path $testFileValidation.Path)) {
             throw 'El archivo de test debe existir dentro del worktree y ser regular.'
         }
         [void] $testArguments.Add($testFileValidation.Path)
@@ -84,13 +129,22 @@ try {
         if ($Filter.Contains("`r") -or $Filter.Contains("`n")) { throw 'El filtro contiene saltos de línea no permitidos.' }
         [void] $testArguments.Add('--filter=' + $Filter)
     }
-    if ($Parallel) {
+    if ($Parallel -and $Runner -eq 'phpunit') {
+        throw 'PHPUnit no admite la ejecución paralela mediante este runner; use artisan o pest.'
+    }
+    if ($Parallel -and -not $argumentValidation.HasParallel) {
         [void] $testArguments.Add('--parallel')
-        if ($Processes -gt 0) { [void] $testArguments.Add('--processes=' + $Processes) }
-    } elseif ($Processes -gt 0) {
+    }
+    if ($Processes -gt 0 -and $null -ne $argumentValidation.ProcessArgument) {
+        throw 'Use -Processes o --processes, no ambos.'
+    }
+    if ($Processes -gt 0 -and -not ($Parallel -or $argumentValidation.HasParallel)) {
         throw 'Processes requiere -Parallel.'
     }
-    if ($NoAnsi) {
+    if ($Processes -gt 0) {
+        [void] $testArguments.Add('--processes=' + $Processes)
+    }
+    if ($NoAnsi -and @($rawArguments | Where-Object { $_ -in @('--no-ansi', '--colors=never') }).Count -eq 0) {
         [void] $testArguments.Add($(if ($Runner -eq 'artisan') { '--no-ansi' } else { '--colors=never' }))
     }
 
@@ -107,8 +161,14 @@ try {
         $runnerArguments = @($runnerValidation.Path) + @($testArguments)
     }
 
-    & $phpPath @runnerArguments
-    exit $LASTEXITCODE
+    $runnerExitCode = 1
+    try {
+        & $phpPath @runnerArguments
+        $runnerExitCode = $LASTEXITCODE
+    } finally {
+        Remove-Phase04SyntheticTestingCaches -Root $root
+    }
+    exit $runnerExitCode
 } catch {
     [Console]::Error.WriteLine([string] $_.Exception.Message)
     exit 2

@@ -399,7 +399,24 @@ ejecuta el endpoint de octubre bajo el modo SQL estricto para detectar
 incompatibilidades entre `DISTINCT` y `ORDER BY`; no sustituye las pruebas
 MariaDB ni se conecta a producción.
 
-### Infraestructura local de testing y controles de documentación (Fase 04.2)
+### Artefactos generados de frontend
+
+Los ficheros versionados bajo `public/build/` son artefactos de despliegue,
+no documentación ni código fuente funcional. Una compilación canónica puede
+eliminar o renombrar sus hashes obsoletos; el validador permite esas operaciones
+únicamente cuando el origen y el destino permanecen dentro de
+`public/build/`. Mantiene bloqueadas las eliminaciones o renombrados de
+documentación, código, controles y cualquier cambio de tipo Git, y la
+verificación de assets comprueba después que los manifiestos y las referencias
+queden completos.
+
+El rollback de un build debe preferir un commit Git compatible. Si se usa un
+TAR como contingencia, el runbook de producción exige metadatos de commit,
+validación aislada del inventario y de ambos manifests, conservación del build
+actual y restauración ante fallos parciales; nunca se extrae directamente sobre
+`public/build` ni se usa npm/Vite en producción.
+
+### Infraestructura local de testing y controles de documentación (Fase 04.3)
 
 Los cambios en `AGENTS.md`, `docs/ai/TESTING_PROTOCOL.md` o los launchers de
 testing se consideran cambios de control documental aunque no afecten a los
@@ -415,3 +432,9 @@ Las comprobaciones de `scripts/testing-env.ps1`, el preflight fail-fast y el
 runner seguro se documentan en `docs/ai/TESTING_PROTOCOL.md`; la matriz de
 trazabilidad solo se modifica si cambia el comportamiento o la procedencia de
 un KPI de los seis informes.
+
+La integración desde `main` debe conservar simultáneamente la política de
+assets versionados y la evidencia de testing. Si un merge actualiza
+`composer.lock`, `package-lock.json`, workflows o `public/build`, se revisan
+sus referencias y checks sin reescribir la historia ni introducir una
+excepción documental para ocultar conflictos.

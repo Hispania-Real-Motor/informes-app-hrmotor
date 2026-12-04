@@ -35,11 +35,13 @@
         <div class="report-ui-field" data-filter-scope="standard">
             <label class="report-ui-label" for="period">Periodo</label>
             <select class="report-ui-select" id="period">
-                <option value="last_30_days">Ultimos 30 dias</option>
-                <option value="current_month">Mes actual</option>
-                <option value="previous_month">Mes anterior</option>
-                <option value="october_2026" @selected(($initialPeriod ?? null) === 'october_2026')>Octubre 2026</option>
-                <option value="custom">Personalizado</option>
+                <option value="last_30_days" @selected(($initialPeriod ?? 'last_30_days') === 'last_30_days')>Últimos 30 días</option>
+                <option value="current_month" @selected(($initialPeriod ?? null) === 'current_month')>Mes actual</option>
+                <option value="previous_month" @selected(($initialPeriod ?? null) === 'previous_month')>Mes anterior</option>
+                @foreach (($monthlyPeriods ?? []) as $monthlyPeriod)
+                    <option value="{{ $monthlyPeriod['identifier'] }}" @selected(($initialPeriod ?? null) === $monthlyPeriod['identifier'])>{{ $monthlyPeriod['label'] }}</option>
+                @endforeach
+                <option value="custom" @selected(($initialPeriod ?? null) === 'custom')>Personalizado</option>
             </select>
         </div>
 
@@ -325,6 +327,7 @@
         <section id="panel-rendimiento-comercial" data-report-panel>
             <div class="report-ui-card reservations-message is-hidden" id="performanceLoading" role="status">Cargando rendimiento comercial local...</div>
             <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performanceCurrentMonthNotice"></div>
+            <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performancePartialModeNotice" role="status"></div>
             <div class="performance-note performance-note--quality performance-note--compact is-hidden" id="performanceLimitationNotice">
                 Existen limitaciones de calidad o cobertura. Consulta “Información y calidad de datos”.
             </div>

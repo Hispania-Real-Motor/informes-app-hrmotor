@@ -118,16 +118,22 @@ try {
         try { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } catch { $state = $null }
     }
 
-    $stateMatches = $null -ne $state -and
+    $phpStateMatches = $null -ne $state -and
         [string] $state.composerLockSha256 -eq $composerHashBefore -and
-        [string] $state.packageLockSha256 -eq $packageHashBefore -and
         [string] $state.phpVersion -eq $phpVersion -and
         [string] $state.composerVersion -eq $composerVersion -and
         [bool] $state.composerInstallSucceeded -and
         (Test-Path -LiteralPath (Join-Path $root 'vendor/autoload.php') -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $root 'vendor/composer/installed.php') -PathType Leaf)
 
-    if ($stateMatches) {
+    $frontendStateMatches = $null -ne $state -and
+        [string] $state.packageLockSha256 -eq $packageHashBefore -and
+        [string] $state.nodeVersion -eq $nodeVersion -and
+        [bool] $state.frontendInstallSucceeded -and
+        [bool] $state.frontendPrepared -and
+        (Test-Path -LiteralPath (Join-Path $root 'node_modules/.package-lock.json') -PathType Leaf)
+
+    if ($phpStateMatches) {
         Write-Host 'Composer: instalación vigente según lockfile, versión y estado guardado; no se reinstala.'
         Invoke-Phase04Command -FilePath 'composer' -Arguments @('check-platform-reqs', '--no-interaction') -Label 'composerPlatform'
         $phaseTimes['composer'] = 0
@@ -146,13 +152,7 @@ try {
             throw "Node.js local ($nodeVersion) no coincide con Node.js $script:Phase04ExpectedCiNodeMajor de CI. No se instala un gestor global; use Node 22 y repita con -IncludeFrontend."
         }
 
-        $packageStateMatches = $null -ne $state -and
-            [string] $state.packageLockSha256 -eq $packageHashBefore -and
-            [string] $state.nodeVersion -eq $nodeVersion -and
-            [bool] $state.frontendInstallSucceeded -and
-            (Test-Path -LiteralPath (Join-Path $root 'node_modules/.package-lock.json') -PathType Leaf)
-
-        if ($packageStateMatches) {
+        if ($frontendStateMatches) {
             Write-Host 'Frontend: instalación vigente según package-lock y versión de Node; no se reinstala.'
             $phaseTimes['npm'] = 0
         } else {
@@ -165,10 +165,7 @@ try {
     }
 
     $frontendInstallSucceededForState = [bool] $IncludeFrontend
-    if (-not $IncludeFrontend -and $null -ne $state -and
-        [bool] $state.frontendInstallSucceeded -and
-        [string] $state.nodeVersion -eq $nodeVersion -and
-        (Test-Path -LiteralPath (Join-Path $root 'node_modules/.package-lock.json') -PathType Leaf)) {
+    if (-not $IncludeFrontend -and $frontendStateMatches) {
         $frontendInstallSucceededForState = $true
     }
 
@@ -184,6 +181,8 @@ try {
         throw 'La instalación PHP no tiene autoload y metadatos Composer completos.'
     }
 
+    Remove-Phase04SyntheticTestingCaches -Root $root
+
     $postInstallSecurityFailures = @(Get-Phase04SecurityFailures -Root $root -IgnoreProcessEnvironment)
     if ($postInstallSecurityFailures.Count -gt 0) {
         throw ('El estado de seguridad cambió durante la instalación: ' + ($postInstallSecurityFailures -join ' | '))
@@ -191,7 +190,7 @@ try {
 
     if (-not $SkipPreflight) {
         $provisionalState = [ordered] @{
-            schema = 1
+            schema = 2
             projectRoot = $root
             head = (git rev-parse HEAD).Trim()
             branch = ('' + (git branch --show-current)).Trim()
@@ -204,6 +203,8 @@ try {
             composerInstallSucceeded = $true
             frontendInstallSucceeded = $frontendInstallSucceededForState
             frontendPrepared = $frontendInstallSucceededForState
+            phpEvidenceValid = $true
+            frontendEvidenceValid = $frontendInstallSucceededForState
             generatedAt = (Get-Date).ToString('o')
             phaseSeconds = $phaseTimes
         }
@@ -216,7 +217,7 @@ try {
     $phaseTimes['total'] = [Math]::Round($totalTimer.Elapsed.TotalSeconds, 3)
 
     $finalState = [ordered] @{
-        schema = 1
+        schema = 2
         projectRoot = $root
         head = (git rev-parse HEAD).Trim()
         branch = ('' + (git branch --show-current)).Trim()
@@ -229,6 +230,8 @@ try {
         composerInstallSucceeded = $true
         frontendInstallSucceeded = $frontendInstallSucceededForState
         frontendPrepared = $frontendInstallSucceededForState
+        phpEvidenceValid = $true
+        frontendEvidenceValid = $frontendInstallSucceededForState
         generatedAt = (Get-Date).ToString('o')
         phaseSeconds = $phaseTimes
     }

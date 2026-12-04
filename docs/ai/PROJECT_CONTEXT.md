@@ -2,33 +2,6 @@
 
 Actualizado: 2026-12-03.
 
-## Infraestructura local de testing aislado (2026-12-02)
-
-La preparación reproducible de worktrees se realiza con
-`scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
-`scripts/run-testing-command.ps1` y `scripts/testing-env.ps1`. Los scripts
-resuelven dinámicamente la raíz Git y solo actúan sobre
-`informes-app-hrmotor`; no crean worktrees ni ramas.
-
-El proceso de testing no copia `.env` y se detiene si lo encuentra. PHPUnit
-conserva su `APP_KEY` sintética forzada, SQLite en memoria y caches
-`testing-*`. Los lanzadores vuelven a establecer variables seguras por
-proceso: cache/sesión array, cola sync, correo array, flags externos false y
-URLs Salesforce locales no enrutable. El estado local ignorado registra hashes
-de `composer.lock` y `package-lock.json`, versiones de herramientas y éxito de
-las instalaciones para que el setup sea idempotente.
-
-`run-testing-command.ps1` solo ejecuta `php artisan` y rechaza opciones que
-puedan sustituir el entorno, el bootstrap o la configuración de PHPUnit. El
-preflight mantiene sus comprobaciones y expone tiempos por fase para separar
-setup completo, setup incremental y validación ligera.
-
-Composer usa `composer install` con el lockfile y comprueba la plataforma;
-frontend solo se prepara bajo demanda con `npm ci --ignore-scripts`. CI usa
-Node 22; Node 26 local se acepta como advertencia para pruebas PHP, pero no se
-certifica frontend sin Node 22. No se modifican lockfiles, `.github/workflows`
-ni la configuración global de Git/Herd.
-
 ## Resolución mensual operativa compartida (2026-12-01)
 
 La habilitación mensual de Intereses/Leads y Campañas comparte
@@ -898,6 +871,11 @@ la latencia real y la activación quedan pendientes de autorización.
   escritorio persiste el estado abierto/cerrado en `localStorage`; en movil es
   un drawer superpuesto. Los fallos de almacenamiento se ignoran de forma
   segura y no existe estado de navegacion en servidor.
+- `resources/views/partials/font-assets.blade.php` resuelve el CSS de fuentes
+  desde `public/build/fonts-manifest.json`, valida que la referencia sea un
+  asset CSS compilado existente y omite el enlace si el manifiesto no es
+  legible. El parcial lo consume el `app-shell` compartido por las seis áreas
+  de informes y por las pantallas de autenticación; no es una fuente de KPI.
 - La navegacion se resuelve en servidor mediante `ReportUserAccess` y se
   materializa una sola vez por request. Ocultar un enlace no sustituye al
   middleware o control de autorizacion de la ruta.
@@ -905,9 +883,12 @@ la latencia real y la activación quedan pendientes de autorización.
 ## Operación transversal
 
 - GitHub Actions es la CI canónica: PHP 8.4, Composer bloqueado, audit runtime
-  `composer audit --locked --no-dev`, SQLite de testing, suite, Pint, Vite y
-  `git diff --check` con permisos de solo lectura.
-- Producción no dispone de Node/npm; despliega `public/build` ya construido.
+  `composer audit --locked --no-dev`, SQLite de testing, suite, Pint, Vite,
+  verificación de assets y `git diff --check` con permisos de solo lectura.
+- `.nvmrc` y `actions/setup-node` fijan Node.js `22.12.0` para compilaciones
+  reproducibles. `public/build` y sus manifests son artefactos versionados;
+  producción no dispone de Node/npm y despliega exclusivamente el conjunto
+  construido y validado que llega por Git.
 - Las APIs internas entrantes usan credenciales de entorno identificables por
   integración/versión, rate limit por integración y audit log diario sin body.
 - `OperationalAlert` centraliza alertas técnicas deduplicadas visibles solo a
@@ -1141,32 +1122,32 @@ de la cobertura SQLite. La preparación de triggers con binlog activo usa root
 solo en los contenedores efímeros de CI; producción depende de una cuenta y
 privilegios aprobados por DBA.
 
-## Convención de testing aislado — Fase 04.2 (2026-12-04)
+## Convención de testing aislado — integración Fase 04.3 (2026-12-04)
 
-La infraestructura local de PHP/Laravel se ejecuta por worktree y por proceso.
-`scripts/setup-worktree.ps1` prepara Composer con `composer.lock`, conserva la
-separación de evidencia PHP/frontend y guarda únicamente hashes/versiones en
-`.codex/testing/setup-state.json` (ignorado). Un cambio de `package-lock.json`
-invalida la evidencia frontend aunque la ejecución actual solo prepare PHP;
-ningún estado parcial se registra como instalación completa.
+La rama de infraestructura se integra sobre el `main` vigente mediante merge
+normal, conservando el `composer.lock`, `package-lock.json`, Actions y assets
+versionados que llegan desde `main`. El repositorio principal permanece en su
+checkout de `main`; la preparación y las comprobaciones se ejecutan en el
+worktree de la PR.
 
-Antes de Composer, npm, Artisan o bootstrap Laravel se valida la identidad del
-repositorio, la ausencia de `.env*` seleccionables, las variables heredadas,
-las cachés y las rutas de trabajo/reparse points. Solo `:memory:` o SQLite bajo
-`storage/framework/testing` del worktree son bases persistentes admisibles. Los
-enlaces internos verificables pueden conservarse; los externos o no
-verificables bloquean sin seguirlos ni eliminarlos.
+La infraestructura local de PHP/Laravel continúa ejecutándose por worktree y
+por proceso con `scripts/setup-worktree.ps1`, `scripts/test-preflight.ps1`,
+`scripts/run-testing-command.ps1`, `scripts/run-testing-tests.ps1` y
+`scripts/testing-env.ps1`. Se valida antes del bootstrap que las cachés,
+reparse points, bases SQLite, `.env*`, dependencias y variables heredadas
+pertenezcan al entorno sintético admisible. El mecanismo protege configuración,
+filesystem y datos de prueba conocidos; no es un sandbox de seguridad ni un
+aislamiento absoluto de red.
 
-`scripts/run-testing-command.ps1` tiene una superficie deliberadamente pequeña:
-usa el PHP y `artisan` exactos del worktree y solo admite `about`/`test` con
-opciones de testing explícitas. `scripts/run-testing-tests.ps1` es el contrato
-para Artisan/Pest/PHPUnit, suites Unit/Feature/completa, archivos, filtros y
-ejecuciones paralelas; hereda las variables sintéticas al único proceso hijo y
-propaga el código de salida. Un filtro sin coincidencias no acredita una
-validación.
+El estado PHP y frontend se acredita de forma independiente: Composer exige
+autoload e instalación completa y el frontend exige su lockfile, procedencia y
+metadatos actuales. Un cambio exclusivo de `package-lock.json` invalida la
+evidencia frontend sin forzar una reinstalación de Composer. Las cachés de
+testing no verificables, incluyendo `testing-config.php`, se bloquean antes de
+arrancar Laravel. Los runners aceptan únicamente argumentos explícitos y
+seguros por runner, validan archivos dentro del worktree, conservan el código
+de salida y no ejecutan setup completo antes de cada test.
 
-Este mecanismo garantiza aislamiento de configuración, filesystem y datos de
-prueba conocidos, no aislamiento de red absoluto. La asociación de Local
-Environments sigue haciéndose desde la interfaz de Codex y no se editan a mano
-sus archivos autogenerados. No cambia la arquitectura funcional ni la matriz de
-trazabilidad de los seis informes.
+La actualización de `main` incorpora Laravel `v13.45.0` y los assets/lockfiles
+vigentes; no se ejecuta `composer update` ni se modifica la lógica funcional.
+La matriz de trazabilidad de los seis informes no cambia por esta integración.
