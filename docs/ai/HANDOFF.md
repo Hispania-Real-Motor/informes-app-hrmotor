@@ -11869,6 +11869,10 @@ el contrato acumulado de la PR conserva `Docs-Impact: updated`,
   (PR #177), y se integró mediante un merge normal en este worktree. El
   repositorio principal se mantuvo en `main`, sin cambios, y no se hizo
   rebase, force-push ni merge de la PR hacia `main`.
+- El merge quedó registrado como `57a1072ea23cff5434a90f7e4f4df47db4ff27b6`.
+  Tras reproducir el único fallo de CI, se versionó la salida exacta de
+  Node `22.12.0`/`package-lock.json` en `b749886fbf72a8f69f963cd59ee3789afa700051`;
+  no se hizo force-push.
 - Los cambios de Laravel `v13.45.0`, lockfiles, Actions, assets versionados y
   funcionalidad reciente de `main` se conservaron. Los únicos conflictos fueron
   documentales (`AGENTS.md`, este handoff, `PROJECT_CONTEXT.md` y la guía); se
@@ -11905,25 +11909,40 @@ el contrato acumulado de la PR conserva `Docs-Impact: updated`,
 `scripts/run-testing-tests.ps1`, `scripts/test-phase04-infrastructure.ps1`,
 `docs/ai/TESTING_PROTOCOL.md`, `docs/ai/DECISIONS.md`,
 `docs/ai/PROJECT_CONTEXT.md`, `docs/guia-mantenimiento-documental.md` y
-`AGENTS.md`. No se modifican `composer.json`, `package.json`, lockfiles,
-workflows, `phpunit.xml`, lógica de informes, Stock, producción ni variables
-de entorno.
+`AGENTS.md`. Como corrección de consistencia producida por el build se
+actualizaron únicamente `public/build/manifest.json`,
+`public/build/assets/app-BF55ePsE.css` y la sustitución de
+`public/build/assets/app-_yTmnPyL.css`. No se modifican `composer.json`,
+`package.json`, lockfiles, workflows, `phpunit.xml`, lógica de informes, Stock,
+producción ni variables de entorno.
 
 ### Validación disponible
 
 - `composer audit --locked --no-dev`: correcto, sin avisos.
-- `scripts/setup-worktree.ps1 -SkipPreflight`: `SETUP_OK`; Composer vigente
-  desde el lockfile de `main`, PHP 8.4.28 y `11,723 s` en la ejecución final.
+- `scripts/setup-worktree.ps1 -IncludeFrontend`: `SETUP_OK`; Composer y npm
+  se reutilizaron desde sus lockfiles, PHP 8.4.28, Node 22.12.0 y 9,522 s
+  en la ejecución incremental final (la primera preparación frontend tardó
+  48,632 s instalando exactamente `npm ci --ignore-scripts`).
 - `scripts/test-phase04-infrastructure.ps1`: `READY`, **42 PASS y 0 SKIP**;
   incluye las regresiones de caché, estado independiente, allowlist, paralelo
   incompatible, destinos externos y cadenas de reparse points.
-- El preflight normal durante el merge muestra correctamente `git-state` como
-  bloqueo; se repetirá tras crear el commit de integración. El mismo preflight
-  ya confirma compatibilidad con Node `22.12.0` de CI y limpia las cachés
-  sintéticas al finalizar.
-- No se ejecutan migraciones, sincronizaciones, builds frontend ni despliegues
-  en esta fase. El validador documental local permanece condicionado a la
-  disponibilidad de Python; CI debe certificar el SHA final.
+- `scripts/test-preflight.ps1 -NoDependencyInstall -RequireFrontend -Json`:
+  `READY`, 3,554 s; todas las comprobaciones obligatorias pasan y queda solo
+  la advertencia informativa de caches Laravel por defecto, que los launchers
+  mantienen aislados.
+- `npm run build` reprodujo el cambio de `app-_yTmnPyL.css` a
+  `app-BF55ePsE.css`; `npm run verify:assets` pasó con el árbol limpio.
+  Los tres runners seguros sobre `tests/Unit/MonthlyOperationalPeriodTest.php`
+  pasaron (Artisan, Pest y PHPUnit: 2 tests y 9 aserciones cada uno).
+- También pasaron `php -l scripts/testing-config-probe.php`, Pint focalizado,
+  `git diff --check` y `composer audit --locked --no-dev`. No se ejecutaron
+  migraciones, sincronizaciones ni despliegues; el validador documental local
+  permanece condicionado a la disponibilidad de Python.
+- En GitHub, `Documentation integrity` run `47341561885` y CI run
+  `47341561838` terminaron en `success`; los cinco jobs de CI (`test`, los dos
+  provisionales y los dos Stock) quedaron verdes. El fallo anterior del run
+  `47339313857` estaba limitado a la consistencia del asset CSS y quedó
+  resuelto mediante `b749886`.
 
 ### Seguridad, rendimiento y pendientes
 
@@ -11933,9 +11952,11 @@ reparse points y configuración cacheada. La recursión de enlaces está acotada
 de cachés solo afecta archivos sintéticos propios del worktree. La separación
 PHP/frontend evita reinstalaciones innecesarias sin aceptar evidencia stale.
 
-Pendiente de cierre: crear el commit de merge, ejecutar el preflight y las
-pruebas focalizadas después de cerrar la operación Git, actualizar la
-descripción de la PR #174 y comprobar los checks remotos del SHA final.
+El cierre técnico de Fase 04.3 queda completado en el worktree de la PR: merge
+normal de `origin/main`, controles B1–B3 validados, assets versionados de forma
+reproducible, checks remotos verdes y sin cambios en el repositorio principal.
+La PR #174 debe permanecer draft y sin merge automático; no hay acciones de
+producción ni migraciones pendientes.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: unchanged
