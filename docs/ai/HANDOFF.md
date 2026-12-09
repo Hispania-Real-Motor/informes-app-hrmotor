@@ -49,6 +49,8 @@ modifica documentación y deja intactos `app/`, `tests/`, Blade y assets.
 - `scripts/check_documentation_integrity.py` y
   `tests/documentation/test_check_documentation_integrity.py` para mapear el
   comando de diagnóstico como parte de Comisiones.
+- `docs/guia-mantenimiento-documental.md` para conservar la trazabilidad del
+  mapa de controles documentales.
 
 ### Discrepancias, seguridad y rendimiento
 

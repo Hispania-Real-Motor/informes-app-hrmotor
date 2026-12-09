@@ -35,6 +35,11 @@ El comando `ImportHrEmploymentDates.php` está mapeado explícitamente al domini
 para las liquidaciones de jefes de tienda, aunque el importador no dependa de
 un listado productivo de RR. HH. durante las pruebas.
 
+El comando `ReconcileStoreManagerDeliveries.php` también está mapeado
+explícitamente a `commissions`: es un diagnóstico read-only del universo de
+entregas físicas de Store Manager y sus incidencias de atribución; no alimenta
+los contratos de los otros cinco informes.
+
 Cuando un archivo compartido contenga un cambio acotado a un informe, el mapa
 puede usar una entrada exacta en `EXACT`, acompañada de una prueba documental.
 La entrada debe reflejar el comportamiento del diff, no solo el directorio del
