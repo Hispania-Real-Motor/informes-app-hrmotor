@@ -87,7 +87,8 @@ Docs-Matrix-Impact: updated
   liquidación (41/41, 176), regresiones de dashboard/API/seguridad/cierre/
   readiness (60/509, 23/160, 13/99, 23/197, 30/84), exenciones (3/9) y
   auditoría (7/56). `node --test tests/js/*.test.mjs` pasó con 119/119.
-  `php -l`, Pint focalizado y `git diff --check` pasaron.
+  `php -l`, Pint focalizado, `composer audit --locked --no-dev` (sin avisos) y
+  `git diff --check` pasaron.
 - La suite PHP completa se ejecutó y quedó bloqueada por fallos preexistentes
   de infraestructura operativa fuera de Comisiones: 1.885/1.952 pasaron, con
   17 fallos, 49 errores, 1 omitido y 22 risky; la reproducción aislada confirmó
