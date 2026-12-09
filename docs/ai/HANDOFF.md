@@ -87,13 +87,15 @@ administrativa por guardado para mantener alineados la validación y la vista.
   adicionales en `public/build/`.
 - No se ejecutaron migraciones, comandos de sincronización, consultas
   Salesforce ni despliegues. MariaDB/MySQL no estuvo disponible localmente
-  (Docker daemon y clientes no instalados); la cobertura MariaDB queda para el
-  job correspondiente de CI.
+  (Docker daemon y clientes no instalados); la cobertura remota quedó validada
+  por CI.
 - El validador documental y sus pruebas no pudieron ejecutarse porque este
-  entorno no dispone de Python 3; deben ejecutarse en CI con el cuerpo final de
-  la PR. La entrada exacta del comando se añadió al mapa para evitar una falsa
-  excepción `Docs-Outside-*`. Verificar también que la adición no rastreada se
-  incluya en el diff final.
+- entorno no dispone de Python 3. En GitHub Actions, `Documentation integrity`
+  pasó 57 pruebas y la validación del cuerpo de la PR; el workflow `CI` pasó
+  `test`, `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0` para el SHA final. La entrada exacta
+  del comando se añadió al mapa para evitar una falsa excepción
+  `Docs-Outside-*`.
 
 ## 2026-12-09 — conciliación física compartida de PR 179 (commit 1219e56)
 
