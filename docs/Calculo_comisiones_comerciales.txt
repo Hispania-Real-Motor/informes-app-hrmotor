@@ -1065,11 +1065,15 @@ Pruebas:
   noviembre de 2026 una tienda vacía, desconocida o ambigua es una incidencia
   global de fuente: bloquea la certificación de Delegaciones, pero no se duplica
   en cada fila.
-- Desde octubre de 2026, las compras de jefes de tienda se deduplican por
-  `purchase_appraisal_id` y se bloquean ante IDs/nombres de delegación física
-  contradictorios, una misma tasación firmada en varios meses o una tienda que
-  no sea objetivo. Exigen `purchase_delegation_id` y
-  `purchase_delegation_name`; no usan `delivery_store` como fallback. Solo son
+- Desde octubre de 2026, las compras de jefes de tienda identifican la fuente
+  física con `purchase_appraisal_id`, `purchase_delegation_id` y
+  `purchase_delegation_name`; la clave canónica se deriva únicamente del
+  nombre físico mediante la configuración de objetivos. Palma, Mallorca y sus
+  variantes convergen en `store_key = palma`. Se deduplican por
+  `purchase_appraisal_id`: la misma tasación con el mismo ID físico y clave
+  canónica es duplicada, pero IDs físicos distintos son conflicto; una misma
+  tasación firmada en varios meses o una tienda que no sea objetivo queda fuera.
+  No usan `delivery_store` como fallback. Solo son
   elegibles Tasación/Cambio con contrato firmado, fecha de firma dentro del
   mes, etapa distinta de `Cerrada Perdida` y los tres campos de atribución
   física presentes; una fila que no cumple queda fuera del conteo y mantiene
@@ -1099,7 +1103,10 @@ Pruebas:
   solapamientos, no sobrescribe una evidencia distinta y protege periodos
   definitivos. No hay evidencia de la fuente externa autorizada ni de una
   ejecución productiva en esta revisión, por lo que la carga real sigue
-  pendiente.
+  pendiente. El sincronizador mensual toma los User ID del roster directamente
+  y los refresca en lotes; una identidad del roster ausente de
+  `salesforce_users` queda como incidencia de identidad local pendiente, no se
+  elimina ni se sustituye por el propietario de la Opportunity.
 - En el plan de octubre, el responsable al cierre solo es utilizable si la fila
   de histórico está marcada `history_verified` y cubre el último instante del
   mes. La cobertura de rotaciones debe estar compuesta por intervalos verificados
@@ -1110,18 +1117,26 @@ Pruebas:
   proceder de `ImportHrEmploymentDates`, que valida un CSV contra
   `SalesforceUser`, persiste `hr_employment_dates` y exige `--imported-by`.
   Desde `2026-11-01`, `SalesforceMonthlyUsersSyncService` llama a
-  `SalesforceClient::describe('User')` y solo admite un campo accesible de tipo
-  fecha con semántica explícita de empleo/inicio. Persiste el valor y la
-  evidencia en `salesforce_users` y no usa `User.CreatedDate`, login, actividad,
-  un nombre de API supuesto ni un fallback de RR. HH. Si el campo es ambiguo,
-  inaccesible o no se puede describir, la antigüedad queda pendiente.
-- La antigüedad se comprueba al cierre del mes: menos de tres meses y
-  exactamente tres meses no reciben la penalización ordinaria por mínimos;
-  con más de tres meses, cualquier mínimo individual de entregas,
+  `SalesforceClient::describe('User')`. Un candidato único de tipo fecha con
+  semántica explícita de empleo/inicio es solo candidato: la aprobación
+  empresarial exige configurar `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`
+  con ese API name. Solo la coincidencia configurada se consulta y persiste en
+  `salesforce_users`; no se usa `User.CreatedDate`, login, actividad, un nombre
+  supuesto ni un fallback de RR. HH. Si la descripción es ambigua, inaccesible,
+  no encuentra candidato, el campo configurado deja de ser candidato o el
+  valor es vacío/inválido, la evidencia queda pendiente (`candidate_unapproved`,
+  `discovery_ambiguous`, `discovery_unavailable`, `approved_missing_value` o
+  `approved_invalid_value`, según el caso). La última fecha válida puede
+  conservarse físicamente para auditoría, pero no se reutiliza mientras el
+  estado no sea `approved`.
+- La antigüedad se comprueba al cierre del mes: `fecha + 3 meses naturales <
+  fin de mes` es `>3 meses`; si no, es `<=3 meses` y no recibe la penalización
+  ordinaria. Una fecha futura deja la componente `pending_future`, sin
+  penalización. Con más de tres meses, cualquier mínimo individual de entregas,
   `financial_commission` o garantía incumplido produce una sola penalización de
-  100 EUR. Jefes verificados y tasadores acreditados están exentos. La falta de
-  evidencia económica mantiene el componente nulo/pendiente y no fabrica un
-  cero.
+  100 EUR. Jefes verificados y tasadores acreditados están exentos incluso sin
+  fecha válida. La falta de evidencia económica mantiene el componente
+  nulo/pendiente y no fabrica un cero.
 - Las reseñas del plan nuevo proceden del endpoint interno configurado en
   `services.internal_reviews`, con `reviews_count`, `average_rating`, estado
   técnico y fecha de consulta cacheada. Cero reseñas con media nula es válido;
@@ -1144,7 +1159,9 @@ Pruebas:
   recalcular el ajuste. La aprobación comprueba también que las entregas
   físicas sean la suma de individuales y compartidas y que cada subtotal
   coincida con su componente y clave Salesforce. El código permite aprobar
-  cuando toda la evidencia es verificable; en esta revisión no se importaron
+  cuando toda la evidencia es verificable; un snapshot `pending_approval` es
+  solo candidato y no equivale a aprobación empresarial ni a cierre definitivo.
+  En esta revisión no se importaron
   datos productivos ni se aprobó octubre. La ausencia de evidencia real mantiene
   la liquidación pendiente, pero no constituye por sí sola una prohibición
   permanente del flujo de aprobación.

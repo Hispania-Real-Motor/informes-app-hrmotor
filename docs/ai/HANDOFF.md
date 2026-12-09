@@ -1,6 +1,112 @@
 # Handoff para agentes
 
-## 2026-12-09 — implementación integral de Comisiones de noviembre de 2026
+## 2026-12-09 — cierre documental de PR 179 (delta 4021eba → 5f7ca13)
+
+### Alcance y documentos modificados
+
+Revisión documental del diff final realizada por `report_docs_maintainer` y
+revisada por el agente principal, desde
+`f83dffd875f30d615ff1e298ccd1885c5708a53b`, con el commit documental previo
+`4021eba3661aa04a46fd9ef263df5432bde8ce8b` y HEAD
+`5f7ca13bc70685d57f82b2c52177f1679af24b24`. Solo se modifican documentos:
+
+- `docs/informe-comisiones.md`.
+- `docs/Calculo_comisiones_comerciales.txt`.
+- `docs/decisiones-negocio-pendientes.md`.
+- `docs/matriz-trazabilidad-kpi.md`.
+- `docs/ai/PROJECT_CONTEXT.md`.
+- `docs/ai/DECISIONS.md`.
+- Este `docs/ai/HANDOFF.md`.
+
+No se modificaron PHP, configuración funcional, Blade, JavaScript, tests,
+migraciones, datos ni assets.
+
+### Evidencia contrastada y decisiones documentadas
+
+- `SalesforceUserEmploymentDateFieldResolver` distingue candidato técnico de
+  aprobación empresarial. Solo la coincidencia entre el campo real confirmado
+  por negocio y `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD` produce
+  `approved`; `candidate` no habilita el cálculo. La réplica conserva estados
+  de descubrimiento y por usuario, sin ocultar ambigüedad, inaccesibilidad,
+  valor vacío/inválido o campo configurado no disponible.
+- `SalesforceMonthlyUsersSyncService` toma directamente los User ID del roster
+  de Delegaciones y del histórico, los refresca en lotes y deja pendiente una
+  identidad ausente de `salesforce_users`. Si una ejecución posterior falla,
+  conserva la última fecha/API name/procedencia válida para auditoría, pero el
+  estado deja de ser aprobado y el dashboard/cierre no reutiliza evidencia
+  stale. El corte es `2026-11-01`: antes se conserva el contrato histórico de
+  RR. HH.; desde noviembre no hay fallback.
+- La antigüedad usa `fecha + 3 meses naturales < fin de mes`: `<=3` no aplica
+  penalización; `>3` con mínimo individual incumplido aplica una sola penalización
+  de 100 EUR. Una fecha posterior al cierre es `pending_future`, sin penalización.
+  Responsables verificados y usuarios `commission_appraiser` están exentos.
+- La compra física exige tasación, ID y nombre de delegación. La clave canónica
+  sale del nombre físico y Palma/Mallorca convergen en `palma`; la deduplicación
+  distingue duplicado con la misma identidad física de conflicto con ID físico
+  distinto. El diagnóstico read-only separa `other_configured_delegation` de
+  `unknown_delegation` y no certifica el recuento productivo de Palma.
+- `delegation_global_issues` bloquea readiness/preparación/cierre sin duplicar la
+  misma incidencia en cada fila. La vista/XLSX conservan estados e incidencias;
+  fecha/API name/fuente solo se presentan a roles de auditoría. El estado de
+  evidencia se conserva localmente para cálculo/auditoría y el estado de
+  presentación puede ser visible.
+
+### Migración, seguridad y rendimiento
+
+La migración `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`
+añade `employment_date_evidence_status` e índice de estados de forma aditiva,
+además de las columnas de evidencia ya existentes. No se ejecutó migración ni
+se consultaron Salesforce o bases de datos. El API name se valida como
+identificador antes de entrar en SOQL, la evidencia laboral permanece oculta
+por defecto y la consulta de usuarios está acotada a IDs rastreados, evitando
+un escaneo implícito completo.
+
+### Assets y contrato Docs-Impact
+
+El delta `4021eba → HEAD` renombra el CSS global compilado
+`public/build/assets/app-nsHzapZ0.css` a `public/build/assets/app-BF55ePsE.css`
+y actualiza `public/build/manifest.json`; el manifest actual referencia
+`app-BF55ePsE.css` y `commercial-commissions-dashboard-DRpevDYu.js`. El build
+canónico se ejecutó con éxito, `npm run verify:assets` pasó después del commit
+y el conjunto queda limpio y versionado.
+
+La descripción de PR 179 debe conservar el contrato:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+```
+
+### Validaciones y pendientes
+
+- El estado Git inicial estaba limpio antes de editar. Se revisó el diff
+  completo de rutas funcionales, tests, migración, manifest y documentos desde
+  la base indicada.
+- `scripts/test-preflight.ps1` pasó (`READY`, dos warnings informativos).
+  Pasaron las pruebas focalizadas de sincronización (10/10, 60 assertions),
+  liquidación (41/41, 176), regresiones de dashboard/API/seguridad/cierre/
+  readiness (60/509, 23/160, 13/99, 23/197, 30/84), exenciones (3/9) y
+  auditoría (7/56). `node --test tests/js/*.test.mjs` pasó con 119/119.
+  `php -l`, Pint focalizado y `git diff --check` pasaron.
+- La suite PHP completa se ejecutó y quedó bloqueada por fallos preexistentes
+  de infraestructura operativa fuera de Comisiones: 1.885/1.952 pasaron, con
+  17 fallos, 49 errores, 1 omitido y 22 risky; la reproducción aislada confirmó
+  los mismos errores en scheduler/tareas operativas y transporte de correo.
+- El build canónico y `npm run verify:assets` pasaron con el árbol de assets
+  limpio. La revisión de enlaces Markdown locales de los siete documentos no
+  encontró destinos ausentes.
+- `python scripts/check_documentation_integrity.py` y sus pruebas no pudieron
+  ejecutarse porque
+  Python/`py` no están instalados en este entorno. No se afirma un PASS del
+  validador ni de su suite documental.
+- La migración no se ejecutó; no se consultaron Salesforce ni datos
+  productivos. Pendientes reales: confirmación empresarial del campo Salesforce y su
+  configuración, sincronización autorizada, identidad local completa del
+  roster, conciliación productiva de Palma/Mallorca, cifras de noviembre y
+  prueba visual/CI del conjunto de assets. No se ejecutaron sincronizaciones,
+  comandos contra Salesforce, consultas de base de datos ni migraciones.
+
+## 2026-12-09 — implementación integral inicial de Comisiones de noviembre de 2026 (histórico, 4021eba)
 
 ### Resumen y estado
 
@@ -10,10 +116,11 @@ provisional de noviembre para Delegaciones/jefes de tienda. No se hizo merge,
 despliegue, sincronización, importación ni consulta de Salesforce o datos
 productivos. El cierre definitivo y los snapshots existentes no se reescriben.
 
-La revisión obligatoria de `report_docs_maintainer` fue invocada con el diff y
-el alcance completo, pero el agente terminó sin editar antes del límite.
-Fallback aplicado por el agente principal: revisión y actualización manual de
-la documentación, con esta limitación registrada.
+En ese ciclo inicial la revisión obligatoria de `report_docs_maintainer` fue
+invocada con el diff y el alcance completo, pero el agente terminó sin editar
+antes del límite; el agente principal aplicó entonces el fallback manual. La
+revisión documental vigente de este cierre está registrada en la sección
+superior de este archivo.
 
 ### Archivos modificados
 

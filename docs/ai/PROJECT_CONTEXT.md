@@ -917,27 +917,36 @@ Los cierres económicos de Comisiones son independientes para `commercials`, `de
 
 El plan de jefes de tienda usa una resolución explícita y aditiva de la fecha
 laboral de `User`: `SalesforceUserEmploymentDateFieldResolver` llama a
-`SalesforceClient::describe('User')` y solo selecciona un único campo
-accesible de tipo fecha con señales de empleo/inicio. No se adivinan nombres de
-API ni se usa `CreatedDate`, login o actividad. El sincronizador mensual incluye
-el campo exacto en su SOQL y lo persiste en `salesforce_users` con el API name,
-la fuente y la fecha de sincronización; el modelo oculta esa evidencia por
-defecto.
+`SalesforceClient::describe('User')` y considera candidatos los campos
+accesibles de tipo fecha con señales de empleo/inicio. Un candidato no es
+aprobación empresarial: el API name debe ser confirmado por negocio y coincidir
+con `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo entonces el estado es
+`approved` y el sincronizador mensual incluye el campo exacto en su SOQL. No se
+adivinan nombres de API ni se usa `CreatedDate`, login o actividad. La evidencia
+se persiste en `salesforce_users` con fecha, API name, procedencia, instante y
+estado; el modelo la oculta por defecto.
 
 La migración `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`
 es aditiva. El corte de negocio es `2026-11-01`: noviembre y meses posteriores
 no hacen fallback a `hr_employment_dates`; los meses anteriores mantienen la
-compatibilidad histórica. La UI y el XLSX muestran fechas/API name solo con
-`ReportUserAccess::canAudit()`. Si la descripción Salesforce es inaccesible,
-ambigua o no identifica un campo laboral, la antigüedad queda pendiente y no
-se calcula una penalización falsa. Cierres y snapshots definitivos no se
+compatibilidad histórica. El sincronizador refresca directamente los User ID
+del roster y del histórico; si falta la identidad en la réplica, queda
+pendiente. Si una ejecución posterior es ambigua, inaccesible o inválida,
+conserva la última fecha válida para auditoría pero no la reutiliza mientras el
+estado no sea `approved`. La UI y el XLSX muestran la fecha/API name/fuente
+solo con `ReportUserAccess::canAudit()`; el estado de evidencia queda local para
+el cálculo y la auditoría, y puede mostrarse por separado un estado de
+presentación. Una fecha futura es
+`pending_future`, no penaliza y no permite certificar. Cierres y snapshots no se
 reescriben.
 
 El builder de Delegaciones separa incidencias globales de fuente de las locales,
-deduplica compras por tasación, conserva la normalización de Palma/Mallorca de
-la configuración existente y ofrece un diagnóstico read-only. El diagnóstico
-no certifica datos productivos ni ejecuta sincronizaciones; la conciliación real
-de Palma y la identificación del campo Salesforce permanecen pendientes.
+deduplica compras por tasación e identidad física, conserva la normalización de
+Palma/Mallorca en la clave canónica `palma` y ofrece un diagnóstico read-only.
+Ese diagnóstico separa otras tiendas configuradas de desconocidas, no certifica
+datos productivos ni ejecuta sincronizaciones; la conciliación real de Palma,
+el roster productivo y la aprobación/configuración empresarial del campo
+Salesforce permanecen pendientes.
 
 ## Capa operacional OPS-1 (2026-10-15)
 
