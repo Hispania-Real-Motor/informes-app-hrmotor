@@ -1,15 +1,17 @@
 # Handoff para agentes
 
-## 2026-12-09 — conciliación física compartida de PR 179 (delta no comprometido)
+## 2026-12-09 — conciliación física compartida de PR 179 (commit 1219e56)
 
-El worktree auditado conserva cambios funcionales no comprometidos en
+El commit publicado
+`1219e56f5436de3f87ba34a19bef9d8b97d2e934` contiene la corrección funcional en
 `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
 y cobertura añadida en
-`tests/Feature/StoreManagerSettlementIntegrationTest.php`. Este mantenimiento
-documental revisa esos cambios junto con el diff completo desde
+`tests/Feature/StoreManagerSettlementIntegrationTest.php`, junto con la
+documentación de trazabilidad. El mantenimiento documental revisó esos cambios
+junto con el diff completo desde
 `f83dffd875f30d615ff1e298ccd1885c5708a53b` hasta el HEAD vigente
-`7e4ecf05ecc519479da9b0d3f00644db6e474af8`; no modifica ni confirma PHP o
-tests.
+`1219e56f5436de3f87ba34a19bef9d8b97d2e934`; no modifica el código funcional ni
+los tests del agente principal.
 
 ### Contrato documentado
 
