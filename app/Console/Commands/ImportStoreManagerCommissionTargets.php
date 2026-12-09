@@ -64,15 +64,27 @@ class ImportStoreManagerCommissionTargets extends Command
         }
         fclose($handle);
 
-        $deliveryTotal = array_sum(array_column($rows, 'deliveries'));
-        $purchaseTotal = array_sum(array_column($rows, 'purchases'));
-        if (count($rows) !== 34 || $deliveryTotal !== 907 || $purchaseTotal !== 499) {
-            $this->error('Expected 34 rows and totals 907/499.');
+        $month = (string) $this->option('month');
+        if (preg_match('/\A\d{4}-(0[1-9]|1[0-2])\z/D', $month) !== 1) {
+            $this->error('The target month must use YYYY-MM format.');
 
             return self::FAILURE;
         }
 
-        $month = (string) $this->option('month');
+        $deliveryTotal = array_sum(array_column($rows, 'deliveries'));
+        $purchaseTotal = array_sum(array_column($rows, 'purchases'));
+        if ($month === '2026-10'
+            && (count($rows) !== 34 || $deliveryTotal !== 907 || $purchaseTotal !== 499)) {
+            $this->error('October 2026 must keep exactly 34 rows and totals 907/499.');
+
+            return self::FAILURE;
+        }
+        if ($month < '2026-10' || $rows === []) {
+            $this->error('Only October 2026 or later months may be imported, and the authorized set cannot be empty.');
+
+            return self::FAILURE;
+        }
+
         $source = hash_file('sha256', $path);
         $this->info(sprintf('Validated %d rows, totals %d/%d, source %s.', count($rows), $deliveryTotal, $purchaseTotal, $source));
         if (! $this->option('write')) {

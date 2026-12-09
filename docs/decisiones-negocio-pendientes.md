@@ -123,6 +123,20 @@ productiva:
   conciliación productiva y que una operación compartida continúe siendo solo
   volumen físico, sin economía individual duplicada; la evidencia sintética no
   aprueba ningún dato productivo.
+- La resolución contextual de Store Manager ya está cerrada en código para los
+  cuatro IDs físicos confirmados de Rivas y las tres tiendas de Málaga; Rivas,
+  Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y Málaga Santa Bárbara son
+  alias de nombre acotados al plan, mientras `Malga` sigue siendo ambiguo. Falta
+  validar esos identificadores y nombres contra una fuente productiva
+  autorizada. El diagnóstico de entregas es read-only: `delivery_store` es la
+  única atribución, y owner/report-owner solo son evidencia de posible
+  inconsistencia.
+- El conjunto de objetivos posterior a octubre puede variar: la materialización
+  hereda claves ausentes y las altas administrativas requieren zona, objetivos,
+  permiso, comprobación del cierre y evento auditado. La referencia de octubre
+  (34/907/499) y Palma quedan protegidas. Sigue pendiente acreditar en
+  producción la autorización empresarial de cualquier nueva tienda y su
+  ejecución administrativa; no se deben fabricar filas cero.
 - El `describe('User')` solo produce un candidato técnico; no es aprobación
   empresarial. La empresa debe confirmar el campo Salesforce real y configurar
   `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo esa coincidencia habilita

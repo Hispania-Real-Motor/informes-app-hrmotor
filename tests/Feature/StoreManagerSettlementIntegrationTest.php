@@ -261,6 +261,214 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0, $diagnostic['unknown_delegation_count']);
     }
 
+    public function test_twenty_three_palma_purchases_remain_untouched_by_physical_delegation_mapping(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'palma',
+            'store_name' => 'Palma',
+            'delivery_target' => 32,
+            'purchase_target' => 20,
+            'source_sha256' => hash('sha256', 'fixture-palma-23'),
+            'source_label' => 'fixture de integración',
+        ]);
+        foreach (range(1, 23) as $index) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'PALMA-23-PURCHASE-'.$index,
+                'name' => 'Compra Palma '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Tasacion',
+                'owner_id' => 'PURCHASE-OWNER',
+                'purchase_appraisal_id' => 'PALMA-23-APPRAISAL-'.$index,
+                'purchase_delegation_id' => 'STORE-PALMA-23',
+                'purchase_delegation_name' => ['Palma', 'Mallorca', 'Palma de Mallorca'][$index % 3],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Palma');
+
+        $this->assertSame(23, $row['purchases_count']);
+        $this->assertSame([], $payload['delegation_global_issues']);
+    }
+
+    public function test_confirmed_physical_delegations_map_to_distinct_store_manager_targets(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        foreach ([
+            ['key' => 'rivas', 'name' => 'Rivas', 'id' => 'a007R000010UF74QAG', 'source' => 'HR Motor Rivas-Vaciamadrid'],
+            ['key' => 'malaga-ortega', 'name' => 'Málaga Ortega', 'id' => 'a00Qx00000L8PV7IAN', 'source' => 'HR Motor Málaga'],
+            ['key' => 'malaga-almacha', 'name' => 'Málaga Almacha', 'id' => 'a00Qx00000L8gpIIAR', 'source' => 'HR Motor Málaga Centro'],
+            ['key' => 'malaga-santa-barbara', 'name' => 'Málaga Santa Bárbara', 'id' => 'a00Qx00000o8EQqIAM', 'source' => 'HR Motor Málaga Santa Bárbara'],
+        ] as $index => $store) {
+            StoreManagerCommissionTarget::query()->create([
+                'month' => '2026-11',
+                'zone' => $store['key'] === 'rivas' ? 'Madrid' : 'Sur',
+                'store_key' => $store['key'],
+                'store_name' => $store['name'],
+                'delivery_target' => 10,
+                'purchase_target' => 10,
+                'source_sha256' => hash('sha256', 'fixture-'.$store['key']),
+                'source_label' => 'fixture de integración',
+            ]);
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'PHYSICAL-STORE-'.$index,
+                'name' => 'Compra física '.$store['name'],
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Tasacion',
+                'owner_id' => 'PURCHASE-OWNER',
+                'purchase_appraisal_id' => 'PHYSICAL-APPRAISAL-'.$index,
+                'purchase_delegation_id' => $store['id'],
+                'purchase_delegation_name' => $store['source'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $service = app(StoreManagerCommissionTargetService::class);
+        $this->assertSame('rivas', $service->resolvePhysicalStore(null, 'hr motor RIVAS-vaciamadrid')['store_key']);
+        $this->assertSame('malaga-ortega', $service->resolvePhysicalStore(null, 'mÁlAgA')['store_key']);
+        $this->assertSame('malaga-almacha', $service->resolvePhysicalStore(null, 'Málaga Centro')['store_key']);
+        $this->assertSame('malaga-santa-barbara', $service->resolvePhysicalStore(null, 'malaga santa barbara')['store_key']);
+        $this->assertSame('malaga-santa-barbara', $service->resolvePhysicalStore('a00Qx00000o8EQqIAM', 'Malga')['store_key']);
+        $this->assertSame('ambiguous', $service->resolvePhysicalStore(null, 'HR Motor Malga')['status']);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $counts = collect($payload['delegation_rows'])
+            ->mapWithKeys(fn (array $row): array => [$row['store_manager_target_key'] => $row['purchases_count']])
+            ->all();
+
+        $this->assertEqualsCanonicalizing([
+            'rivas' => 1,
+            'malaga-ortega' => 1,
+            'malaga-almacha' => 1,
+            'malaga-santa-barbara' => 1,
+        ], $counts);
+        $this->assertSame([], $payload['delegation_global_issues']);
+    }
+
+    public function test_malga_delivery_remains_ambiguous_and_is_not_attributed(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-MALGA',
+            'name' => 'Entrega con tienda Malga',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Malga',
+            'owner_delegation' => 'Norte Test',
+            'report_owner_delegation' => 'Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerDeliveries('2026-10');
+        $pending = collect($diagnostic['pending_rows'])->firstWhere('opportunity_id', 'DELIVERY-MALGA');
+
+        $this->assertSame(10, $row['deliveries_count']);
+        $this->assertStringContainsString('DELIVERY-MALGA', implode(' ', $payload['delegation_global_issues']));
+        $this->assertStringContainsString('ambigua', implode(' ', $payload['delegation_global_issues']));
+        $this->assertSame('ambiguous', $pending['resolution_status']);
+        $this->assertSame('Norte Test', $pending['available_physical_delegation_evidence']['owner_delegation']);
+        $this->assertStringContainsString('ambigua', $pending['reason']);
+        $this->artisan('commissions:reconcile-store-manager-deliveries', ['month' => '2026-10'])
+            ->assertFailed();
+    }
+
+    public function test_missing_delivery_store_diagnostic_preserves_owner_evidence_without_using_it_as_fallback(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-MISSING-STORE',
+            'name' => 'Entrega sin tienda física',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => null,
+            'owner_delegation' => 'Norte Test',
+            'report_owner_delegation' => 'Otra delegación',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerDeliveries('2026-10');
+        $pending = collect($diagnostic['pending_rows'])->firstWhere('opportunity_id', 'DELIVERY-MISSING-STORE');
+
+        $this->assertStringContainsString('DELIVERY-MISSING-STORE', implode(' ', $payload['delegation_global_issues']));
+        $this->assertSame('missing', $pending['resolution_status']);
+        $this->assertNull($pending['original_store']);
+        $this->assertSame('Norte Test', $pending['available_physical_delegation_evidence']['owner_delegation']);
+        $this->assertSame('Otra delegación', $pending['available_physical_delegation_evidence']['report_owner_delegation']);
+        $this->assertStringContainsString('no sustituyen', implode(' ', $pending['possible_sync_inconsistencies']));
+    }
+
+    public function test_malaga_santa_barbara_without_authorized_objectives_stays_pending_without_a_zero_row(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'PURCHASE-SANTA-BARBARA-PENDING',
+            'name' => 'Compra Málaga Santa Bárbara pendiente',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'PURCHASE-OWNER',
+            'purchase_appraisal_id' => 'APPRAISAL-SANTA-BARBARA-PENDING',
+            'purchase_delegation_id' => 'a00Qx00000o8EQqIAM',
+            'purchase_delegation_name' => 'HR Motor Málaga Santa Bárbara',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+
+        $this->assertNull(collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Santa Bárbara'));
+        $this->assertStringContainsString('Málaga Santa Bárbara', implode(' ', $payload['delegation_global_issues']));
+        $this->assertStringContainsString('objetivo autorizado', implode(' ', $payload['delegation_global_issues']));
+    }
+
+    public function test_purchase_without_physical_delegation_id_is_not_counted(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'PURCHASE-MISSING-PHYSICAL-ID',
+            'name' => 'Tasación sin ID físico',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'PURCHASE-OWNER',
+            'purchase_appraisal_id' => 'APPRAISAL-MISSING-PHYSICAL-ID',
+            'purchase_delegation_id' => null,
+            'purchase_delegation_name' => 'Norte Test',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame(10, $row['purchases_count']);
+        $this->assertStringContainsString('PURCHASE-MISSING-PHYSICAL-ID', implode(' ', $payload['delegation_global_issues']));
+        $this->assertStringContainsString('identificador de tasación o delegación física', implode(' ', $payload['delegation_global_issues']));
+    }
+
     public function test_same_appraisal_with_different_physical_ids_is_a_conflict(): void
     {
         StoreManagerCommissionTarget::query()->create([

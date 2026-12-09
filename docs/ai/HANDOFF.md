@@ -1,5 +1,94 @@
 # Handoff para agentes
 
+## 2026-12-09 — Store Manager contextual y objetivos variables (worktree sin commit)
+
+Se revisó el diff completo desde la base
+`1e1b1684b7c1de0b15219885716b8d760d507cf4` hasta el estado actual del worktree.
+La base coincide con `HEAD`; el cambio funcional está sin commit y contiene
+modificaciones en importación, configuración, resolución del dashboard,
+objetivos y pruebas, además del archivo no rastreado
+`app/Console/Commands/ReconcileStoreManagerDeliveries.php`. Este pase solo
+modifica documentación y deja intactos `app/`, `tests/`, Blade y assets.
+
+### Contrato comprobado
+
+- `StoreManagerCommissionTargetService::resolvePhysicalStore()` es contextual
+  al plan. Los IDs físicos confirmados de Rivas, Málaga Ortega, Málaga Almacha
+  y Málaga Santa Bárbara prevalecen sobre los nombres; `Malga` es ambiguo.
+  Los alias de nombre se limitan a Store Manager y no se convierten en una
+  normalización transversal.
+- Las entregas se resuelven únicamente desde `delivery_store`. El diagnóstico
+  read-only `commissions:reconcile-store-manager-deliveries YYYY-MM` devuelve
+  estados `matched`, `missing`, `ambiguous` y `unknown`, recuentos, `rows` y
+  `pending_rows`. Owner y report-owner son evidencia disponible, nunca
+  fallback; una entrega no resuelta o sin objetivo autorizado bloquea el
+  bloque y no fabrica una fila cero.
+- Las compras no resolubles conservan `unresolved_appraisals` y
+  `unresolved_evidence`; los conflictos mantienen la resolución global y sus
+  evidencias ya documentadas.
+- Octubre permanece protegido por 34 tiendas y totales 907/499; Palma no
+  cambia de contrato. Desde noviembre, la importación acepta conjuntos no
+  vacíos posteriores a octubre y la materialización hereda solo claves
+  ausentes. Las altas administrativas exigen zona, objetivos completos,
+  identidad no ambigua, permiso y cierre no protegido; persisten
+  `admin_override`, actor, hash, operación y evento.
+- Cierres `pending_approval` y `definitive` no se completan ni modifican por
+  materialización; los snapshots siguen siendo la evidencia congelada. No se
+  modificaron sincronizadores Salesforce ni configuración funcional fuera del
+  módulo de Comisiones.
+
+### Documentación actualizada
+
+- `docs/informe-comisiones.md`.
+- `docs/Calculo_comisiones_comerciales.txt`.
+- `docs/decisiones-negocio-pendientes.md`.
+- `docs/matriz-trazabilidad-kpi.md`.
+- `docs/ai/PROJECT_CONTEXT.md`.
+- `docs/ai/DECISIONS.md`.
+- Este `docs/ai/HANDOFF.md`.
+
+### Discrepancias, seguridad y rendimiento
+
+No se acreditó que los cuatro IDs/nombres físicos sean correctos en una fuente
+productiva; la allowlist está demostrada únicamente por código y fixtures.
+Tampoco se acreditó una autorización productiva para nuevas tiendas ni una
+ejecución real del importador/diagnósticos. El riesgo de atribución silenciosa
+se reduce manteniendo `Malga`, vacíos y tiendas sin objetivo en estado
+pendiente. El diagnóstico solo lee la réplica local y conserva evidencia por
+Opportunity; no consulta Salesforce ni introduce un listado global de usuarios.
+El comando considera `ready=false` como salida no exitosa aunque el resultado
+no tenga una clave `issues`, y el formulario limita explícitamente a una alta
+administrativa por guardado para mantener alineados la validación y la vista.
+
+### Contrato Docs-Impact
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+
+### Validación y acciones pendientes
+
+- Se revisaron las rutas funcionales modificadas y la adición de
+  `ReconcileStoreManagerDeliveries.php`, junto con los tests focales,
+  cierres/snapshots y documentación previa.
+- Suites focales finales: `StoreManagerSettlementIntegrationTest` 48/48,
+  214 assertions; `StoreManagerCommissionTargetImportTest` 6/6, 29
+  assertions; `StoreManagerCommissionTargetInheritanceTest` 11/11, 64
+  assertions; `CommercialCommissionDashboardTest` 60/60, 509 assertions;
+  `CommissionMonthClosureTest` 23/23, 197 assertions;
+  `CommissionVisibilitySecurityTest` 13/13, 99 assertions.
+- También pasaron Pint, las comprobaciones PHP de sintaxis, `node --test
+  tests/js/*.test.mjs` (119/119), `npm run build`,
+  `npm run verify:assets` y `git diff --check`. El build no produjo cambios
+  adicionales en `public/build/`.
+- No se ejecutaron migraciones, comandos de sincronización, consultas
+  Salesforce ni despliegues. MariaDB/MySQL no estuvo disponible localmente
+  (Docker daemon y clientes no instalados); la cobertura MariaDB queda para el
+  job correspondiente de CI.
+- El validador documental y sus pruebas no pudieron ejecutarse porque este
+  entorno no dispone de Python 3; deben ejecutarse en CI con el cuerpo final de
+  la PR. Verificar también que la adición no rastreada se incluya en el diff
+  final.
+
 ## 2026-12-09 — conciliación física compartida de PR 179 (commit 1219e56)
 
 El commit publicado

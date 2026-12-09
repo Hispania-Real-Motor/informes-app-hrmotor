@@ -48,7 +48,12 @@ valores anteriores/nuevos. La pantalla administrativa Coeficientes expone un
 formulario separado para estos objetivos; el backend acepta únicamente valores
 enteros por `store_key`, autoriza solo Admin y vuelve a comprobar el cierre
 económico dentro de la transacción. Area Manager, el plan histórico de
-Delegaciones, fórmulas, snapshots y otros informes permanecen separados.
+Delegaciones, fórmulas, snapshots y otros informes permanecen separados. Desde
+este delta, la resolución física del plan es contextual: IDs confirmados de
+Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara prevalecen sobre
+los nombres; `Malga` es ambiguo. Las altas posteriores a octubre pueden
+ampliar el conjunto autorizado solo mediante `admin_override` auditado, y la
+materialización posterior hereda esas claves sin alterar octubre.
 
 ## Atribución operativa de Campañas (2026-11-13, PR Draft pendiente)
 

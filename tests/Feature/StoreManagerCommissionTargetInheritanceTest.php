@@ -173,6 +173,95 @@ class StoreManagerCommissionTargetInheritanceTest extends TestCase
         $this->assertSame(33, StoreManagerCommissionTargetEvent::query()->where('month', '2026-11')->count());
     }
 
+    public function test_authorized_new_store_is_audited_and_inherited_without_overwriting_own_rows(): void
+    {
+        $this->importOctober();
+        $service = app(StoreManagerCommissionTargetService::class);
+        $service->materializeForMonth('2026-11');
+        $admin = ReportUser::query()->create([
+            'name' => 'Targets Admin',
+            'email' => 'new-store-admin@example.test',
+            'password' => 'secret',
+            'role' => ReportUser::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $this->assertSame(1, $service->addForMonth('2026-11', [[
+            'zone' => 'Sur',
+            'store_name' => 'Málaga Santa Bárbara',
+            'delivery_target' => 18,
+            'purchase_target' => 11,
+        ]], $admin->id));
+        $this->assertDatabaseHas('store_manager_commission_targets', [
+            'month' => '2026-11',
+            'store_key' => 'malaga-santa-barbara',
+            'source_type' => StoreManagerCommissionTargetService::SOURCE_TYPE_ADMIN,
+            'source_month' => null,
+            'modified_by' => $admin->id,
+        ]);
+        $this->assertDatabaseHas('store_manager_commission_target_events', [
+            'month' => '2026-11',
+            'store_key' => 'malaga-santa-barbara',
+            'event_type' => StoreManagerCommissionTargetService::SOURCE_TYPE_ADMIN,
+            'report_user_id' => $admin->id,
+            'before_delivery_target' => null,
+            'after_delivery_target' => 18,
+        ]);
+
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-12',
+            'zone' => 'Norte',
+            'store_key' => 'a-coruna',
+            'store_name' => 'A Coruña',
+            'delivery_target' => 99,
+            'purchase_target' => 77,
+            'source_sha256' => hash('sha256', 'fixture-own-december-row'),
+            'source_label' => 'fixture de integración',
+            'source_type' => StoreManagerCommissionTargetService::SOURCE_TYPE_ADMIN,
+            'source_month' => null,
+            'modified_by' => $admin->id,
+        ]);
+
+        $december = $service->materializeForMonth('2026-12');
+        $santaBarbara = collect($december)->firstWhere('store_key', 'malaga-santa-barbara');
+        $aCoruna = collect($december)->firstWhere('store_key', 'a-coruna');
+
+        $this->assertCount(35, $december);
+        $this->assertSame(18, $santaBarbara['target_deliveries']);
+        $this->assertSame(11, $santaBarbara['target_purchases']);
+        $this->assertSame(StoreManagerCommissionTargetService::SOURCE_TYPE_INHERITED, $santaBarbara['source_type']);
+        $this->assertSame('2026-11', $santaBarbara['source_month']);
+        $this->assertSame(99, $aCoruna['target_deliveries']);
+        $this->assertSame(77, $aCoruna['target_purchases']);
+        $this->assertSame(StoreManagerCommissionTargetService::SOURCE_TYPE_ADMIN, $aCoruna['source_type']);
+        $this->assertSame(34, (int) StoreManagerCommissionTarget::query()->where('month', '2026-10')->count());
+        $this->assertSame(907, (int) StoreManagerCommissionTarget::query()->where('month', '2026-10')->sum('delivery_target'));
+        $this->assertSame(499, (int) StoreManagerCommissionTarget::query()->where('month', '2026-10')->sum('purchase_target'));
+    }
+
+    public function test_new_store_addition_is_rejected_when_the_later_month_candidate_is_pending(): void
+    {
+        $this->importOctober();
+        $service = app(StoreManagerCommissionTargetService::class);
+        $service->materializeForMonth('2026-11');
+        $this->closure('2026-11', CommercialCommissionClosure::STATUS_PENDING_APPROVAL);
+        $admin = ReportUser::query()->create([
+            'name' => 'Targets Admin',
+            'email' => 'pending-new-store-admin@example.test',
+            'password' => 'secret',
+            'role' => ReportUser::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $this->expectException(ValidationException::class);
+        $service->addForMonth('2026-11', [[
+            'zone' => 'Sur',
+            'store_name' => 'Málaga Santa Bárbara',
+            'delivery_target' => 18,
+            'purchase_target' => 11,
+        ]], $admin->id);
+    }
+
     public function test_definitive_or_pending_month_is_not_completed_or_changed(): void
     {
         $this->importOctober();
@@ -264,6 +353,26 @@ class StoreManagerCommissionTargetInheritanceTest extends TestCase
             'report_user_id' => $admin->id,
             'before_delivery_target' => 30,
             'after_delivery_target' => 35,
+        ]);
+
+        $this->withSession($this->sessionPayload($admin))
+            ->put('/informes/configuracion-comisiones', [
+                'month' => '2026-11',
+                'targets' => $values,
+                'new_targets' => [[
+                    'zone' => 'Sur',
+                    'store_name' => 'Málaga Santa Bárbara',
+                    'delivery_target' => 18,
+                    'purchase_target' => 11,
+                ]],
+                'store_manager_targets' => 1,
+            ])
+            ->assertRedirect('/informes/configuracion-comisiones?month=2026-11');
+
+        $this->assertDatabaseHas('store_manager_commission_targets', [
+            'month' => '2026-11',
+            'store_key' => 'malaga-santa-barbara',
+            'modified_by' => $admin->id,
         ]);
     }
 

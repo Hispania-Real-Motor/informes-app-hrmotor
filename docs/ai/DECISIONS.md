@@ -1,5 +1,22 @@
 # Decisiones técnicas
 
+## 2026-12-09 — identidad física contextual y objetivos variables de Store Manager
+
+- La resolución de identidad física está acotada al plan de jefes de tienda y
+  compara sin distinguir mayúsculas los cuatro IDs Salesforce confirmados para
+  Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara. El nombre
+  normalizado es fallback contextual; `Malga` es `ambiguous` y no se atribuye
+  por similitud. Esta allowlist no se reutiliza en los otros informes.
+- Las entregas solo se atribuyen desde `delivery_store`. El diagnóstico
+  `commissions:reconcile-store-manager-deliveries` conserva owner y
+  report-owner como evidencia, pero nunca los usa para sustituir la tienda
+  física. Una entrega `missing`, `ambiguous` o `unknown`, o conocida sin
+  objetivo autorizado, queda pendiente y bloquea la certificación del bloque.
+- Octubre mantiene la referencia inmutable de 34/907/499 y Palma no cambia de
+  contrato. Desde noviembre, los conjuntos de objetivos pueden variar: la
+  herencia inserta solo claves ausentes y una alta explícita exige objetivos
+  completos, permiso, cierre no protegido y evento con actor, hash y operación.
+
 ## 2026-12-09 — resolución única de conflictos de compras físicas de PR 179
 
 - `CommercialCommissionDashboardService` resuelve una sola atribución por
