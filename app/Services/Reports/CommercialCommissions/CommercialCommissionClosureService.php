@@ -474,6 +474,11 @@ class CommercialCommissionClosureService
         }
 
         if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+            && filled($dashboard['delegation_global_issues'] ?? [])) {
+            return null;
+        }
+
+        if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
             && collect($dashboard['delegation_rows'] ?? [])->contains(fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026' && ! is_numeric($row['total_commission'] ?? null))) {
             return null;
         }
@@ -550,6 +555,12 @@ class CommercialCommissionClosureService
             ]);
         }
 
+        if (filled($dashboard['delegation_global_issues'] ?? [])) {
+            throw ValidationException::withMessages([
+                'snapshot' => 'El candidato de jefes de tienda contiene incidencias globales de conciliación que deben resolverse antes del cierre.',
+            ]);
+        }
+
         $rows = $dashboard['delegation_rows'] ?? [];
         $frozenTargets = $dashboard['store_manager_targets'] ?? null;
         $authorizedTargets = $this->storeManagerTargets->forMonth($month);
@@ -608,7 +619,7 @@ class CommercialCommissionClosureService
             ]);
         }
 
-        $invalidRow = collect($rows)->first(function (mixed $rawRow) use ($targetKeys, $targetByKey, $expectedStoreManagerPlan): bool {
+        $invalidRow = collect($rows)->first(function (mixed $rawRow) use ($targetKeys, $targetByKey, $expectedStoreManagerPlan, $isOctober, $month): bool {
             if (! is_array($rawRow)) {
                 return true;
             }
@@ -683,6 +694,7 @@ class CommercialCommissionClosureService
                 || collect($required)->contains(fn (mixed $value): bool => ! is_numeric($value))
                 || collect($components)->contains(fn (mixed $component, string|int $userId): bool => ! is_array($component)
                     || ! array_key_exists((string) $userId, $subtotals)
+                    || (! $isOctober && ! $this->componentEmploymentEvidenceIsValid($component, $month))
                     || collect(['delivery_incentive', 'financing', 'guarantee', 'penalty', 'subtotal'])
                         ->contains(fn (string $field): bool => ! is_numeric($component[$field] ?? null))
                     || ! is_numeric($subtotals[(string) $userId] ?? null)
@@ -714,6 +726,35 @@ class CommercialCommissionClosureService
             throw ValidationException::withMessages([
                 'snapshot' => 'El candidato de jefes de tienda no contiene liquidaciones íntegras y conciliables para todas las tiendas objetivo congeladas.',
             ]);
+        }
+    }
+
+    /** @param array<string, mixed> $component */
+    private function componentEmploymentEvidenceIsValid(array $component, string $month): bool
+    {
+        if (($component['is_appraiser'] ?? false) === true || ($component['is_verified_manager'] ?? false) === true) {
+            return true;
+        }
+
+        $field = config('commercial_commissions.salesforce_employment_date_field');
+        if (! is_string($field) || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', trim($field)) !== 1) {
+            return false;
+        }
+
+        $field = trim($field);
+        $date = $component['employment_date'] ?? null;
+        if (($component['employment_evidence_status'] ?? null) !== 'approved'
+            || blank($date)
+            || ($component['employment_date_field'] ?? null) !== $field
+            || ($component['employment_date_source'] ?? null) !== 'salesforce.User.'.$field) {
+            return false;
+        }
+
+        try {
+            return CarbonImmutable::parse((string) $date)->startOfDay()
+                ->lessThanOrEqualTo(CarbonImmutable::parse($month.'-01')->endOfMonth()->startOfDay());
+        } catch (\Throwable) {
+            return false;
         }
     }
 

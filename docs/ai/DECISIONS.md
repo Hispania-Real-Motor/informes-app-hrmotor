@@ -1,5 +1,54 @@
 # Decisiones técnicas
 
+## 2026-12-09 — resolución única de conflictos de compras físicas de PR 179
+
+- `CommercialCommissionDashboardService` resuelve una sola atribución por
+  `purchase_appraisal_id` sobre el conjunto mensual completo y comparte esa
+  resolución entre el dashboard y el diagnóstico read-only. La identidad
+  física compara `purchase_delegation_id` y la clave canónica derivada de
+  `purchase_delegation_name`; Palma/Mallorca siguen convergiendo en `palma`.
+- Si una tasación contiene identidades físicas de tiendas distintas, no se
+  elige una fuente por orden de llegada: se excluye del volumen/`eligible_unique`,
+  se agrega a `delegation_global_issues` y se marcan las tiendas implicadas.
+  `purchase_conflict_evidence` en la fila del dashboard y `conflict_evidence`
+  en el diagnóstico conservan todas las oportunidades fuente y sus
+  `salesforce_id` para auditoría técnica.
+- Esta decisión es una garantía de consistencia del contrato de lectura, no una
+  aprobación de datos productivos. La conciliación con Salesforce y la decisión
+  operativa para resolver un conflicto real siguen pendientes.
+
+## 2026-12-09 — descubrimiento seguro de la fecha laboral de Salesforce
+
+- La antigüedad del equipo de Delegaciones desde noviembre de 2026 debe
+  provenir de un campo real del objeto Salesforce `User`, no de una convención
+  de nombre, `CreatedDate`, login, actividad ni de un campo de Opportunity.
+  `SalesforceUserEmploymentDateFieldResolver` consulta `describe('User')` y
+  solo considera candidatos los campos accesibles de tipo fecha cuya metadata
+  indique empleo/inicio; un candidato único no es aprobación empresarial.
+  `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD` debe ser confirmado por el
+  negocio y coincidir con el candidato para producir `approved`.
+- El sincronizador persiste la fecha, el API name, la procedencia, el instante
+  y `employment_date_evidence_status` en `salesforce_users`. Si el siguiente
+  descubrimiento o valor es inválido, conserva la última fecha válida para
+  auditoría pero la marca no aprobada y no la reutiliza en el cálculo. La
+  migración es aditiva y el modelo oculta la evidencia para evitar exposiciones
+  accidentales. Los roles de auditoría son la única superficie autorizada para
+  fecha/API name/estado de evidencia bruta en la vista y el XLSX; el estado de
+  presentación puede mostrarse sin exponer la fecha.
+- Se fija un corte explícito en `2026-11-01`: antes se conserva la evidencia
+  histórica de RR. HH. por compatibilidad; desde noviembre no hay fallback de
+  RR. HH. Esta separación evita mezclar una fuente administrativa histórica con
+  la procedencia Salesforce exigida para la liquidación nueva.
+- Los User ID del roster de Delegaciones se rastrean directamente y se
+  refrescan por lotes; una identidad ausente de la réplica local queda
+  pendiente, no se sustituye por owner ni por nombre. Las compras usan la
+  identidad física de tasación + ID de delegación + clave canónica; Palma y
+  Mallorca convergen en `palma`, y el diagnóstico distingue otras tiendas
+  configuradas de desconocidas.
+- Esta decisión no habilita una sincronización productiva ni certifica el
+  campo: la descripción real, su accesibilidad y la conciliación de Palma
+  requieren autorización y verificación operativa posterior.
+
 ## 2026-12-03 — versionado canónico de assets y coherencia de despliegue
 
 - `public/build/` se considera un artefacto de producción versionado. La

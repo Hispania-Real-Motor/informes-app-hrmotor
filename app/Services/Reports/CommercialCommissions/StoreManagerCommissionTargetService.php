@@ -31,6 +31,10 @@ class StoreManagerCommissionTargetService
 
     private const MAX_MATERIALIZATION_MONTHS = 120;
 
+    public function __construct(
+        private readonly CommercialCommissionFormulaConfigService $formulaConfig,
+    ) {}
+
     public function forMonth(CarbonImmutable|string $month): array
     {
         $key = $this->monthKey($month);
@@ -219,8 +223,7 @@ class StoreManagerCommissionTargetService
 
     public function normalizeKey(string $name): string
     {
-        $key = Str::of($name)->ascii()->lower()->replaceMatches('/[^a-z0-9]+/', '-')->trim('-')->value();
-        $key = (string) preg_replace('/^hr-motor-/', '', $key);
+        $key = $this->formulaConfig->delegationKey($name);
 
         return match ($key) {
             'a-coruna', 'acoruna' => 'a-coruna',

@@ -60,6 +60,10 @@ class CommercialCommissionSourceReadinessService
 
         if ($scope === 'delegations') {
             $delegationRows = collect($dashboard['delegation_rows'] ?? []);
+            $globalIssues = collect($dashboard['delegation_global_issues'] ?? [])
+                ->map(fn (mixed $issue): string => trim((string) $issue))
+                ->filter();
+            $blocking = collect($blocking)->merge($globalIssues);
             $managerAlerts = $delegationRows->pluck('store_manager_alert')->filter();
             $validManagerAlerts = $delegationRows
                 ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) >= 2)

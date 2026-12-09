@@ -109,15 +109,31 @@ productiva:
   el actor y protege la operación atómica. También rechaza coberturas
   solapadas/contradictorias del mismo usuario y mes. No existe evidencia en
   esta revisión de datos autorizados o de una ejecución productiva.
-- Conciliar en Salesforce la identidad física de Tasación/Cambio y resolver la
-  discrepancia de una `delivery_store` no vacía que no coincide con un objetivo:
-  el recorrido actual la deja fuera sin una incidencia específica. La misma
-  evidencia debe confirmar que los campos de tasación elegible son estables y
-  que una operación compartida sigue siendo solo volumen físico, sin economía
-  individual duplicada.
-- Autorizar las evidencias reales de alta/reingreso de RR. HH. y adscripción
-  histórica. `ImportHrEmploymentDates` exige actor al escribir y bloquea
-  períodos definitivos, pero no aporta por sí mismo la fuente empresarial.
+- Conciliar en Salesforce la identidad física de Tasación/Cambio y confirmar
+  que los campos de tasación elegible son estables. La discrepancia anterior de
+  `delivery_store` no vacío que no coincidía con un objetivo queda resuelta en
+  el código: una tienda vacía, desconocida o ambigua se conserva como incidencia
+  global; el diagnóstico de compras separa otra tienda configurada de una
+  delegación desconocida. La implementación actual comparte la resolución por
+  `purchase_appraisal_id` entre dashboard y diagnóstico: si la identidad física
+  (`purchase_delegation_id` + clave canónica) entra en conflicto entre tiendas,
+  la tasación no cuenta, bloquea el total mediante `delegation_global_issues` y
+  conserva las referencias de todas las Opportunities en
+  `purchase_conflict_evidence`/`conflict_evidence`. Sigue pendiente la
+  conciliación productiva y que una operación compartida continúe siendo solo
+  volumen físico, sin economía individual duplicada; la evidencia sintética no
+  aprueba ningún dato productivo.
+- El `describe('User')` solo produce un candidato técnico; no es aprobación
+  empresarial. La empresa debe confirmar el campo Salesforce real y configurar
+  `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo esa coincidencia habilita
+  `approved` y la consulta económica. Debe acreditarse una sincronización
+  autorizada a `salesforce_users`. Desde noviembre de 2026 el plan no acepta
+  `hr_employment_dates` como fallback; esa tabla solo conserva compatibilidad
+  histórica para meses anteriores. Si el descubrimiento posterior es ambiguo,
+  inaccesible o el valor es vacío/inválido, se conserva la última fecha válida
+  para auditoría pero no se reutiliza evidencia stale. `ImportHrEmploymentDates`
+  sigue exigiendo actor al escribir y bloqueando períodos definitivos, pero no
+  aporta por sí mismo la fuente empresarial ni sustituye el campo Salesforce.
 - Mantener el contrato del endpoint interno de reseñas: fuente válida, cero
   confirmado, payload incompleto, error, media fuera de 0--5 y caducidad son
   estados distintos; la precisión de la media debe conservarse hasta aplicar

@@ -913,6 +913,45 @@ la latencia real y la activación quedan pendientes de autorización.
 
 Los cierres económicos de Comisiones son independientes para `commercials`, `delegations`, `area_manager`, `financials`, `call_center` y `contact_center`. Los responsables de delegación se sincronizan en `salesforce_delegation_manager_history`; el dashboard nunca consulta Salesforce bajo demanda.
 
+## Evidencia laboral Salesforce para Delegaciones (2026-12-09)
+
+El plan de jefes de tienda usa una resolución explícita y aditiva de la fecha
+laboral de `User`: `SalesforceUserEmploymentDateFieldResolver` llama a
+`SalesforceClient::describe('User')` y considera candidatos los campos
+accesibles de tipo fecha con señales de empleo/inicio. Un candidato no es
+aprobación empresarial: el API name debe ser confirmado por negocio y coincidir
+con `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo entonces el estado es
+`approved` y el sincronizador mensual incluye el campo exacto en su SOQL. No se
+adivinan nombres de API ni se usa `CreatedDate`, login o actividad. La evidencia
+se persiste en `salesforce_users` con fecha, API name, procedencia, instante y
+estado; el modelo la oculta por defecto.
+
+La migración `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`
+es aditiva. El corte de negocio es `2026-11-01`: noviembre y meses posteriores
+no hacen fallback a `hr_employment_dates`; los meses anteriores mantienen la
+compatibilidad histórica. El sincronizador refresca directamente los User ID
+del roster y del histórico; si falta la identidad en la réplica, queda
+pendiente. Si una ejecución posterior es ambigua, inaccesible o inválida,
+conserva la última fecha válida para auditoría pero no la reutiliza mientras el
+estado no sea `approved`. La UI y el XLSX muestran la fecha/API name/fuente
+solo con `ReportUserAccess::canAudit()`; el estado de evidencia queda local para
+el cálculo y la auditoría, y puede mostrarse por separado un estado de
+presentación. Una fecha futura es
+`pending_future`, no penaliza y no permite certificar. Cierres y snapshots no se
+reescriben.
+
+El builder de Delegaciones separa incidencias globales de fuente de las locales,
+deduplica compras por tasación e identidad física mediante una resolución
+compartida con el diagnóstico, conserva la normalización de Palma/Mallorca en
+la clave canónica `palma` y ofrece un diagnóstico read-only. Los conflictos
+entre tiendas bloquean el total y conservan la evidencia de las Opportunities
+en `purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por
+conjetura ni por `delivery_store`.
+Ese diagnóstico separa otras tiendas configuradas de desconocidas, no certifica
+datos productivos ni ejecuta sincronizaciones; la conciliación real de Palma,
+el roster productivo y la aprobación/configuración empresarial del campo
+Salesforce permanecen pendientes.
+
 ## Capa operacional OPS-1 (2026-10-15)
 
 - OperationalTaskCatalog concentra comandos, argumentos fijos, cron Madrid, márgenes, riesgo y permiso manual. routes/console.php registra wrappers operations:run manteniendo los mutex previos.

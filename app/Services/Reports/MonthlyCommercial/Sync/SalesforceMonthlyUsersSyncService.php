@@ -2,12 +2,15 @@
 
 namespace App\Services\Reports\MonthlyCommercial\Sync;
 
+use App\Models\CommercialCommissionRosterMember;
 use App\Models\CommercialDelegationSnapshot;
 use App\Models\ContactCenterCommissionRosterMember;
+use App\Models\SalesforceDelegationManagerHistory;
 use App\Models\SalesforceUser;
 use App\Services\Salesforce\SalesforceClient;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class SalesforceMonthlyUsersSyncService
 {
@@ -16,27 +19,39 @@ class SalesforceMonthlyUsersSyncService
         'Comerciales Partner Community',
     ];
 
+    private readonly SalesforceUserEmploymentDateFieldResolver $employmentDateResolver;
+
     public function __construct(
         private readonly SalesforceClient $client,
         private readonly ChangedRowUpsert $changedRowUpsert = new ChangedRowUpsert,
-    ) {}
+        ?SalesforceUserEmploymentDateFieldResolver $employmentDateResolver = null,
+    ) {
+        $this->employmentDateResolver = $employmentDateResolver
+            ?? new SalesforceUserEmploymentDateFieldResolver($client);
+    }
 
     public function sync(): array
     {
-        $soql = $this->soql();
+        $employmentDiscovery = $this->employmentDateResolver->discover();
+        $employmentField = $this->safeEmploymentField(data_get($employmentDiscovery, 'approved_field.name'));
+        $soql = $this->soql($employmentField);
         $records = collect($this->client->query($soql))->keyBy(fn (array $record): string => (string) data_get($record, 'Id'));
         $trackedIds = $this->trackedUserIds()->diff($records->keys())->values();
         $trackedRefreshQueries = 0;
 
         foreach ($trackedIds->chunk(100) as $ids) {
             $trackedRefreshQueries++;
-            foreach ($this->client->query($this->trackedUsersSoql($ids)) as $record) {
+            foreach ($this->client->query($this->trackedUsersSoql($ids, $employmentField)) as $record) {
                 if (filled(data_get($record, 'Id'))) {
                     $records->put((string) data_get($record, 'Id'), $record);
                 }
             }
         }
 
+        $existingUsers = SalesforceUser::query()
+            ->whereIn('salesforce_id', $records->keys()->all())
+            ->get()
+            ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id);
         $values = [];
 
         foreach ($records as $record) {
@@ -44,7 +59,7 @@ class SalesforceMonthlyUsersSyncService
                 continue;
             }
 
-            $values[] = [
+            $value = [
                 'salesforce_id' => data_get($record, 'Id'),
                 'name' => data_get($record, 'Name'),
                 'email' => data_get($record, 'Email'),
@@ -55,6 +70,38 @@ class SalesforceMonthlyUsersSyncService
                 'commission_appraiser' => (bool) data_get($record, 'Comision_Tasador__c', false),
                 'raw_payload' => json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             ];
+
+            $existing = $existingUsers->get((string) data_get($record, 'Id'));
+            $value['employment_date'] = $existing?->employment_date?->toDateString();
+            $value['employment_date_field'] = $existing?->employment_date_field;
+            $value['employment_date_source'] = $existing?->employment_date_source;
+            $value['employment_date_synced_at'] = $existing?->employment_date_synced_at;
+            $value['employment_date_evidence_status'] = $this->employmentEvidenceStatus(
+                $employmentDiscovery,
+                $employmentField,
+                $employmentField === null ? null : data_get($record, $employmentField),
+            );
+
+            if ($employmentField !== null) {
+                $rawEmploymentDate = data_get($record, $employmentField);
+                $employmentDate = $this->parseDate($rawEmploymentDate);
+                if ($employmentDate !== null) {
+                    $employmentSource = 'salesforce.User.'.$employmentField;
+                    $evidenceWasCurrent = $existing !== null
+                        && $existing->employment_date?->toDateString() === $employmentDate
+                        && $existing->employment_date_field === $employmentField
+                        && $existing->employment_date_source === $employmentSource
+                        && $existing->employment_date_evidence_status === 'approved';
+                    $value['employment_date'] = $employmentDate;
+                    $value['employment_date_field'] = $employmentField;
+                    $value['employment_date_source'] = $employmentSource;
+                    $value['employment_date_synced_at'] = $evidenceWasCurrent
+                        ? $existing->employment_date_synced_at
+                        : now();
+                }
+            }
+
+            $values[] = $value;
         }
 
         $stats = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0];
@@ -70,6 +117,7 @@ class SalesforceMonthlyUsersSyncService
             'queried' => count($records),
             'saved' => count($values),
             'tracked_refresh_queries' => $trackedRefreshQueries,
+            'employment_date_discovery' => $employmentDiscovery,
             ...$stats,
         ];
     }
@@ -83,21 +131,51 @@ class SalesforceMonthlyUsersSyncService
                     ->orWhereIn('salesforce_id', CommercialDelegationSnapshot::query()
                         ->whereNull('observed_until')
                         ->select('salesforce_user_id'));
+
+                if (Schema::hasTable('store_manager_commission_roster_members')) {
+                    $query->orWhereIn('salesforce_id', CommercialCommissionRosterMember::query()
+                        ->whereNotNull('salesforce_user_id')
+                        ->select('salesforce_user_id'));
+                }
+
+                if (Schema::hasTable('salesforce_delegation_manager_history')) {
+                    $query->orWhereIn('salesforce_id', SalesforceDelegationManagerHistory::query()
+                        ->whereNotNull('manager_salesforce_user_id')
+                        ->select('manager_salesforce_user_id'));
+                }
             })
             ->pluck('salesforce_id');
+
+        $externalTrackedIds = collect();
+        if (Schema::hasTable('store_manager_commission_roster_members')) {
+            $externalTrackedIds = $externalTrackedIds->merge(
+                CommercialCommissionRosterMember::query()
+                    ->whereNotNull('salesforce_user_id')
+                    ->pluck('salesforce_user_id'),
+            );
+        }
+        if (Schema::hasTable('salesforce_delegation_manager_history')) {
+            $externalTrackedIds = $externalTrackedIds->merge(
+                SalesforceDelegationManagerHistory::query()
+                    ->whereNotNull('manager_salesforce_user_id')
+                    ->pluck('manager_salesforce_user_id'),
+            );
+        }
 
         $contactCenterRosterIds = ContactCenterCommissionRosterMember::query()
             ->pluck('salesforce_user_id');
 
         return $existingTrackedIds
+            ->merge($externalTrackedIds)
             ->merge($contactCenterRosterIds)
             ->filter()
             ->unique()
             ->values();
     }
 
-    private function trackedUsersSoql(Collection $ids): string
+    private function trackedUsersSoql(Collection $ids, ?string $employmentField = null): string
     {
+        $employmentField = $this->safeEmploymentField($employmentField);
         $quotedIds = $ids
             ->map(fn (string $id): string => "'".str_replace("'", "\\'", $id)."'")
             ->implode(', ');
@@ -108,6 +186,7 @@ SELECT
     Name,
     Email,
     CreatedDate,
+__EMPLOYMENT_DATE_FIELD__
     Profile.Name,
     USR_SEL_Delegacion__c,
     Comision_Tasador__c,
@@ -116,17 +195,25 @@ FROM User
 WHERE Id IN (__USER_IDS__)
 SOQL;
 
-        return str_replace('__USER_IDS__', $quotedIds, $soql);
+        return str_replace([
+            '__USER_IDS__',
+            '__EMPLOYMENT_DATE_FIELD__',
+        ], [
+            $quotedIds,
+            $employmentField === null ? '' : '    '.$employmentField.",\n",
+        ], $soql);
     }
 
-    public function soql(): string
+    public function soql(?string $employmentField = null): string
     {
-        return <<<'SOQL'
+        $employmentField = $this->safeEmploymentField($employmentField);
+        $soql = <<<'SOQL'
 SELECT
     Id,
     Name,
     Email,
     CreatedDate,
+__EMPLOYMENT_DATE_FIELD__
     Profile.Name,
     USR_SEL_Delegacion__c,
     Comision_Tasador__c,
@@ -139,10 +226,58 @@ WHERE
         OR Comision_Tasador__c = true
     )
 SOQL;
+
+        return str_replace(
+            '__EMPLOYMENT_DATE_FIELD__',
+            $employmentField === null ? '' : '    '.$employmentField.",\n",
+            $soql,
+        );
     }
 
     private function parseDateTime(mixed $value): ?CarbonImmutable
     {
         return blank($value) ? null : CarbonImmutable::parse($value);
+    }
+
+    private function parseDate(mixed $value): ?string
+    {
+        if (blank($value)) {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse((string) $value)->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function employmentEvidenceStatus(array $discovery, ?string $employmentField, mixed $rawValue): string
+    {
+        if ($employmentField !== null) {
+            if (blank($rawValue)) {
+                return 'approved_missing_value';
+            }
+
+            return $this->parseDate($rawValue) === null
+                ? 'approved_invalid_value'
+                : 'approved';
+        }
+
+        return match ($discovery['status'] ?? null) {
+            'ambiguous' => 'discovery_ambiguous',
+            'not_found' => 'discovery_not_found',
+            'unavailable' => 'discovery_unavailable',
+            'approved_field_unavailable' => 'approved_field_unavailable',
+            'candidate' => 'candidate_unapproved',
+            default => 'employment_pending',
+        };
+    }
+
+    private function safeEmploymentField(?string $field): ?string
+    {
+        return is_string($field) && preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', $field) === 1
+            ? $field
+            : null;
     }
 }

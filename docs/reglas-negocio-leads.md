@@ -318,6 +318,33 @@ perfiles ni la elegibilidad de Interests y no tiene FK física a
 vigencia y nombres visibles son metadatos del roster de Comisiones; no se usan
 en filtros, universos, KPI, cálculos ni presentación de Interests.
 
+### Nota técnica — dimensión compartida de Users y Comisiones
+
+`salesforce_users` sigue siendo una dimensión compartida. Además de los usuarios
+observados por perfiles comerciales, tasadores, snapshots activos y roster de
+Contact Center, `SalesforceMonthlyUsersSyncService` puede incorporar en lotes
+los IDs del roster histórico de Delegaciones y del histórico de responsables
+de Comisiones. Esta ampliación mantiene completa la réplica local de Users para
+los procesos que la necesitan y conserva el procesamiento por lotes; no crea
+una fuente adicional para Interests. Un usuario que solo figure en un roster,
+que tenga actividad histórica o que esté inactivo se refresca por su ID sin
+convertirse por ello en comercial elegible para este informe.
+
+Los campos de fecha laboral y estado de evidencia (`employment_date`, su API
+name/procedencia y `employment_date_evidence_status`) se usan exclusivamente
+para la antigüedad del equipo en Comisiones. El resolver solo considera utilizable
+un campo Salesforce de tipo fecha válido, accesible y coincidente con la
+configuración explícita; un candidato descubierto no equivale a aprobación
+empresarial. Si el campo no está configurado, no está aprobado, falta el valor
+o la fecha queda pendiente, la evidencia no habilita ningún cálculo de
+Interests. `salesforce_users.created_date` mantiene el significado de
+`User.CreatedDate` y nunca se transforma en fecha laboral.
+
+La ampliación de IDs y la evidencia laboral no modifican la elegibilidad de
+comerciales, el universo, fuentes oficiales, filtros, agrupaciones, KPI,
+permisos, API ni exportaciones de Intereses. El render sigue leyendo la réplica
+local y no realiza consultas individuales a Salesforce.
+
 ## Disponibilidad del dashboard
 
 La fuente es la generación publicada mediante puntero transaccional, con F2/F5

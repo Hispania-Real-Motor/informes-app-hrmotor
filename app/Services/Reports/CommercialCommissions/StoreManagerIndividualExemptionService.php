@@ -6,9 +6,15 @@ class StoreManagerIndividualExemptionService
 {
     public function apply(array $row, bool $verifiedStoreManager): array
     {
-        if (! $verifiedStoreManager) {
+        $isAppraiser = ($row['is_appraiser'] ?? false) === true;
+        if (! $verifiedStoreManager && ! $isAppraiser) {
             return $row;
         }
+
+        $reasons = array_values(array_filter([
+            $verifiedStoreManager ? 'Jefe de tienda verificado durante el mes.' : null,
+            $isAppraiser ? 'Tasador acreditado por Salesforce durante el mes.' : null,
+        ]));
 
         $discountPenalty = array_key_exists('prima_total', $row)
             ? (float) ($row['discount_penalty_amount'] ?? 0)
@@ -22,7 +28,7 @@ class StoreManagerIndividualExemptionService
         $row['prima_after_penalties'] = round((float) ($row['prima_adjusted'] ?? 0) + ($discountPenalty * $bracketPercent), 2);
         $row['penalty_exemption'] = [
             'applied' => true,
-            'reason' => 'Jefe de tienda verificado durante el mes; se conservan incentivos positivos y cancelaciones financieras.',
+            'reason' => implode(' ', [...$reasons, 'Se conservan incentivos positivos y cancelaciones financieras.']),
         ];
         $row['final_commission'] = round(
             $row['prima_after_penalties']
