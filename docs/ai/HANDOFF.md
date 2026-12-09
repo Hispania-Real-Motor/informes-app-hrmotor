@@ -104,10 +104,10 @@ indiscriminado. Los comandos nuevos son read-only.
   `CommercialCommissionApiTest` 23/23 y 160 assertions;
   `CommissionVisibilitySecurityTest` 13/13 y 99 assertions;
   `CommissionMonthClosureTest` 23/23 y 197 assertions.
-- Pint focal, lint PHP focal, `git diff --check` y `npm run build`: correctos.
-  El build actualiza `manifest.json` y sustituye únicamente el hash CSS obsoleto
-  dentro de `public/build/`. `npm run verify:assets` se ejecutará de nuevo tras
-  el commit, porque su contrato exige un árbol Git limpio.
+- Pint focal, lint PHP focal, `git diff --check`, `npm run build` y
+  `npm run verify:assets`: correctos. El build actualiza `manifest.json` y
+  sustituye únicamente el hash CSS obsoleto dentro de `public/build/`; la
+  verificación final pasó sobre el commit limpio `e933afb`.
 - No se ha ejecutado una sincronización real, el comando de descubrimiento con
   credenciales, una conciliación productiva de Palma ni una migración remota.
 
@@ -132,6 +132,15 @@ indiscriminado. Los comandos nuevos son read-only.
 - El validador documental y su suite deben ejecutarse con el cuerpo real de la
   PR y la pareja final base/HEAD; si Python no está disponible localmente, queda
   como check remoto pendiente.
+
+### Entrega de la rama
+
+La rama `codex/commissions-november-2026` está publicada en `origin` con
+`e933afb3486f6b043aafc29a7247be462f06dda9`. `gh` no está instalado y el helper
+de navegador no pudo iniciar (`CreateProcessWithLogonW failed: 1920`), por lo
+que no se creó automáticamente una PR en borrador. El enlace de creación manual
+es `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/new/codex/commissions-november-2026`.
+No se hizo merge ni despliegue.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
