@@ -180,10 +180,31 @@ Actualizado: 2026-12-04.
   incluso antes de que existan en `salesforce_users` (por eso el roster no usa
   FK física). Sus vigencias y nombre visible no intervienen en filtros,
   universos, KPI, cálculos ni presentación de Reservas/Ventas.
+- `SalesforceMonthlyUsersSyncService` también puede refrescar, en lotes, los
+  usuarios vinculados al roster histórico de Delegaciones y al histórico de
+  responsables de Comisiones. `salesforce_users` sigue siendo una dimensión
+  compartida y esta cobertura adicional solo completa la réplica local de
+  Users; no cambia la atribución de reservas, ventas, portales, oportunidades
+  ni vehículos. Un usuario que solo exista en el roster, conserve actividad
+  histórica o esté inactivo puede mantenerse en la dimensión sin alterar la
+  elegibilidad ni el universo de Reservas/Ventas.
+- La fecha laboral y su procedencia solo se incorporan como evidencia utilizable
+  cuando el resolver dispone de un campo Salesforce válido, accesible y
+  aprobado mediante la configuración explícita. Los estados de evidencia pueden
+conservar una situación pendiente o no utilizable cuando el campo no está
+configurado, no está aprobado, falta el valor o la fecha queda pendiente, pero
+la antigüedad laboral no participa en las fórmulas ni en el universo de
+Reservas/Ventas. `User.CreatedDate` mantiene su finalidad técnica original y no
+se usa como fecha laboral.
 - Fechas sincronizadas: `CreatedDate`, `OPO_FEC_Fecha_de_reserva__c` y
   `Fecha_firma_contrato__c`.
 - Vehículo: `OPP_BUS_Vehiculo_de_interes__c` y matrícula de la relación ya
   sincronizada.
+
+La ampliación compartida de usuarios no modifica KPI, filtros, fechas
+funcionales, redondeos, nulos, permisos ni exportaciones de Reservas/Ventas.
+El render continúa trabajando sobre la réplica local y no realiza consultas
+Salesforce individuales.
 
 ## Resumen Dirección: producción, cohorte y estado actual
 
