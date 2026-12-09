@@ -46,6 +46,9 @@ modifica documentación y deja intactos `app/`, `tests/`, Blade y assets.
 - `docs/ai/PROJECT_CONTEXT.md`.
 - `docs/ai/DECISIONS.md`.
 - Este `docs/ai/HANDOFF.md`.
+- `scripts/check_documentation_integrity.py` y
+  `tests/documentation/test_check_documentation_integrity.py` para mapear el
+  comando de diagnóstico como parte de Comisiones.
 
 ### Discrepancias, seguridad y rendimiento
 
@@ -86,8 +89,9 @@ administrativa por guardado para mantener alineados la validación y la vista.
   job correspondiente de CI.
 - El validador documental y sus pruebas no pudieron ejecutarse porque este
   entorno no dispone de Python 3; deben ejecutarse en CI con el cuerpo final de
-  la PR. Verificar también que la adición no rastreada se incluya en el diff
-  final.
+  la PR. La entrada exacta del comando se añadió al mapa para evitar una falsa
+  excepción `Docs-Outside-*`. Verificar también que la adición no rastreada se
+  incluya en el diff final.
 
 ## 2026-12-09 — conciliación física compartida de PR 179 (commit 1219e56)
 
