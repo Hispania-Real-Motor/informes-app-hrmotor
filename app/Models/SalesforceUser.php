@@ -15,6 +15,7 @@ class SalesforceUser extends Model
         'employment_date_field',
         'employment_date_source',
         'employment_date_synced_at',
+        'employment_date_evidence_status',
         'profile_name',
         'user_delegation',
         'is_active',
@@ -36,5 +37,6 @@ class SalesforceUser extends Model
         'employment_date_field',
         'employment_date_source',
         'employment_date_synced_at',
+        'employment_date_evidence_status',
     ];
 }
