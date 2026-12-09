@@ -253,7 +253,9 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     isolated.HTMLElement = FakeHTMLElement;
     isolated.HTMLInputElement = FakeHTMLInputElement;
     isolated.localStorage = { getItem: () => null, setItem() {} };
-    vm.runInContext('campaignRows = [{ platform: "meta", campaign_name: "VISIBLE", spend: 20 }]; currentContext = "all"; visibleColumns = ["campaign"]; renderCampaignTables(campaignRows); bindColumns();', isolated);
+    vm.runInContext('campaignRows = [{ platform: "meta", campaign_name: "VISIBLE", spend: 20, sales: 1 }, { platform: "meta", campaign_name: "HIDDEN", spend: 20, sales: 0 }]; currentContext = "all"; visibleColumns = ["campaign"]; renderCampaignTables(campaignRows); bindColumns();', isolated);
+    assert.ok(isolatedRoot.innerHTML.includes('VISIBLE'));
+    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
 
     const enable = new FakeHTMLInputElement();
     enable.dataset = { columnToggle: 'spend' };
@@ -261,6 +263,7 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     enable.checked = true;
     listeners.change({ target: enable });
     assert.ok(isolatedRoot.innerHTML.includes('<th data-column="spend"'));
+    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
     assert.ok(!isolatedRoot.innerHTML.includes('data-table-scroll-proxy'));
     assert.equal(wrap.scrollLeft, 37);
 
@@ -270,6 +273,7 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     disable.checked = false;
     listeners.change({ target: disable });
     assert.ok(!isolatedRoot.innerHTML.includes('<th data-column="spend"'));
+    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
     assert.equal(wrap.scrollLeft, 37);
 });
 
@@ -501,21 +505,21 @@ test('review cards exclude Salesforce and zero spend before limiting to eight', 
 });
 
 
-test('real advertising detail keeps positive spend without displaying exclusion counters', () => {
+test('real advertising detail keeps only commercial-result rows without displaying exclusion counters', () => {
     const detailRoot = {innerHTML: ''};
     sandbox.document.getElementById = (id) => id === 'campaignTables' ? detailRoot : null;
     sandbox.detailRows = [
         {platform: 'meta', campaign_name: 'SPEND-NO-CONVERSIONS', spend: 20, sales: 0, purchases: 0},
-        {platform: 'google_ads', campaign_name: 'PARTIAL', spend: 10, cost_per_purchase: null},
+        {platform: 'google_ads', campaign_name: 'PARTIAL', spend: 10, sales: 1, cost_per_purchase: null},
         {platform: 'salesforce', campaign_name: 'SF-HIDDEN', spend: 30},
         {platform: 'meta', campaign_name: 'COMMERCIAL-WITHOUT-SPEND', spend: 0, sales: 4, leads_salesforce: 9},
         {platform: 'meta', campaign_name: 'NEGATIVE', spend: -2},
         {platform: 'google_ads', campaign_name: 'UNKNOWN', spend: null},
     ];
     const before = JSON.stringify(sandbox.detailRows);
-    vm.runInContext("campaignDetailFilter = 'all'; renderCampaignTables(detailRows)", sandbox);
-    for (const name of ['SPEND-NO-CONVERSIONS', 'PARTIAL']) assert.ok(detailRoot.innerHTML.includes(name));
-    for (const name of ['SF-HIDDEN', 'COMMERCIAL-WITHOUT-SPEND', 'NEGATIVE', 'UNKNOWN']) assert.ok(!detailRoot.innerHTML.includes(name));
+    vm.runInContext('renderCampaignTables(detailRows)', sandbox);
+    assert.ok(detailRoot.innerHTML.includes('PARTIAL'));
+    for (const name of ['SPEND-NO-CONVERSIONS', 'SF-HIDDEN', 'COMMERCIAL-WITHOUT-SPEND', 'NEGATIVE', 'UNKNOWN']) assert.ok(!detailRoot.innerHTML.includes(name));
     assert.ok(!detailRoot.innerHTML.includes('Filas excluidas del detalle publicitario'));
     assert.ok(!detailRoot.innerHTML.includes('inversión negativa:'));
     assert.equal(advertisingDetailRows(sandbox.detailRows).excludedTotal, 4);
@@ -525,7 +529,7 @@ test('real advertising detail keeps positive spend without displaying exclusion 
     }
 });
 
-test('detail filter defaults to commercial results and can show all without changing the dataset', () => {
+test('campaign detail permanently shows commercial results without changing the dataset', () => {
     const detailRoot = {innerHTML: ''};
     const isolated = createDashboardSandbox({
         getElementById: (id) => id === 'campaignTables' ? detailRoot : null,
@@ -536,18 +540,14 @@ test('detail filter defaults to commercial results and can show all without chan
         {platform: 'meta', campaign_name: 'RESULT', spend: 10, sales: 1},
         {platform: 'meta', campaign_name: 'NO-RESULT', spend: 10, sales: 0},
     ];
+    const before = JSON.stringify(isolated.detailRows);
     vm.runInContext('renderCampaignTables(detailRows)', isolated);
     assert.ok(detailRoot.innerHTML.includes('RESULT'));
     assert.ok(!detailRoot.innerHTML.includes('NO-RESULT'));
-    assert.match(detailRoot.innerHTML, /Con resultados comerciales/);
-
-    vm.runInContext("campaignDetailFilter = 'all'; renderCampaignTables(detailRows)", isolated);
-    assert.ok(detailRoot.innerHTML.includes('RESULT'));
-    assert.ok(detailRoot.innerHTML.includes('NO-RESULT'));
-    assert.match(detailRoot.innerHTML, /Todas las campañas/);
+    assert.equal(JSON.stringify(isolated.detailRows), before);
 });
 
-test('detail filter uses the shared filter control, preserves options and keeps the Filter button', () => {
+test('campaign detail removes the obsolete selector and keeps the column Filter button', () => {
     const detailRoot = { innerHTML: '' };
     const isolated = createDashboardSandbox({
         getElementById: (id) => id === 'campaignTables' ? detailRoot : null,
@@ -556,10 +556,7 @@ test('detail filter uses the shared filter control, preserves options and keeps 
     });
 
     vm.runInContext("renderCampaignTables([{platform: 'meta', campaign_name: 'RESULT', spend: 10, sales: 1}])", isolated);
-    assert.match(detailRoot.innerHTML, /<div class="filter-group campaign-detail-filter">[\s\S]*<label for="campaignDetailFilter">Detalle<\/label>/);
-    assert.doesNotMatch(detailRoot.innerHTML, /class="main-tab campaign-detail-filter"/);
-    assert.match(detailRoot.innerHTML, /<option value="with_results" selected>Con resultados comerciales<\/option>/);
-    assert.match(detailRoot.innerHTML, /<option value="all"\s*>Todas las campañas<\/option>/);
+    assert.doesNotMatch(detailRoot.innerHTML, /campaignDetailFilter|campaign-detail-filter|Con resultados comerciales|Todas las campañas/);
     assert.match(detailRoot.innerHTML, /id="columnsToggle">Filtro<\/button>/);
 });
 
@@ -577,19 +574,27 @@ test('campaign presentation keeps conversion arrows and scopes the requested CSS
     ]);
     assert.match(css, /\.campaigns-report \.campaign-table-card \.panel-title\s*\{[\s\S]*?margin-bottom:\s*20px;/);
     assert.match(css, /\.campaigns-report \.campaign-table-card table\s*\{[\s\S]*?border-collapse:\s*separate;[\s\S]*?border-spacing:\s*0;/);
+    assert.match(css, /\.campaigns-report \.platform-comparison-brand--google img\s*\{[\s\S]*?width:\s*170px;[\s\S]*?height:\s*60px;/);
     assert.match(css, /\.campaigns-report \.platform-comparison-brand--google img\s*\{[\s\S]*?height:\s*60px;/);
     assert.match(css, /\.campaigns-report \.platform-comparison-brand img\s*\{[\s\S]*?height:\s*34px;/);
     assert.match(css, /\.campaigns-report \.filter-group select\s*\{[\s\S]*?border-radius:\s*18px;/);
+    assert.doesNotMatch(css, /\.campaigns-report #campaignTables\s*\{[\s\S]*?margin-top:\s*24px;/);
+    assert.doesNotMatch(css, /\.campaigns-report \.campaign-detail-filter/);
 });
 
 test('Google Ads uses the larger scoped logo while fallback and other logos stay intact', () => {
     const google = vm.runInContext("platformComparisonCardHtml({platform: 'google_ads', spend: 10}, 10, 0, 0, 0)", sandbox);
     const meta = vm.runInContext("platformComparisonCardHtml({platform: 'meta', spend: 10}, 10, 0, 0, 0)", sandbox);
+    const chatgpt = vm.runInContext("platformComparisonCardHtml({platform: 'chatgpt', spend: 10}, 10, 0, 0, 0)", sandbox);
     assert.match(google, /\/brand\/google-ads-logo\.png/);
     assert.match(google, /alt="Google Ads"/);
-    assert.match(google, /height="60"/);
+    assert.doesNotMatch(google, /<img[^>]*\bwidth="/);
+    assert.doesNotMatch(google, /<img[^>]*\bheight="/);
     assert.match(meta, /\/brand\/meta-logo\.webp/);
+    assert.match(meta, /width="126" height="34"/);
     assert.match(meta, /height="34"/);
+    assert.match(chatgpt, /\/brand\/chatgpt-logo\.png/);
+    assert.match(chatgpt, /width="126" height="34"/);
 
     const logo = {
         hidden: false,
