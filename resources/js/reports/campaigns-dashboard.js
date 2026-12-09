@@ -44,7 +44,6 @@ let currentCharts = {};
 let currentRankings = {};
 let currentContext = 'all';
 let campaignNameSelections = [];
-let campaignDetailFilter = 'with_results';
 let monthlySelectedMonths = [];
 let monthlyVisibleMetrics = [];
 let monthlyCompareMode = 'none';
@@ -272,7 +271,6 @@ function bindResetFilters() {
             saleSubcategory.value = 'venta';
         }
         currentContext = 'all';
-        campaignDetailFilter = 'with_results';
         dailyVisibleSeries = loadDailyVisibleSeries();
         dailyChartType = loadDailyChartType();
         monthlySelectedMonths = [];
@@ -1789,8 +1787,8 @@ function platformComparisonLogoHtml(platform) {
     const [path, label] = brands[platform] || ['', formatPlatform(platform)];
     const isGoogle = platform === 'google_ads';
     const brandClass = isGoogle ? ' platform-comparison-brand--google' : '';
-    const logoHeight = isGoogle ? 60 : 34;
-    return `<span class="platform-comparison-brand${brandClass}"><img data-brand-logo src="${escapeHtml(path)}" alt="${escapeHtml(label)}" width="126" height="${logoHeight}"><strong hidden>${escapeHtml(label)}</strong></span>`;
+    const logoDimensions = isGoogle ? '' : ' width="126" height="34"';
+    return `<span class="platform-comparison-brand${brandClass}"><img data-brand-logo src="${escapeHtml(path)}" alt="${escapeHtml(label)}"${logoDimensions}><strong hidden>${escapeHtml(label)}</strong></span>`;
 }
 
 function bindPlatformLogoFallbacks(root) {
@@ -3388,11 +3386,8 @@ function renderCampaignTables(rows, emptyMessage = null) {
     const [title, subtitle] = titleMap[context] || titleMap.all;
 
     const detail = advertisingDetailRows(rows || []);
-    const visibleRows = campaignDetailFilter === 'all'
-        ? detail.rows
-        : commercialResultDetailRows(detail.rows);
+    const visibleRows = commercialResultDetailRows(detail.rows);
     root.innerHTML = renderCampaignTable(context, title, subtitle, visibleRows, emptyMessage);
-    bindCampaignDetailFilter();
     scheduleCurrentStatusExpiry();
     renderColumnsPopover();
     applyColumnVisibility();
@@ -3444,13 +3439,6 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
                     ${subtitle ? `<div class="small">${escapeHtml(subtitle)}</div>` : ''}
                 </div>
                 <div class="campaign-table-actions">
-                    <div class="filter-group campaign-detail-filter">
-                        <label for="campaignDetailFilter">Detalle</label>
-                        <select id="campaignDetailFilter" aria-label="Filtrar detalle por resultados comerciales">
-                            <option value="with_results" ${campaignDetailFilter === 'with_results' ? 'selected' : ''}>Con resultados comerciales</option>
-                            <option value="all" ${campaignDetailFilter === 'all' ? 'selected' : ''}>Todas las campañas</option>
-                        </select>
-                    </div>
                     <div class="columns-menu">
                         <button type="button" class="main-tab" id="columnsToggle">Filtro</button>
                         <div class="columns-popover card is-hidden" id="columnsPopover"></div>
@@ -3471,13 +3459,6 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
             </div>
         </article>
     `;
-}
-
-function bindCampaignDetailFilter() {
-    document.getElementById('campaignDetailFilter')?.addEventListener('change', (event) => {
-        campaignDetailFilter = event.target.value === 'all' ? 'all' : 'with_results';
-        renderCampaignTables(campaignRows);
-    });
 }
 
 function defaultVisibleColumnKeys() {

@@ -1,5 +1,67 @@
 # Handoff para agentes
 
+## 2026-12-09 — Ajuste correctivo de detalle y logos de Campañas
+
+- Alcance y estado: se trabajó desde `origin/main` en
+  `43a6e0566a1795a2b1cda1e33b684a321308f5ac`, en el worktree independiente
+  `C:\Users\Usuario\.codex\worktrees\campaign-logo-detail-fix\informes-app-hrmotor`,
+  rama `fix/campaigns-logo-spacing-detail-simplification`. No se hizo merge,
+  despliegue, acceso a producción, migración, sincronización ni publicación de
+  generaciones.
+- Cambios: Google Ads conserva `alt` y fallback, elimina solo sus atributos
+  HTML `width`/`height` y pasa a `170px × 60px` en el CSS acotado de Campañas;
+  Meta Ads y ChatGPT conservan `126px × 34px`. Se retiró únicamente el margen
+  superior de `#campaignTables`, preservando el margen de título de `20px` y
+  las acciones responsive. El detalle aplica siempre
+  `advertisingDetailRows()` seguido de `commercialResultDetailRows()`; se
+  retiraron estado, dropdown y binding del filtro obsoleto, conservando la
+  clave legacy `campaigns.detailFilter.v1` para su limpieza.
+- Archivos modificados: `resources/js/reports/campaigns-dashboard.js`,
+  `resources/css/reports/leads-dashboard.css`,
+  `tests/js/campaign-presentation.test.mjs`,
+  `tests/Feature/CampaignDashboardTest.php`, `public/build/manifest.json`, los
+  hashes Vite sustituidos bajo `public/build/assets/`,
+  `docs/informe-campanas.md` y este handoff.
+- Decisiones: se mantiene el orden de filtrado publicitario y resultado
+  comercial; no se aplica el filtro a las filas originales, no se cambian
+  KPI/rankings/gráficos/auditoría/exportaciones/filtros generales y no se
+  toca backend, permisos, fuentes ni contratos de datos. El filtro permanece
+  activo al ordenar y cambiar columnas; `Filtro` sigue siendo el control de
+  columnas.
+- Base de datos/configuración: sin migraciones, tablas, columnas, variables de
+  entorno, configuración, sincronizadores o cambios de datos.
+- Seguridad y rendimiento: no cambia autorización, consultas ni exposición de
+  datos. Se mantiene la sanitización/fallback existente y se eliminan un
+  control y listeners de presentación sin añadir peticiones ni estado mutable
+  de datos.
+- Validaciones locales: `node --test tests/js/campaign-presentation.test.mjs`
+  pasa 69/69; la suite JS explícita de `tests/js/*.test.mjs` pasa 119/119;
+  `pwsh -NoProfile -File scripts/run-testing-tests.ps1 -TestFile
+  tests/Feature/CampaignDashboardTest.php -NoAnsi` pasa 74/74;
+  `php -l tests/Feature/CampaignDashboardTest.php`, Pint en modo `--test` y
+  `git diff --check` pasan. `npm run build` pasa y genera los hashes nuevos
+  de Campañas; después del commit, `npm run verify:assets` también pasa con
+  manifests y referencias coherentes.
+- Documentación: `docs/informe-campanas.md` se actualizó con el comportamiento
+  vigente y la no afectación de la matriz KPI. Se invocó
+  `report_docs_maintainer`, pero quedó ejecutándose sin entregar resultado y
+  fue cerrado; **fallback: revisión documental aplicada por el agente
+  principal**. No se modifican `PROJECT_CONTEXT.md`, `DECISIONS.md` ni
+  `docs/matriz-trazabilidad-kpi.md`, porque no cambia arquitectura ni ningún
+  KPI, fuente, universo, fórmula o trazabilidad.
+- Acciones manuales: hashes Vite versionados y verificados; crear la PR
+  independiente y esperar los checks remotos. No se requiere configuración ni
+  migración.
+- Riesgos/pendientes: la verificación visual con navegador local no se ha
+  ejecutado en esta sesión; la cobertura estática y las pruebas DOM sintéticas
+  cubren el HTML, responsive CSS, fallback y persistencia de la regla al
+  cambiar columnas. No hay datos pendientes ni riesgos de backend conocidos.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio es de presentación de Campañas; conserva fuente, universo, filtros, cálculos, KPI y trazabilidad.
+Docs-Matrix-Evidence: ["resources/js/reports/campaigns-dashboard.js", "resources/css/reports/leads-dashboard.css"]
+
 ## 2026-12-03 — Refinamiento UX/UI del informe de Campañas
 
 - Alcance y estado: se revisó el diff completo desde la base indicada

@@ -1427,3 +1427,29 @@ El Resumen Ejecutivo solo reutiliza la inversión económica mensual de Google A
 y Meta Ads mediante la evidencia y deduplicación ya vigentes. No modifica el
 detalle, rankings, atribución, filtros ni exportaciones de este informe; una
 fuente de plataforma sin cobertura se mantiene como no disponible.
+
+## Ajuste correctivo de detalle y logos — 2026-12-09
+
+El detalle de campañas muestra de forma permanente únicamente las filas que
+superan primero `advertisingDetailRows()` y después
+`commercialResultDetailRows()`. Se retiró el selector visual **Detalle** y su
+estado activo; la clave legacy `campaigns.detailFilter.v1` se conserva solo
+para que la limpieza de preferencias antiguas pueda seguir eliminándola. La
+regla se aplica únicamente a la presentación del detalle: no muta el dataset
+en memoria ni cambia KPI, rankings, gráficos, auditorías, exportaciones,
+filtros generales, consultas o permisos. Las filas publicitarias elegibles
+sin un resultado comercial numérico positivo confirmado permanecen fuera de
+la tabla y la vista vacía conserva su mensaje existente. El botón **Filtro**
+continúa gestionando exclusivamente las columnas y la regla se conserva al
+ordenar o cambiar columnas, también en móvil.
+
+El doble espaciado superior de la tabla se elimina retirando el margen de
+`#campaignTables`; se conserva la separación de `20px` del título de la tarjeta
+y el comportamiento responsive de las acciones de tabla.
+
+La imagen de Google Ads mantiene su `alt` y fallback textual, pero ya no lleva
+atributos HTML `width`/`height`; su CSS la presenta a `170px × 60px` con el
+límite de ancho disponible. Meta Ads y ChatGPT conservan sus atributos HTML
+`126px × 34px`, estilos y recursos actuales. El cambio queda acotado a la
+presentación del informe de Campañas y no altera ningún contrato KPI, fuente,
+universo o cálculo; por ello `Docs-Matrix-Impact: unchanged`.
