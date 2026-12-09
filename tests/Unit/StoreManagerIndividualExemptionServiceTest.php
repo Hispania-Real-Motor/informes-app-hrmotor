@@ -33,4 +33,27 @@ class StoreManagerIndividualExemptionServiceTest extends TestCase
 
         $this->assertSame($row, app(StoreManagerIndividualExemptionService::class)->apply($row, false));
     }
+
+    public function test_salesforce_appraiser_is_exempt_without_manager_verification_and_keeps_positive_components(): void
+    {
+        $row = app(StoreManagerIndividualExemptionService::class)->apply([
+            'is_appraiser' => true,
+            'prima_total' => 200.0,
+            'prima_adjusted' => 250.0,
+            'financing_product_amount' => 3.0,
+            'guarantee_product_amount' => 4.0,
+            'appraiser_financing_commission' => 5.0,
+            'appraiser_speed_amount' => 6.0,
+            'financing_cancellation_penalty_amount' => -20.0,
+            'discount_penalty_amount' => 10.0,
+            'guarantee_penalty' => 30.0,
+            'reviews_penalty' => 25.0,
+            'financing_penalty' => 25.0,
+        ], false);
+
+        $this->assertSame(258.0, $row['final_commission']);
+        $this->assertSame(260.0, $row['prima_after_penalties']);
+        $this->assertSame(0.0, $row['total_penalties']);
+        $this->assertStringContainsString('Tasador acreditado', $row['penalty_exemption']['reason']);
+    }
 }

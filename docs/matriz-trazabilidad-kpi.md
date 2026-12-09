@@ -395,6 +395,38 @@ respecto de sus objetivos congelados: para cambiarlo hay que preparar de nuevo
 el candidato. El test nuevo es evidencia de estos límites de gobierno, no de
 datos productivos ni de una ejecución de importación.
 
+#### Corte de evidencia laboral de Delegaciones (2026-12-09)
+
+La implementación añade una evidencia local aditiva para la atribución de
+antigüedad del equipo: `SalesforceUserEmploymentDateFieldResolver` ejecuta
+`SalesforceClient::describe('User')`, acepta solo un candidato de tipo fecha con
+semántica explícita de empleo/inicio y conserva el API name seleccionado junto
+con `employment_date` en `salesforce_users`. `CreatedDate`, login, actividad y
+campos de Opportunity/delegación/tienda se rechazan; el API name no se infiere.
+La selección se documenta como `pending` cuando Salesforce no está disponible,
+es inaccesible o devuelve más de un candidato. La migración
+`2026_12_09_120000_add_employment_evidence_to_salesforce_users_table` añade la
+columna de fecha, API name, procedencia, instante de sincronización e índice.
+
+El corte funcional es `2026-11-01`: noviembre y meses posteriores usan solo
+esta evidencia Salesforce sincronizada localmente, mientras que los meses
+anteriores conservan la evidencia histórica de RR. HH. La regla de cierre es
+la de tres meses naturales al último día del mes; menor o igual a tres meses no
+recibe la penalización ordinaria por mínimos, y solo una antigüedad superior a
+tres meses con algún mínimo individual incumplido aplica 100 EUR. Responsable
+verificado y tasador marcado `commission_appraiser` quedan exentos. Los datos
+económicos ausentes siguen siendo nulos/pendientes.
+
+Las incidencias de fuente de Delegaciones se separan en el contrato
+`delegation_global_issues`: bloquean readiness y cierre y dejan el total de
+tienda pendiente sin duplicar la misma incidencia en cada fila. La vista y el
+XLSX exponen estado e incidencias; la fecha laboral y su API name se limitan a
+roles de auditoría. `commissions:reconcile-store-manager-purchases` es un
+diagnóstico read-only de la réplica para deduplicación por tasación y no
+certifica el recuento productivo de Palma. Tests de resolver, sync, fórmula,
+exenciones, Palma/Mallorca y cierre son sintéticos; el campo Salesforce real,
+el roster productivo y las cifras de noviembre siguen pendientes.
+
 #### Plan económico de Contact Center — roster y evidencia (2026-09)
 
 | Contrato comprobado | Evidencia implementada y límites |

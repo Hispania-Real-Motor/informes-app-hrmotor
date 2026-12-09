@@ -20,6 +20,12 @@
     $summaryRows = collect($dashboard['summary_rows'] ?? []);
     $delegationRows = collect($dashboard['delegation_rows'] ?? []);
     $isNewStoreManagerPlan = $delegationRows->contains(fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026');
+    $globalStoreManagerIssues = collect($dashboard['delegation_global_issues'] ?? [])
+        ->map(fn (mixed $issue): string => trim((string) $issue))
+        ->filter()
+        ->unique()
+        ->values()
+        ->all();
     $callCenterSummaryRows = collect($callCenterDashboard['summary_rows'] ?? []);
     $contactCenterSummaryRows = collect($contactCenterDashboard['summary_rows'] ?? []);
     $areaManagerSummaryRows = collect($areaManagerDashboard['summary_rows'] ?? []);
@@ -243,8 +249,20 @@
             @endif
 
             @foreach ($dashboard['issues'] as $issue)
-                <div class="notice">{{ $issue }}</div>
+                @if (! in_array((string) $issue, $globalStoreManagerIssues, true))
+                    <div class="notice">{{ $issue }}</div>
+                @endif
             @endforeach
+
+            @if ($globalStoreManagerIssues !== [])
+                <section class="notice commission-warning" aria-labelledby="delegation-global-issues-title">
+                    <strong id="delegation-global-issues-title">Incidencias globales de Delegaciones</strong>
+                    <ul>
+                        @foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach
+                    </ul>
+                    <small>Estas incidencias bloquean la certificación del periodo, pero no se contabilizan como incidencias locales de cada tienda.</small>
+                </section>
+            @endif
 
             @foreach ($visibleDashboardWarnings as $warning)
                 <div class="notice commission-warning">{{ $warning }}</div>
@@ -631,14 +649,34 @@
                                                  @if (! empty($row['team_components']))
                                                      <details class="commission-team-details">
                                                          <summary>Ver desglose</summary>
-                                                         @foreach ($row['team_components'] as $memberId => $component)
-                                                              <div>{{ $component['member_name'] ?? $memberId }}: {{ $formatPending($component['subtotal'] ?? null) }} € · individuales {{ $component['individual_deliveries'] ?? $component['deliveries'] ?? 0 }} · compartidas {{ $component['shared_deliveries'] ?? 0 }}</div>
+                                                          @foreach ($row['team_components'] as $memberId => $component)
+                                                              @php
+                                                                  $componentCondition = $component['exemption_reason'] ?? null;
+                                                                  $componentAgeMonths = $component['employment_age_months'] ?? null;
+                                                                  $componentEmploymentStatus = $component['employment_status'] ?? null;
+                                                              @endphp
+                                                              <div>
+                                                                  <strong>{{ $component['member_name'] ?? $memberId }}</strong>
+                                                                  · individuales {{ $component['individual_deliveries'] ?? $component['deliveries'] ?? 0 }}
+                                                                  · compartidas {{ $component['shared_deliveries'] ?? 0 }}
+                                                                  · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
+                                                                  · financiación {{ $formatPending($component['financing'] ?? null) }} €
+                                                                  · garantías {{ $formatPending($component['guarantee'] ?? null) }} €
+                                                                  · penalización ordinaria {{ $formatPending($component['penalty'] ?? null) }} €
+                                                                  · subtotal {{ $formatPending($component['subtotal'] ?? null) }} €
+                                                                  @if (filled($componentCondition)) · {{ $componentCondition }}@endif
+                                                                  @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
+                                                                      · fecha laboral {{ $component['employment_date'] }} · {{ $componentAgeMonths === null ? 'antigüedad no disponible' : $componentAgeMonths.' meses naturales al cierre' }} · fuente {{ $component['employment_date_source'] ?? 'Salesforce' }}
+                                                                  @elseif ($componentEmploymentStatus === 'pending')
+                                                                      · antigüedad pendiente
+                                                                  @endif
+                                                              </div>
                                                          @endforeach
                                                      </details>
                                                  @endif
                                              @endif
                                          </td>
-                                        <td>{{ $row['store_manager_status'] === 'calculated' ? 'Calculada' : 'Pendiente' }}</td>
+                                         <td>{{ $row['store_manager_status_label'] ?? ($row['store_manager_status'] === 'calculated' ? 'Calculada' : 'Pendiente') }}</td>
                                         <td class="num">{{ $row['total_commission'] === null ? 'Pendiente' : number_format($row['total_commission'], 2, ',', '.').' €' }}</td>
                                         <td class="num commission-issues-cell">
                                             @if ($storeManagerIssueCount > 0)

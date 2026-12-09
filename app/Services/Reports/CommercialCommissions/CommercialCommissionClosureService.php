@@ -474,6 +474,11 @@ class CommercialCommissionClosureService
         }
 
         if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+            && filled($dashboard['delegation_global_issues'] ?? [])) {
+            return null;
+        }
+
+        if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
             && collect($dashboard['delegation_rows'] ?? [])->contains(fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026' && ! is_numeric($row['total_commission'] ?? null))) {
             return null;
         }
@@ -547,6 +552,12 @@ class CommercialCommissionClosureService
         if ($formulaVersion !== CommercialCommissionFormulaConfigService::VERSION) {
             throw ValidationException::withMessages([
                 'snapshot' => 'El candidato no pertenece a la versión vigente del plan de jefes de tienda.',
+            ]);
+        }
+
+        if (filled($dashboard['delegation_global_issues'] ?? [])) {
+            throw ValidationException::withMessages([
+                'snapshot' => 'El candidato de jefes de tienda contiene incidencias globales de conciliación que deben resolverse antes del cierre.',
             ]);
         }
 

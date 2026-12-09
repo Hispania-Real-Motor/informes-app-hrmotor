@@ -22,6 +22,7 @@ class CommercialCommissionAuditProjectionService
             'status' => $this->restrictedStatus($statuses[$scope]),
             'rows' => [],
             'alerts' => [],
+            'global_issues' => [],
             'available' => true,
             'warning' => null,
         ];
@@ -33,6 +34,9 @@ class CommercialCommissionAuditProjectionService
                 : $this->closures->buildLiveDashboard($monthKey, $scope, false);
             $result['rows'] = $this->finalRows($dashboard, $scope);
             $result['alerts'] = collect($result['rows'])->pluck('alert')->filter()->unique()->values()->all();
+            $result['global_issues'] = $scope === 'delegations'
+                ? collect($dashboard['delegation_global_issues'] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->unique()->values()->all()
+                : [];
             if ($includeFinancialApprovalDetail && $scope === 'financials') {
                 $financialApprovalDashboard = $dashboard;
             }
@@ -156,7 +160,16 @@ class CommercialCommissionAuditProjectionService
             ];
 
             return $scope === 'delegations'
-                ? $projected + ['manager_name' => $row['store_manager_name'] ?? null]
+                ? $projected + [
+                    'manager_name' => $row['store_manager_name'] ?? null,
+                    ...array_filter([
+                        'status_code' => $row['store_manager_status_code'] ?? null,
+                        'status_label' => $row['store_manager_status_label'] ?? null,
+                        'issues_count' => array_key_exists('store_manager_issues', $row)
+                            ? count(array_filter($row['store_manager_issues'] ?? []))
+                            : null,
+                    ], static fn (mixed $value): bool => $value !== null),
+                ]
                 : $projected;
         });
 

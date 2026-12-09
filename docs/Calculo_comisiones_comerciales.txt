@@ -1061,10 +1061,10 @@ Pruebas:
   `financial_commission`.
 - Las entregas usan la réplica local en el intervalo civil del mes, con
   contrato firmado, etapa distinta de `Cerrada Perdida` y tipo Venta/Cambio o
-  nombre Facilitea; la atribución se normaliza por `delivery_store`. La
-  implementación actual no genera una incidencia específica para una tienda de
-  entrega no vacía que no coincida con un objetivo: queda como discrepancia
-  pendiente y no debe documentarse como bloqueo ya resuelto.
+  nombre Facilitea; la atribución se normaliza por `delivery_store`. Desde
+  noviembre de 2026 una tienda vacía, desconocida o ambigua es una incidencia
+  global de fuente: bloquea la certificación de Delegaciones, pero no se duplica
+  en cada fila.
 - Desde octubre de 2026, las compras de jefes de tienda se deduplican por
   `purchase_appraisal_id` y se bloquean ante IDs/nombres de delegación física
   contradictorios, una misma tasación firmada en varios meses o una tienda que
@@ -1106,9 +1106,22 @@ Pruebas:
   que cubran el mes completo sin huecos; cualquiera de los dos controles
   incompletos deja la fila económica pendiente y no muestra una identidad no
   verificada como responsable certificado.
-- Las fechas de alta/reingreso no proceden de `User.CreatedDate`:
-  `ImportHrEmploymentDates` valida un CSV contra `SalesforceUser` y persiste
-  `hr_employment_dates`; en escritura exige `--imported-by`.
+- Antes de noviembre de 2026, las fechas históricas de alta/reingreso pueden
+  proceder de `ImportHrEmploymentDates`, que valida un CSV contra
+  `SalesforceUser`, persiste `hr_employment_dates` y exige `--imported-by`.
+  Desde `2026-11-01`, `SalesforceMonthlyUsersSyncService` llama a
+  `SalesforceClient::describe('User')` y solo admite un campo accesible de tipo
+  fecha con semántica explícita de empleo/inicio. Persiste el valor y la
+  evidencia en `salesforce_users` y no usa `User.CreatedDate`, login, actividad,
+  un nombre de API supuesto ni un fallback de RR. HH. Si el campo es ambiguo,
+  inaccesible o no se puede describir, la antigüedad queda pendiente.
+- La antigüedad se comprueba al cierre del mes: menos de tres meses y
+  exactamente tres meses no reciben la penalización ordinaria por mínimos;
+  con más de tres meses, cualquier mínimo individual de entregas,
+  `financial_commission` o garantía incumplido produce una sola penalización de
+  100 EUR. Jefes verificados y tasadores acreditados están exentos. La falta de
+  evidencia económica mantiene el componente nulo/pendiente y no fabrica un
+  cero.
 - Las reseñas del plan nuevo proceden del endpoint interno configurado en
   `services.internal_reviews`, con `reviews_count`, `average_rating`, estado
   técnico y fecha de consulta cacheada. Cero reseñas con media nula es válido;

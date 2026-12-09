@@ -115,9 +115,14 @@ productiva:
   evidencia debe confirmar que los campos de tasación elegible son estables y
   que una operación compartida sigue siendo solo volumen físico, sin economía
   individual duplicada.
-- Autorizar las evidencias reales de alta/reingreso de RR. HH. y adscripción
-  histórica. `ImportHrEmploymentDates` exige actor al escribir y bloquea
-  períodos definitivos, pero no aporta por sí mismo la fuente empresarial.
+- Identificar y aprobar el único campo Salesforce de alta/reingreso laboral
+  descubierto por `SalesforceClient::describe('User')` y acreditar una
+  sincronización autorizada a `salesforce_users`. Desde noviembre de 2026 el
+  plan no acepta `hr_employment_dates` como fallback; esa tabla solo conserva
+  compatibilidad histórica para meses anteriores. `ImportHrEmploymentDates`
+  sigue exigiendo actor al escribir y bloqueando períodos definitivos, pero no
+  aporta por sí mismo la fuente empresarial ni sustituye el campo Salesforce
+  pendiente.
 - Mantener el contrato del endpoint interno de reseñas: fuente válida, cero
   confirmado, payload incompleto, error, media fuera de 0--5 y caducidad son
   estados distintos; la precisión de la media debe conservarse hasta aplicar

@@ -17,6 +17,8 @@ class CommercialCommissionDashboardService
 {
     private const MONTHLY_PURCHASE_COMMISSION_START = '2026-06-01';
 
+    private const SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM = '2026-11-01';
+
     private const PURCHASE_DATE_CUTOFF = '2026-05-01';
 
     private const ALLOWED_PURCHASE_SOURCES = [
@@ -103,6 +105,9 @@ class CommercialCommissionDashboardService
     /** @var array<string, array<int, array<string, mixed>>> */
     private array $purchaseCommissionDetailsCache = [];
 
+    /** @var array<int, string> */
+    private array $storeManagerGlobalIssues = [];
+
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
         private readonly CommercialCommissionDelegationReviewsService $delegationReviews,
@@ -121,6 +126,7 @@ class CommercialCommissionDashboardService
         bool $includeDelegationRows = true,
         bool $includeDetails = true,
     ): array {
+        $this->storeManagerGlobalIssues = [];
         $monthContext = $this->monthResolver->resolveWithContext($month);
         $selectedMonth = $monthContext['month'];
         $periodStart = $selectedMonth->startOfMonth();
@@ -150,6 +156,11 @@ class CommercialCommissionDashboardService
                 ? $this->buildStoreManagerProvisionalRows($selectedMonth, $storeManagerTargets)
                 : $this->buildDelegationRows($periodStart, $periodEnd, $formulaSettings))
             : [];
+        $delegationGlobalIssues = $this->storeManagerGlobalIssues;
+        $blockingIssues = array_values(array_unique([
+            ...$blockingIssues,
+            ...$delegationGlobalIssues,
+        ]));
         foreach ($delegationRows as $delegationRow) {
             if (filled($delegationRow['store_manager_alert'] ?? null)) {
                 $warnings[] = $delegationRow['store_manager_alert'];
@@ -164,6 +175,7 @@ class CommercialCommissionDashboardService
             'economic_status' => $monthContext['status'],
             'last_updated_label' => $this->lastUpdatedLabel(),
             'issues' => $blockingIssues,
+            'delegation_global_issues' => $delegationGlobalIssues,
             'warnings' => $warnings,
             'diagnostics' => $diagnostics,
             'summary_rows' => $summaryRows,
@@ -173,6 +185,117 @@ class CommercialCommissionDashboardService
                 : null,
             'store_manager_targets' => $storeManagerTargets,
             'store_manager_target_keys' => collect($storeManagerTargets)->pluck('store_key')->filter()->values()->all(),
+        ];
+    }
+
+    /**
+     * Reconcile physical purchases from the local replica without changing
+     * any records. The command layer can use this result to compare business
+     * counts with the same source contract used by the dashboard.
+     *
+     * @return array<string, mixed>
+     */
+    public function reconcileStoreManagerPurchases(
+        ?string $month,
+        string $delegationName = 'Palma',
+        ?int $expectedCount = null,
+    ): array {
+        $monthContext = $this->monthResolver->resolveWithContext($month);
+        $selectedMonth = $monthContext['month'];
+        $targets = $this->storeManagerTargets->forMonth($selectedMonth);
+        $requestedKey = $this->storeManagerTargets->normalizeKey($delegationName);
+        $target = collect($targets)->first(fn (array $candidate): bool => $requestedKey === $this->storeManagerTargets->normalizeKey((string) $candidate['store_key'])
+            || $requestedKey === $this->storeManagerTargets->normalizeKey((string) $candidate['store_name']));
+        $rawRows = $this->monthlyStoreManagerPurchaseOpportunities(
+            $selectedMonth->startOfMonth(),
+            $selectedMonth->addMonth()->startOfMonth(),
+        )->get()->values();
+        $incomplete = $rawRows->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id)
+            || blank($row->purchase_delegation_id)
+            || blank($row->purchase_delegation_name))->values();
+        $completeRows = $rawRows->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id)
+            && filled($row->purchase_delegation_id)
+            && filled($row->purchase_delegation_name))->values();
+        $targetKey = $target === null ? null : $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
+        $unknownDelegationRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($targetKey): bool {
+            return $targetKey === null
+                || $this->storeManagerTargets->normalizeKey((string) $row->purchase_delegation_name) !== $targetKey;
+        })->values();
+        $targetRows = $completeRows->reject(fn (SalesforceOpportunity $row): bool => $unknownDelegationRows->contains($row))->values();
+        $groups = $targetRows->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->purchase_appraisal_id));
+        $crossMonthAppraisals = $this->purchaseAppraisalsFoundInMultipleMonths($groups->keys()->all());
+        $uniqueRows = [];
+        $duplicateRows = [];
+        $conflictAppraisals = [];
+        $crossMonthRows = [];
+        foreach ($groups as $appraisal => $rows) {
+            $identities = $rows->map(fn (SalesforceOpportunity $row): string => implode('|', [
+                trim((string) $row->purchase_delegation_id),
+                trim((string) $row->purchase_delegation_name),
+            ]))->unique()->values();
+            if ($identities->count() > 1) {
+                $conflictAppraisals[] = (string) $appraisal;
+
+                continue;
+            }
+            if (in_array((string) $appraisal, $crossMonthAppraisals, true)) {
+                $crossMonthRows[] = (string) $appraisal;
+
+                continue;
+            }
+            $first = $rows->first();
+            if ($rows->count() > 1) {
+                $duplicateRows[] = [
+                    'purchase_appraisal_id' => (string) $appraisal,
+                    'source_count' => $rows->count(),
+                ];
+            }
+            $uniqueRows[] = [
+                'salesforce_id' => (string) ($first->salesforce_id ?: ''),
+                'name' => (string) ($first->name ?: ''),
+                'purchase_appraisal_id' => (string) $appraisal,
+                'purchase_delegation_id' => (string) $first->purchase_delegation_id,
+                'purchase_delegation_name' => (string) $first->purchase_delegation_name,
+                'normalized_delegation' => $this->storeManagerTargets->normalizeKey((string) $first->purchase_delegation_name),
+                'cv_signed_date' => $first->cv_signed_date?->toDateString(),
+                'classification' => 'eligible_unique',
+            ];
+        }
+
+        return [
+            'month' => $selectedMonth->format('Y-m'),
+            'delegation_requested' => $delegationName,
+            'delegation_target' => $target,
+            'target_found' => $target !== null,
+            'expected_count' => $expectedCount,
+            'source_candidates_count' => $rawRows->count(),
+            'incomplete_count' => $incomplete->count(),
+            'unknown_delegation_count' => $unknownDelegationRows->count(),
+            'duplicate_appraisal_count' => count($duplicateRows),
+            'conflicting_appraisal_count' => count($conflictAppraisals),
+            'cross_month_appraisal_count' => count($crossMonthRows),
+            'eligible_unique_count' => count($uniqueRows),
+            'difference_to_expected' => $expectedCount === null ? null : count($uniqueRows) - $expectedCount,
+            'incomplete' => $incomplete->map(fn (SalesforceOpportunity $row): array => [
+                'salesforce_id' => (string) ($row->salesforce_id ?: ''),
+                'name' => (string) ($row->name ?: ''),
+                'purchase_appraisal_id' => $row->purchase_appraisal_id,
+                'purchase_delegation_id' => $row->purchase_delegation_id,
+                'purchase_delegation_name' => $row->purchase_delegation_name,
+                'classification' => 'incomplete_physical_evidence',
+            ])->values()->all(),
+            'unknown_delegation' => $unknownDelegationRows->map(fn (SalesforceOpportunity $row): array => [
+                'salesforce_id' => (string) ($row->salesforce_id ?: ''),
+                'name' => (string) ($row->name ?: ''),
+                'purchase_appraisal_id' => (string) $row->purchase_appraisal_id,
+                'purchase_delegation_id' => (string) $row->purchase_delegation_id,
+                'purchase_delegation_name' => (string) $row->purchase_delegation_name,
+                'classification' => 'unknown_or_other_delegation',
+            ])->values()->all(),
+            'duplicates' => $duplicateRows,
+            'conflicting_appraisals' => $conflictAppraisals,
+            'cross_month_appraisals' => $crossMonthRows,
+            'eligible_unique' => $uniqueRows,
         ];
     }
 
@@ -215,7 +338,7 @@ class CommercialCommissionDashboardService
             }
 
             $normalizedStore = $this->storeManagerTargets->normalizeKey($originalStore);
-            $matches = collect($targets)->filter(fn (array $target): bool => $normalizedStore === (string) $target['store_key']
+            $matches = collect($targets)->filter(fn (array $target): bool => $normalizedStore === $this->storeManagerTargets->normalizeKey((string) $target['store_key'])
                 || $normalizedStore === $this->storeManagerTargets->normalizeKey((string) $target['store_name']))->values();
             if ($matches->isEmpty()) {
                 $deliverySourceIssues[] = sprintf(
@@ -237,13 +360,18 @@ class CommercialCommissionDashboardService
                 continue;
             }
 
-            $storeKey = (string) $matches->first()['store_key'];
+            $storeKey = $this->storeManagerTargets->normalizeKey((string) $matches->first()['store_key']);
             $deliveriesByStore->put(
                 $storeKey,
                 $deliveriesByStore->get($storeKey, collect())->push($row),
             );
         }
         $deliverySourceIssues = array_values(array_unique($deliverySourceIssues));
+        $this->storeManagerGlobalIssues = array_values(array_unique([
+            ...$this->storeManagerGlobalIssues,
+            ...$deliverySourceIssues,
+            ...$purchaseSourceIssues,
+        ]));
         $purchaseAttributions = [];
         $purchaseConflicts = [];
         foreach ($purchases as $row) {
@@ -292,13 +420,20 @@ class CommercialCommissionDashboardService
             unset($purchaseOwners[$appraisal]);
         }
         $purchasesByStore = collect($purchaseOwners)->countBy();
-        $targetKeys = collect($targets)->pluck('store_key')->map(fn (mixed $key): string => (string) $key)->all();
+        $targetKeys = collect($targets)
+            ->pluck('store_key')
+            ->map(fn (mixed $key): string => $this->storeManagerTargets->normalizeKey((string) $key))
+            ->all();
         foreach ($purchaseOwners as $appraisal => $storeKey) {
             if (! in_array($storeKey, $targetKeys, true)) {
                 $purchaseSourceIssues[] = sprintf('Compra física pendiente: la tasación %s no corresponde a una tienda objetivo verificable.', $appraisal);
             }
         }
         $purchaseSourceIssues = array_values(array_unique($purchaseSourceIssues));
+        $this->storeManagerGlobalIssues = array_values(array_unique([
+            ...$this->storeManagerGlobalIssues,
+            ...$purchaseSourceIssues,
+        ]));
         $calculator = app(StoreManagerCommissionPlanCalculator::class);
         $reviewPayloads = $this->delegationReviews->forMonthAndDelegations(
             $month,
@@ -307,9 +442,47 @@ class CommercialCommissionDashboardService
         $managerHistory = $this->delegationManagers->resolve($month, collect($targets)->pluck('store_name')->all());
         $verifiedManagerIds = array_fill_keys($this->delegationManagers->verifiedManagerIds($month), true);
         $teamRoster = $this->storeManagerRoster->resolve($month, collect($targets)->pluck('store_name')->all());
+        $teamMemberIds = collect($teamRoster)
+            ->flatMap(fn (array $result): array => array_keys($result['members'] ?? []))
+            ->merge($opportunities->flatMap(fn (SalesforceOpportunity $row): array => array_values(array_filter([
+                $row->owner_id,
+                $row->shared_delivery_id,
+            ]))))
+            ->map(fn (mixed $id): string => (string) $id)
+            ->filter()
+            ->unique()
+            ->values();
+        $employmentUserColumns = ['salesforce_id'];
+        foreach (['commission_appraiser', 'employment_date', 'employment_date_field', 'employment_date_source'] as $column) {
+            if (Schema::hasTable('salesforce_users') && Schema::hasColumn('salesforce_users', $column)) {
+                $employmentUserColumns[] = $column;
+            }
+        }
+        $employmentUsers = Schema::hasTable('salesforce_users')
+            ? SalesforceUser::query()
+                ->whereIn('salesforce_id', $teamMemberIds->all())
+                ->get($employmentUserColumns)
+                ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id)
+            : collect();
+        if ($month->greaterThanOrEqualTo(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+            && ! collect(['employment_date', 'employment_date_field', 'employment_date_source'])
+                ->every(fn (string $column): bool => Schema::hasColumn('salesforce_users', $column))) {
+            $this->storeManagerGlobalIssues[] = 'La réplica local de usuarios Salesforce no contiene toda la evidencia de fecha laboral requerida para noviembre de 2026 o posteriores; ejecuta la migración pendiente.';
+        }
+        $legacyEmploymentDates = $month->lt(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+            && Schema::hasTable('hr_employment_dates')
+            ? HrEmploymentDate::query()
+                ->whereIn('salesforce_user_id', $teamMemberIds->all())
+                ->whereDate('effective_date', '<=', $month->endOfMonth()->toDateString())
+                ->orderByDesc('effective_date')
+                ->get()
+                ->groupBy('salesforce_user_id')
+            : collect();
 
-        return array_map(function (array $target) use ($deliveriesByStore, $purchasesByStore, $purchaseConflicts, $purchaseSourceIssues, $deliverySourceIssues, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $month): array {
-            $storeKey = (string) $target['store_key'];
+        $globalIssues = $this->storeManagerGlobalIssues;
+
+        return array_map(function (array $target) use ($deliveriesByStore, $purchasesByStore, $purchaseConflicts, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues): array {
+            $storeKey = $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
             $storeOperations = $deliveriesByStore->get($storeKey, collect())->values();
             $deliveries = $storeOperations->count();
             $individualDeliveries = $storeOperations
@@ -325,7 +498,7 @@ class CommercialCommissionDashboardService
                     $issues[] = 'Conflicto de atribución para la tasación '.$appraisal.'.';
                 }
             }
-            $issues = array_values(array_unique([...$issues, ...$purchaseSourceIssues, ...$deliverySourceIssues]));
+            $issues = array_values(array_unique($issues));
             $team = $this->storeManagerTeamComponents(
                 $storeOperations,
                 $target,
@@ -333,6 +506,8 @@ class CommercialCommissionDashboardService
                 $calculator,
                 $verifiedManagerIds,
                 $teamRoster[$this->formulaConfig->delegationKey($target['store_name'])] ?? null,
+                $employmentUsers,
+                $legacyEmploymentDates,
             );
             $review = $reviewPayloads[$target['store_name']] ?? null;
             $reviewAmount = null;
@@ -360,16 +535,31 @@ class CommercialCommissionDashboardService
                 $issues[] = 'Payload de reseñas incoherente: recuento y media no son compatibles.';
             }
             $issues = array_values(array_unique([...$issues, ...$team['issues']]));
-            $complete = $issues === [] && $deliveryKpi['status'] === 'calculated' && $purchaseKpi['status'] === 'calculated'
+            $complete = $globalIssues === []
+                && $issues === []
+                && $deliveryKpi['status'] === 'calculated'
+                && $purchaseKpi['status'] === 'calculated'
                 && $reviewAmount !== null && $team['complete'];
             $total = $complete
                 ? $calculator->finalTotal((float) $deliveryKpi['incentive'], (float) $purchaseKpi['incentive'], $reviewAmount, $team['subtotals'])
                 : null;
             $status = $complete && $total !== null ? 'calculated' : 'pending_source';
+            $statusCode = $globalIssues !== []
+                ? 'pending_reconciliation'
+                : $this->storeManagerStatusCode(
+                    $status,
+                    $issues,
+                    $purchaseConflicts,
+                    $storeKey,
+                    $team['roster_status'],
+                    $reviewStatus,
+                    $deliveryKpi['status'],
+                    $purchaseKpi['status'],
+                );
 
             return [
                 'delegation_name' => $target['store_name'],
-                'store_manager_target_key' => $storeKey,
+                'store_manager_target_key' => (string) $target['store_key'],
                 'target_deliveries' => $target['target_deliveries'],
                 'target_purchases' => $target['target_purchases'],
                 'deliveries_count' => $deliveries,
@@ -394,6 +584,8 @@ class CommercialCommissionDashboardService
                 'financed_amount_bonus_percent' => null,
                 'store_manager_plan' => 'october_2026',
                 'store_manager_status' => $status,
+                'store_manager_status_code' => $statusCode,
+                'store_manager_status_label' => $this->storeManagerStatusLabel($statusCode),
                 'store_manager_issues' => $issues,
                 // Each store KPI has its own source contract. Do not hide a
                 // verified delivery/purchase incentive merely because another
@@ -458,8 +650,16 @@ class CommercialCommissionDashboardService
     }
 
     /** @return array{complete: bool, issues: array<int, string>, subtotals: array<string, float|null>, components: array<string, mixed>} */
-    private function storeManagerTeamComponents(Collection $operations, array $target, CarbonImmutable $month, StoreManagerCommissionPlanCalculator $calculator, array $verifiedManagerIds, ?array $roster): array
-    {
+    private function storeManagerTeamComponents(
+        Collection $operations,
+        array $target,
+        CarbonImmutable $month,
+        StoreManagerCommissionPlanCalculator $calculator,
+        array $verifiedManagerIds,
+        ?array $roster,
+        Collection $employmentUsers,
+        Collection $legacyEmploymentDates,
+    ): array {
         $issues = $roster['issues'] ?? ['Adscripción histórica del equipo no verificada para el periodo.'];
         foreach ($operations->filter(fn (SalesforceOpportunity $row): bool => blank($row->owner_id)) as $operation) {
             $issues[] = 'La operación '.(string) ($operation->salesforce_id ?: 'sin Salesforce ID').' carece de propietario Salesforce verificable.';
@@ -509,10 +709,6 @@ class CommercialCommissionDashboardService
         if ($minimums === null) {
             $issues[] = 'Zona de tienda ausente o no reconocida; no se pueden aplicar mínimos económicos.';
         }
-        $ownerIds = $memberIds;
-        $employmentDates = Schema::hasTable('hr_employment_dates')
-            ? HrEmploymentDate::query()->whereIn('salesforce_user_id', $ownerIds)->whereDate('effective_date', '<=', $month->addMonth()->subDay()->toDateString())->orderByDesc('effective_date')->get()->groupBy('salesforce_user_id')
-            : collect();
         foreach ($memberIds as $ownerId) {
             $ownerId = (string) $ownerId;
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
@@ -556,15 +752,40 @@ class CommercialCommissionDashboardService
             $guarantee = $primaryRows->isEmpty()
                 ? 0.0
                 : ($hasMissingGuarantee ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) $row->garantia_total), 2));
-            $employment = $employmentDates->get((string) $ownerId, collect())->first();
+            $employmentUser = $employmentUsers->get((string) $ownerId);
+            $isAppraiser = $employmentUser?->commission_appraiser === true;
+            $isVerifiedManager = isset($verifiedManagerIds[(string) $ownerId]);
+            $employment = $month->lt(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+                ? $legacyEmploymentDates->get((string) $ownerId, collect())->first()
+                : null;
+            $employmentDate = $month->lt(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+                ? $employment?->effective_date
+                : $employmentUser?->employment_date;
+            $employmentSource = $month->lt(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+                ? ($employmentDate === null ? null : 'legacy_hr_employment_dates')
+                : $employmentUser?->employment_date_source;
+            $employmentField = $month->lt(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))
+                ? null
+                : $employmentUser?->employment_date_field;
             $penalty = null;
-            if (isset($verifiedManagerIds[(string) $ownerId])) {
+            $employmentPending = false;
+            if ($isVerifiedManager || $isAppraiser) {
                 $penalty = 0.0;
-            } elseif ($employment?->effective_date !== null && $minimums !== null) {
-                $olderThanThreeMonths = $employment->effective_date->addMonths(3)->lt($month->addMonth()->subDay());
-                $penalty = $olderThanThreeMonths && ($primaryRows->count() < 10 || $financing === null || $guarantee === null || $financing < $minimums[0] || $guarantee < $minimums[1]) ? 100.0 : 0.0;
+            } elseif ($employmentDate !== null && $minimums !== null && ! $hasMissingFinancial && ! $hasMissingGuarantee) {
+                $olderThanThreeMonths = $this->employmentExceedsThreeNaturalMonths($employmentDate, $month);
+                $penalty = $olderThanThreeMonths
+                    && ($primaryRows->count() < 10 || $financing < $minimums[0] || $guarantee < $minimums[1])
+                    ? 100.0
+                    : 0.0;
             } else {
-                $issues[] = $minimums === null ? 'No se puede validar la penalización individual para '.$ownerId.'.' : 'Antigüedad laboral pendiente para '.$ownerId.'.';
+                $employmentPending = $employmentDate === null;
+                if ($minimums === null) {
+                    $issues[] = 'No se puede validar la penalización individual para '.$ownerId.'.';
+                } elseif ($hasMissingFinancial || $hasMissingGuarantee) {
+                    $issues[] = 'No se puede validar la penalización individual de '.$ownerId.' hasta completar los datos económicos.';
+                } else {
+                    $issues[] = 'Antigüedad laboral pendiente para '.$ownerId.'.';
+                }
             }
             $delivery = $calculator->individualDeliveryIncentive($primaryRows->count());
             $financingIncentive = $calculator->thresholdIncentive($financing, $minimums[0] ?? null, 100.0);
@@ -593,6 +814,14 @@ class CommercialCommissionDashboardService
                 'guarantee' => $guaranteeIncentive,
                 'penalty' => $penalty,
                 'subtotal' => $subtotal,
+                'is_appraiser' => $isAppraiser,
+                'is_verified_manager' => $isVerifiedManager,
+                'employment_date' => $employmentDate?->toDateString(),
+                'employment_date_field' => $employmentField,
+                'employment_date_source' => $employmentSource,
+                'employment_age_months' => $this->employmentAgeMonthsAtClose($employmentDate, $month),
+                'employment_status' => $employmentPending ? 'pending' : ($employmentDate === null ? 'exempt' : 'verified'),
+                'exemption_reason' => $this->teamExemptionReason($isVerifiedManager, $isAppraiser),
                 'assignment_issues' => array_values(array_unique($memberIssues)),
             ];
         }
@@ -608,6 +837,101 @@ class CommercialCommissionDashboardService
             'roster_evidence_count' => (int) ($roster['evidence_count'] ?? 0),
             'member_count' => $rosterMembers->count(),
         ];
+    }
+
+    private function employmentExceedsThreeNaturalMonths(mixed $employmentDate, CarbonImmutable $month): bool
+    {
+        try {
+            $start = CarbonImmutable::parse($employmentDate)->startOfDay();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $start->addMonthsNoOverflow(3)->lt($month->endOfMonth()->startOfDay());
+    }
+
+    private function employmentAgeMonthsAtClose(mixed $employmentDate, CarbonImmutable $month): ?int
+    {
+        if ($employmentDate === null) {
+            return null;
+        }
+
+        try {
+            $start = CarbonImmutable::parse($employmentDate)->startOfDay();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $close = $month->endOfMonth()->startOfDay();
+        if ($start->greaterThan($close)) {
+            return null;
+        }
+
+        return $start->diffInMonths($close);
+    }
+
+    private function teamExemptionReason(bool $isVerifiedManager, bool $isAppraiser): ?string
+    {
+        $reasons = array_values(array_filter([
+            $isVerifiedManager ? 'Jefe de tienda verificado' : null,
+            $isAppraiser ? 'Tasador acreditado' : null,
+        ]));
+
+        return $reasons === [] ? null : implode(' + ', $reasons);
+    }
+
+    /** @param array<int, string> $issues
+     * @param  array<string, array<int, string>>  $purchaseConflicts
+     */
+    private function storeManagerStatusCode(
+        string $status,
+        array $issues,
+        array $purchaseConflicts,
+        string $storeKey,
+        string $rosterStatus,
+        ?string $reviewStatus,
+        string $deliveryStatus,
+        string $purchaseStatus,
+    ): string {
+        if ($status === 'calculated') {
+            return 'calculated';
+        }
+
+        if (collect($purchaseConflicts)->contains(fn (array $stores): bool => in_array($storeKey, $stores, true))) {
+            return 'pending_reconciliation';
+        }
+
+        if ($rosterStatus !== 'verified') {
+            return 'pending_roster';
+        }
+
+        if (collect($issues)->contains(fn (string $issue): bool => str_contains(Str::lower($issue), 'responsable de tienda'))) {
+            return 'pending_manager';
+        }
+
+        if (collect($issues)->contains(fn (string $issue): bool => str_contains(Str::lower($issue), 'antigüedad')
+            || str_contains(Str::lower($issue), 'fecha laboral'))) {
+            return 'pending_employment';
+        }
+
+        if ($reviewStatus !== 'available' || $deliveryStatus !== 'calculated' || $purchaseStatus !== 'calculated') {
+            return 'pending_salesforce';
+        }
+
+        return 'pending_economic';
+    }
+
+    private function storeManagerStatusLabel(string $statusCode): string
+    {
+        return match ($statusCode) {
+            'calculated' => 'Calculada',
+            'pending_salesforce' => 'Pendiente de Salesforce',
+            'pending_roster' => 'Pendiente de roster',
+            'pending_employment' => 'Pendiente de antigüedad',
+            'pending_manager' => 'Pendiente de responsable',
+            'pending_reconciliation' => 'Pendiente de conciliación',
+            default => 'Pendiente de datos económicos',
+        };
     }
 
     /** @param array<string, mixed> $member */
@@ -2114,6 +2438,16 @@ class CommercialCommissionDashboardService
 
             if ($selectedMonth !== null && $this->usesMonthlyPurchaseCommission($selectedMonth)) {
                 $userColumns[] = 'commission_appraiser';
+            }
+
+            if ($selectedMonth !== null
+                && $selectedMonth->greaterThanOrEqualTo(CarbonImmutable::parse(self::SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM))) {
+                $userColumns = [
+                    ...$userColumns,
+                    'employment_date',
+                    'employment_date_field',
+                    'employment_date_source',
+                ];
             }
 
             foreach ($userColumns as $column) {

@@ -1,5 +1,80 @@
 # Informe de Comisiones
 
+## 2026-12-09 — liquidación de noviembre y evidencia laboral Salesforce
+
+Esta sección describe el comportamiento vigente para noviembre de 2026 y los
+meses posteriores. Las reglas históricas de octubre y anteriores que aparecen
+más abajo se conservan para compatibilidad, pero no autorizan un fallback de
+RR. HH. en noviembre.
+
+La fecha laboral de un usuario de Salesforce se descubre mediante
+`SalesforceClient::describe('User')` antes de construir el SOQL mensual. El
+resolver solo selecciona un campo accesible de tipo `date`/`datetime` cuyo
+nombre, etiqueta o descripción evidencie empleo e inicio/alta; rechaza
+`CreatedDate`, fechas de actividad/login, campos de Opportunity, delegación o
+tienda, y no adivina ningún API name. Si la descripción no está disponible,
+no identifica un candidato o devuelve candidatos ambiguos, la fuente queda
+pendiente y no se calcula una antigüedad falsa. El diagnóstico administrativo
+de solo lectura es `commissions:discover-salesforce-user-employment-field`.
+
+Cuando existe un único candidato, `SalesforceMonthlyUsersSyncService` lo
+incluye literalmente en la consulta `User` y persiste el valor normalizado y
+su evidencia en `salesforce_users.employment_date`,
+`employment_date_field`, `employment_date_source` y
+`employment_date_synced_at`. El sincronizador también refresca los User ID
+observados por el roster de equipo, el histórico de responsables y los
+tasadores, sin convertir un listado productivo completo de usuarios en una
+fuente implícita. La migración aditiva es
+`2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`.
+
+Desde `2026-11-01`, Delegaciones solo usa esa evidencia local proveniente de
+Salesforce para la antigüedad; nunca usa `hr_employment_dates` como sustituto.
+Para meses anteriores se conserva el contrato histórico de RR. HH. mientras
+exista evidencia local válida. La ausencia de la migración, del valor, del
+campo descubierto o de la fuente sincronizada mantiene la componente
+pendiente. Los campos de evidencia laboral están ocultos por defecto en el
+modelo y las fechas, el API name y la fuente solo se muestran a roles con
+`ReportUserAccess::canAudit()` (Administrador/Dirección), también en XLSX.
+
+La antigüedad se evalúa al último día natural del mes con tres meses sin
+desbordamiento de calendario. Una persona con menos de tres meses o con
+exactamente tres meses no recibe la penalización ordinaria de 100 EUR aunque
+no alcance un mínimo. Solo con más de tres meses y algún mínimo individual de
+entregas, comisión financiera o garantía no alcanzado se aplica una única
+penalización de 100 EUR por persona. Datos económicos ausentes, zona no
+reconocida o adscripción no verificable dejan el componente pendiente; no se
+convierten en cero. Los responsables verificados por el histórico de cierre y
+los usuarios marcados como `commission_appraiser` quedan exentos de esa
+penalización. Los incentivos positivos y las penalizaciones/cancelaciones
+existentes permanecen independientes de esta validación.
+
+Las incidencias de fuente que afectan al conjunto de Delegaciones se exponen
+como `delegation_global_issues`, bloquean readiness, preparación y cierre, y
+dejan `total_commission` nulo y la fila en `pending_reconciliation`; no se
+repiten como incidencias locales de cada tienda. Conflictos de una tienda o de
+una tasación se mantienen en la fila afectada. Palma, Mallorca y sus variantes
+se normalizan mediante la configuración existente de delegaciones, sin
+fallback a otro campo. Las compras físicas exigen tasación, ID y nombre de
+delegación; se deduplican por tasación, y conflictos o apariciones en varios
+meses quedan fuera del conteo. El diagnóstico reproducible
+`commissions:reconcile-store-manager-purchases 2026-11 --delegation=Palma`
+solo lee la réplica local y muestra candidatos incompletos, delegaciones
+desconocidas, duplicados, conflictos y diferencia frente a `--expected`; en
+esta entrega no se consultó ni certificó el recuento productivo real de Palma.
+
+La proyección de auditoría añade estado, etiqueta e incidencias de la fila y
+las incidencias globales, pero no expone fechas laborales a consumidores no
+autorizados. La tabla y la hoja XLSX conservan incentivos parciales verificables
+y muestran el estado de conciliación; un cierre definitivo o su snapshot no se
+reescribe por esta lógica. No se modifican Campaigns, Área Manager ni Contact
+Center.
+
+La evidencia de esta actualización es sintética: las pruebas cubren
+descubrimiento/ambigüedad/inaccesibilidad del campo, sincronización de User,
+regla de tres meses, exención de tasadores, Palma/Mallorca, deduplicación y
+separación global/local. No acredita un campo Salesforce real, una carga de
+roster productiva ni cifras de noviembre.
+
 ## Alcance del contrato mensual — 2026-12-01
 
 Esta entrega no modifica Comisiones. El resolutor mensual y las nuevas
@@ -723,11 +798,10 @@ intervalo `[inicio del mes, inicio del mes siguiente)`, por
 `cv_signed_date`, con contrato firmado, etapa distinta de `Cerrada Perdida` y
 tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`. Esta consulta compartida
 no filtra por propietario activo, delegación, zona ni gestión de venta. La
-atribución de la pestaña normaliza `delivery_store`; una tienda vacía genera
-incidencia. Discrepancia pendiente: una tienda no vacía que no coincida con un
-objetivo no genera una incidencia específica en este recorrido y queda fuera
-del agrupado de las 34 filas; no debe afirmarse todavía que toda tienda
-desconocida bloquea de forma localizada la fila.
+atribución de la pestaña normaliza `delivery_store`; una tienda vacía o una
+tienda no vacía que no coincida con un objetivo genera una incidencia global de
+fuente desde noviembre. Queda fuera del agrupado de las 34 filas, bloquea la
+certificación del conjunto y no se duplica como incidencia local de cada fila.
 
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
@@ -782,11 +856,13 @@ La atribución del responsable procede del histórico local
 `DelegationManagerHistoryResolver`; su evidencia se registra por los comandos
 de evidencia existentes y no equivale automáticamente a una historia completa
 de Salesforce. Una identidad de responsable verificada queda exenta de la
-penalización ordinaria incluso sin fecha de RR. HH. Las fechas de alta/reingreso
-se cargan aparte con `ImportHrEmploymentDates`: el CSV se valida contra un
-`SalesforceUser` local, se persiste en `hr_employment_dates` y exige
-`--imported-by` en modo escritura. La fecha efectiva más reciente hasta el
-final del mes se usa para la antigüedad; no se usa `User.CreatedDate`.
+penalización ordinaria. Para meses anteriores a noviembre, las fechas de
+alta/reingreso pueden proceder del contrato histórico `ImportHrEmploymentDates`:
+el CSV se valida contra un `SalesforceUser` local, se persiste en
+`hr_employment_dates` y exige `--imported-by` en modo escritura. Desde noviembre
+la fecha efectiva se descubre en `User` mediante `describe`, se sincroniza a
+`salesforce_users` con su API name y procedencia, y no se sustituye por RR. HH.
+ni por `User.CreatedDate`.
 
 Para el plan de octubre, el resolver solo toma como responsable al cierre una
 fila con `history_verified` que cubra el último instante del mes. La cobertura

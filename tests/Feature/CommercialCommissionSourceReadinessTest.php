@@ -184,6 +184,29 @@ class CommercialCommissionSourceReadinessTest extends TestCase
         $this->assertNotContains('La tienda Norte Test tiene componentes económicos pendientes.', $state['blocking']);
     }
 
+    public function test_global_delegation_issue_blocks_readiness_without_becoming_a_row_issue(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-10 10:00:00');
+        $this->completedRunFor('salesforce_opportunities', '2026-10-01 00:00:00', '2026-11-01 00:00:00');
+
+        $state = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-10', [
+            'issues' => [],
+            'delegation_global_issues' => ['Compra física pendiente: APPRAISAL-1 carece de evidencia.'],
+            'delegation_rows' => [[
+                'delegation_name' => 'Norte Test',
+                'store_manager_plan' => 'october_2026',
+                'store_manager_status' => 'calculated',
+                'store_manager_issues' => [],
+                'reviews_technical_status' => 'available',
+                'reviews_fetched_at' => now()->toIso8601String(),
+            ]],
+        ]);
+
+        $this->assertFalse($state['ready']);
+        $this->assertContains('Compra física pendiente: APPRAISAL-1 carece de evidencia.', $state['blocking']);
+        $this->assertSame([], data_get($state, 'dashboard.delegation_rows.0.store_manager_issues', []));
+    }
+
     public function test_stale_available_delegation_review_still_blocks(): void
     {
         $state = $this->inspectDelegationRows([

@@ -229,6 +229,7 @@ class CommercialCommissionDashboardController extends Controller
             'canManageFinancingPenalties' => ReportUserAccess::canManageFinancingPenalties($request),
             'canSeeUniverseReconciliation' => ReportUserAccess::isAdmin($request),
             'canAuditEconomicReviews' => ReportUserAccess::canAudit($request),
+            'canViewEmploymentDates' => ReportUserAccess::canAudit($request),
             'canAuditDelegationDeliveries' => in_array($role, [
                 ReportUser::ROLE_ADMIN,
                 ReportUser::ROLE_DIRECTOR,
@@ -573,7 +574,11 @@ class CommercialCommissionDashboardController extends Controller
             $sheets[] = collect($delegationRows)->contains(
                 fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026'
             )
-                ? $this->storeManagerCommissionSheet($delegationRows)
+                ? $this->storeManagerCommissionSheet(
+                    $delegationRows,
+                    $commercialDashboard['delegation_global_issues'] ?? [],
+                    ReportUserAccess::canAudit($request),
+                )
                 : $this->commissionSheet(
                     'Delegaciones',
                     'Delegacion',
@@ -733,7 +738,7 @@ class CommercialCommissionDashboardController extends Controller
     }
 
     /** @param array<int, array<string, mixed>> $rows */
-    private function storeManagerCommissionSheet(array $rows): array
+    private function storeManagerCommissionSheet(array $rows, array $globalIssues = [], bool $includeEmploymentDates = false): array
     {
         $money = static fn (mixed $value): string|float => is_numeric($value) ? round((float) $value, 2) : 'Pendiente';
 
@@ -742,16 +747,43 @@ class CommercialCommissionDashboardController extends Controller
             'headers' => [
                 'Tienda', 'Jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Ajuste reseñas',
-                'Roster', 'Miembros', 'Desglose equipo', 'Estado', 'Total', 'Incidencias',
+                'Roster', 'Miembros', 'Desglose equipo', 'Estado', 'Total', 'Incidencias', 'Incidencias globales',
             ],
-            'rows' => collect($rows)->map(function (array $row) use ($money): array {
+            'rows' => collect($rows)->map(function (array $row, int $index) use ($money, $globalIssues, $includeEmploymentDates): array {
                 $components = collect($row['team_components'] ?? [])->map(
-                    fn (array $component, string $userId): array => [
-                        'user_id' => $userId,
-                        'name' => $component['member_name'] ?? null,
-                        'subtotal' => $money($component['subtotal'] ?? null),
-                    ]
+                    function (array $component, string $userId) use ($money, $includeEmploymentDates): array {
+                        $detail = [
+                            'user_id' => $userId,
+                            'name' => $component['member_name'] ?? null,
+                            'condition' => $component['exemption_reason'] ?? null,
+                            'employment_status' => $component['employment_status'] ?? null,
+                            'individual_deliveries' => $component['individual_deliveries'] ?? 0,
+                            'shared_deliveries' => $component['shared_deliveries'] ?? 0,
+                            'delivery_incentive' => $money($component['delivery_incentive'] ?? null),
+                            'financing_incentive' => $money($component['financing'] ?? null),
+                            'guarantee_incentive' => $money($component['guarantee'] ?? null),
+                            'ordinary_penalty' => $money($component['penalty'] ?? null),
+                            'subtotal' => $money($component['subtotal'] ?? null),
+                        ];
+                        if ($includeEmploymentDates) {
+                            $detail['employment_date'] = $component['employment_date'] ?? null;
+                            $detail['employment_date_source'] = $component['employment_date_source'] ?? null;
+                            $detail['employment_age_months'] = $component['employment_age_months'] ?? null;
+                        }
+
+                        return $detail;
+                    }
                 )->values()->all();
+                $statusCode = (string) ($row['store_manager_status_code'] ?? $row['store_manager_status'] ?? 'pending_source');
+                $statusLabel = $row['store_manager_status_label'] ?? match ($statusCode) {
+                    'calculated' => 'Calculada',
+                    'pending_salesforce' => 'Pendiente de Salesforce',
+                    'pending_roster' => 'Pendiente de roster',
+                    'pending_employment' => 'Pendiente de antigüedad',
+                    'pending_manager' => 'Pendiente de responsable',
+                    'pending_reconciliation' => 'Pendiente de conciliación',
+                    default => 'Pendiente de datos económicos',
+                };
 
                 return [
                     (string) ($row['delegation_name'] ?? '-'),
@@ -769,9 +801,10 @@ class CommercialCommissionDashboardController extends Controller
                     (string) ($row['team_roster_status'] ?? 'Pendiente'),
                     $row['team_member_count'] ?? 'Pendiente',
                     json_encode($components, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    (string) ($row['store_manager_status'] ?? 'Pendiente'),
+                    (string) $statusLabel,
                     $money($row['total_commission'] ?? null),
                     implode(' ', $row['store_manager_issues'] ?? []),
+                    $index === 0 ? implode(' ', $globalIssues) : '',
                 ];
             })->values()->all(),
         ];

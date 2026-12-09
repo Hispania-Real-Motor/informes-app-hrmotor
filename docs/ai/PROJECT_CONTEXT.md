@@ -913,6 +913,32 @@ la latencia real y la activación quedan pendientes de autorización.
 
 Los cierres económicos de Comisiones son independientes para `commercials`, `delegations`, `area_manager`, `financials`, `call_center` y `contact_center`. Los responsables de delegación se sincronizan en `salesforce_delegation_manager_history`; el dashboard nunca consulta Salesforce bajo demanda.
 
+## Evidencia laboral Salesforce para Delegaciones (2026-12-09)
+
+El plan de jefes de tienda usa una resolución explícita y aditiva de la fecha
+laboral de `User`: `SalesforceUserEmploymentDateFieldResolver` llama a
+`SalesforceClient::describe('User')` y solo selecciona un único campo
+accesible de tipo fecha con señales de empleo/inicio. No se adivinan nombres de
+API ni se usa `CreatedDate`, login o actividad. El sincronizador mensual incluye
+el campo exacto en su SOQL y lo persiste en `salesforce_users` con el API name,
+la fuente y la fecha de sincronización; el modelo oculta esa evidencia por
+defecto.
+
+La migración `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`
+es aditiva. El corte de negocio es `2026-11-01`: noviembre y meses posteriores
+no hacen fallback a `hr_employment_dates`; los meses anteriores mantienen la
+compatibilidad histórica. La UI y el XLSX muestran fechas/API name solo con
+`ReportUserAccess::canAudit()`. Si la descripción Salesforce es inaccesible,
+ambigua o no identifica un campo laboral, la antigüedad queda pendiente y no
+se calcula una penalización falsa. Cierres y snapshots definitivos no se
+reescriben.
+
+El builder de Delegaciones separa incidencias globales de fuente de las locales,
+deduplica compras por tasación, conserva la normalización de Palma/Mallorca de
+la configuración existente y ofrece un diagnóstico read-only. El diagnóstico
+no certifica datos productivos ni ejecuta sincronizaciones; la conciliación real
+de Palma y la identificación del campo Salesforce permanecen pendientes.
+
 ## Capa operacional OPS-1 (2026-10-15)
 
 - OperationalTaskCatalog concentra comandos, argumentos fijos, cron Madrid, márgenes, riesgo y permiso manual. routes/console.php registra wrappers operations:run manteniendo los mutex previos.

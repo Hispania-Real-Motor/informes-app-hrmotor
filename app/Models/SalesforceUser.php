@@ -11,6 +11,10 @@ class SalesforceUser extends Model
         'name',
         'email',
         'created_date',
+        'employment_date',
+        'employment_date_field',
+        'employment_date_source',
+        'employment_date_synced_at',
         'profile_name',
         'user_delegation',
         'is_active',
@@ -20,8 +24,17 @@ class SalesforceUser extends Model
 
     protected $casts = [
         'created_date' => 'datetime',
+        'employment_date' => 'date',
+        'employment_date_synced_at' => 'datetime',
         'is_active' => 'boolean',
         'commission_appraiser' => 'boolean',
         'raw_payload' => 'array',
+    ];
+
+    protected $hidden = [
+        'employment_date',
+        'employment_date_field',
+        'employment_date_source',
+        'employment_date_synced_at',
     ];
 }

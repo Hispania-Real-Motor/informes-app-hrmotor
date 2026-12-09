@@ -2,10 +2,12 @@
 
 namespace Tests\Unit;
 
+use App\Models\CommercialCommissionRosterMember;
 use App\Models\CommercialDelegationSnapshot;
 use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\SalesforceUser;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyUsersSyncService;
+use App\Services\Reports\MonthlyCommercial\Sync\SalesforceUserEmploymentDateFieldResolver;
 use App\Services\Reports\ReservationsSales\CommercialDelegationSnapshotService;
 use App\Services\Salesforce\SalesforceClient;
 use Carbon\CarbonImmutable;
@@ -16,6 +18,159 @@ use Tests\TestCase;
 class SalesforceUsersDelegationSyncTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_descubre_unico_candidato_laboral_y_excluye_fechas_tecnicas(): void
+    {
+        $client = new class extends SalesforceClient
+        {
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [
+                        ['name' => 'CreatedDate', 'type' => 'datetime', 'label' => 'Created Date'],
+                        ['name' => 'LastLoginDate', 'type' => 'datetime', 'label' => 'Last Login Date'],
+                        [
+                            'name' => 'TEST_EMPLOYMENT_START__c',
+                            'type' => 'date',
+                            'label' => 'Fecha de incorporación laboral',
+                            'description' => 'Fecha de inicio de empleo mantenida por Recursos Humanos.',
+                            'isAccessible' => true,
+                        ],
+                    ],
+                ];
+            }
+        };
+
+        $result = (new SalesforceUserEmploymentDateFieldResolver($client))->discover();
+
+        $this->assertSame('selected', $result['status']);
+        $this->assertSame('TEST_EMPLOYMENT_START__c', data_get($result, 'selected_field.name'));
+        $this->assertNotContains('CreatedDate', collect($result['candidates'])->pluck('name')->all());
+        $this->assertNotContains('LastLoginDate', collect($result['candidates'])->pluck('name')->all());
+    }
+
+    public function test_no_selecciona_un_campo_laboral_si_los_metadatos_son_ambiguos(): void
+    {
+        $client = new class extends SalesforceClient
+        {
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [
+                        ['name' => 'TEST_EMPLOYMENT_START__c', 'type' => 'date', 'label' => 'Fecha de incorporación laboral'],
+                        ['name' => 'TEST_REHIRE_DATE__c', 'type' => 'date', 'label' => 'Fecha de reincorporación laboral'],
+                    ],
+                ];
+            }
+        };
+
+        $result = (new SalesforceUserEmploymentDateFieldResolver($client))->discover();
+
+        $this->assertSame('ambiguous', $result['status']);
+        $this->assertNull($result['selected_field']);
+        $this->assertCount(2, $result['candidates']);
+    }
+
+    public function test_marca_not_found_si_el_unico_campo_laboral_no_es_accesible(): void
+    {
+        $client = new class extends SalesforceClient
+        {
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [[
+                        'name' => 'TEST_EMPLOYMENT_START__c',
+                        'type' => 'date',
+                        'label' => 'Fecha de incorporación laboral',
+                        'isAccessible' => false,
+                    ]],
+                ];
+            }
+        };
+
+        $result = (new SalesforceUserEmploymentDateFieldResolver($client))->discover();
+
+        $this->assertSame('not_found', $result['status']);
+        $this->assertNull($result['selected_field']);
+    }
+
+    public function test_sincroniza_la_fecha_laboral_del_roster_sin_usar_created_date(): void
+    {
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'palma',
+            'delegation_name' => 'Palma',
+            'salesforce_user_id' => '005-roster-employment',
+            'member_name' => 'Usuario roster',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture',
+            'evidence_reference' => 'fixture-employment',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        $client = new class extends SalesforceClient
+        {
+            public array $queries = [];
+
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [[
+                        'name' => 'TEST_EMPLOYMENT_START__c',
+                        'type' => 'date',
+                        'label' => 'Fecha de incorporación laboral',
+                        'description' => 'Fecha de inicio de empleo.',
+                    ]],
+                ];
+            }
+
+            public function query(string $soql): array
+            {
+                $this->queries[] = $soql;
+
+                if (! str_contains($soql, 'WHERE Id IN')) {
+                    return [];
+                }
+
+                return [[
+                    'Id' => '005-roster-employment',
+                    'Name' => 'Usuario roster',
+                    'Email' => 'roster@example.test',
+                    'CreatedDate' => '2026-10-20T08:00:00.000+0000',
+                    'TEST_EMPLOYMENT_START__c' => '2026-08-31',
+                    'Profile' => ['Name' => 'Marketing'],
+                    'USR_SEL_Delegacion__c' => 'Palma',
+                    'Comision_Tasador__c' => false,
+                    'IsActive' => false,
+                ]];
+            }
+        };
+
+        $result = (new SalesforceMonthlyUsersSyncService($client))->sync();
+        $user = SalesforceUser::query()->where('salesforce_id', '005-roster-employment')->firstOrFail();
+
+        $this->assertSame(1, $result['tracked_refresh_queries']);
+        $this->assertSame('selected', data_get($result, 'employment_date_discovery.status'));
+        $this->assertSame('2026-08-31', $user->employment_date?->toDateString());
+        $this->assertSame('TEST_EMPLOYMENT_START__c', $user->employment_date_field);
+        $this->assertSame('salesforce.User.TEST_EMPLOYMENT_START__c', $user->employment_date_source);
+        $this->assertFalse($user->is_active);
+        $this->assertNotSame($user->created_date?->toDateString(), $user->employment_date?->toDateString());
+        $this->assertStringContainsString('TEST_EMPLOYMENT_START__c', implode("\n", $client->queries));
+    }
 
     public function test_guarda_delegacion_de_usuario_salesforce(): void
     {

@@ -1,5 +1,26 @@
 # Decisiones técnicas
 
+## 2026-12-09 — descubrimiento seguro de la fecha laboral de Salesforce
+
+- La antigüedad del equipo de Delegaciones desde noviembre de 2026 debe
+  provenir de un campo real del objeto Salesforce `User`, no de una convención
+  de nombre, `CreatedDate`, login, actividad ni de un campo de Opportunity.
+  `SalesforceUserEmploymentDateFieldResolver` consulta `describe('User')` y
+  solo selecciona un único campo accesible de tipo fecha cuya metadata indique
+  empleo/inicio; cero o varios candidatos dejan la fuente pendiente.
+- El sincronizador persiste la fecha, el API name, la procedencia y el instante
+  de sincronización en `salesforce_users`. La migración es aditiva y el modelo
+  oculta la evidencia para evitar exposiciones accidentales. Los roles de
+  auditoría son la única superficie autorizada para fecha/API name en la vista
+  y el XLSX.
+- Se fija un corte explícito en `2026-11-01`: antes se conserva la evidencia
+  histórica de RR. HH. por compatibilidad; desde noviembre no hay fallback de
+  RR. HH. Esta separación evita mezclar una fuente administrativa histórica con
+  la procedencia Salesforce exigida para la liquidación nueva.
+- Esta decisión no habilita una sincronización productiva ni certifica el
+  campo: la descripción real, su accesibilidad y la conciliación de Palma
+  requieren autorización y verificación operativa posterior.
+
 ## 2026-12-03 — versionado canónico de assets y coherencia de despliegue
 
 - `public/build/` se considera un artefacto de producción versionado. La

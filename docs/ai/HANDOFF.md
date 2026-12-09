@@ -1,5 +1,141 @@
 # Handoff para agentes
 
+## 2026-12-09 — implementación integral de Comisiones de noviembre de 2026
+
+### Resumen y estado
+
+Se implementó en la rama `codex/commissions-november-2026`, creada desde
+`origin/main` (`f83dffd875f30d615ff1e298ccd1885c5708a53b`), la liquidación
+provisional de noviembre para Delegaciones/jefes de tienda. No se hizo merge,
+despliegue, sincronización, importación ni consulta de Salesforce o datos
+productivos. El cierre definitivo y los snapshots existentes no se reescriben.
+
+La revisión obligatoria de `report_docs_maintainer` fue invocada con el diff y
+el alcance completo, pero el agente terminó sin editar antes del límite.
+Fallback aplicado por el agente principal: revisión y actualización manual de
+la documentación, con esta limitación registrada.
+
+### Archivos modificados
+
+Código y migración:
+
+- `app/Console/Commands/DiscoverSalesforceUserEmploymentDateField.php`.
+- `app/Console/Commands/ReconcileStoreManagerPurchases.php`.
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`.
+- `app/Models/SalesforceUser.php`.
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionAuditProjectionService.php`.
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`.
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`.
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`.
+- `app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php`.
+- `app/Services/Reports/CommercialCommissions/StoreManagerIndividualExemptionService.php`.
+- `app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyUsersSyncService.php`.
+- `app/Services/Reports/MonthlyCommercial/Sync/SalesforceUserEmploymentDateFieldResolver.php`.
+- `database/migrations/2026_12_09_120000_add_employment_evidence_to_salesforce_users_table.php`.
+
+Vistas, pruebas y assets:
+
+- `resources/views/reports/commercial-commissions/index.blade.php`.
+- `tests/Feature/CommercialCommissionSourceReadinessTest.php`.
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
+- `tests/Unit/SalesforceUsersDelegationSyncTest.php`.
+- `tests/Unit/StoreManagerIndividualExemptionServiceTest.php`.
+- `public/build/manifest.json` y el hash CSS generado en `public/build/assets/`.
+
+Documentación:
+
+- `docs/informe-comisiones.md`.
+- `docs/Calculo_comisiones_comerciales.txt`.
+- `docs/decisiones-negocio-pendientes.md`.
+- `docs/matriz-trazabilidad-kpi.md`.
+- `docs/ai/PROJECT_CONTEXT.md`.
+- `docs/ai/DECISIONS.md`.
+- Este archivo.
+
+### Decisiones adoptadas
+
+- El campo laboral Salesforce no se adivina: `describe('User')` debe devolver
+  exactamente un candidato accesible de tipo fecha con semántica explícita de
+  empleo/inicio. `CreatedDate`, login, actividad y campos de Opportunity,
+  delegación o tienda se rechazan. La ausencia, ambigüedad o inaccesibilidad
+  deja el componente pendiente.
+- Desde `2026-11-01` se usa únicamente la evidencia Salesforce sincronizada a
+  `salesforce_users`; `hr_employment_dates` solo conserva compatibilidad para
+  meses anteriores. La fecha se evalúa al cierre con tres meses naturales sin
+  desbordamiento: <3 o exactamente 3 no reciben penalización ordinaria; >3 con
+  algún mínimo individual incumplido aplica una única penalización de 100 EUR.
+  Jefes verificados y tasadores `commission_appraiser` están exentos.
+- Las incidencias globales de fuente se separan de las locales, bloquean
+  readiness/cierre, dejan total nulo y no se duplican en cada tienda. Palma y
+  Mallorca usan la clave normalizada de configuración; las compras exigen los
+  tres campos físicos y se deduplican por tasación.
+- La evidencia laboral queda oculta en el modelo y solo se presenta a
+  Administrador/Dirección mediante `ReportUserAccess::canAudit()`.
+
+### Cambios de base de datos
+
+La migración aditiva añade a `salesforce_users` `employment_date`,
+`employment_date_field`, `employment_date_source` y
+`employment_date_synced_at`, además del índice de fecha/identidad. No se ha
+ejecutado en producción ni se ha importado ningún dato real. Debe ejecutarse
+con la cuenta de despliegue autorizada antes de certificar noviembre; después
+debe realizarse una sincronización controlada que confirme la disponibilidad
+del campo Salesforce descubierto.
+
+### Seguridad y rendimiento
+
+La selección dinámica del API name se valida contra el formato de identificador
+Salesforce antes de incorporarla al SOQL. No se usa un campo histórico engañoso
+ni se exponen fechas laborales a roles no autorizados. El dashboard consulta
+los usuarios del equipo en lote y el sincronizador refresca solo User ID
+observados por contratos de Comisiones, evitando un escaneo productivo
+indiscriminado. Los comandos nuevos son read-only.
+
+### Pruebas y verificaciones
+
+- `scripts/setup-worktree.ps1` y `scripts/test-preflight.ps1`: correctos, con
+  avisos no bloqueantes de configuración local.
+- `StoreManagerSettlementIntegrationTest`: 37/37, 162 assertions.
+- `SalesforceUsersDelegationSyncTest`: 9/9, 49 assertions.
+- `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions.
+- `StoreManagerIndividualExemptionServiceTest`: 3/3, 9 assertions.
+- `CommercialCommissionAuditProjectionServiceTest`: 7/7, 56 assertions.
+- Regresiones: `CommercialCommissionDashboardTest` 60/60 y 509 assertions;
+  `CommercialCommissionApiTest` 23/23 y 160 assertions;
+  `CommissionVisibilitySecurityTest` 13/13 y 99 assertions;
+  `CommissionMonthClosureTest` 23/23 y 197 assertions.
+- Pint focal, lint PHP focal, `git diff --check` y `npm run build`: correctos.
+  El build actualiza `manifest.json` y sustituye únicamente el hash CSS obsoleto
+  dentro de `public/build/`. `npm run verify:assets` se ejecutará de nuevo tras
+  el commit, porque su contrato exige un árbol Git limpio.
+- No se ha ejecutado una sincronización real, el comando de descubrimiento con
+  credenciales, una conciliación productiva de Palma ni una migración remota.
+
+### Acciones manuales necesarias
+
+1. Revisar/aplicar la migración en el entorno autorizado.
+2. Ejecutar el descubrimiento read-only de `User` y confirmar un único campo
+   laboral real antes de sincronizar noviembre.
+3. Ejecutar el diagnóstico local de Palma con la réplica autorizada y comparar
+   `--expected` solo cuando el negocio aporte un número verificable.
+4. Esperar los checks de CI de tests, documentación y assets; no activar
+   sincronizaciones ni cerrar noviembre desde esta rama.
+
+### Riesgos y pendientes
+
+- Salesforce real no se consultó; el campo laboral, su accesibilidad y su
+  valor no están acreditados.
+- El roster y el recuento productivo de Palma/Mallorca no están verificados;
+  las cifras de pruebas son sintéticas.
+- La delegación documental no pudo completar la edición; el agente principal
+  aplicó el fallback y debe revisar el diff documental antes de abrir la PR.
+- El validador documental y su suite deben ejecutarse con el cuerpo real de la
+  PR y la pareja final base/HEAD; si Python no está disponible localmente, queda
+  como check remoto pendiente.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+
 ## 2026-12-09 — Ajuste correctivo de detalle y logos de Campañas
 
 - Alcance y estado: se trabajó desde `origin/main` en
