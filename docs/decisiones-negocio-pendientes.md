@@ -114,9 +114,15 @@ productiva:
   `delivery_store` no vacío que no coincidía con un objetivo queda resuelta en
   el código: una tienda vacía, desconocida o ambigua se conserva como incidencia
   global; el diagnóstico de compras separa otra tienda configurada de una
-  delegación desconocida. Sigue pendiente la conciliación productiva y que una
-  operación compartida continúe siendo solo volumen físico, sin economía
-  individual duplicada.
+  delegación desconocida. La implementación actual comparte la resolución por
+  `purchase_appraisal_id` entre dashboard y diagnóstico: si la identidad física
+  (`purchase_delegation_id` + clave canónica) entra en conflicto entre tiendas,
+  la tasación no cuenta, bloquea el total mediante `delegation_global_issues` y
+  conserva las referencias de todas las Opportunities en
+  `purchase_conflict_evidence`/`conflict_evidence`. Sigue pendiente la
+  conciliación productiva y que una operación compartida continúe siendo solo
+  volumen físico, sin economía individual duplicada; la evidencia sintética no
+  aprueba ningún dato productivo.
 - El `describe('User')` solo produce un candidato técnico; no es aprobación
   empresarial. La empresa debe confirmar el campo Salesforce real y configurar
   `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo esa coincidencia habilita

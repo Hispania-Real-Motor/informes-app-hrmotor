@@ -1,5 +1,86 @@
 # Handoff para agentes
 
+## 2026-12-09 — conciliación física compartida de PR 179 (delta no comprometido)
+
+El worktree auditado conserva cambios funcionales no comprometidos en
+`app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+y cobertura añadida en
+`tests/Feature/StoreManagerSettlementIntegrationTest.php`. Este mantenimiento
+documental revisa esos cambios junto con el diff completo desde
+`f83dffd875f30d615ff1e298ccd1885c5708a53b` hasta el HEAD vigente
+`7e4ecf05ecc519479da9b0d3f00644db6e474af8`; no modifica ni confirma PHP o
+tests.
+
+### Contrato documentado
+
+- `resolvePurchaseAttributions()` es la resolución global única por
+  `purchase_appraisal_id` que comparten dashboard y diagnóstico. Compara el ID
+  físico de delegación y la clave canónica del nombre físico; Palma/Mallorca
+  convergen en `palma`.
+- Un conflicto cruzado de tiendas no se asigna a una de ellas: se excluye del
+  conteo y de `eligible_unique`, bloquea el total mediante
+  `delegation_global_issues`, y marca las filas de las tiendas implicadas.
+- Se conserva `purchase_conflict_evidence` en cada fila afectada y
+  `conflict_evidence` en el diagnóstico, con referencias a todas las
+  Opportunities (`salesforce_id`, tasación, delegación física, clave
+  normalizada y fecha). La vista/XLSX conservan estado e incidencias; la hoja
+  no proyecta el detalle bruto.
+- El test nuevo
+  `test_cross_store_physical_conflict_blocks_dashboard_and_palma_diagnostic`
+  comprueba el bloqueo cruzado, el recuento excluido y la presencia de ambas
+  referencias de Opportunity en las dos superficies.
+
+### Archivos documentales modificados en este pase
+
+- `docs/informe-comisiones.md`.
+- `docs/Calculo_comisiones_comerciales.txt`.
+- `docs/decisiones-negocio-pendientes.md`.
+- `docs/matriz-trazabilidad-kpi.md`.
+- `docs/ai/PROJECT_CONTEXT.md`.
+- `docs/ai/DECISIONS.md`.
+- Este `docs/ai/HANDOFF.md`.
+
+### Decisiones, seguridad, rendimiento y pendientes
+
+La evidencia de conflicto se conserva por Opportunity para permitir auditoría
+sin escoger silenciosamente una tienda; la documentación no contiene PII,
+secretos ni datos productivos. La resolución común evita que dashboard y
+diagnóstico diverjan y mantiene la consulta sobre la réplica local; no se
+consultaron Salesforce ni bases de datos, no se ejecutaron sincronizaciones ni
+migraciones y no se tocaron servicios de producción.
+La decisión operativa sobre cómo corregir un conflicto productivo, la
+conciliación real de Palma/Mallorca y la promoción del plan siguen pendientes.
+El build canónico de Vite se ejecutó después del cambio; no generó diferencias
+adicionales en `public/build`, `manifest.json` o `fonts-manifest.json`, y
+`npm run verify:assets` confirmó la coherencia de los artefactos versionados.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+
+### Validación de este pase
+
+- `scripts/test-preflight.ps1`: `READY`, con dos warnings informativos sobre
+  frontend no requerido y caches Laravel por defecto.
+- `StoreManagerSettlementIntegrationTest`: 42/42 tests, 185 assertions;
+  `CommercialCommissionDashboardTest`: 60/60, 509 assertions;
+  `CommercialCommissionApiTest`: 23/23, 160 assertions;
+  `CommissionMonthClosureTest`: 23/23, 197 assertions;
+  `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions; y
+  `CommercialCommissionAuditProjectionServiceTest`: 7/7, 56 assertions.
+- Suite PHP completa en SQLite aislado: 1.886/1.953 tests pasaron, con 17
+  fallos, 49 errores, 1 omitido y 22 risky. Los fallos reproducidos pertenecen
+  a scheduler/tareas operativas y transporte de correo, fuera del módulo de
+  Comisiones; no se atribuyen al cambio de conciliación.
+- `php -l` y Pint sobre los dos PHP modificados: correctos; `git diff --check`:
+  correcto; `node --test tests/js/*.test.mjs`: 119/119; `npm run build` y
+  `npm run verify:assets`: correctos.
+- La matriz MariaDB/MySQL de CI no se ejecutó localmente: el launcher seguro
+  del worktree solo admite SQLite aislado y el servicio local MySQL 8.4 no se
+  utilizó. Debe quedar verificada por los jobs efímeros de CI antes de integrar.
+- El validador documental y sus tests no pudieron ejecutarse porque Python 3 y
+  `py` no están instalados en este entorno. Se revisó el diff completo y los
+  enlaces Markdown locales sin destinos faltantes.
+
 ## 2026-12-09 — cierre documental de PR 179 (delta 4021eba → 5f7ca13)
 
 ### Alcance y documentos modificados

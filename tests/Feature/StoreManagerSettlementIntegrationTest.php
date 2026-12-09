@@ -295,6 +295,61 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(1, $diagnostic['conflicting_appraisal_count']);
     }
 
+    public function test_cross_store_physical_conflict_blocks_dashboard_and_palma_diagnostic(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'palma',
+            'store_name' => 'Palma',
+            'delivery_target' => 32,
+            'purchase_target' => 20,
+            'source_sha256' => hash('sha256', 'fixture-cross-store-palma'),
+            'source_label' => 'fixture de integración',
+        ]);
+        foreach ([
+            ['id' => 'PURCHASE-CROSS-STORE-PALMA', 'delegation_id' => 'STORE-PALMA-1', 'delegation_name' => 'Palma'],
+            ['id' => 'PURCHASE-CROSS-STORE-NORTE', 'delegation_id' => 'STORE-NORTE-2', 'delegation_name' => 'Norte Test'],
+        ] as $purchase) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $purchase['id'],
+                'name' => 'Tasación con atribución cruzada',
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Tasacion',
+                'owner_id' => 'PURCHASE-OWNER',
+                'owner_is_active' => true,
+                'purchase_appraisal_id' => 'CROSS-STORE-APPRAISAL',
+                'purchase_delegation_id' => $purchase['delegation_id'],
+                'purchase_delegation_name' => $purchase['delegation_name'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $norteRow = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $palmaRow = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Palma');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Palma');
+        $evidenceIds = collect($diagnostic['conflict_evidence']['CROSS-STORE-APPRAISAL'] ?? [])
+            ->pluck('salesforce_id')
+            ->all();
+
+        $this->assertSame(10, $norteRow['purchases_count']);
+        $this->assertSame(0, $palmaRow['purchases_count']);
+        $this->assertStringContainsString('CROSS-STORE-APPRAISAL', implode(' ', $norteRow['store_manager_issues']));
+        $this->assertStringContainsString('CROSS-STORE-APPRAISAL', implode(' ', $palmaRow['store_manager_issues']));
+        $this->assertStringContainsString('CROSS-STORE-APPRAISAL', implode(' ', $payload['delegation_global_issues']));
+        $this->assertEqualsCanonicalizing(['PURCHASE-CROSS-STORE-PALMA', 'PURCHASE-CROSS-STORE-NORTE'], $evidenceIds);
+        $this->assertSame(1, $diagnostic['conflicting_appraisal_count']);
+        $this->assertSame(0, $diagnostic['eligible_unique_count']);
+        $this->assertEqualsCanonicalizing($evidenceIds, collect($palmaRow['purchase_conflict_evidence']['CROSS-STORE-APPRAISAL'] ?? [])
+            ->pluck('salesforce_id')
+            ->all());
+    }
+
     public function test_diagnostic_separa_otra_tienda_configurada_de_una_delegacion_desconocida(): void
     {
         foreach ([['norte', 'Norte'], ['palma', 'Palma']] as [$storeKey, $storeName]) {

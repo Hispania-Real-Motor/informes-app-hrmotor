@@ -242,23 +242,20 @@ class CommercialCommissionDashboardService
 
             return $attribution !== null && $targetKey !== null && $attribution['store_key'] === $targetKey;
         })->values();
+        $resolvedPurchases = $this->resolvePurchaseAttributions($completeRows);
+        $purchaseConflicts = $resolvedPurchases['conflicts'];
+        $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
         $groups = $targetRows->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->purchase_appraisal_id));
         $crossMonthAppraisals = $this->purchaseAppraisalsFoundInMultipleMonths($groups->keys()->all());
         $uniqueRows = [];
         $duplicateRows = [];
         $conflictAppraisals = [];
+        $conflictEvidence = [];
         $crossMonthRows = [];
         foreach ($groups as $appraisal => $rows) {
-            $identities = $rows->map(function (SalesforceOpportunity $row): string {
-                $attribution = $this->purchasePhysicalAttribution($row);
-
-                return implode('|', [
-                    $attribution['delegation_id'],
-                    $attribution['store_key'],
-                ]);
-            })->unique()->values();
-            if ($identities->count() > 1) {
+            if (isset($purchaseConflicts[(string) $appraisal])) {
                 $conflictAppraisals[] = (string) $appraisal;
+                $conflictEvidence[(string) $appraisal] = $purchaseConflictEvidence[(string) $appraisal] ?? [];
 
                 continue;
             }
@@ -327,6 +324,7 @@ class CommercialCommissionDashboardService
             ])->values()->all(),
             'duplicates' => $duplicateRows,
             'conflicting_appraisals' => $conflictAppraisals,
+            'conflict_evidence' => $conflictEvidence,
             'cross_month_appraisals' => $crossMonthRows,
             'eligible_unique' => $uniqueRows,
         ];
@@ -345,6 +343,92 @@ class CommercialCommissionDashboardService
             'delegation_id' => $delegationId,
             'delegation_name' => $delegationName,
             'store_key' => $this->storeManagerTargets->normalizeKey($delegationName),
+        ];
+    }
+
+    /**
+     * Resolve one physical attribution per appraisal and retain every source
+     * opportunity when the physical identities contradict each other.
+     *
+     * @return array{
+     *     attributions: array<string, array{delegation_id: string, delegation_name: string, store_key: string}>,
+     *     conflicts: array<string, array<int, string>>,
+     *     conflict_evidence: array<string, array<int, array<string, mixed>>>
+     * }
+     */
+    private function resolvePurchaseAttributions(Collection $rows): array
+    {
+        $groups = $rows->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->purchase_appraisal_id));
+        $attributions = [];
+        $conflicts = [];
+        $conflictEvidence = [];
+
+        foreach ($groups as $appraisal => $appraisalRows) {
+            $attributedRows = $appraisalRows
+                ->map(function (SalesforceOpportunity $row): array {
+                    return [
+                        'row' => $row,
+                        'attribution' => $this->purchasePhysicalAttribution($row),
+                    ];
+                })
+                ->filter(fn (array $entry): bool => $entry['attribution'] !== null)
+                ->values();
+            if ($attributedRows->isEmpty()) {
+                continue;
+            }
+
+            $identities = $attributedRows
+                ->map(fn (array $entry): string => implode('|', [
+                    $entry['attribution']['delegation_id'],
+                    $entry['attribution']['store_key'],
+                ]))
+                ->unique()
+                ->values();
+            if ($identities->count() > 1) {
+                $conflicts[(string) $appraisal] = $attributedRows
+                    ->map(fn (array $entry): string => $entry['attribution']['store_key'])
+                    ->unique()
+                    ->values()
+                    ->all();
+                $conflictEvidence[(string) $appraisal] = $attributedRows
+                    ->map(fn (array $entry): array => $this->purchaseAuditEvidence($entry['row'], $entry['attribution']))
+                    ->unique(fn (array $evidence): string => implode('|', [
+                        (string) ($evidence['salesforce_id'] ?? ''),
+                        (string) ($evidence['purchase_appraisal_id'] ?? ''),
+                        (string) ($evidence['purchase_delegation_id'] ?? ''),
+                    ]))
+                    ->values()
+                    ->all();
+
+                continue;
+            }
+
+            $attributions[(string) $appraisal] = $attributedRows->first()['attribution'];
+        }
+
+        return [
+            'attributions' => $attributions,
+            'conflicts' => $conflicts,
+            'conflict_evidence' => $conflictEvidence,
+        ];
+    }
+
+    /**
+     * @param  array{delegation_id: string, delegation_name: string, store_key: string}|null  $attribution
+     * @return array<string, mixed>
+     */
+    private function purchaseAuditEvidence(SalesforceOpportunity $row, ?array $attribution = null): array
+    {
+        $attribution ??= $this->purchasePhysicalAttribution($row);
+
+        return [
+            'salesforce_id' => (string) ($row->salesforce_id ?: ''),
+            'name' => (string) ($row->name ?: ''),
+            'purchase_appraisal_id' => trim((string) $row->purchase_appraisal_id),
+            'purchase_delegation_id' => trim((string) $row->purchase_delegation_id),
+            'purchase_delegation_name' => trim((string) $row->purchase_delegation_name),
+            'normalized_delegation' => $attribution['store_key'] ?? null,
+            'cv_signed_date' => $row->cv_signed_date?->toDateString(),
         ];
     }
 
@@ -421,44 +505,16 @@ class CommercialCommissionDashboardService
             ...$deliverySourceIssues,
             ...$purchaseSourceIssues,
         ]));
-        $purchaseAttributions = [];
-        $purchaseConflicts = [];
-        foreach ($purchases as $row) {
-            $appraisal = trim((string) $row->purchase_appraisal_id);
-            $attribution = $this->purchasePhysicalAttribution($row);
-            if ($attribution === null) {
-                continue;
-            }
-            $delegationId = $attribution['delegation_id'];
-            $delegationName = $attribution['delegation_name'];
-            $storeKey = $attribution['store_key'];
-            if (isset($purchaseConflicts[$appraisal])) {
-                $purchaseConflicts[$appraisal] = array_values(array_unique([
-                    ...$purchaseConflicts[$appraisal],
-                    $storeKey,
-                ]));
-
-                continue;
-            }
-
-            $existing = $purchaseAttributions[$appraisal] ?? null;
-            if ($existing !== null
-                && ($existing['delegation_id'] !== $delegationId
-                    || $existing['store_key'] !== $storeKey)) {
-                $purchaseConflicts[$appraisal] = array_values(array_unique([
-                    $existing['store_key'],
-                    $storeKey,
-                ]));
-                unset($purchaseAttributions[$appraisal]);
-
-                continue;
-            }
-
-            $purchaseAttributions[$appraisal] = [
-                'delegation_id' => $delegationId,
-                'delegation_name' => $delegationName,
-                'store_key' => $storeKey,
-            ];
+        $resolvedPurchases = $this->resolvePurchaseAttributions($purchases);
+        $purchaseAttributions = $resolvedPurchases['attributions'];
+        $purchaseConflicts = $resolvedPurchases['conflicts'];
+        $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
+        foreach ($purchaseConflicts as $appraisal => $stores) {
+            $purchaseSourceIssues[] = sprintf(
+                'Compra física pendiente: la tasación %s presenta atribuciones físicas contradictorias (tiendas normalizadas: %s).',
+                $appraisal,
+                implode(', ', $stores),
+            );
         }
         $purchaseOwners = collect($purchaseAttributions)
             ->mapWithKeys(fn (array $attribution, string $appraisal): array => [$appraisal => $attribution['store_key']])
@@ -533,7 +589,7 @@ class CommercialCommissionDashboardService
 
         $globalIssues = $this->storeManagerGlobalIssues;
 
-        return array_map(function (array $target) use ($deliveriesByStore, $purchasesByStore, $purchaseConflicts, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues): array {
+        return array_map(function (array $target) use ($deliveriesByStore, $purchasesByStore, $purchaseConflicts, $purchaseConflictEvidence, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues): array {
             $storeKey = $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
             $storeOperations = $deliveriesByStore->get($storeKey, collect())->values();
             $deliveries = $storeOperations->count();
@@ -639,6 +695,12 @@ class CommercialCommissionDashboardService
                 'store_manager_status_code' => $statusCode,
                 'store_manager_status_label' => $this->storeManagerStatusLabel($statusCode),
                 'store_manager_issues' => $issues,
+                'purchase_conflict_evidence' => collect($purchaseConflicts)
+                    ->filter(fn (array $stores): bool => in_array($storeKey, $stores, true))
+                    ->mapWithKeys(fn (array $stores, string $appraisal): array => [
+                        $appraisal => $purchaseConflictEvidence[$appraisal] ?? [],
+                    ])
+                    ->all(),
                 // Each store KPI has its own source contract. Do not hide a
                 // verified delivery/purchase incentive merely because another
                 // component (reviews, roster or the other KPI) is pending.

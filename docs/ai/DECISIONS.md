@@ -1,5 +1,22 @@
 # Decisiones técnicas
 
+## 2026-12-09 — resolución única de conflictos de compras físicas de PR 179
+
+- `CommercialCommissionDashboardService` resuelve una sola atribución por
+  `purchase_appraisal_id` sobre el conjunto mensual completo y comparte esa
+  resolución entre el dashboard y el diagnóstico read-only. La identidad
+  física compara `purchase_delegation_id` y la clave canónica derivada de
+  `purchase_delegation_name`; Palma/Mallorca siguen convergiendo en `palma`.
+- Si una tasación contiene identidades físicas de tiendas distintas, no se
+  elige una fuente por orden de llegada: se excluye del volumen/`eligible_unique`,
+  se agrega a `delegation_global_issues` y se marcan las tiendas implicadas.
+  `purchase_conflict_evidence` en la fila del dashboard y `conflict_evidence`
+  en el diagnóstico conservan todas las oportunidades fuente y sus
+  `salesforce_id` para auditoría técnica.
+- Esta decisión es una garantía de consistencia del contrato de lectura, no una
+  aprobación de datos productivos. La conciliación con Salesforce y la decisión
+  operativa para resolver un conflicto real siguen pendientes.
+
 ## 2026-12-09 — descubrimiento seguro de la fecha laboral de Salesforce
 
 - La antigüedad del equipo de Delegaciones desde noviembre de 2026 debe

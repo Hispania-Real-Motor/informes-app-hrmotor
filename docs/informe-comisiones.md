@@ -72,11 +72,25 @@ existentes permanecen independientes de esta validación.
 Las incidencias de fuente que afectan al conjunto de Delegaciones se exponen
 como `delegation_global_issues`, bloquean readiness, preparación y cierre, y
 dejan `total_commission` nulo y la fila en `pending_reconciliation`; no se
-repiten como incidencias locales de cada tienda. Conflictos de una tienda o de
-una tasación se mantienen en la fila afectada. La identidad física de una
-compra es la tupla `purchase_appraisal_id` + `purchase_delegation_id` + nombre
-de delegación; su clave canónica se obtiene solo de
-`purchase_delegation_name` mediante la configuración de objetivos, sin usar
+repiten como incidencias locales de cada tienda, salvo el marcador local del
+conflicto físico para identificar las tiendas afectadas. La resolución de compras es
+compartida: `resolvePurchaseAttributions()` agrupa todas las oportunidades
+completas por tasación y compara la identidad física
+`purchase_delegation_id` + clave canónica. Un conflicto entre tiendas se
+resuelve globalmente como no atribuible: se retira del `purchases_count` y de
+`eligible_unique`, bloquea el total mediante `delegation_global_issues` y marca
+las filas de las tiendas implicadas. El dashboard conserva la evidencia en
+`purchase_conflict_evidence` y el diagnóstico en `conflict_evidence`, ambos
+indexados por tasación y con las referencias de todas las oportunidades
+implicadas (`salesforce_id`, nombre, tasación, ID/nombre físico, clave
+normalizada y fecha de firma). Así dashboard y diagnóstico no pueden aplicar
+resoluciones distintas; el diagnóstico solo contabiliza el conflicto dentro
+de la tienda solicitada, aunque la detección se haga sobre el conjunto mensual.
+Conflictos de una tasación se mantienen en las filas afectadas y en la
+incidencia global, no se silencian como duplicados. La identidad física de una
+compra es la tupla `purchase_appraisal_id` + `purchase_delegation_id` + clave
+canónica; esa clave se obtiene solo de `purchase_delegation_name` mediante la
+configuración de objetivos, sin usar
 `delivery_store` como fallback. Palma, Mallorca y sus variantes convergen en la
 clave `palma`. Las compras físicas se deduplican por tasación; el mismo ID
 físico con la misma clave canónica es duplicado, mientras que IDs físicos

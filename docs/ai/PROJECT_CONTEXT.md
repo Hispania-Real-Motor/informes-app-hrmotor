@@ -941,8 +941,12 @@ presentación. Una fecha futura es
 reescriben.
 
 El builder de Delegaciones separa incidencias globales de fuente de las locales,
-deduplica compras por tasación e identidad física, conserva la normalización de
-Palma/Mallorca en la clave canónica `palma` y ofrece un diagnóstico read-only.
+deduplica compras por tasación e identidad física mediante una resolución
+compartida con el diagnóstico, conserva la normalización de Palma/Mallorca en
+la clave canónica `palma` y ofrece un diagnóstico read-only. Los conflictos
+entre tiendas bloquean el total y conservan la evidencia de las Opportunities
+en `purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por
+conjetura ni por `delivery_store`.
 Ese diagnóstico separa otras tiendas configuradas de desconocidas, no certifica
 datos productivos ni ejecuta sincronizaciones; la conciliación real de Palma,
 el roster productivo y la aprobación/configuración empresarial del campo
