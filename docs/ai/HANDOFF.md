@@ -105,6 +105,13 @@ Docs-Matrix-Impact: updated
   roster, conciliación productiva de Palma/Mallorca, cifras de noviembre y
   prueba visual/CI del conjunto de assets. No se ejecutaron sincronizaciones,
   comandos contra Salesforce, consultas de base de datos ni migraciones.
+- Los dos commits (`5f7ca13` funcional y `19bf7c8` documental) se publicaron
+  mediante push normal en la rama existente de la PR 179. La conexión de
+  Code Review devolvió que la conexión GitHub no está disponible y el helper
+  de navegador no pudo iniciar; por ello la descripción remota no pudo
+  editarse desde esta sesión. El cuerpo con `Docs-Impact` y
+  `Docs-Matrix-Impact` queda como acción manual pendiente antes de declarar
+  la PR cerrada.
 
 ## 2026-12-09 — implementación integral inicial de Comisiones de noviembre de 2026 (histórico, 4021eba)
 
