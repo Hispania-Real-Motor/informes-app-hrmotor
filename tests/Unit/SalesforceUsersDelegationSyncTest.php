@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Models\CommercialCommissionRosterMember;
 use App\Models\CommercialDelegationSnapshot;
 use App\Models\ContactCenterCommissionRosterMember;
+use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceUser;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyUsersSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceUserEmploymentDateFieldResolver;
@@ -620,5 +621,63 @@ class SalesforceUsersDelegationSyncTest extends TestCase
         $this->assertStringContainsString("'005Qx00000RosterA1'", $tracked->first());
         $this->assertStringNotContainsString('CALL COMUNIDAD', $client->queries[0]);
         $this->assertDatabaseHas('salesforce_users', ['salesforce_id' => '005Qx00000RosterA1', 'profile_name' => 'CALL COMUNIDAD']);
+    }
+
+    public function test_oportunidades_compartidas_recuperan_owner_y_participante_en_un_batch(): void
+    {
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'OPP-TRACKED-SHARED',
+            'owner_id' => '005Qx00000OwnerA1',
+            'shared_delivery_id' => '005Qx00000OwnerB2',
+        ]);
+
+        $client = new class extends SalesforceClient
+        {
+            public array $queries = [];
+
+            public function __construct() {}
+
+            public function query(string $soql): array
+            {
+                $this->queries[] = $soql;
+
+                if (! str_contains($soql, 'WHERE Id IN')) {
+                    return [];
+                }
+
+                return [
+                    [
+                        'Id' => '005Qx00000OwnerA1',
+                        'Name' => 'Owner A',
+                        'Email' => null,
+                        'CreatedDate' => '2026-09-09T07:42:09.000+0000',
+                        'Profile' => ['Name' => 'Compra/Venta'],
+                        'USR_SEL_Delegacion__c' => 'A Coruña',
+                        'Comision_Tasador__c' => false,
+                        'IsActive' => true,
+                    ],
+                    [
+                        'Id' => '005Qx00000OwnerB2',
+                        'Name' => 'Owner B',
+                        'Email' => null,
+                        'CreatedDate' => '2026-09-09T07:42:09.000+0000',
+                        'Profile' => ['Name' => 'Compra/Venta'],
+                        'USR_SEL_Delegacion__c' => 'Bilbao',
+                        'Comision_Tasador__c' => false,
+                        'IsActive' => true,
+                    ],
+                ];
+            }
+        };
+
+        $result = (new SalesforceMonthlyUsersSyncService($client))->sync();
+        $tracked = collect($client->queries)->filter(fn (string $query): bool => str_contains($query, 'WHERE Id IN'));
+
+        $this->assertSame(1, $result['tracked_refresh_queries']);
+        $this->assertCount(1, $tracked);
+        $this->assertStringContainsString("'005Qx00000OwnerA1'", $tracked->first());
+        $this->assertStringContainsString("'005Qx00000OwnerB2'", $tracked->first());
+        $this->assertDatabaseHas('salesforce_users', ['salesforce_id' => '005Qx00000OwnerA1']);
+        $this->assertDatabaseHas('salesforce_users', ['salesforce_id' => '005Qx00000OwnerB2']);
     }
 }

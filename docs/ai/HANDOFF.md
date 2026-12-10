@@ -1,5 +1,110 @@
 # Handoff para agentes
 
+## 2026-12-10 — resultado operativo de Store Manager y entregas compartidas entre delegaciones
+
+### Resumen y resultado
+
+Se integró en la PR en desarrollo la separación estricta entre atribución física
+de entregas y pertenencia económica de comerciales en **Comisiones →
+Delegaciones**. Una entrega compartida cuenta una sola vez en la delegación
+física; cada comercial conserva su delegación; un participante externo no entra
+en el equipo económico de la tienda física ni genera allí incentivos,
+penalizaciones o bloqueo. El propietario y el participante se conservan en el
+desglose informativo. Las reglas individuales de financiación y garantías de
+entregas compartidas no se modificaron.
+
+La lectura distingue roster operativo, resultado parcial, resultado operativo,
+resultado certificable y total definitivo. El responsable de cierre se atribuye
+al mes completo cuando existe evidencia histórica verificada; una rotación
+parcial queda como alerta de auditoría. Candidatos históricos únicos y últimas
+observaciones actuales solo se muestran como provisionales y nunca promueven
+`history_verified`.
+
+### Archivos modificados
+
+- Código: `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `DelegationManagerHistoryResolver.php`, `StoreManagerTeamRosterService.php`,
+  `CommercialCommissionSourceReadinessService.php`,
+  `app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyUsersSyncService.php`,
+  `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`.
+- Comando: `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`.
+- Vista: `resources/views/reports/commercial-commissions/index.blade.php`.
+- Pruebas: `tests/Feature/StoreManagerSettlementIntegrationTest.php`,
+  `CommissionGovernanceEvolutionTest.php`,
+  `DiagnoseStoreManagerCommissionsCommandTest.php` y
+  `tests/Unit/SalesforceUsersDelegationSyncTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`,
+  `docs/Documentacion_general_informes_y_contraste_salesforce.md`,
+  `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
+  `docs/decisiones-negocio-pendientes.md`, `docs/matriz-trazabilidad-kpi.md`,
+  este handoff, `docs/ai/PROJECT_CONTEXT.md` y `docs/ai/DECISIONS.md`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La identidad física de la tienda no se deriva del propietario ni del
+  participante compartido. La pertenencia económica usa el roster operativo y
+  la delegación actual únicamente como evidencia local provisional.
+- No hay migraciones nuevas ni cambios de esquema en esta tarea. Se leen las
+  tablas locales existentes; el sincronizador mensual solo amplía la
+  precarga de User IDs de `owner_id` y `shared_delivery_id`.
+- El dashboard no consulta Salesforce durante el render ni escribe datos. El
+  comando `commissions:diagnose-store-manager YYYY-MM` es read-only y fuerza
+  explícitamente la no materialización de objetivos.
+- El refresco de usuarios agrupa los IDs en lotes y evita llamadas remotas por
+  usuario. Los participantes externos se mantienen separados de los
+  componentes económicos; no se exponen secretos ni datos productivos en la
+  documentación.
+
+### Pruebas y verificaciones ejecutadas
+
+- `StoreManagerSettlementIntegrationTest`: 58/58, 312 assertions.
+- `StoreManagerTeamRosterEvidenceImportTest`: 5/5, 14 assertions.
+- `CommissionGovernanceEvolutionTest`: 19/19, 72 assertions.
+- `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 2/2, 6 assertions.
+- `SalesforceUsersDelegationSyncTest`: 14/14, 98 assertions.
+- `CommissionMonthClosureTest`: 23/23, 197 assertions.
+- `CommercialCommissionDashboardTest`: 60/60, 509 assertions.
+- `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
+- `CommercialCommissionApiTest`: 23/23, 160 assertions.
+- PHP lint canónico: correcto en todos los PHP modificados.
+- Laravel Pint: correcto después del formateo canónico.
+- `npm run build`: correcto con Node `22.12.0`; manifests y assets de
+  `public/build/` verificados, sin artefactos obsoletos nuevos.
+- `git diff --check`: correcto.
+- `scripts/check_documentation_integrity.py` sobre la base
+  `500a9e3918c6e70f46ab7f454a1d0b19f3ee7e0d` y el HEAD final de esta tarea:
+  PASS, 22 rutas cambiadas.
+- `python -m unittest discover -s tests/documentation -p "test_*.py"`: 58
+  pruebas correctas, 1 omitida.
+- Suite completa vía `scripts/run-testing-tests.ps1 -Suite All`: 1.926/1.993
+  tests pasaron; quedaron 17 fallos y 49 errores en Campaign/Operational
+  Monitor/SEO porque el entorno seguro del runner fija la allowlist operativa
+  vacía y algunos escenarios esperan el catálogo por defecto, además de un
+  transporte de correo vacío. Ningún fallo pertenece a los módulos modificados
+  por esta tarea; requiere validación con el entorno CI canónico.
+
+### Acciones manuales, riesgos y pendientes
+
+No ejecutar sincronizaciones Salesforce, migraciones productivas, aprobaciones,
+cierres, despliegues ni merge desde esta rama. Antes de certificar noviembre,
+  un responsable debe revisar la evidencia productiva del roster, responsables,
+identidades físicas y datos económicos. CI debe ejecutar la suite completa, el
+  validador documental sobre el SHA final y el contrato de PR con:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+```
+
+El agente `report_docs_maintainer` fue invocado con alcance documental, pero no
+devolvió una respuesta utilizable dentro del tiempo de la sesión; el agente
+principal revisó el diff y aplicó el fallback documental exigido por la guía.
+No hay incompatibilidad de esquema conocida. El riesgo residual es que la
+ausencia de evidencia productiva o de datos económicos mantenga la fila parcial
+o pendiente deliberadamente.
+
 ## 2026-12-10 — excepción explícita de `User.CreatedDate` para Comisiones
 
 ### Objetivo y resultado

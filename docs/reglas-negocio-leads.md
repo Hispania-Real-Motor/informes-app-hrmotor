@@ -352,6 +352,12 @@ una fuente adicional para Interests. Un usuario que solo figure en un roster,
 que tenga actividad histórica o que esté inactivo se refresca por su ID sin
 convertirse por ello en comercial elegible para este informe.
 
+La misma precarga puede incluir `owner_id` y `shared_delivery_id` de las
+oportunidades locales para resolver el equipo económico de Store Manager. Esos
+IDs se refrescan en el mismo lote y no alteran la fuente, el universo, la
+identidad, los filtros ni los KPI de Interests; el render de este informe no
+consulta Salesforce por usuario.
+
 Los campos de fecha laboral y estado de evidencia (`employment_date`, su API
 name/procedencia y `employment_date_evidence_status`) se usan exclusivamente
 para la antigüedad del equipo en Comisiones. El resolver solo considera utilizable

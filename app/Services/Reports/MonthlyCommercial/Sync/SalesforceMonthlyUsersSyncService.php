@@ -6,6 +6,7 @@ use App\Models\CommercialCommissionRosterMember;
 use App\Models\CommercialDelegationSnapshot;
 use App\Models\ContactCenterCommissionRosterMember;
 use App\Models\SalesforceDelegationManagerHistory;
+use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceUser;
 use App\Services\Salesforce\SalesforceClient;
 use Carbon\CarbonImmutable;
@@ -161,6 +162,21 @@ class SalesforceMonthlyUsersSyncService
                 SalesforceDelegationManagerHistory::query()
                     ->whereNotNull('manager_salesforce_user_id')
                     ->pluck('manager_salesforce_user_id'),
+            );
+        }
+
+        if (Schema::hasTable('salesforce_opportunities')) {
+            $externalTrackedIds = $externalTrackedIds->merge(
+                SalesforceOpportunity::query()
+                    ->whereNotNull('owner_id')
+                    ->distinct()
+                    ->pluck('owner_id')
+                    ->merge(
+                        SalesforceOpportunity::query()
+                            ->whereNotNull('shared_delivery_id')
+                            ->distinct()
+                            ->pluck('shared_delivery_id')
+                    ),
             );
         }
 

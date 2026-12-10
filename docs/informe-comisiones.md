@@ -1,5 +1,139 @@
 # Informe de Comisiones
 
+## 2026-12-10 — resultado operativo, cierre de responsable y entregas compartidas
+
+Este addendum es la regla vigente para **Comisiones → Delegaciones** del plan de
+jefes de tienda desde `2026-10-01`. La revisión no modifica las otras cinco
+pestañas reales del informe (`Comerciales`, `Call Center`, `Contact Center`,
+`Área Manager` y `Financieros`), sus universos, sus fórmulas ni sus
+exportaciones. El cambio del sincronizador mensual solo amplía la precarga
+local de identidades que necesita esta pestaña.
+
+### Responsable operativo y responsable de cierre
+
+`DelegationManagerHistoryResolver::resolveOperational()` conserva primero la
+resolución estricta de `salesforce_delegation_manager_history`. Cuando existe
+una fila `history_verified` que cubre el último instante del mes, el resultado
+operativo usa esa identidad con estado `verified_closing` y procedencia
+`historical_closing_evidence`; no es provisional. Si no existe esa fila, puede
+seleccionar un único candidato histórico del mes (excluyendo
+`daily_observation` y `current_observation`) como
+`provisional_candidate`/`partial_historical_evidence`, o la última observación
+actual inequívoca como `provisional_current`/`latest_current_observation`.
+Ambas alternativas son provisionales y conservan `history_status=unverified`;
+no convierten una observación actual en historia acreditada. Con varios
+candidatos, el estado es `ambiguous`; sin evidencia suficiente es
+`unresolved`.
+
+El responsable de cierre seleccionado es la identidad económica mensual de la
+tienda. Si participa en el desglose del equipo, queda exento de la penalización
+ordinaria de ese componente incluso cuando la procedencia operativa sea
+provisional; esa exención no vuelve certificable ni definitivo el resultado.
+Una rotación demostrada con huecos conserva `store_manager_rotation_history_status=partial`
+y la alerta de auditoría. Desde el plan de octubre, una alerta por varios
+responsables históricos no bloquea por sí sola la preparación: la falta de una
+identidad de cierre inequívoca o el resto de incidencias económicas sí puede
+mantener la fila pendiente.
+
+### Roster económico operativo y roster certificable
+
+`StoreManagerTeamRosterService::resolveOperational()` parte de la resolución
+estricta y no altera `history_verified` ni las filas de evidencia. Admite como
+miembros operativos:
+
+- miembros del roster histórico verificado, con procedencia
+  `verified_roster` y sin provisionalidad;
+- observaciones históricas con identidad local verificada y sin conflicto, con
+  procedencia `salesforce_observation` y estado provisional;
+- usuarios locales activos de `salesforce_users` cuya delegación normalizada
+  coincide con la tienda y cuyo perfil es `Comerciales Partner Community` o
+  `Compra/Venta`, o que tienen `commission_appraiser=true`, con procedencia
+  `current_salesforce_assignment` y estado provisional.
+
+Una cobertura histórica verificada evalúa cada operación por el día completo de
+`cv_signed_date` dentro de `[coverage_from, coverage_to)`. Una observación
+provisional usa sus intervalos disponibles; una asignación actual explícita
+permite la evaluación operativa, pero no acredita retrospectivamente el mes.
+Conflictos de cobertura e identidades inválidas no se incorporan al roster
+operativo. La certificación sigue requiriendo el roster estricto verificado,
+subtotales conocidos y ausencia de incertidumbre.
+
+### Regla vigente de entregas compartidas
+
+La oportunidad elegible sigue entrando una sola vez en el volumen físico de la
+tienda (`deliveries_count`), con `individual_deliveries_count` y
+`shared_deliveries_count` separados. Para el desglose físico la operación puede
+relacionarse con el propietario y con el participante compartido; esto no
+duplica la entrega ni cambia la delegación económica propia de cada comercial.
+
+Cuando el participante compartido pertenece operativamente a otra delegación
+—por roster operativo de otra tienda o por `salesforce_users.user_delegation`—
+se clasifica como `external_participant`. No entra en `team_components` del
+equipo económico de la tienda física, no genera allí incentivo, penalización ni
+bloqueo, y se conserva en `team_external_participants`/el detalle informativo.
+Si no puede resolverse si pertenece al equipo, se conserva como participante
+`membership_unknown` y se registra incertidumbre sin aplicar penalización; no
+se inventa una adscripción.
+
+Las reglas económicas individuales de financiación y garantías de entregas
+compartidas no cambian en esta revisión: `financial_commission`
+(`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`) se suman
+solo en las operaciones individuales del componente económico. La regla de
+atribución económica propia de cada comercial queda pendiente de cualquier
+decisión posterior no incluida en este diff.
+
+### Estados, importes parciales y certificación
+
+El payload separa el cálculo económico conocido de la certificación:
+
+- `store_manager_partial_total` suma los incentivos de entregas y compras, el
+  ajuste de reseñas disponible y los subtotales numéricos de los miembros; se
+  redondea a dos decimales y puede existir aunque el resultado no sea operativo
+  completo.
+- `store_manager_operational_total` solo aparece cuando el equipo operativo,
+  los dos KPI de tienda y las reseñas están calculados; aplica `max(0)` al
+  parcial conocido. Su estado visible es `estimated_provisional` («Operativa
+  provisional»).
+- Un parcial conocido sin las condiciones anteriores usa `partial` («Parcial»);
+  sin componentes conocidos usa `pending_economic` («Pendiente económico»).
+- El gate interno `certifiable_complete`, junto con las fuentes locales y la
+  ausencia de incidencias globales, produce `store_manager_status=calculated`.
+  Solo entonces `total_commission` y el estado visible `definitive` («Definitiva»)
+  quedan disponibles. No se crea un KPI oficial nuevo llamado «certifiable»;
+  es un estado de certificación del contrato de la fila.
+
+Las incidencias globales de entregas, compras o esquema mantienen el total
+canónico nulo y el estado global pendiente, aunque una suma operativa pueda
+seguir visible para diagnóstico. La clave heredada
+`total_commission_local_provisional` se conserva en el payload por
+compatibilidad; la vista y el XLSX usan los campos operativos y parciales
+explícitos.
+
+### Sincronización, presentación y diagnóstico
+
+`SalesforceMonthlyUsersSyncService::trackedUserIds()` añade a la precarga por
+lotes los `owner_id` y `shared_delivery_id` distintos existentes en la réplica
+local de `salesforce_opportunities`. El refresco `WHERE Id IN (...)` conserva
+`Name`, `Profile.Name`, `USR_SEL_Delegacion__c`, `IsActive`,
+`Comision_Tasador__c` y la evidencia laboral ya contratada en
+`salesforce_users`; el dashboard no consulta Salesforce durante el render.
+La prueba `SalesforceUsersDelegationSyncTest::test_oportunidades_compartidas_recuperan_owner_y_participante_en_un_batch`
+comprueba una sola consulta de refresco para ambos User ID.
+
+La pestaña muestra ahora procedencia/estado del responsable, miembros
+económicos verificados/provisionales, participantes externos o sin adscripción,
+desglose compartido, subtotal parcial, total operativo y estado visible. La
+hoja XLSX `Delegaciones` refleja los mismos grupos de columnas y separa
+incidencias de certificación, económicas e incertidumbre. No se alteran las
+demás hojas del libro.
+
+El comando `commissions:diagnose-store-manager YYYY-MM` es read-only: construye
+el dashboard con `materializeStoreManagerTargets=false`, consulta el estado de
+cierre local y emite JSON con filas, procedencia del responsable, miembros,
+totales, participantes externos e incidencias. No materializa objetivos ni
+escribe datos. `DiagnoseStoreManagerCommissionsCommandTest` cubre el contrato
+read-only y el rechazo de meses que no cumplen `YYYY-MM`.
+
 ## 2026-12-10 — roster automático de Store Manager desde snapshots locales
 
 Esta revisión afecta a **Comisiones → Delegaciones**, con el plan base de jefes
@@ -59,20 +193,20 @@ desde `user_delegation` actual. Por tanto, el propietario vigente en diciembre n
 acredita por sí solo noviembre. Los meses con cierre de Delegaciones definitivo
 quedan protegidos y el sincronizador no los reescribe.
 
-La resolución expone por tienda miembros observados, miembros admitidos con
-intervalos verificables y estados de componente `verified`, `provisional`,
-`conflict` o `invalid_identity`. Ningún intervalo no verificado entra en
-`operationCoveredByRoster`; sus operaciones observadas pueden aparecer en el
-desglose, pero no producen subtotal remunerable. El payload separa el estado
-local del estado global: `total_commission_local_provisional` solo se calcula
-cuando la tienda es completa con sus fuentes locales; `total_commission` exige
-además que no existan incidencias globales de entregas, compras o conciliación.
-Los incentivos individuales que sí tienen fuente válida pueden seguir visibles,
-pero no convierten un total pendiente en definitivo.
+La resolución estricta sigue exponiendo por tienda miembros observados, miembros
+admitidos con intervalos verificables y estados `verified`, `provisional`,
+`conflict` o `invalid_identity`; esa es la base del resultado certificable. La
+lectura vigente añade la resolución operativa descrita en el addendum anterior:
+observaciones y asignaciones actuales inequívocas pueden construir un resultado
+operativo provisional, sin modificar la evidencia histórica ni habilitar por sí
+solas el total definitivo. El payload separa el subtotal parcial, el total
+operativo, el estado de certificación y las incidencias globales.
 
-La vista y la hoja XLSX `Delegaciones` distinguen miembros observados y
-verificados, estado local/global, total local provisional y total definitivo,
-además de conservar las incidencias. La exportación no cambia las demás hojas.
+La vista y la hoja XLSX `Delegaciones` distinguen ahora miembros económicos
+verificados/provisionales, participantes compartidos externos, procedencia del
+responsable, estado visible, subtotal parcial, total operativo y total
+definitivo, además de conservar las incidencias. La exportación no cambia las
+demás hojas.
 Las migraciones de evidencia son
 `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
 `2026_12_10_100000_allow_multiple_roster_sources.php`, junto con
@@ -897,7 +1031,7 @@ solicitada queda activa y que no aparece el estado visual de bloqueado.
   plan de jefes de tienda desde octubre usa el endpoint interno de Google
   Reviews y su caché; disponibilidad y freshness se comprueban de forma
   independiente.
-- El responsable al cierre solo se publica como verificado cuando existe una evidencia con `history_verified` que cubre el último instante del mes. En contratos históricos, esa evidencia puede mostrar el responsable aunque la cobertura de rotaciones no sea verificable; se conserva la alerta y no se afirma que fuera el único responsable. En el plan `october_2026`, además, la cobertura continua de rotaciones debe estar verificada: una evidencia de cierre no verificada o un hueco del mes deja la fila `pending_source`, sin importe certificable ni ID/nombre de responsable presentado como verificado.
+- El responsable al cierre solo se publica como verificado cuando existe una evidencia con `history_verified` que cubre el último instante del mes. Para el resultado operativo, `DelegationManagerHistoryResolver` puede exponer además un candidato histórico único o la última observación actual inequívoca, siempre marcada provisional y sin promover `history_verified`. En el plan `october_2026`, una fila de cierre verificada mantiene la identidad económica aunque la cobertura de rotaciones sea `partial`; la alerta de rotación queda para auditoría y no bloquea por sí sola la preparación. El roster estricto, las fuentes económicas y la ausencia de incidencias globales siguen siendo necesarios para un resultado certificable/definitivo.
 - Backfill unitario en validación: `php artisan commissions:record-delegation-manager-evidence <delegation-id> "<delegación>" <manager-id> "<jefe>" 2026-07 --source=it_confirmation --reference=<referencia> --recorded-by=<usuario> --evidence-type=month_end --dry-run`.
 - Backfill por lote: `php artisan commissions:import-delegation-manager-evidence <csv> --dry-run`. El CSV requiere `delegation_id,delegation_name,manager_id,manager_name,month,source,reference,recorded_by,evidence_type`. No usar `full_month` salvo evidencia real de cobertura completa.
 
@@ -1106,34 +1240,40 @@ read-only comparten `resolvePurchaseAttributions()` y el dashboard expone en
 `diagnostics.store_manager_purchase_reconciliation` los mismos recuentos por
 tienda y `unresolved_evidence`. No se usa `delivery_store` como fallback.
 
-El equipo se separa de las operaciones. La adscripción mensual acreditada se
-lee de `store_manager_commission_roster_members`, con identidad Salesforce,
-periodo, cobertura, procedencia, referencia y verificación. La evidencia puede
-ser manual o automática desde `commercial_delegation_snapshots`; ambas se
-conservan por `source` para auditoría. Si no existe una adscripción verificable,
-el payload puede conservar miembros observados y sus operaciones para
-diagnóstico, pero la tabla no debe presentarlos como remunerables: el subtotal,
-el total local y el total definitivo permanecen pendientes. Un miembro
-acreditado sin entregas conserva su fila con incentivos de volumen cero.
+El equipo se separa de las operaciones. La adscripción histórica se lee de
+`store_manager_commission_roster_members`, con identidad Salesforce, periodo,
+cobertura, procedencia, referencia y verificación. La evidencia puede ser
+manual o automática desde `commercial_delegation_snapshots`; ambas se
+conservan por `source` para auditoría. La resolución operativa añade, sin
+mutar la evidencia, observaciones con identidad válida y usuarios locales
+activos con perfil comercial o `commission_appraiser` y delegación actual
+coincidente. Estas adscripciones pueden alimentar un resultado operativo
+provisional; solo la adscripción histórica estrictamente verificada permite el
+resultado certificable. Un miembro acreditado sin entregas conserva su fila con
+incentivos de volumen cero.
 
 Una entrega compartida se cuenta una sola vez en el volumen físico de la
 tienda. La fila separa `deliveries_count`, `individual_deliveries_count` y
 `shared_deliveries_count`; la operación compartida puede aparecer en el
-desglose del propietario y del miembro secundario acreditado, pero no suma
-entregas a la base del incentivo individual de ninguno. Financiación y
-garantías solo se acumulan sobre operaciones individuales del miembro
-primario; la penalización, si corresponde, se evalúa sobre el componente
-individual del usuario y no convierte la operación compartida en una operación
-económica. Una operación compartida no puede alcanzar por sí sola el mínimo ni
-producir un incentivo económico individual.
+desglose informativo del propietario y del participante. Si el participante
+procede de otra delegación, queda fuera del `team_components` económico de la
+tienda física, no genera allí incentivo, penalización ni bloqueo, y conserva su
+propia identidad/delegación económica para las reglas que no forman parte de
+este cambio. Si la adscripción del participante no puede resolverse, se marca
+incertidumbre y tampoco se aplica penalización. Financiación y garantías de
+entregas compartidas no cambian en esta revisión: los importes individuales del
+equipo siguen acumulándose solo sobre operaciones no compartidas del miembro
+primario.
 
-La vigencia del roster se aplica a cada operación por `cv_signed_date` dentro
-del intervalo semiabierto `[coverage_from, coverage_to)`. Solo los intervalos
-con `history_verified=true` cubren una operación. Un miembro con una operación
-fuera de su intervalo acreditado queda con incidencia y su subtotal es nulo.
-Las coberturas solapadas o contradictorias para el mismo usuario y mes, incluso
-entre tiendas distintas, dejan el componente pendiente; no hay fallback al
-propietario de la Opportunity ni al usuario actualmente asignado.
+La vigencia estricta del roster se aplica a cada operación por `cv_signed_date`
+dentro del intervalo semiabierto `[coverage_from, coverage_to)`, y requiere
+`history_verified=true`. La evaluación operativa puede usar la misma cobertura
+cuando la observación es provisional y trata una asignación actual explícita
+como evidencia operativa para el mes; ninguna de las dos vías certifica el
+histórico cerrado. Una operación fuera de la vigencia operativa deja el
+componente económico pendiente. Las coberturas solapadas o contradictorias y
+las identidades inválidas no se resuelven por el propietario de la Opportunity
+ni por una adscripción no coincidente.
 
 La evidencia manual se puede validar e importar mediante
 `commissions:import-store-manager-roster <file>`, con las cabeceras
@@ -1173,13 +1313,14 @@ de Comisiones cuando está configurada y aprobada; no sustituye el histórico de
 responsables, los snapshots ni el roster, ni se usa para reconstruir sus
 intervalos.
 
-Para el plan de octubre, el resolver solo toma como responsable al cierre una
-fila con `history_verified` que cubra el último instante del mes. La cobertura
-del histórico de rotaciones se calcula por intervalos igualmente verificados y
-debe cubrir todo `[inicio del mes, inicio del mes siguiente)` sin huecos. El
-plan no queda calculado si falla cualquiera de los dos ejes: una fila de cierre
-verificada con una brecha de rotación, o una fila de cierre no verificada, deja
-la identidad y el importe de la tienda pendientes.
+Para el plan de octubre, el resultado certificable toma como responsable al
+cierre una fila con `history_verified` que cubra el último instante del mes.
+La cobertura del histórico de rotaciones se conserva como evidencia separada;
+una brecha la marca `partial` y genera alerta, pero la identidad de cierre
+verificada mantiene la atribución económica mensual. Si no existe cierre
+verificado, la resolución operativa puede mostrar un candidato histórico único
+o la última observación actual inequívoca, siempre como provisional; la falta de
+identidad inequívoca mantiene la fila pendiente.
 
 La financiación individual compara `financial_commission`, persistencia de
 `Comisi_n_Financiera__c`, con el mínimo zonal; `importe_financiado` es solo el

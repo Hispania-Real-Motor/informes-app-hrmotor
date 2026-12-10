@@ -149,6 +149,14 @@ class CommissionGovernanceEvolutionTest extends TestCase
         $this->assertNull($resolved['store_manager_name']);
         $this->assertSame(1, $resolved['store_manager_distinct_count']);
         $this->assertNull($resolved['store_manager_alert']);
+
+        $operational = app(DelegationManagerHistoryResolver::class)
+            ->resolveOperational(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
+
+        $this->assertSame('005B', $operational['store_manager_salesforce_user_id']);
+        $this->assertSame('provisional_current', $operational['store_manager_operational_status']);
+        $this->assertSame('latest_current_observation', $operational['store_manager_operational_source']);
+        $this->assertSame('unverified', $operational['store_manager_history_status']);
     }
 
     public function test_unverified_closing_manager_does_not_claim_verified_history(): void
@@ -170,7 +178,7 @@ class CommissionGovernanceEvolutionTest extends TestCase
         $resolved = app(DelegationManagerHistoryResolver::class)->resolve(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
 
         $this->assertSame('verified', $resolved['store_manager_history_status']);
-        $this->assertSame('unverified', $resolved['store_manager_rotation_history_status']);
+        $this->assertSame('partial', $resolved['store_manager_rotation_history_status']);
     }
 
     public function test_july_without_evidence_does_not_invent_a_manager(): void

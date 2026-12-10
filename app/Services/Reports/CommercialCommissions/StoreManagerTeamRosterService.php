@@ -13,6 +13,11 @@ class StoreManagerTeamRosterService
 {
     private const TABLE = 'store_manager_commission_roster_members';
 
+    private const COMMERCIAL_PROFILES = [
+        'Compra/Venta',
+        'Comerciales Partner Community',
+    ];
+
     public function __construct(private readonly CommercialCommissionFormulaConfigService $formulaConfig) {}
 
     /**
@@ -113,7 +118,8 @@ class StoreManagerTeamRosterService
                 return [$key => $this->pendingResult('Adscripción histórica del equipo no verificada para el periodo.')];
             }
 
-            if ($evidence->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified)) {
+            $hasVerifiedCoverage = $evidence->contains(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified);
+            if (! $hasVerifiedCoverage && $evidence->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified)) {
                 $issues[] = 'La adscripción del equipo contiene evidencia no verificada.';
             }
             if ($evidence->contains(fn (CommercialCommissionRosterMember $row): bool => blank($row->source) || blank($row->evidence_reference))) {
@@ -132,10 +138,11 @@ class StoreManagerTeamRosterService
                     $first = $memberRows->sortBy('coverage_from')->first();
                     $identityIssues = $identityIssuesByUser[$userId] ?? [];
                     $hasConflict = in_array($userId, $conflictingUserIds, true);
+                    $hasVerified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified);
                     $hasUnverified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified);
                     $verificationStatus = $identityIssues !== []
                         ? 'invalid_identity'
-                        : ($hasConflict ? 'conflict' : ($hasUnverified ? 'provisional' : 'verified'));
+                         : ($hasConflict ? 'conflict' : ($hasVerified ? 'verified' : ($hasUnverified ? 'provisional' : 'unverified')));
 
                     return [$userId => [
                         'salesforce_user_id' => $userId,
@@ -175,6 +182,131 @@ class StoreManagerTeamRosterService
                 'observed_member_count' => $observedMembers->count(),
                 'evidence_count' => $evidence->count(),
                 'issues' => array_values(array_unique($issues)),
+            ]];
+        })->all();
+    }
+
+    /**
+     * Resolve the economic roster independently from the certifiable roster.
+     * Verified and partial observations are usable for an operational result;
+     * a current Salesforce assignment is the final explicit hypothesis when
+     * no historical evidence exists for that user. It never mutates evidence
+     * or changes history_verified.
+     *
+     * @param  Collection<int, SalesforceUser>  $currentUsers
+     * @return array<string, array<string, mixed>>
+     */
+    public function resolveOperational(
+        CarbonImmutable $month,
+        array $delegationLabels,
+        ?Collection $currentUsers = null,
+    ): array {
+        $strict = $this->resolve($month, $delegationLabels);
+        $currentUsers ??= collect();
+        $keys = collect($delegationLabels)
+            ->filter()
+            ->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))
+            ->unique()
+            ->values();
+        $observedUserIds = collect($strict)
+            ->flatMap(fn (array $result): array => array_keys($result['observed_members'] ?? []))
+            ->map(fn (mixed $id): string => (string) $id)
+            ->filter()
+            ->unique()
+            ->values();
+        $conflictingUserIds = collect($strict)
+            ->flatMap(fn (array $result): array => collect($result['observed_members'] ?? [])
+                ->filter(fn (array $member): bool => in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true))
+                ->keys()
+                ->all())
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+
+        return $keys->mapWithKeys(function (string $key) use ($strict, $currentUsers, $observedUserIds, $conflictingUserIds): array {
+            $base = $strict[$key] ?? $this->pendingResult('Adscripción histórica del equipo no verificada para el periodo.');
+            $operationalMembers = collect();
+
+            foreach ($base['members'] ?? [] as $userId => $member) {
+                if (($member['coverage_conflict'] ?? false) === true
+                    || in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true)) {
+                    continue;
+                }
+                $operationalMembers->put((string) $userId, [
+                    ...$member,
+                    'operational_status' => 'verified',
+                    'operational_source' => 'verified_roster',
+                    'operational_provisional' => false,
+                    'is_operational_member' => true,
+                ]);
+            }
+
+            foreach ($base['observed_members'] ?? [] as $userId => $member) {
+                $userId = (string) $userId;
+                if ($operationalMembers->has($userId)
+                    || ($member['identity_verified'] ?? false) !== true
+                    || ($member['coverage_conflict'] ?? false) === true) {
+                    continue;
+                }
+
+                $operationalMembers->put($userId, [
+                    ...$member,
+                    'operational_status' => 'provisional_observation',
+                    'operational_source' => 'salesforce_observation',
+                    'operational_provisional' => true,
+                    'is_operational_member' => true,
+                ]);
+            }
+
+            $currentCandidates = $currentUsers
+                ->filter(fn (SalesforceUser $user): bool => $this->formulaConfig->delegationKey((string) $user->user_delegation) === $key)
+                ->filter(fn (SalesforceUser $user): bool => $user->is_active === true)
+                ->filter(fn (SalesforceUser $user): bool => $user->commission_appraiser === true
+                    || in_array((string) $user->profile_name, self::COMMERCIAL_PROFILES, true))
+                ->filter(fn (SalesforceUser $user): bool => ! $operationalMembers->has((string) $user->salesforce_id))
+                ->filter(fn (SalesforceUser $user): bool => ! $observedUserIds->contains((string) $user->salesforce_id))
+                ->reject(fn (SalesforceUser $user): bool => $conflictingUserIds->contains((string) $user->salesforce_id));
+
+            foreach ($currentCandidates as $user) {
+                $userId = (string) $user->salesforce_id;
+                $operationalMembers->put($userId, [
+                    'salesforce_user_id' => $userId,
+                    'member_name' => $user->name,
+                    'verification_status' => 'provisional',
+                    'is_verified' => false,
+                    'identity_verified' => true,
+                    'coverage_conflict' => false,
+                    'sources' => ['current_salesforce_assignment'],
+                    'coverage_intervals' => [],
+                    'operational_status' => 'provisional_current_assignment',
+                    'operational_source' => 'current_salesforce_assignment',
+                    'operational_provisional' => true,
+                    'operational_observed_at' => now()->toIso8601String(),
+                    'is_operational_member' => true,
+                ]);
+            }
+
+            $provisionalCount = $operationalMembers->filter(
+                fn (array $member): bool => ($member['operational_provisional'] ?? true) === true
+            )->count();
+
+            return [$key => [
+                ...$base,
+                'operational_members' => $operationalMembers->all(),
+                'operational_member_count' => $operationalMembers->count(),
+                'operational_verified_member_count' => $operationalMembers->filter(
+                    fn (array $member): bool => ($member['operational_provisional'] ?? true) === false
+                )->count(),
+                'operational_provisional_member_count' => $provisionalCount,
+                'operational_current_assignment_count' => $operationalMembers->filter(
+                    fn (array $member): bool => ($member['operational_source'] ?? null) === 'current_salesforce_assignment'
+                )->count(),
+                'operational_status' => $operationalMembers->isEmpty()
+                    ? 'pending'
+                    : ($provisionalCount > 0 ? 'provisional' : 'verified'),
+                'operational_issues' => $provisionalCount > 0
+                    ? ['La composición operativa incluye adscripciones provisionales; no es evidencia certificable.']
+                    : [],
             ]];
         })->all();
     }

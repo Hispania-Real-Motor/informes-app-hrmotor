@@ -1,0 +1,83 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
+use Tests\TestCase;
+
+class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        Mockery::close();
+        parent::tearDown();
+    }
+
+    public function test_command_emits_a_compact_read_only_store_diagnostic_without_materializing_targets(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => false,
+                'delegation_global_issues' => ['Compra pendiente'],
+                'delegation_rows' => [[
+                    'delegation_name' => 'A Coruña',
+                    'store_manager_name' => 'Jefe cierre',
+                    'store_manager_manager_operational_status' => 'verified_closing',
+                    'store_manager_operational_source' => 'historical_closing_evidence',
+                    'store_manager_operational_provisional' => false,
+                    'store_manager_rotation_history_status' => 'partial',
+                    'store_manager_alert' => 'Rotación auditada',
+                    'deliveries_count' => 3,
+                    'shared_deliveries_count' => 1,
+                    'team_operational_member_count' => 2,
+                    'team_operational_verified_member_count' => 2,
+                    'team_provisional_member_count' => 0,
+                    'team_external_participant_count' => 1,
+                    'team_unresolved_participant_count' => 0,
+                    'team_external_participants' => [
+                        'USER-BILBAO' => [
+                            'salesforce_user_id' => 'USER-BILBAO',
+                            'member_name' => 'Comercial Bilbao',
+                            'classification' => 'external_participant',
+                            'physical_shared_deliveries' => 1,
+                        ],
+                    ],
+                    'store_manager_partial_total' => 120.0,
+                    'store_manager_operational_total' => null,
+                    'total_commission' => null,
+                    'store_manager_display_status_code' => 'partial',
+                    'store_manager_certification_issues' => [],
+                    'store_manager_economic_issues' => ['Falta la reseña'],
+                    'store_manager_uncertainty_issues' => [],
+                    'store_manager_global_issues' => ['Compra pendiente'],
+                ]],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', ['month' => '2026-11'])
+            ->expectsOutputToContain('"read_only":true')
+            ->expectsOutputToContain('"external_shared":1')
+            ->expectsOutputToContain('"closure_status":"provisional"')
+            ->assertExitCode(0);
+    }
+
+    public function test_command_rejects_an_invalid_month(): void
+    {
+        $this->artisan('commissions:diagnose-store-manager', ['month' => 'noviembre'])
+            ->expectsOutput('El mes debe tener formato YYYY-MM.')
+            ->assertExitCode(2);
+    }
+}
