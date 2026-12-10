@@ -1,5 +1,24 @@
 # Informe de Reservas / Ventas
 
+## 2026-12-10 — conservación auditable de la observación de delegación
+
+La captura compartida de `CommercialDelegationSnapshotService` conserva en
+`commercial_delegation_snapshots.delegation_source_value` el valor bruto de
+`SalesforceUser.user_delegation` antes de normalizarlo a `delegation` y `zone`.
+También conserva `last_observed_at` como el instante UTC de la última observación
+real del snapshot; una fila abierta no se cierra ni se prolonga artificialmente
+por escribir este dato. Estos campos permiten a Comisiones resolver identidades
+físicas y certificar un mes cerrado únicamente cuando existe evidencia posterior
+suficiente, sin reinterpretar la delegación actual ni `User.CreatedDate` como
+historia.
+
+Reservas/Ventas sigue leyendo sus campos y sus intervalos contractuales vigentes:
+la columna bruta y la marca de observación no sustituyen `delegation`, `zone`,
+los filtros, la atribución, la deduplicación, los KPI, los cierres, la auditoría
+ni el CSV. Las migraciones son aditivas y no cambian ningún KPI de este informe;
+la ausencia de la migración debe detener técnicamente el consumidor de Comisiones
+hasta completar el esquema, no degradarse silenciosamente.
+
 ## Alcance vigente del selector y de la disponibilidad — 2026-12-04
 
 Esta revisión afecta a las pestañas **Resumen**, **Comerciales**, **Portales** y

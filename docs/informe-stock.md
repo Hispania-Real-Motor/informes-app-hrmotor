@@ -2,6 +2,14 @@
 
 Actualizado: 2026-11-30.
 
+## Metadatos de sincronización compartidos — 2026-12-10
+
+`ReportSyncRunService` mantiene el comportamiento previo por defecto y solo
+permite que un comando con fases aisladas deje un estado técnico parcial en sus
+estadísticas. Stock no consume el comando mensual comercial, el roster Store
+Manager ni `commercial_delegation_snapshots`; no cambian sus fuentes, filtros,
+KPI, snapshots económicos, permisos ni exportaciones.
+
 ## Alcance del contrato mensual — 2026-12-01
 
 Esta entrega no modifica Stock. `MonthlyOperationalPeriod`, las allowlists de

@@ -27,14 +27,21 @@ class ReportSyncRunService
         ]);
     }
 
-    public function complete(ReportSyncRun $run, CarbonInterface $cutoff, array $stats = []): void
-    {
+    public function complete(
+        ReportSyncRun $run,
+        CarbonInterface $cutoff,
+        array $stats = [],
+        string $status = 'completed',
+        ?string $errorMessage = null,
+    ): void {
         $run->update([
-            'status' => 'completed',
+            'status' => $status,
             'source_cutoff_at' => $cutoff,
             'completed_at' => now(),
             'stats' => $stats,
-            'error_message' => null,
+            'error_message' => $errorMessage === null
+                ? null
+                : IntegrationErrorSanitizer::sanitizeMessage($errorMessage, 2000),
         ]);
     }
 

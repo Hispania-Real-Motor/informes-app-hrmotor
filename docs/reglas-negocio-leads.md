@@ -1,5 +1,17 @@
 # Informe de Interests — contrato ROT-1
 
+## Metadatos de sincronización compartidos — 2026-12-10
+
+`ReportSyncRunService` admite ahora que un comando con fases independientes
+conserve `status=completed` para la fuente general y registre en `stats` un
+`overall_status=partial` junto con un error técnico de una fase secundaria. El
+comando mensual de Salesforce usa este contrato cuando falla la preparación o
+el roster de Store Manager: Leads, Tasks, Events y summaries siguen siendo
+actualizados, y el comando devuelve fallo para reintento. Interests no consume
+la evidencia del roster ni cambia por ello sus fuentes, KPI, publicación o
+estado económico; las llamadas existentes a `ReportSyncRunService` mantienen
+su comportamiento anterior.
+
 ## Estado vigente tras el hotfix del 2026-11-27
 
 La etiqueta visible del informe es **Intereses**; `leads` permanece únicamente

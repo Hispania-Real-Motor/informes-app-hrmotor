@@ -6,6 +6,7 @@ use App\Models\SalesforceActivity;
 use App\Models\SalesforceLead;
 use App\Models\SalesforceLeadActivitySummary;
 use App\Models\SalesforceUser;
+use App\Services\Reports\CommercialCommissions\Sync\SalesforceStoreManagerRosterSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceLeadActivitySummaryService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyActivitiesSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyLeadsSyncService;
@@ -35,6 +36,7 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
         SalesforceMonthlyLeadsSyncService $leadsSync,
         SalesforceMonthlyActivitiesSyncService $activitiesSync,
         SalesforceLeadActivitySummaryService $summaryService,
+        SalesforceStoreManagerRosterSyncService $rosterSync,
         ReportSyncRunService $syncRuns,
     ): int {
         @ini_set('memory_limit', '512M');
@@ -53,6 +55,8 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
         }
 
         $syncRun = $syncRuns->start('leads_dashboard', 'salesforce', $periodStart, $periodEnd);
+        $roster = ['status' => 'not_run'];
+        $rosterTechnicalFailure = false;
 
         try {
             if ($this->option('fresh')) {
@@ -74,17 +78,53 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
             $this->line('Usuarios consultados: '.$users['queried']);
             $this->line('Usuarios sincronizados: '.$users['saved']);
             $this->line('  Insertados/actualizados/sin cambios: '.($users['inserted'] ?? 0).'/'.($users['updated'] ?? 0).'/'.($users['unchanged'] ?? 0));
-            $snapshots = $delegationSnapshots->captureCurrentUsers();
-            $this->line('Snapshots delegación creados/cerrados: '.$snapshots['created'].'/'.$snapshots['closed']);
+            try {
+                $snapshots = $delegationSnapshots->captureCurrentUsers();
+                $this->line('Snapshots delegación creados/cerrados: '.$snapshots['created'].'/'.$snapshots['closed']);
 
-            if ($this->option('bootstrap-performance-history')) {
-                $bootstrap = $delegationSnapshots->bootstrapHistoricalAssignments();
-                $this->line('Bootstrap histórico creado/existente: '.$bootstrap['created'].'/'.$bootstrap['already_present']);
-                foreach (['missing_dimensions', 'conflicting_history', 'not_initial_cohort'] as $reason) {
-                    $ids = $bootstrap[$reason] ?? [];
-                    if ($ids !== []) {
-                        $this->warn('Bootstrap omitido ('.$reason.'): '.implode(', ', $ids));
+                if ($this->option('bootstrap-performance-history')) {
+                    $bootstrap = $delegationSnapshots->bootstrapHistoricalAssignments();
+                    $this->line('Bootstrap histórico creado/existente: '.$bootstrap['created'].'/'.$bootstrap['already_present']);
+                    foreach (['missing_dimensions', 'conflicting_history', 'not_initial_cohort'] as $reason) {
+                        $ids = $bootstrap[$reason] ?? [];
+                        if ($ids !== []) {
+                            $this->warn('Bootstrap omitido ('.$reason.'): '.implode(', ', $ids));
+                        }
                     }
+                }
+            } catch (Throwable $snapshotException) {
+                $rosterTechnicalFailure = true;
+                report($snapshotException);
+                $roster = [
+                    'status' => 'technical_failure',
+                    'technical_reason' => 'snapshot_capture',
+                ];
+                $this->error('La preparación de evidencia histórica del roster falló técnicamente; la sincronización comercial continuará.');
+            }
+
+            if (! $rosterTechnicalFailure) {
+                try {
+                    $roster = $rosterSync->sync($periodStart, $periodEnd);
+                    if (($roster['status'] ?? null) !== 'completed') {
+                        $rosterTechnicalFailure = true;
+                        $this->error('Roster Store Manager no completado: error técnico del proceso independiente.');
+                    } else {
+                        $this->line('Roster Store Manager insertado/actualizado/sin cambios: '
+                            .($roster['inserted'] ?? 0).'/'.($roster['updated'] ?? 0).'/'.($roster['unchanged'] ?? 0));
+                        $this->line('Roster Store Manager verificado/provisional: '
+                            .($roster['verified_rows'] ?? 0).'/'.($roster['provisional_rows'] ?? 0));
+                        foreach ($roster['unresolved'] ?? [] as $reason => $count) {
+                            $this->warn('Roster Store Manager pendiente ('.$reason.'): '.$count);
+                        }
+                    }
+                } catch (Throwable $rosterException) {
+                    $rosterTechnicalFailure = true;
+                    report($rosterException);
+                    $roster = [
+                        'status' => 'technical_failure',
+                        'technical_reason' => 'exception',
+                    ];
+                    $this->error('Roster Store Manager no completado por un error técnico; la sincronización comercial continuará.');
                 }
             }
 
@@ -127,10 +167,18 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
             $this->line("Summaries cambiados: {$summaries['summaries_changed']}");
             $this->line("Summaries sin cambios: {$summaries['summaries_unchanged']}");
 
-            $this->info('Sincronizacion mensual comercial completada.');
+            if ($rosterTechnicalFailure) {
+                $this->warn('Sincronizacion mensual comercial completada parcialmente: Leads, Tasks, Events y summaries actualizados; roster pendiente de reintento técnico.');
+            } else {
+                $this->info('Sincronizacion mensual comercial completada.');
+            }
             $this->invalidateDashboardCache();
-            $syncRuns->complete($syncRun, CarbonImmutable::parse($leads['synced_at'] ?? now()), [
+            $stats = [
+                'commercial_sync_status' => 'completed',
+                'overall_status' => $rosterTechnicalFailure ? 'partial' : 'completed',
+                'store_manager_roster_status' => $roster['status'] ?? 'unknown',
                 'users' => $users,
+                'store_manager_roster' => $roster,
                 'leads' => $leads,
                 'tasks' => $tasks,
                 'events' => $events,
@@ -138,9 +186,16 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
                 'summary_stats' => $summaries,
                 'summaries_changed' => $summaries['summaries_changed'],
                 'summaries_unchanged' => $summaries['summaries_unchanged'],
-            ]);
+            ];
+            $syncRuns->complete(
+                $syncRun,
+                CarbonImmutable::parse($leads['synced_at'] ?? now()),
+                $stats,
+                'completed',
+                $rosterTechnicalFailure ? 'La sincronización del roster no se completó técnicamente.' : null,
+            );
 
-            return self::SUCCESS;
+            return $rosterTechnicalFailure ? self::FAILURE : self::SUCCESS;
         } catch (Throwable $exception) {
             $syncRuns->fail($syncRun, $exception);
             $this->error('Error sincronizando Salesforce.');

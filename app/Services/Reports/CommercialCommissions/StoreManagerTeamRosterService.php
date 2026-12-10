@@ -21,7 +21,7 @@ class StoreManagerTeamRosterService
      * evidence; the dashboard can show them as provisional components only.
      *
      * @param  array<int, string>  $delegationLabels
-     * @return array<string, array{status: string, members: array<string, array<string, mixed>>, evidence_count: int, issues: array<int, string>}>
+     * @return array<string, array{status: string, members: array<string, array<string, mixed>>, observed_members: array<string, array<string, mixed>>, verified_member_count: int, observed_member_count: int, evidence_count: int, issues: array<int, string>}>
      */
     public function resolve(CarbonImmutable $month, array $delegationLabels): array
     {
@@ -55,6 +55,13 @@ class StoreManagerTeamRosterService
 
             foreach ($userRows as $index => $left) {
                 foreach ($userRows->slice($index + 1) as $right) {
+                    // A Salesforce observation and a manual confirmation for
+                    // the same physical delegation corroborate one another.
+                    // Only overlapping assignments to different delegations
+                    // are a roster conflict.
+                    if ($left->delegation_key === $right->delegation_key) {
+                        continue;
+                    }
                     if (! $this->intervalsOverlap($left, $right)) {
                         continue;
                     }
@@ -117,24 +124,42 @@ class StoreManagerTeamRosterService
                 'strval',
                 $conflictingUserIdsByDelegation[$key] ?? [],
             )));
-            $members = $evidence
-                ->filter(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified
-                    && filled($row->salesforce_user_id)
-                    && ! isset($identityIssuesByUser[(string) $row->salesforce_user_id]))
+            $observedMembers = $evidence
+                ->filter(fn (CommercialCommissionRosterMember $row): bool => filled($row->salesforce_user_id))
                 ->groupBy(fn (CommercialCommissionRosterMember $row): string => (string) $row->salesforce_user_id)
-                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds): array {
+                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds, $identityIssuesByUser): array {
                     /** @var Collection<int, CommercialCommissionRosterMember> $memberRows */
-                    $first = $memberRows->first();
+                    $first = $memberRows->sortBy('coverage_from')->first();
+                    $identityIssues = $identityIssuesByUser[$userId] ?? [];
+                    $hasConflict = in_array($userId, $conflictingUserIds, true);
+                    $hasUnverified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified);
+                    $verificationStatus = $identityIssues !== []
+                        ? 'invalid_identity'
+                        : ($hasConflict ? 'conflict' : ($hasUnverified ? 'provisional' : 'verified'));
 
                     return [$userId => [
                         'salesforce_user_id' => $userId,
                         'member_name' => $first?->member_name,
-                        'coverage_conflict' => in_array($userId, $conflictingUserIds, true),
+                        'verification_status' => $verificationStatus,
+                        'is_verified' => $verificationStatus === 'verified',
+                        'identity_verified' => $identityIssues === [],
+                        'coverage_conflict' => $hasConflict,
+                        'issues' => $identityIssues,
+                        'sources' => $memberRows->pluck('source')->filter()->unique()->values()->all(),
                         'coverage_intervals' => $memberRows->map(fn (CommercialCommissionRosterMember $row): array => [
                             'from' => $row->coverage_from?->toIso8601String(),
                             'to' => $row->coverage_to?->toIso8601String(),
+                            'source' => $row->source,
+                            'history_verified' => (bool) $row->history_verified,
                         ])->values()->all(),
                     ]];
+                });
+
+            $members = $observedMembers
+                ->filter(function (array $member): bool {
+                    return ($member['identity_verified'] ?? false) === true
+                        && collect($member['coverage_intervals'] ?? [])
+                            ->contains(fn (array $interval): bool => ($interval['history_verified'] ?? false) === true);
                 })
                 ->all();
 
@@ -145,6 +170,9 @@ class StoreManagerTeamRosterService
             return [$key => [
                 'status' => $issues === [] ? 'verified' : 'pending',
                 'members' => $members,
+                'observed_members' => $observedMembers->all(),
+                'verified_member_count' => count($members),
+                'observed_member_count' => $observedMembers->count(),
                 'evidence_count' => $evidence->count(),
                 'issues' => array_values(array_unique($issues)),
             ]];
@@ -156,12 +184,15 @@ class StoreManagerTeamRosterService
         return Str::of($value)->ascii()->lower()->replaceMatches('/[^a-z0-9]+/', ' ')->trim()->value();
     }
 
-    /** @return array{status: string, members: array<string, array<string, mixed>>, evidence_count: int, issues: array<int, string>} */
+    /** @return array{status: string, members: array<string, array<string, mixed>>, observed_members: array<string, array<string, mixed>>, verified_member_count: int, observed_member_count: int, evidence_count: int, issues: array<int, string>} */
     private function pendingResult(string $issue): array
     {
         return [
             'status' => 'pending',
             'members' => [],
+            'observed_members' => [],
+            'verified_member_count' => 0,
+            'observed_member_count' => 0,
             'evidence_count' => 0,
             'issues' => [$issue],
         ];

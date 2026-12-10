@@ -68,7 +68,11 @@ class CommercialDelegationSnapshotService
 
                         if (! $isCommerciallyEligible) {
                             if ($open !== null) {
-                                $open->update(['observed_until' => $observedAt, 'open_marker' => null]);
+                                $open->update([
+                                    'observed_until' => $observedAt,
+                                    'last_observed_at' => $observedAt,
+                                    'open_marker' => null,
+                                ]);
                                 $this->invalidateInterestEvidence($affectsOctoberCutoff, $user->salesforce_id, $observedAt);
                                 $closed++;
                             } else {
@@ -81,8 +85,17 @@ class CommercialDelegationSnapshotService
                         $normalized = $this->delegationNormalizer->normalize($user->user_delegation);
                         $delegation = $normalized['is_classified'] ? $normalized['delegation'] : null;
                         $zone = $normalized['is_classified'] ? $normalized['zone'] : null;
+                        $sourceDelegation = blank($user->user_delegation)
+                            ? null
+                            : trim((string) $user->user_delegation);
 
-                        if ($open !== null && $open->delegation === $delegation && $open->zone === $zone) {
+                        if ($open !== null
+                            && $open->delegation === $delegation
+                            && $open->zone === $zone
+                            && $open->delegation_source_value === $sourceDelegation) {
+                            if ($open->getRawOriginal('last_observed_at') !== $observedAt->toDateTimeString()) {
+                                $open->update(['last_observed_at' => $observedAt]);
+                            }
                             $unchanged++;
 
                             return;
@@ -99,14 +112,23 @@ class CommercialDelegationSnapshotService
                                     $zone,
                                     $observedAt,
                                 );
-                                $open->update(['delegation' => $delegation, 'zone' => $zone]);
+                                $open->update([
+                                    'delegation' => $delegation,
+                                    'delegation_source_value' => $sourceDelegation,
+                                    'zone' => $zone,
+                                    'last_observed_at' => $observedAt,
+                                ]);
                                 $this->invalidateInterestEvidence($affectsOctoberCutoff, $user->salesforce_id, $observedAt);
                                 $unchanged++;
 
                                 return;
                             }
 
-                            $open->update(['observed_until' => $observedAt, 'open_marker' => null]);
+                            $open->update([
+                                'observed_until' => $observedAt,
+                                'last_observed_at' => $observedAt,
+                                'open_marker' => null,
+                            ]);
                             $closed++;
 
                             $this->openOrganisationChangeAlert(
@@ -123,8 +145,10 @@ class CommercialDelegationSnapshotService
                         CommercialDelegationSnapshot::query()->create([
                             'salesforce_user_id' => $user->salesforce_id,
                             'delegation' => $delegation,
+                            'delegation_source_value' => $sourceDelegation,
                             'zone' => $zone,
                             'observed_from' => $observedAt,
+                            'last_observed_at' => $observedAt,
                             'open_marker' => 1,
                             'source' => self::SOURCE_OBSERVED,
                         ]);
@@ -228,9 +252,11 @@ class CommercialDelegationSnapshotService
                     $inserted = CommercialDelegationSnapshot::query()->insertOrIgnore([
                         'salesforce_user_id' => $userId,
                         'delegation' => $firstObserved->delegation,
+                        'delegation_source_value' => $firstObserved->delegation_source_value,
                         'zone' => $firstObserved->zone,
                         'observed_from' => $bootstrapStart->toDateTimeString(),
                         'observed_until' => $firstObservedAt->toDateTimeString(),
+                        'last_observed_at' => $firstObservedAt->toDateTimeString(),
                         'open_marker' => null,
                         'source' => self::SOURCE_BUSINESS_BOOTSTRAP,
                         'created_at' => now(),

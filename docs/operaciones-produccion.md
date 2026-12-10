@@ -1,5 +1,62 @@
 # Operaciones de producción
 
+## Roster Store Manager: sincronización desde Salesforce local (preparación)
+
+Esta integración queda preparada para revisión y **no autoriza una ejecución
+productiva desde esta entrega**. No ejecutar Salesforce, no aprobar noviembre,
+no modificar cierres y no usar el propietario actual para reconstruir historia.
+
+En una ventana aprobada, comprobar primero el commit, backups, permisos y
+esquema. Aplicar las migraciones aditivas
+`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`,
+`2026_12_10_100000_allow_multiple_roster_sources.php` y
+`2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`
+mediante el procedimiento normal de despliegue; no hacer rollback para
+desactivar la funcionalidad ni eliminar evidencia. La ejecución prevista es la
+existente:
+
+```text
+php artisan salesforce:sync-monthly-commercial
+```
+
+El comando sincroniza usuarios, captura snapshots y después reconstruye el
+roster desde la réplica local. Para una reconstrucción histórica explícita se
+debe revisar y autorizar el rango `--from/--to` antes de ejecutarlo. La salida
+debe conservar los contadores insertado/actualizado/sin cambios,
+verificado/provisional y motivos pendientes; una alerta pendiente no se debe
+convertir manualmente en verificada sin evidencia de cobertura. Si el roster
+falla por esquema, escritura o validación técnica, el run general queda
+  `status=completed` para conservar la disponibilidad de Leads, Tasks, Events y
+  summaries, pero `stats.overall_status=partial`, el estado del roster queda
+  `technical_failure` y el comando devuelve fallo para reintentar tras corregir
+  la causa. Las sincronizaciones generales continúan de forma independiente.
+
+Antes de certificar noviembre, conciliar los intervalos y las identidades
+físicas. `Malga`, Málaga sin valor bruto distinguible, historias abiertas o con
+huecos, usuarios ausentes en la réplica y transferencias mantienen el estado
+provisional. La evidencia manual y automática se conserva por separado; una
+ausencia en una ejecución incremental no autoriza borrado. Validar también que
+Santa Bárbara tenga objetivo autorizado e identidad física independiente y que
+la conciliación de Palma y compras/entregas de PR 179/180 siga sin incidencias.
+
+El dashboard puede mostrar un total local provisional para diagnóstico, pero
+solo el total definitivo y los intervalos `history_verified` son aptos para
+liquidación. No hay sincronización Salesforce durante la lectura HTTP.
+
+Un snapshot abierto solo es acreditable para noviembre si su
+`last_observed_at` real alcanza el fin del mes. Si no alcanza ese límite, se
+mantiene provisional con la causa visible; no se genera una baja retrospectiva
+ni se usa `User.CreatedDate` o la delegación actual. Si la migración de esa
+columna falta, detener la ejecución de roster como fallo técnico y no aplicar
+parches SQL manuales en producción.
+
+La migración `2026_12_10_100000_allow_multiple_roster_sources.php` sustituye la
+unicidad histórica por una identidad con `source`. Antes de revertirla, comprobar
+que no existen varias filas automáticas/manuales que colisionarían con el índice
+antiguo; exportar el inventario técnico, resolver la procedencia mediante el
+procedimiento aprobado y solo entonces revertir en una ventana autorizada. Nunca
+eliminar filas para satisfacer el índice ni usar rollback como desactivación.
+
 ## Campañas: atribución operativa provisional por mes habilitado
 
 Este procedimiento **no está autorizado para ejecución por el despliegue de

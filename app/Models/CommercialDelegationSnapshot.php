@@ -16,9 +16,11 @@ class CommercialDelegationSnapshot extends Model
     protected $fillable = [
         'salesforce_user_id',
         'delegation',
+        'delegation_source_value',
         'zone',
         'observed_from',
         'observed_until',
+        'last_observed_at',
         'open_marker',
         'source',
     ];
@@ -26,6 +28,7 @@ class CommercialDelegationSnapshot extends Model
     protected $casts = [
         'observed_from' => 'datetime',
         'observed_until' => 'datetime',
+        'last_observed_at' => 'datetime',
         'open_marker' => 'integer',
     ];
 }

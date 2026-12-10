@@ -747,7 +747,7 @@ class CommercialCommissionDashboardController extends Controller
             'headers' => [
                 'Tienda', 'Jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Ajuste reseñas',
-                'Roster', 'Miembros', 'Desglose equipo', 'Estado', 'Total', 'Incidencias', 'Incidencias globales',
+                'Roster', 'Miembros verificados', 'Miembros observados', 'Desglose equipo', 'Estado local', 'Estado global', 'Total local provisional', 'Total definitivo', 'Incidencias', 'Incidencias globales',
             ],
             'rows' => collect($rows)->map(function (array $row, int $index) use ($money, $globalIssues, $includeEmploymentDates): array {
                 $components = collect($row['team_components'] ?? [])->map(
@@ -755,6 +755,8 @@ class CommercialCommissionDashboardController extends Controller
                         $detail = [
                             'user_id' => $userId,
                             'name' => $component['member_name'] ?? null,
+                            'assignment_status' => $component['assignment_status'] ?? 'unverified',
+                            'is_roster_verified' => ($component['is_roster_verified'] ?? false) === true,
                             'condition' => $component['exemption_reason'] ?? null,
                             'employment_status' => $component['employment_status'] ?? null,
                             'individual_deliveries' => $component['individual_deliveries'] ?? 0,
@@ -800,8 +802,11 @@ class CommercialCommissionDashboardController extends Controller
                     $money($row['store_reviews_adjustment'] ?? null),
                     (string) ($row['team_roster_status'] ?? 'Pendiente'),
                     $row['team_member_count'] ?? 'Pendiente',
+                    $row['team_observed_member_count'] ?? 'Pendiente',
                     json_encode($components, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    (string) $statusLabel,
+                    (string) ($row['store_manager_local_status_label'] ?? $statusLabel),
+                    (string) ($row['store_manager_global_status_label'] ?? 'Sin incidencias globales'),
+                    $money($row['total_commission_local_provisional'] ?? null),
                     $money($row['total_commission'] ?? null),
                     implode(' ', $row['store_manager_issues'] ?? []),
                     $index === 0 ? implode(' ', $globalIssues) : '',

@@ -1140,11 +1140,13 @@ Pruebas:
   individual: el conteo físico de tienda la incluye una vez y los componentes
   individuales solo usan operaciones no compartidas dentro de la vigencia del
   usuario. La penalización individual puede seguir reflejando un mínimo no
-  alcanzado, pero no atribuye economía a la operación compartida. Una operación fuera de `coverage_from`/`coverage_to` deja el
-  subtotal de ese usuario pendiente. Coberturas solapadas o contradictorias
-  del mismo usuario y mes bloquean el componente. Sin roster verificado el
-  desglose puede ser provisional, pero el total no es certificable.
-  La evidencia se valida e importa con
+  alcanzado, pero no atribuye economía a la operación compartida. Una operación
+  fuera de `coverage_from`/`coverage_to` deja el subtotal de ese usuario
+  pendiente. Coberturas solapadas o contradictorias del mismo usuario y mes
+  bloquean el componente. Sin roster verificado el desglose puede ser
+  provisional, pero el total no es certificable.
+
+  La evidencia manual se valida e importa con
   `commissions:import-store-manager-roster <file>`: por defecto es una
   validación sin escritura; `--dry-run` lo explicita y `--apply` persiste de
   forma atómica. `--imported-by` es obligatorio con `--apply` y se guarda como
@@ -1153,12 +1155,40 @@ Pruebas:
   normaliza la delegación, limita las procedencias, exige que la cobertura
   intersecte el mes, identidad local no ambigua, rechaza duplicados y
   solapamientos, no sobrescribe una evidencia distinta y protege periodos
-  definitivos. No hay evidencia de la fuente externa autorizada ni de una
-  ejecución productiva en esta revisión, por lo que la carga real sigue
-  pendiente. El sincronizador mensual toma los User ID del roster directamente
-  y los refresca en lotes; una identidad del roster ausente de
-  `salesforce_users` queda como incidencia de identidad local pendiente, no se
-  elimina ni se sustituye por el propietario de la Opportunity.
+  definitivos.
+
+  La vía automática se ejecuta después de usuarios y snapshots dentro de
+  `salesforce:sync-monthly-commercial`: `SalesforceMonthlyUsersSyncService`
+  persiste la delegación Salesforce local y
+  `CommercialDelegationSnapshotService` conserva también el valor bruto en
+  `delegation_source_value`. `SalesforceStoreManagerRosterSyncService`
+  reconstruye los meses de la ventana solicitada a partir de esos snapshots y
+  registra evidencia con las procedencias automáticas
+  `salesforce_user_observation` y `business_bootstrap_2026_04`. La identidad
+  source-scoped incluye mes, delegación canónica, User ID, cobertura y fuente;
+  por eso la evidencia manual y la automática pueden coexistir. La ausencia de
+  una fila en una ejecución incremental no borra evidencia histórica, y una
+  identidad inactiva se conserva cuando su snapshot cubre el periodo.
+
+  La cobertura se evalúa como `[coverage_from, coverage_to)` y un mes cerrado
+  exige intervalo completo, sin huecos ni solapamientos, una sola tienda
+  autorizada e identidad local única y nombrada. Un histórico abierto o
+  incompleto, una transferencia, una fuente no soportada, una identidad
+  ausente, `Malga`/Málaga ambiguo o una discrepancia físico-manual/automática
+  queda provisional o pendiente. El usuario actual solo puede completar un
+  snapshot abierto sin valor bruto; no certifica el histórico cerrado y el
+  responsable de diciembre no certifica noviembre. Las variantes de esquema se
+  registran en `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots`
+  y `2026_12_10_100000_allow_multiple_roster_sources`.
+
+  El dashboard diferencia observado, verificado, provisional, local provisional
+  y total definitivo. Solo los intervalos `history_verified` son remunerables;
+  ningún componente o total provisional altera la fórmula, los objetivos, el
+  cierre ni las entregas físicas. No hay evidencia de una ejecución productiva
+  o de la fuente externa autorizada en esta revisión. El sincronizador toma los
+  User ID locales y una identidad ausente de `salesforce_users` queda como
+  incidencia de identidad pendiente, no se elimina ni se sustituye por el
+  propietario de la Opportunity.
 - En el plan de octubre, el responsable al cierre solo es utilizable si la fila
   de histórico está marcada `history_verified` y cubre el último instante del
   mes. La cobertura de rotaciones debe estar compuesta por intervalos verificados
