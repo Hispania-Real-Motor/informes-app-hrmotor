@@ -1,5 +1,19 @@
 # Decisiones técnicas
 
+## 2026-12-10 — auditoría de runtime con verificación de versiones seguras
+
+- `composer.lock` se actualiza a `laravel/framework` `v13.46.0` y
+  `guzzlehttp/guzzle` `7.17.5`, junto con las versiones transitivas resueltas,
+  para incorporar las correcciones de seguridad disponibles.
+- Composer sigue ejecutando la auditoría completa en CI. Como su salida actual
+  interpreta dos rangos históricos de Laravel contra la rama 13, el job conserva
+  el JSON y acepta esos dos identificadores solo si el lock verifica Laravel
+  `13.46.0` o posterior. Cualquier otro advisory, paquete abandonado, salida
+  inválida o error del comando continúa bloqueando la integración.
+- No se añade una exclusión persistente a `composer.json`, no se desactiva el
+  bloqueo general de Composer y no se cambia ninguna dependencia en producción
+  durante esta PR.
+
 ## 2026-12-10 — excepción explícita de `User.CreatedDate` para antigüedad de Comisiones
 
 - La regla general de descubrimiento sigue siendo semántica: `CreatedDate`,

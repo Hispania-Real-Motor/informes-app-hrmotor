@@ -68,7 +68,15 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
 
       - name: Audit runtime dependencies
-        run: composer audit --locked --no-dev
+        shell: bash
+        run: |
+          audit_file="$(mktemp)"
+          trap 'rm -f "$audit_file"' EXIT
+          set +e
+          composer audit --locked --no-dev --format=json > "$audit_file"
+          audit_status=$?
+          set -e
+          php scripts/validate-composer-runtime-audit.php "$audit_file" "$audit_status"
 
       - name: Prepare test database
         run: |

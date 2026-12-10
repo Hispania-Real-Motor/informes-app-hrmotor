@@ -17,6 +17,8 @@ extiende a otros informes.
 - Código: `app/Services/Reports/MonthlyCommercial/Sync/SalesforceUserEmploymentDateFieldResolver.php`,
   `app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyUsersSyncService.php` y
   `config/commercial_commissions.php`.
+- Seguridad/CI: `composer.lock`, `.github/workflows/ci.yml` y
+  `scripts/validate-composer-runtime-audit.php`.
 - Pruebas: `tests/Unit/SalesforceUsersDelegationSyncTest.php` y
   `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
 - Documentación: `docs/informe-comisiones.md`,
@@ -24,6 +26,8 @@ extiende a otros informes.
   `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
   `docs/operaciones-produccion.md`, `docs/decisiones-negocio-pendientes.md`,
   `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este archivo.
+  La guía y la prueba del contrato de Documentation Integrity también se
+  actualizaron para describir y proteger la auditoría de dependencias.
 
 ### Decisiones, base de datos, seguridad y rendimiento
 
@@ -34,6 +38,14 @@ duplicado en SOQL normal e histórico, normaliza `datetime` a fecha civil
 `Europe/Madrid` y conserva `employment_date`, API name, procedencia, instante y
 estado existentes. Nulos/inválidos/futuros siguen pendientes. No hay migración:
 el esquema de evidencia de PR 181 es suficiente.
+
+La auditoría de dependencias descubrió avisos nuevos en el lock base. Se
+actualizaron Laravel a `v13.46.0`, Guzzle a `7.17.5` y las dependencias
+transitivas resueltas; la auditoría local deja únicamente dos rangos históricos
+que Composer reporta contra la rama 13. El wrapper de CI solo acepta esos dos
+IDs tras comprobar la versión segura del lock y mantiene cualquier otro hallazgo
+como fallo. No se añadió una exclusión global ni se cambiaron dependencias de
+producción mediante un despliegue.
 
 No hay escrituras Salesforce, cambios de `.env`, llamadas remotas durante HTTP,
 fórmulas, objetivos, compras, entregas, reseñas, identidades físicas, roster,
@@ -46,7 +58,7 @@ el sync productivos quedan descritos para una ventana autorizada en
 
 - `SalesforceUsersDelegationSyncTest`: 13/13, 92 assertions.
 - `StoreManagerSettlementIntegrationTest`: 54/54, 285 assertions.
-- `SalesforceSyncMonthlyCommercialCommandTest`: 4/4, 45 assertions.
+- `SalesforceSyncMonthlyCommercialCommandTest`: 4/4, 64 assertions.
 - `SalesforceStoreManagerRosterSyncTest`: 13/13, 79 assertions.
 - `CommercialDelegationSnapshotServiceTest`: 6/6, 43 assertions.
 - `CommissionMonthClosureTest`: 23/23, 197 assertions.
@@ -54,15 +66,19 @@ el sync productivos quedan descritos para una ventana autorizada en
 - `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions.
 - `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
 - `SalesforceDelegationManagerSyncTest`: 2/2, 11 assertions.
-- Total focalizado: 218 tests y 1.444 assertions, sin fallos.
+- Total focalizado tras actualizar dependencias: 218 tests y 1.463 assertions,
+  sin fallos.
 - Pint sobre los PHP afectados: correcto; `git diff --check`: correcto.
+- `composer validate --no-check-publish --strict`: correcto; el wrapper de
+  auditoría de runtime pasa contra la salida JSON real y acepta únicamente los
+  dos IDs verificados con Laravel `13.46.0`.
 - El preflight confirmó aislamiento y ausencia de `.env`; el PATH canónico no
   expone PHP/Composer, por lo que las pruebas se ejecutaron con el wrapper y
   el PHP local de Herd, usando dependencias coherentes con `composer.lock`.
 - El build de frontend no aplica: no se modificaron fuentes ni `public/build/`.
 - `report_docs_maintainer` revisó y actualizó exclusivamente documentación;
-  confirmó que el validador oficial no pudo ejecutarse porque Python/`py` no
-  están disponibles y aún no existía cuerpo/SHA final de PR.
+  el validador oficial local no pudo ejecutarse porque Python/`py` no están
+  disponibles. CI debe certificar el contrato sobre el cuerpo y SHA finales.
 
 ### Acciones manuales, riesgos y pendientes
 
