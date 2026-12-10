@@ -93,6 +93,14 @@ CVE-2026-140253); no se modificó la dependencia porque esta tarea no autoriza
 una actualización transversal. Debe revisarse con el responsable de
 dependencias antes de integrar.
 
+La primera ejecución de CI del commit `f882893e` completó los tests PHP y falló
+solo en Pint por el orden de imports de
+`tests/Feature/SalesforceSyncMonthlyCommercialCommandTest.php`; se corrigió con
+Pint y el test focalizado volvió a pasar (4/4, 45 assertions). La comprobación
+documental identificó que el cuerpo de PR debe declarar todas las rutas
+funcionales sin mapa del diff completo desde `608370e9`: el comando mensual y
+las tres migraciones de roster (`090000`, `100000` y `110000`).
+
 También se debe ejecutar el validador documental sobre el SHA final y el cuerpo
 real de PR 181. En este checkout no hay Python ejecutable ni cuerpo de PR
 disponible para esa validación.
