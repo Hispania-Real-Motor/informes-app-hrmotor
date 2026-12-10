@@ -51,9 +51,12 @@ económico dentro de la transacción. Area Manager, el plan histórico de
 Delegaciones, fórmulas, snapshots y otros informes permanecen separados. Desde
 este delta, la resolución física del plan es contextual: IDs confirmados de
 Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara prevalecen sobre
-los nombres; `Malga` es ambiguo. Las altas posteriores a octubre pueden
-ampliar el conjunto autorizado solo mediante `admin_override` auditado, y la
-materialización posterior hereda esas claves sin alterar octubre.
+nombres desconocidos o ambiguos, pero un alias inequívoco de otra tienda
+confirmada produce `contradiction`; `Malga` es ambiguo. Un ID Salesforce no
+confirmado no se sustituye silenciosamente por un alias físico confirmado. Las
+altas posteriores a octubre pueden ampliar el conjunto autorizado solo mediante
+`admin_override` auditado, y la materialización posterior hereda esas claves sin
+alterar octubre.
 
 ## Atribución operativa de Campañas (2026-11-13, PR Draft pendiente)
 
@@ -948,10 +951,13 @@ reescriben.
 El builder de Delegaciones separa incidencias globales de fuente de las locales,
 deduplica compras por tasación e identidad física mediante una resolución
 compartida con el diagnóstico, conserva la normalización de Palma/Mallorca en
-la clave canónica `palma` y ofrece un diagnóstico read-only. Los conflictos
-entre tiendas bloquean el total y conservan la evidencia de las Opportunities
-en `purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por
-conjetura ni por `delivery_store`.
+la clave canónica `palma` y ofrece un diagnóstico read-only. La resolución
+agrupa todas las oportunidades de una tasación antes de filtrar evidencia
+incompleta; una sola fila pendiente retira toda la tasación del conteo y
+conserva la evidencia de todas las Opportunities. Los conflictos entre tiendas
+y las contradicciones ID/nombre bloquean el total y conservan la evidencia en
+`purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por conjetura
+ni por `delivery_store`.
 Ese diagnóstico separa otras tiendas configuradas de desconocidas, no certifica
 datos productivos ni ejecuta sincronizaciones; la conciliación real de Palma,
 el roster productivo y la aprobación/configuración empresarial del campo

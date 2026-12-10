@@ -111,6 +111,9 @@ class CommercialCommissionDashboardService
     /** @var array<int, array<string, mixed>> */
     private array $storeManagerDeliveryDiagnostics = [];
 
+    /** @var array<string, mixed>|null */
+    private ?array $storeManagerPurchaseDiagnostics = null;
+
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
         private readonly CommercialCommissionDelegationReviewsService $delegationReviews,
@@ -131,6 +134,7 @@ class CommercialCommissionDashboardService
     ): array {
         $this->storeManagerGlobalIssues = [];
         $this->storeManagerDeliveryDiagnostics = [];
+        $this->storeManagerPurchaseDiagnostics = null;
         $monthContext = $this->monthResolver->resolveWithContext($month);
         $selectedMonth = $monthContext['month'];
         $periodStart = $selectedMonth->startOfMonth();
@@ -176,6 +180,9 @@ class CommercialCommissionDashboardService
                 $this->storeManagerDeliveryDiagnostics,
                 count($storeManagerTargets),
             );
+            if ($this->storeManagerPurchaseDiagnostics !== null) {
+                $diagnostics['store_manager_purchase_reconciliation'] = $this->storeManagerPurchaseDiagnostics;
+            }
         }
 
         return [
@@ -228,6 +235,14 @@ class CommercialCommissionDashboardService
         $completeRows = $rawRows->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id)
             && filled($row->purchase_delegation_id)
             && filled($row->purchase_delegation_name))->values();
+        $rowsForResolution = $rawRows
+            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id))
+            ->values();
+        $resolvedPurchases = $this->resolvePurchaseAttributions($rowsForResolution);
+        $purchaseConflicts = $resolvedPurchases['conflicts'];
+        $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
+        $purchaseUnresolvedAppraisals = $resolvedPurchases['unresolved_appraisals'];
+        $purchaseUnresolvedEvidence = $resolvedPurchases['unresolved_evidence'];
         $targetKey = $target === null ? null : $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
         $configuredTargetKeys = collect($targets)
             ->flatMap(fn (array $candidate): array => $this->storeManagerTargetKeys($candidate))
@@ -245,16 +260,18 @@ class CommercialCommissionDashboardService
                 && $configuredTargetKeys->contains($attribution['store_key'])
                 && $attribution['store_key'] !== $targetKey;
         })->values();
-        $targetRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($targetKey): bool {
-            $attribution = $this->purchasePhysicalAttribution($row);
-
-            return $attribution !== null && $targetKey !== null && $attribution['store_key'] === $targetKey;
-        })->values();
-        $resolvedPurchases = $this->resolvePurchaseAttributions($completeRows);
-        $purchaseConflicts = $resolvedPurchases['conflicts'];
-        $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
-        $purchaseUnresolvedAppraisals = $resolvedPurchases['unresolved_appraisals'];
-        $purchaseUnresolvedEvidence = $resolvedPurchases['unresolved_evidence'];
+        $targetAppraisalIds = collect($resolvedPurchases['attributions'])
+            ->filter(fn (array $attribution): bool => $targetKey !== null && $attribution['store_key'] === $targetKey)
+            ->keys()
+            ->merge(collect($purchaseConflicts)
+                ->filter(fn (array $stores): bool => $targetKey !== null && in_array($targetKey, $stores, true))
+                ->keys())
+            ->map(fn (mixed $appraisal): string => (string) $appraisal)
+            ->unique()
+            ->values();
+        $targetRows = $completeRows
+            ->filter(fn (SalesforceOpportunity $row): bool => $targetAppraisalIds->contains(trim((string) $row->purchase_appraisal_id)))
+            ->values();
         $groups = $targetRows->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->purchase_appraisal_id));
         $crossMonthAppraisals = $this->purchaseAppraisalsFoundInMultipleMonths($groups->keys()->all());
         $uniqueRows = [];
@@ -287,7 +304,7 @@ class CommercialCommissionDashboardService
                 'purchase_appraisal_id' => (string) $appraisal,
                 'purchase_delegation_id' => (string) $first->purchase_delegation_id,
                 'purchase_delegation_name' => (string) $first->purchase_delegation_name,
-                'normalized_delegation' => $this->purchasePhysicalAttribution($first)['store_key'],
+                'normalized_delegation' => $resolvedPurchases['attributions'][(string) $appraisal]['store_key'] ?? null,
                 'cv_signed_date' => $first->cv_signed_date?->toDateString(),
                 'classification' => 'eligible_unique',
             ];
@@ -559,6 +576,60 @@ class CommercialCommissionDashboardService
         ];
     }
 
+    /**
+     * Expose the exact purchase resolution used to build the dashboard rows.
+     * This keeps the read-only diagnostic auditable without querying or
+     * resolving the period a second time.
+     *
+     * @param  array<string, mixed>  $resolvedPurchases
+     * @param  array<string, string>  $purchaseOwners
+     * @param  array<int, string>  $crossMonthAppraisals
+     * @param  array<int, string>  $purchaseSourceIssues
+     * @return array<string, mixed>
+     */
+    private function summarizeStoreManagerPurchaseDiagnostics(
+        CarbonImmutable $month,
+        Collection $purchases,
+        Collection $purchasesForResolution,
+        array $resolvedPurchases,
+        array $purchaseOwners,
+        array $crossMonthAppraisals,
+        int $targetCount,
+        array $purchaseSourceIssues,
+    ): array {
+        $purchasesByStore = collect($purchaseOwners)
+            ->countBy()
+            ->map(fn (mixed $count): int => (int) $count)
+            ->all();
+        $incompleteCount = $purchases
+            ->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id)
+                || blank($row->purchase_delegation_id)
+                || blank($row->purchase_delegation_name))
+            ->count();
+
+        return [
+            'ready' => $purchaseSourceIssues === [],
+            'month' => $month->format('Y-m'),
+            'target_count' => $targetCount,
+            'source_candidates_count' => $purchases->count(),
+            'resolution_candidates_count' => $purchasesForResolution->count(),
+            'incomplete_count' => $incompleteCount,
+            'matched_count' => count($resolvedPurchases['attributions'] ?? []),
+            'conflicting_appraisal_count' => count($resolvedPurchases['conflicts'] ?? []),
+            'unresolved_appraisal_count' => count($resolvedPurchases['unresolved_appraisals'] ?? []),
+            'cross_month_appraisal_count' => count($crossMonthAppraisals),
+            'eligible_unique_count' => count($purchaseOwners),
+            'eligible_unique_by_store' => $purchasesByStore,
+            'purchases_count_by_store' => $purchasesByStore,
+            'conflicts' => $resolvedPurchases['conflicts'] ?? [],
+            'conflict_evidence' => $resolvedPurchases['conflict_evidence'] ?? [],
+            'unresolved_appraisals' => $resolvedPurchases['unresolved_appraisals'] ?? [],
+            'unresolved_evidence' => $resolvedPurchases['unresolved_evidence'] ?? [],
+            'cross_month_appraisals' => $crossMonthAppraisals,
+            'issues' => array_values(array_unique($purchaseSourceIssues)),
+        ];
+    }
+
     /** @return array{delegation_id: string, delegation_name: string, store_key: string}|null */
     private function purchasePhysicalAttribution(SalesforceOpportunity $row): ?array
     {
@@ -676,15 +747,28 @@ class CommercialCommissionDashboardService
      */
     private function purchaseAuditEvidence(SalesforceOpportunity $row, ?array $attribution = null): array
     {
-        $attribution ??= $this->purchasePhysicalAttribution($row);
+        $delegationId = trim((string) $row->purchase_delegation_id);
+        $delegationName = trim((string) $row->purchase_delegation_name);
+        $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName);
+        $attribution ??= $delegationId !== '' && $delegationName !== '' && $resolution['store_key'] !== null
+            ? [
+                'delegation_id' => $delegationId,
+                'delegation_name' => $delegationName,
+                'store_key' => $resolution['store_key'],
+            ]
+            : null;
 
         return [
             'salesforce_id' => (string) ($row->salesforce_id ?: ''),
             'name' => (string) ($row->name ?: ''),
             'purchase_appraisal_id' => trim((string) $row->purchase_appraisal_id),
-            'purchase_delegation_id' => trim((string) $row->purchase_delegation_id),
-            'purchase_delegation_name' => trim((string) $row->purchase_delegation_name),
+            'purchase_delegation_id' => $delegationId,
+            'purchase_delegation_name' => $delegationName,
             'normalized_delegation' => $attribution['store_key'] ?? null,
+            'physical_resolution_status' => $resolution['status'],
+            'physical_resolution_reason' => $resolution['reason'],
+            'physical_id_store_key' => $resolution['id_store_key'] ?? null,
+            'physical_name_store_key' => $resolution['name_store_key'] ?? null,
             'cv_signed_date' => $row->cv_signed_date?->toDateString(),
         ];
     }
@@ -712,7 +796,9 @@ class CommercialCommissionDashboardService
             ))
             ->values()
             ->all();
-        $purchases = $purchases->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id) && filled($row->purchase_delegation_id) && filled($row->purchase_delegation_name));
+        $purchasesForResolution = $purchases
+            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id))
+            ->values();
         $deliveriesByStore = collect();
         foreach ($opportunities as $row) {
             $salesforceId = (string) ($row->salesforce_id ?: 'sin Salesforce ID');
@@ -736,14 +822,20 @@ class CommercialCommissionDashboardService
             ...$deliverySourceIssues,
             ...$purchaseSourceIssues,
         ]));
-        $resolvedPurchases = $this->resolvePurchaseAttributions($purchases);
+        $resolvedPurchases = $this->resolvePurchaseAttributions($purchasesForResolution);
         $purchaseAttributions = $resolvedPurchases['attributions'];
         $purchaseConflicts = $resolvedPurchases['conflicts'];
         $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
         foreach ($resolvedPurchases['unresolved_appraisals'] as $appraisal) {
+            $reasons = collect($resolvedPurchases['unresolved_evidence'][$appraisal] ?? [])
+                ->pluck('physical_resolution_reason')
+                ->filter()
+                ->unique()
+                ->values();
             $purchaseSourceIssues[] = sprintf(
-                'Compra física pendiente: la tasación %s contiene una delegación física ambigua o no verificable; no se ha atribuido a ninguna tienda.',
+                'Compra física pendiente: la tasación %s contiene una delegación física ambigua o no verificable; no se ha atribuido a ninguna tienda.%s',
                 $appraisal,
+                $reasons->isEmpty() ? '' : ' '.implode(' ', $reasons->all()),
             );
         }
         foreach ($purchaseConflicts as $appraisal => $stores) {
@@ -781,6 +873,16 @@ class CommercialCommissionDashboardService
             ...$this->storeManagerGlobalIssues,
             ...$purchaseSourceIssues,
         ]));
+        $this->storeManagerPurchaseDiagnostics = $this->summarizeStoreManagerPurchaseDiagnostics(
+            $month,
+            $purchases,
+            $purchasesForResolution,
+            $resolvedPurchases,
+            $purchaseOwners,
+            $crossMonthAppraisals,
+            count($targets),
+            $purchaseSourceIssues,
+        );
         $calculator = app(StoreManagerCommissionPlanCalculator::class);
         $reviewPayloads = $this->delegationReviews->forMonthAndDelegations(
             $month,

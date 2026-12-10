@@ -253,12 +253,67 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             ]);
         }
 
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Palma');
         $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Palma', 1);
 
+        $this->assertSame(1, $row['purchases_count']);
         $this->assertSame(1, $diagnostic['eligible_unique_count']);
         $this->assertSame(1, $diagnostic['duplicate_appraisal_count']);
         $this->assertSame(0, $diagnostic['conflicting_appraisal_count']);
         $this->assertSame(0, $diagnostic['unknown_delegation_count']);
+    }
+
+    public function test_valid_purchase_plus_ambiguous_malga_is_pending_on_both_surfaces(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'palma',
+            'store_name' => 'Palma',
+            'delivery_target' => 32,
+            'purchase_target' => 20,
+            'source_sha256' => hash('sha256', 'fixture-palma-malga'),
+            'source_label' => 'fixture de integración',
+        ]);
+        foreach ([
+            ['id' => 'PURCHASE-MALGA-VALID', 'name' => 'Palma'],
+            ['id' => 'PURCHASE-MALGA-AMBIGUOUS', 'name' => 'Malga'],
+        ] as $purchase) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $purchase['id'],
+                'name' => 'Compra Palma con evidencia ambigua',
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Tasacion',
+                'owner_id' => 'PURCHASE-OWNER',
+                'owner_is_active' => true,
+                'purchase_appraisal_id' => 'PALMA-MALGA-APPRAISAL',
+                'purchase_delegation_id' => 'STORE-PALMA-1',
+                'purchase_delegation_name' => $purchase['name'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Palma');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Palma');
+        $evidenceIds = collect($diagnostic['unresolved_evidence']['PALMA-MALGA-APPRAISAL'] ?? [])
+            ->pluck('salesforce_id')
+            ->all();
+
+        $this->assertSame(0, $row['purchases_count']);
+        $this->assertSame($row['purchases_count'], $diagnostic['eligible_unique_count']);
+        $this->assertSame(0, data_get($payload, 'diagnostics.store_manager_purchase_reconciliation.eligible_unique_by_store.palma'));
+        $this->assertSame(1, $diagnostic['unresolved_appraisal_count']);
+        $this->assertEqualsCanonicalizing([
+            'PURCHASE-MALGA-VALID',
+            'PURCHASE-MALGA-AMBIGUOUS',
+        ], $evidenceIds);
+        $this->assertFalse($payload['ready']);
+        $this->assertNull($row['total_commission']);
+        $this->assertStringContainsString('ambigua', mb_strtolower(implode(' ', $payload['delegation_global_issues'])));
     }
 
     public function test_twenty_three_palma_purchases_remain_untouched_by_physical_delegation_mapping(): void
@@ -335,6 +390,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('malaga-almacha', $service->resolvePhysicalStore(null, 'Málaga Centro')['store_key']);
         $this->assertSame('malaga-santa-barbara', $service->resolvePhysicalStore(null, 'malaga santa barbara')['store_key']);
         $this->assertSame('malaga-santa-barbara', $service->resolvePhysicalStore('a00Qx00000o8EQqIAM', 'Malga')['store_key']);
+        $this->assertSame('contradiction', $service->resolvePhysicalStore('a007R000010UF74QAG', 'Málaga Centro')['status']);
+        $this->assertSame('unknown', $service->resolvePhysicalStore('a00Qx00000zzzzzzzz', 'Málaga Centro')['status']);
         $this->assertSame('ambiguous', $service->resolvePhysicalStore(null, 'HR Motor Malga')['status']);
 
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
@@ -467,6 +524,112 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(10, $row['purchases_count']);
         $this->assertStringContainsString('PURCHASE-MISSING-PHYSICAL-ID', implode(' ', $payload['delegation_global_issues']));
         $this->assertStringContainsString('identificador de tasación o delegación física', implode(' ', $payload['delegation_global_issues']));
+    }
+
+    #[DataProvider('incompletePhysicalPurchaseCases')]
+    public function test_valid_purchase_plus_incomplete_physical_evidence_is_excluded_from_dashboard_and_diagnostic(
+        ?string $delegationId,
+        ?string $delegationName,
+        string $suffix,
+    ): void {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'PURCHASE-INCOMPLETE-'.$suffix,
+            'name' => 'Tasación con evidencia física incompleta',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'PURCHASE-OWNER',
+            'owner_is_active' => true,
+            'purchase_appraisal_id' => 'APPRAISAL-1',
+            'purchase_delegation_id' => $delegationId,
+            'purchase_delegation_name' => $delegationName,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Norte Test');
+        $purchaseDiagnostics = $payload['diagnostics']['store_manager_purchase_reconciliation'];
+        $evidenceIds = collect($diagnostic['unresolved_evidence']['APPRAISAL-1'] ?? [])
+            ->pluck('salesforce_id')
+            ->all();
+
+        $this->assertSame(9, $row['purchases_count']);
+        $this->assertSame($row['purchases_count'], $diagnostic['eligible_unique_count']);
+        $this->assertSame($row['purchases_count'], $purchaseDiagnostics['eligible_unique_by_store']['norte-test']);
+        $this->assertSame(1, $diagnostic['unresolved_appraisal_count']);
+        $this->assertSame($diagnostic['unresolved_appraisal_count'], $purchaseDiagnostics['unresolved_appraisal_count']);
+        $this->assertEqualsCanonicalizing([
+            'PURCHASE-1',
+            'PURCHASE-INCOMPLETE-'.$suffix,
+        ], $evidenceIds);
+        $this->assertEqualsCanonicalizing($evidenceIds, collect($purchaseDiagnostics['unresolved_evidence']['APPRAISAL-1'] ?? [])
+            ->pluck('salesforce_id')
+            ->all());
+        $this->assertFalse($payload['ready']);
+        $this->assertSame('pending_reconciliation', $row['store_manager_status_code']);
+        $this->assertNull($row['total_commission']);
+        $this->assertStringContainsString('APPRAISAL-1', implode(' ', $payload['delegation_global_issues']));
+        $this->assertStringContainsString('PURCHASE-INCOMPLETE-'.$suffix, implode(' ', $payload['delegation_global_issues']));
+    }
+
+    /** @return array<string, array{?string, ?string, string}> */
+    public static function incompletePhysicalPurchaseCases(): array
+    {
+        return [
+            'missing physical delegation name' => ['STORE-NORTE-1', null, 'NAME'],
+            'missing physical delegation id' => [null, 'Norte Test', 'ID'],
+        ];
+    }
+
+    public function test_known_physical_id_and_different_known_name_are_pending_with_auditable_evidence(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'PURCHASE-PHYSICAL-CONTRADICTION',
+            'name' => 'Tasación con contradicción física',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'PURCHASE-OWNER',
+            'owner_is_active' => true,
+            'purchase_appraisal_id' => 'APPRAISAL-PHYSICAL-CONTRADICTION',
+            'purchase_delegation_id' => 'a007R000010UF74QAG',
+            'purchase_delegation_name' => 'HR Motor Málaga Centro',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $resolution = app(StoreManagerCommissionTargetService::class)->resolvePhysicalStore(
+            'a007R000010UF74QAG',
+            'HR Motor Málaga Centro',
+        );
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Norte Test');
+        $evidence = $diagnostic['unresolved_evidence']['APPRAISAL-PHYSICAL-CONTRADICTION'][0] ?? [];
+
+        $this->assertSame('contradiction', $resolution['status']);
+        $this->assertNull($resolution['store_key']);
+        $this->assertSame('a007R000010UF74QAG', $resolution['physical_delegation_id']);
+        $this->assertSame('HR Motor Málaga Centro', $resolution['physical_delegation_name']);
+        $this->assertSame(10, $row['purchases_count']);
+        $this->assertSame($row['purchases_count'], $diagnostic['eligible_unique_count']);
+        $this->assertSame(1, $diagnostic['unresolved_appraisal_count']);
+        $this->assertSame('a007R000010UF74QAG', $evidence['purchase_delegation_id']);
+        $this->assertSame('HR Motor Málaga Centro', $evidence['purchase_delegation_name']);
+        $this->assertSame('contradiction', $evidence['physical_resolution_status']);
+        $this->assertStringContainsString('contradicción', mb_strtolower($evidence['physical_resolution_reason']));
+        $this->assertFalse($payload['ready']);
+        $this->assertSame('pending_reconciliation', $row['store_manager_status_code']);
+        $this->assertNull($row['total_commission']);
+        $this->assertStringContainsString('contradicción', mb_strtolower(implode(' ', $payload['delegation_global_issues'])));
+        $this->assertStringContainsString('a007R000010UF74QAG', implode(' ', $payload['delegation_global_issues']));
+        $this->assertStringContainsString('HR Motor Málaga Centro', implode(' ', $payload['delegation_global_issues']));
     }
 
     public function test_same_appraisal_with_different_physical_ids_is_a_conflict(): void

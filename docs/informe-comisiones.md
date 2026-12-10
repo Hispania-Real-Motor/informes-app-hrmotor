@@ -22,9 +22,14 @@ Si una compra no trae uno de esos IDs, el nombre se compara tras quitar el
 prefijo `HR Motor`, pasar a ASCII/minúsculas y aplicar los alias del plan: Rivas
 o Rivas-Vaciamadrid, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y
 Málaga Santa Bárbara. La grafía `Malga` es deliberadamente `ambiguous`; no se
-asigna por aproximación. Un nombre solo es fallback contextual del ID, no una
-prueba para sustituir un ID físico confirmado. La ruta de entregas no persiste
-un ID físico equivalente: llama al mismo resolutor con ID nulo y usa únicamente
+asigna por aproximación. Un ID confirmado prevalece cuando el nombre es
+desconocido o ambiguo, pero si el nombre identifica inequívocamente otra tienda
+confirmada la resolución pasa a `contradiction`, conserva ambos valores y no
+atribuye la compra. Un ID Salesforce no confirmado no se sustituye por un alias
+físico confirmado; los identificadores legacy de delegaciones que no pertenecen
+a esa allowlist conservan el fallback contextual existente para no alterar el
+contrato histórico de Palma. La ruta de entregas no persiste un ID físico
+equivalente: llama al mismo resolutor con ID nulo y usa únicamente
 `delivery_store` como evidencia de tienda.
 
 Las entregas del plan usan exclusivamente `delivery_store`. El comando
@@ -41,13 +46,19 @@ con cero.
 
 Las compras mantienen la resolución global por tasación ya documentada. Los
 tres campos `purchase_appraisal_id`, `purchase_delegation_id` y
-`purchase_delegation_name` son obligatorios; una identidad física ambigua o no
-resoluble entra en `unresolved_appraisals` con `unresolved_evidence` y queda
-fuera del conteo. Una identidad completa que normaliza a una clave que no está
-autorizada para el mes se clasifica como delegación desconocida/pendiente y
-tampoco se atribuye a una fila. No se convierte la evidencia del propietario en
-atribución física. Los conflictos entre identidades físicas siguen usando
-`conflict_evidence` y bloqueando el total conforme al contrato anterior.
+`purchase_delegation_name` son obligatorios para certificar una oportunidad;
+la resolución se ejecuta sobre todas las oportunidades del periodo que
+comparten `purchase_appraisal_id`, antes de filtrar las filas incompletas. Si
+una oportunidad de la tasación tiene evidencia física incompleta, ambigua,
+desconocida o contradictoria, toda la tasación entra en
+`unresolved_appraisals` con `unresolved_evidence`, no cuenta como compra única
+en el dashboard ni en `eligible_unique` y mantiene el bloqueo global. La
+evidencia de todas las oportunidades del grupo se conserva. Una identidad
+completa que normaliza a una clave que no está autorizada para el mes se
+clasifica como delegación desconocida/pendiente y tampoco se atribuye a una
+fila. No se convierte la evidencia del propietario en atribución física. Los
+conflictos entre identidades físicas siguen usando `conflict_evidence` y
+bloqueando el total conforme al contrato anterior.
 
 Los objetivos son inmutables en octubre: la importación de ese mes exige la
 referencia de 34 tiendas y totales 907/499, y la edición o alta administrativa
@@ -934,11 +945,15 @@ la evidencia disponible por Opportunity, incluidos `owner_delegation` y
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
 campos de atribución física. El resolutor usa primero un ID físico confirmado y
-solo después el nombre normalizado; la misma tasación se deduplica por
-`purchase_appraisal_id`. Identidades físicas distintas para una tasación son
-conflicto; una identidad ambigua/no resoluble, una tasación firmada en más de
-un mes o una tienda que no sea objetivo generan una incidencia y retiran esa
-compra del conteo. No se usa `delivery_store` como fallback.
+solo después el nombre normalizado, detectando la contradicción explícita entre
+un ID confirmado y el alias de otra tienda confirmada. La misma tasación se
+deduplica por `purchase_appraisal_id`. Identidades físicas distintas para una
+tasación son conflicto; una identidad ambigua/no resoluble, una tasación
+firmada en más de un mes o una tienda que no sea objetivo generan una
+incidencia y retiran esa compra del conteo. El dashboard y el diagnóstico
+read-only comparten `resolvePurchaseAttributions()` y el dashboard expone en
+`diagnostics.store_manager_purchase_reconciliation` los mismos recuentos por
+tienda y `unresolved_evidence`. No se usa `delivery_store` como fallback.
 
 El equipo se separa de las operaciones. La adscripción mensual acreditada se
 lee de `store_manager_commission_roster_members`, con identidad Salesforce,

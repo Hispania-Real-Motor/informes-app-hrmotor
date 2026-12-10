@@ -1,5 +1,27 @@
 # Decisiones técnicas
 
+## 2026-12-10 — consistencia única de compras e identidad física contradictoria de PR 180
+
+- `resolvePurchaseAttributions()` recibe todas las oportunidades del periodo que
+  comparten `purchase_appraisal_id`, incluidas las que tienen evidencia física
+  incompleta. Una sola fila `missing`, `unknown`, `ambiguous` o `contradiction`
+  deja pendiente toda la tasación; el dashboard y
+  `commissions:reconcile-store-manager-purchases` no pueden certificarla ni
+  contarla como única. La evidencia de todas las oportunidades se conserva en
+  `unresolved_evidence`.
+- La resolución de un ID físico confirmado mantiene preferencia sobre un nombre
+  desconocido o ambiguo (`Malga`), pero no ignora un nombre que identifica
+  inequívocamente otra tienda confirmada. Ese caso devuelve `contradiction`,
+  conserva ID/nombre originales y no atribuye la compra. Un ID Salesforce no
+  confirmado tampoco puede ser sustituido silenciosamente por un alias físico
+  confirmado; los identificadores legacy no Salesforce de Palma y otras
+  delegaciones conservan el fallback contextual histórico para no alterar las
+  23 compras válidas de Palma.
+- El dashboard expone el resumen generado con la misma resolución en
+  `diagnostics.store_manager_purchase_reconciliation`, incluida la distribución
+  `eligible_unique_by_store`. Es evidencia de conciliación local y no una
+  aprobación productiva ni una llamada a Salesforce.
+
 ## 2026-12-09 — identidad física contextual y objetivos variables de Store Manager
 
 - La resolución de identidad física está acotada al plan de jefes de tienda y

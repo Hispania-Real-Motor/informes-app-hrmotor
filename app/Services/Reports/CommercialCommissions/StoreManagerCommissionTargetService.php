@@ -436,26 +436,58 @@ class StoreManagerCommissionTargetService
 
     /**
      * Resolve source-side physical delegation evidence for Store Manager.
-     * The physical Salesforce ID is authoritative when it is one of the
-     * confirmed identities; names are only a contextual fallback.
+     * A confirmed Salesforce ID remains authoritative unless the accompanying
+     * name unequivocally identifies another confirmed physical store. Unknown
+     * Salesforce-style IDs are not silently replaced by a known physical name.
      *
-     * @return array{status: string, store_key: ?string, matched_by: ?string, reason: ?string}
+     * @return array<string, mixed>
      */
     public function resolvePhysicalStore(?string $delegationId, ?string $delegationName): array
     {
-        $id = strtolower(trim((string) $delegationId));
+        $originalId = trim((string) $delegationId);
+        $originalName = trim((string) $delegationName);
+        $id = strtolower($originalId);
+        $comparable = $this->physicalNameComparable($originalName);
+        $nameKey = self::PHYSICAL_DELEGATION_NAME_ALIASES[$comparable] ?? null;
+        $evidence = [
+            'physical_delegation_id' => $originalId !== '' ? $originalId : null,
+            'physical_delegation_name' => $originalName !== '' ? $originalName : null,
+            'id_store_key' => null,
+            'name_store_key' => $nameKey,
+        ];
+
         if ($id !== '' && isset(self::PHYSICAL_DELEGATION_KEYS[$id])) {
+            $idKey = self::PHYSICAL_DELEGATION_KEYS[$id];
+            if ($nameKey !== null && $nameKey !== $idKey) {
+                return [
+                    ...$evidence,
+                    'status' => 'contradiction',
+                    'store_key' => null,
+                    'matched_by' => null,
+                    'reason' => sprintf(
+                        'Contradicción física: el ID "%s" corresponde a "%s", pero el nombre "%s" corresponde inequívocamente a "%s". No se atribuye hasta resolver ambas evidencias.',
+                        $originalId,
+                        $idKey,
+                        $originalName,
+                        $nameKey,
+                    ),
+                    'id_store_key' => $idKey,
+                ];
+            }
+
             return [
+                ...$evidence,
                 'status' => 'matched',
-                'store_key' => self::PHYSICAL_DELEGATION_KEYS[$id],
+                'store_key' => $idKey,
                 'matched_by' => 'physical_delegation_id',
                 'reason' => null,
+                'id_store_key' => $idKey,
             ];
         }
 
-        $comparable = $this->physicalNameComparable($delegationName);
         if ($comparable === '') {
             return [
+                ...$evidence,
                 'status' => 'missing',
                 'store_key' => null,
                 'matched_by' => null,
@@ -464,16 +496,35 @@ class StoreManagerCommissionTargetService
         }
         if (in_array($comparable, self::AMBIGUOUS_PHYSICAL_DELEGATION_NAMES, true)) {
             return [
+                ...$evidence,
                 'status' => 'ambiguous',
                 'store_key' => null,
                 'matched_by' => null,
-                'reason' => 'La grafía "'.$delegationName.'" es ambigua y no se puede atribuir automáticamente.',
+                'reason' => 'La grafía "'.$originalName.'" es ambigua y no se puede atribuir automáticamente.',
             ];
         }
 
-        $key = self::PHYSICAL_DELEGATION_NAME_ALIASES[$comparable] ?? $this->normalizeKey((string) $delegationName);
+        if ($id !== '' && ($nameKey !== null || $this->looksLikeSalesforcePhysicalId($id))) {
+            return [
+                ...$evidence,
+                'status' => 'unknown',
+                'store_key' => null,
+                'matched_by' => null,
+                'reason' => $nameKey !== null
+                    ? sprintf(
+                        'El ID físico "%s" no está confirmado; aunque el nombre "%s" coincide con "%s", no se atribuye por nombre sin una identidad física confirmada.',
+                        $originalId,
+                        $originalName,
+                        $nameKey,
+                    )
+                    : sprintf('El ID físico "%s" no está confirmado y no se puede validar su correspondencia con el nombre "%s".', $originalId, $originalName),
+            ];
+        }
+
+        $key = $nameKey ?? $this->normalizeKey($originalName);
         if ($key === '') {
             return [
+                ...$evidence,
                 'status' => 'unknown',
                 'store_key' => null,
                 'matched_by' => null,
@@ -482,11 +533,17 @@ class StoreManagerCommissionTargetService
         }
 
         return [
+            ...$evidence,
             'status' => 'matched',
             'store_key' => $key,
             'matched_by' => 'physical_delegation_name',
             'reason' => null,
         ];
+    }
+
+    private function looksLikeSalesforcePhysicalId(string $id): bool
+    {
+        return preg_match('/^a00[a-z0-9]{12}(?:[a-z0-9]{3})?$/i', $id) === 1;
     }
 
     /**

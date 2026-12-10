@@ -1,5 +1,75 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: consistencia final de compras físicas (worktree antes de CI)
+
+### Resumen y archivos modificados
+
+- Se corrigió la diferencia entre el recuento `purchases_count` del dashboard y
+  `eligible_unique_count` del diagnóstico. Ambos caminos resuelven ahora el
+  mismo conjunto mensual de oportunidades agrupadas por
+  `purchase_appraisal_id`, incluyendo filas con evidencia física incompleta
+  antes de decidir la atribución.
+- Una tasación con cualquier oportunidad `missing`, `unknown`, `ambiguous` o
+  `contradiction` queda pendiente, no cuenta como única elegible y conserva la
+  evidencia de todas sus oportunidades. El dashboard expone el resumen común en
+  `diagnostics.store_manager_purchase_reconciliation`, incluida la distribución
+  `eligible_unique_by_store` y `unresolved_evidence`.
+- `resolvePhysicalStore()` mantiene la preferencia del ID confirmado, pero
+  devuelve `contradiction` cuando el nombre inequívoco pertenece a otra tienda
+  confirmada. `Malga` con ID Santa Bárbara sigue resolviendo por ID. Un ID
+  Salesforce no confirmado no se sustituye por alias físico confirmado; se
+  conserva el fallback legacy necesario para no alterar las 23 compras válidas
+  de Palma.
+- Archivos funcionales/test: `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php`
+  y `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, variables de entorno, cambios de
+  objetivos/fórmulas, sincronizaciones Salesforce ni escrituras productivas.
+- La evidencia original de ID/nombre, estado, razón y claves derivadas queda en
+  `unresolved_evidence`; una contradicción no puede producir comisión ni cero
+  certificado. La incidencia se agrega a `delegation_global_issues` y mantiene
+  el bloqueo de preparación/cierre.
+- El dashboard reutiliza las oportunidades del periodo ya recuperadas y el
+  resultado del resolvedor en memoria; no añade consultas N+1 ni llamadas
+  Salesforce. El diagnóstico de consola sigue siendo read-only.
+
+### Pruebas y verificaciones disponibles
+
+- `pwsh -NoProfile -File scripts/test-preflight.ps1`: pasó la frontera de
+  seguridad, ausencia de `.env` y credenciales heredadas; no pudo continuar
+  porque este entorno no expone PHP ni Composer.
+- `node --test tests/js/*.test.mjs`: **119/119**.
+- `node scripts/verify-built-assets.mjs`: correcto; no se modificó
+  `public/build/` porque el cambio no afecta inputs frontend.
+- `git diff --check`: correcto.
+- PHPUnit focalizado/completo, Pint, `php -l`, `composer validate`, build Vite,
+  MariaDB/MySQL y validador documental local quedan pendientes del entorno/CI:
+  no hay PHP, Composer, Docker, npm ni Python utilizables en este worktree.
+
+### Mantenimiento documental y acciones pendientes
+
+- Se invocó `report_docs_maintainer` con el diff funcional y el alcance de
+  Comisiones. Tras tres esperas acotadas no devolvió resultado ni cambios y se
+  cerró; el agente principal aplicó el procedimiento documental como fallback
+  y revisó el diff de los informes, la matriz y las decisiones. No se afirma que
+  el agente delegado haya completado la revisión.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions`.
+- Publicar únicamente en la rama existente de PR #180, mantenerla en draft y
+  comprobar sobre el SHA final los seis checks: `CI / test`, los cuatro jobs de
+  base de datos/provisional/Stock y `Documentation integrity`. No hacer merge,
+  despliegue, aprobación económica ni sincronización Salesforce.
+- Riesgo pendiente: los cuatro IDs/nombres físicos y el fallback legacy de Palma
+  siguen acreditados por código/fixtures, no por una fuente productiva externa;
+  la conciliación real debe continuar siendo read-only y cualquier incidencia
+  permanecer pendiente.
+
 ## 2026-12-09 — Store Manager contextual y objetivos variables (worktree sin commit)
 
 Se revisó el diff completo desde la base
