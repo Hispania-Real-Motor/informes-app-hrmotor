@@ -1154,17 +1154,22 @@ Pruebas:
   se convierte en cero. La zona no reconocida es una incidencia bloqueante.
 - La adscripción histórica del equipo se conserva en
   `store_manager_commission_roster_members`; los miembros sin entregas no se
-  eliminan. La resolución operativa puede añadir observaciones con identidad
-  válida y usuarios locales activos con delegación/perfil comercial coincidente,
-  siempre con procedencia provisional y sin cambiar `history_verified`. Una
-  entrega compartida aparece como detalle físico del propietario y del
-  participante; el conteo físico de tienda la incluye una vez. Si el
-  participante procede de otra delegación no entra en el equipo económico de
-  la tienda física, no genera allí incentivo, penalización ni bloqueo y queda en
-  el detalle como externo. Una adscripción compartida no resoluble queda como
-  incertidumbre sin penalización. Los componentes económicos individuales solo
-  usan operaciones no compartidas dentro de la vigencia operativa; las reglas
-  individuales de financiación y garantías de entregas compartidas no cambian.
+  eliminan. La resolución estricta comprueba la cobertura continua de cada
+  usuario e intervalo: una evidencia verificada no convierte en acreditada una
+  cobertura provisional distinta. La resolución operativa puede añadir
+  observaciones con identidad válida y usuarios locales activos con
+  delegación/perfil comercial coincidente, siempre con procedencia provisional y
+  sin cambiar `history_verified`; esa evidencia mantiene disponible el importe
+  operativo, pero no la certificación. Una entrega compartida aparece como
+  detalle físico del propietario y del participante; el conteo físico de tienda
+  la incluye una vez. Solo una adscripción válida a otra delegación clasifica al
+  participante como externo: no entra en el equipo económico de la tienda
+  física, no genera allí incentivo, penalización ni bloqueo y queda en el
+  detalle. Una adscripción nula, vacía, desconocida o ambigua queda como
+  `membership_unknown`, sin penalización ni adscripción inventada. Los
+  componentes económicos individuales solo usan operaciones no compartidas
+  dentro de la vigencia operativa; las reglas individuales de financiación y
+  garantías de entregas compartidas no cambian.
   Una operación fuera de `coverage_from`/`coverage_to` deja el subtotal de ese
   usuario pendiente. Coberturas solapadas o contradictorias e identidades
   inválidas bloquean el componente. Sin roster estricto verificado el resultado
@@ -1212,12 +1217,13 @@ Pruebas:
   componentes numéricos conocidos y se redondea a dos decimales; el total
   operativo solo aparece cuando el equipo operativo, los KPI de tienda y las
   reseñas están calculados. El gate `certifiable_complete` exige además roster
-  estricto verificado y ausencia de incertidumbre; solo el estado canónico
-  `calculated` sin incidencias globales expone `total_commission` como
-  definitivo. No hay evidencia de una ejecución productiva o de la fuente
-  externa autorizada en esta revisión. El sincronizador toma los User ID locales
-  y una identidad ausente de `salesforce_users` queda pendiente, no se elimina
-  ni se sustituye por el propietario de la Opportunity.
+  estricto verificado y ausencia de incertidumbre; un cálculo live completo se
+  muestra como `calculated`/«Calculada» y solo el snapshot de Delegaciones cuyo
+  cierre está aprobado se muestra como `definitive`/«Definitiva». No hay
+  evidencia de una ejecución productiva o de la fuente externa autorizada en
+  esta revisión. El sincronizador toma los User ID locales y una identidad
+  ausente de `salesforce_users` queda pendiente, no se elimina ni se sustituye
+  por el propietario de la Opportunity.
 - En el plan de octubre, el responsable de cierre verificado conserva la
   atribución económica mensual aunque la cobertura de rotaciones sea parcial;
   la alerta permanece para auditoría y no bloquea por sí sola. Sin cierre

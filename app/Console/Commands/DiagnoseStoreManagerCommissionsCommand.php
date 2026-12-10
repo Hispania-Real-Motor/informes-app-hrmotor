@@ -50,6 +50,22 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
         } catch (\Throwable) {
             $closureStatus = ['status' => 'unavailable'];
         }
+        if (($closureStatus['status'] ?? null) === CommercialCommissionClosure::STATUS_DEFINITIVE) {
+            try {
+                $snapshot = $this->closure->definitiveSnapshot(
+                    $month,
+                    CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                );
+                if (is_array($snapshot) && is_array($snapshot['delegations'] ?? null)) {
+                    $dashboard = $snapshot['delegations'];
+                    $rows = collect($dashboard['delegation_rows'] ?? [])
+                        ->sortBy('delegation_name')
+                        ->values();
+                }
+            } catch (\Throwable) {
+                // Keep the live read-only diagnostic if the frozen payload is unavailable.
+            }
+        }
 
         $payload = [
             'month' => $dashboard['month'] ?? $month,

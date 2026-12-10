@@ -44,11 +44,12 @@ class StoreManagerTeamRosterService
             return $keys->mapWithKeys(fn (string $key): array => [$key => $this->pendingResult('Falta el esquema de adscripción histórica del equipo.')])->all();
         }
 
-        $monthEnd = $month->addMonth();
+        $periodStart = $month->startOfMonth();
+        $monthEnd = $periodStart->addMonth();
         $evidenceRows = CommercialCommissionRosterMember::query()
-            ->where('month', $month->format('Y-m'))
+            ->where('month', $periodStart->format('Y-m'))
             ->where('coverage_from', '<', $monthEnd)
-            ->where(fn ($query) => $query->whereNull('coverage_to')->orWhere('coverage_to', '>', $month))
+            ->where(fn ($query) => $query->whereNull('coverage_to')->orWhere('coverage_to', '>', $periodStart))
             ->orderBy('coverage_from')
             ->get();
         $rows = $evidenceRows->groupBy('delegation_key');
@@ -108,7 +109,7 @@ class StoreManagerTeamRosterService
             }
         });
 
-        return $keys->mapWithKeys(function (string $key) use ($rows, $conflictsByDelegation, $conflictingUserIdsByDelegation, $identityIssuesByUser): array {
+        return $keys->mapWithKeys(function (string $key) use ($rows, $conflictsByDelegation, $conflictingUserIdsByDelegation, $identityIssuesByUser, $periodStart, $monthEnd): array {
             $evidence = $rows->get($key, collect());
             $issues = [
                 ...($conflictsByDelegation[$key] ?? []),
@@ -118,9 +119,8 @@ class StoreManagerTeamRosterService
                 return [$key => $this->pendingResult('Adscripción histórica del equipo no verificada para el periodo.')];
             }
 
-            $hasVerifiedCoverage = $evidence->contains(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified);
-            if (! $hasVerifiedCoverage && $evidence->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified)) {
-                $issues[] = 'La adscripción del equipo contiene evidencia no verificada.';
+            if ($evidence->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified)) {
+                $issues[] = 'La adscripción del equipo contiene evidencia no verificada; cada intervalo debe quedar acreditado.';
             }
             if ($evidence->contains(fn (CommercialCommissionRosterMember $row): bool => blank($row->source) || blank($row->evidence_reference))) {
                 $issues[] = 'La adscripción del equipo carece de procedencia o referencia auditable.';
@@ -133,16 +133,20 @@ class StoreManagerTeamRosterService
             $observedMembers = $evidence
                 ->filter(fn (CommercialCommissionRosterMember $row): bool => filled($row->salesforce_user_id))
                 ->groupBy(fn (CommercialCommissionRosterMember $row): string => (string) $row->salesforce_user_id)
-                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds, $identityIssuesByUser): array {
+                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds, $identityIssuesByUser, $periodStart, $monthEnd): array {
                     /** @var Collection<int, CommercialCommissionRosterMember> $memberRows */
                     $first = $memberRows->sortBy('coverage_from')->first();
                     $identityIssues = $identityIssuesByUser[$userId] ?? [];
                     $hasConflict = in_array($userId, $conflictingUserIds, true);
                     $hasVerified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified);
                     $hasUnverified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified);
+                    $verifiedCoverageComplete = $this->verifiedCoverageCoversPeriod($memberRows, $periodStart, $monthEnd);
+                    $coverageIssues = $verifiedCoverageComplete
+                        ? []
+                        : ['El usuario Salesforce '.$userId.' no tiene cobertura histórica verificada continua para el periodo.'];
                     $verificationStatus = $identityIssues !== []
                         ? 'invalid_identity'
-                         : ($hasConflict ? 'conflict' : ($hasVerified ? 'verified' : ($hasUnverified ? 'provisional' : 'unverified')));
+                    : ($hasConflict ? 'conflict' : ($verifiedCoverageComplete && ! $hasUnverified ? 'verified' : ($hasVerified || $hasUnverified ? 'provisional' : 'unverified')));
 
                     return [$userId => [
                         'salesforce_user_id' => $userId,
@@ -151,7 +155,9 @@ class StoreManagerTeamRosterService
                         'is_verified' => $verificationStatus === 'verified',
                         'identity_verified' => $identityIssues === [],
                         'coverage_conflict' => $hasConflict,
-                        'issues' => $identityIssues,
+                        'coverage_verified' => $verifiedCoverageComplete,
+                        'issues' => [...$identityIssues, ...$coverageIssues],
+                        'coverage_issues' => $coverageIssues,
                         'sources' => $memberRows->pluck('source')->filter()->unique()->values()->all(),
                         'coverage_intervals' => $memberRows->map(fn (CommercialCommissionRosterMember $row): array => [
                             'from' => $row->coverage_from?->toIso8601String(),
@@ -162,11 +168,17 @@ class StoreManagerTeamRosterService
                     ]];
                 });
 
+            $issues = [
+                ...$issues,
+                ...$observedMembers->flatMap(fn (array $member): array => $member['coverage_issues'] ?? [])->all(),
+            ];
+
             $members = $observedMembers
                 ->filter(function (array $member): bool {
                     return ($member['identity_verified'] ?? false) === true
-                        && collect($member['coverage_intervals'] ?? [])
-                            ->contains(fn (array $interval): bool => ($interval['history_verified'] ?? false) === true);
+                        && ($member['verification_status'] ?? null) === 'verified'
+                        && ($member['coverage_verified'] ?? false) === true
+                        && ($member['coverage_conflict'] ?? false) === false;
                 })
                 ->all();
 
@@ -314,6 +326,64 @@ class StoreManagerTeamRosterService
     private function normalizeName(string $value): string
     {
         return Str::of($value)->ascii()->lower()->replaceMatches('/[^a-z0-9]+/', ' ')->trim()->value();
+    }
+
+    private function verifiedCoverageCoversPeriod(
+        Collection $memberRows,
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+    ): bool {
+        $cursor = $periodStart;
+
+        foreach ($memberRows
+            ->filter(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified)
+            ->sortBy('coverage_from') as $row) {
+            $from = $this->asImmutableDate($row->coverage_from);
+            if ($from === null) {
+                continue;
+            }
+            $to = $row->coverage_to === null
+                ? $periodEnd
+                : $this->asImmutableDate($row->coverage_to);
+            if ($to === null) {
+                continue;
+            }
+            if ($from->lessThan($periodStart)) {
+                $from = $periodStart;
+            }
+            if ($to->greaterThan($periodEnd)) {
+                $to = $periodEnd;
+            }
+            if (! $from->lessThan($to)) {
+                continue;
+            }
+            if ($from->greaterThan($cursor)) {
+                return false;
+            }
+            if ($to->greaterThan($cursor)) {
+                $cursor = $to;
+            }
+            if (! $cursor->lessThan($periodEnd)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function asImmutableDate(mixed $value): ?CarbonImmutable
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        try {
+            return $value instanceof \DateTimeInterface
+                ? CarbonImmutable::instance($value)
+                : CarbonImmutable::parse((string) $value);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** @return array{status: string, members: array<string, array<string, mixed>>, observed_members: array<string, array<string, mixed>>, verified_member_count: int, observed_member_count: int, evidence_count: int, issues: array<int, string>} */

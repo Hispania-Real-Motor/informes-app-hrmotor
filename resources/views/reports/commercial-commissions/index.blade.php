@@ -72,6 +72,9 @@
     $newStoreReviewsAdjustment = $pendingSafeSum('store_reviews_adjustment');
     $newStoreTotal = $pendingSafeSum('total_commission');
     $newStoreOperationalTotal = $pendingSafeSum('store_manager_operational_total');
+    $hasDefinitiveStoreManagerSnapshot = $isNewStoreManagerPlan
+        && $closureScope === 'delegations'
+        && ($commissionClosure['status'] ?? null) === 'definitive';
     $newStorePartialTotal = $delegationRows
         ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_total'] ?? null))
         ->sum('store_manager_partial_total');
@@ -569,14 +572,14 @@
                             @if ($isNewStoreManagerPlan)
                                 <article class="card platform-comparison-card">
                                     <div class="platform-comparison-head">
-                                        <strong>Liquidación económica provisional</strong>
-                                        <span>Los importes pendientes no se convierten en cero.</span>
+                                        <strong>{{ $hasDefinitiveStoreManagerSnapshot ? 'Liquidación económica definitiva' : 'Liquidación económica calculada' }}</strong>
+                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'El cálculo live no es definitivo hasta la aprobación del snapshot.' }}</span>
                                     </div>
                                     <div class="platform-comparison-metrics">
                                         <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatPending($newStoreReviewsAdjustment) }} EUR</strong></div>
                                         <div class="platform-metric-item"><span>Total operativo</span><strong>{{ $formatPending($newStoreOperationalTotal) }} EUR</strong></div>
                                         <div class="platform-metric-item"><span>Subtotal parcial conocido</span><strong>{{ number_format((float) $newStorePartialTotal, 2, ',', '.') }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Total definitivo</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Total definitivo' : 'Total calculado' }}</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
                                     </div>
                                 </article>
                             @else
@@ -720,6 +723,7 @@
                                          <td class="num">
                                              @if ($row['total_commission'] !== null)
                                                  {{ number_format($row['total_commission'], 2, ',', '.').' €' }}
+                                                 @if (! $hasDefinitiveStoreManagerSnapshot)<small class="commission-provisional-note">Calculada; pendiente de aprobación</small>@endif
                                                @elseif (($row['store_manager_operational_total'] ?? null) !== null)
                                                    {{ number_format($row['store_manager_operational_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Operativo provisional</small>
                                                @elseif (($row['store_manager_partial_total'] ?? null) !== null)

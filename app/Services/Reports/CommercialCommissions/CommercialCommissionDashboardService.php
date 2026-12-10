@@ -1147,10 +1147,10 @@ class CommercialCommissionDashboardService
                     default => 'Pendiente de datos económicos',
                 },
                 'store_manager_display_status_code' => $complete && $total !== null
-                    ? 'definitive'
+                    ? 'calculated'
                     : $operationalStatusCode,
                 'store_manager_display_status_label' => $complete && $total !== null
-                    ? 'Definitiva'
+                    ? 'Calculada'
                     : match ($operationalStatusCode) {
                         'estimated_provisional' => 'Operativa provisional',
                         'partial' => 'Parcial',
@@ -1333,18 +1333,12 @@ class CommercialCommissionDashboardService
             }
 
             $currentDelegationKey = $this->formulaConfig->delegationKey((string) $target['store_name']);
-            $otherDelegations = collect($operationalMemberships[$userId] ?? [])
-                ->pluck('delegation_key')
-                ->filter(fn (mixed $key): bool => (string) $key !== $currentDelegationKey)
-                ->unique()
-                ->values();
-            $currentUser = $employmentUsers->get($userId);
-            $currentDelegation = $currentUser === null
-                ? null
-                : $this->formulaConfig->delegationKey((string) $currentUser->user_delegation);
-            $classification = $otherDelegations->isNotEmpty() || ($currentDelegation !== null && $currentDelegation !== $currentDelegationKey)
-                ? 'external_participant'
-                : 'membership_unknown';
+            [$classification, $provenance] = $this->classifySharedParticipantMembership(
+                $userId,
+                $currentDelegationKey,
+                $employmentUsers,
+                $operationalMemberships,
+            );
             $participant = [
                 'salesforce_user_id' => $userId,
                 'member_name' => $rows->first()?->shared_delivery_id === $userId
@@ -1353,9 +1347,7 @@ class CommercialCommissionDashboardService
                 'operation_ids' => $rows->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))->values()->all(),
                 'physical_shared_deliveries' => $rows->count(),
                 'classification' => $classification,
-                'provenance' => $classification === 'external_participant'
-                    ? ($otherDelegations->isNotEmpty() ? 'operational_roster_other_delegation' : 'current_salesforce_assignment')
-                    : 'membership_not_resolved',
+                'provenance' => $provenance,
                 'economic_member' => false,
                 'penalty_applied' => 0.0,
             ];
@@ -1541,6 +1533,79 @@ class CommercialCommissionDashboardService
             'external_participant_count' => count($externalParticipants),
             'unresolved_participant_count' => count($unresolvedParticipants),
         ];
+    }
+
+    /**
+     * A shared participant is external only when one valid delegation other
+     * than the physical store can be established. Missing, sentinel or
+     * contradictory assignment values remain unresolved and never create an
+     * invented economic membership.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function classifySharedParticipantMembership(
+        string $userId,
+        string $physicalDelegationKey,
+        Collection $employmentUsers,
+        array $operationalMemberships,
+    ): array {
+        $rosterDelegations = collect($operationalMemberships[$userId] ?? [])
+            ->pluck('delegation_key')
+            ->map(fn (mixed $key): string => trim((string) $key))
+            ->filter()
+            ->unique()
+            ->values();
+        $currentUser = $employmentUsers->get($userId);
+        $currentDelegation = $this->validCurrentDelegationKey($currentUser?->user_delegation);
+        $candidateDelegations = $rosterDelegations
+            ->when($currentDelegation !== null, fn (Collection $keys): Collection => $keys->push($currentDelegation))
+            ->unique()
+            ->values();
+        $otherDelegations = $candidateDelegations
+            ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
+            ->values();
+
+        if ($candidateDelegations->count() === 1 && $otherDelegations->count() === 1) {
+            return [
+                'external_participant',
+                $rosterDelegations->isNotEmpty()
+                    ? 'operational_roster_other_delegation'
+                    : 'current_salesforce_assignment',
+            ];
+        }
+
+        return [
+            'membership_unknown',
+            $candidateDelegations->count() > 1
+                ? 'membership_ambiguous'
+                : 'membership_not_resolved',
+        ];
+    }
+
+    private function validCurrentDelegationKey(mixed $value): ?string
+    {
+        $label = trim((string) $value);
+        if ($label === '') {
+            return null;
+        }
+
+        $normalized = Str::of($label)
+            ->ascii()
+            ->lower()
+            ->replaceMatches('/[^a-z0-9]+/', ' ')
+            ->trim()
+            ->value();
+        foreach (['unknown', 'desconoc', 'ambig', 'sin deleg', 'sin asign', 'no informado', 'no disponible', 'n a', 'null'] as $marker) {
+            if (str_contains($normalized, $marker)) {
+                return null;
+            }
+        }
+
+        $key = $this->formulaConfig->delegationKey($label);
+
+        return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
+            ? $key
+            : null;
     }
 
     private function employmentExceedsThreeNaturalMonths(mixed $employmentDate, CarbonImmutable $month): bool

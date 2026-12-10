@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Reports\CommercialCommissions\CommercialCommissionDashboardController;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportSyncRun;
@@ -42,6 +43,26 @@ class CommercialCommissionDashboardTest extends TestCase
                 'average_rating' => null,
             ], 200),
         ]);
+    }
+
+    public function test_store_manager_export_reserves_definitive_label_for_approved_snapshots(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerCommissionSheet');
+        $method->setAccessible(true);
+        $row = [[
+            'delegation_name' => 'A Coruña',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_status' => 'calculated',
+            'store_manager_display_status_code' => 'calculated',
+            'store_manager_display_status_label' => 'Calculada',
+            'total_commission' => 100.0,
+        ]];
+
+        $liveSheet = $method->invoke(app(CommercialCommissionDashboardController::class), $row);
+        $approvedSheet = $method->invoke(app(CommercialCommissionDashboardController::class), $row, [], false, true);
+
+        $this->assertContains('Total calculado', $liveSheet['headers']);
+        $this->assertContains('Total definitivo', $approvedSheet['headers']);
     }
 
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void

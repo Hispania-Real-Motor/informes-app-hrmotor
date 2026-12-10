@@ -1,5 +1,88 @@
 # Handoff para agentes
 
+## 2026-12-10 — revisión final de aceptación de PR #183
+
+### Resumen y resultado
+
+Se corrigieron exclusivamente los tres hallazgos de aceptación del plan de
+Comisiones de jefes de tienda. Un cálculo live completo conserva
+`store_manager_status=calculated` y se presenta como «Calculada»; la etiqueta
+`definitive`/«Definitiva» solo se añade al payload servido desde un snapshot de
+Delegaciones cuyo cierre está aprobado. Los candidatos pendientes no se
+promueven.
+
+La resolución estricta del roster exige cobertura verificada continua por
+usuario e intervalo. Una evidencia provisional distinta mantiene la
+certificación pendiente, mientras que `resolveOperational()` conserva el
+importe operativo. En entregas compartidas, una adscripción nula, vacía,
+desconocida o ambigua queda `membership_unknown`; solo una adscripción válida a
+otra delegación produce `external_participant`, sin equipo económico ni
+penalización para la tienda física.
+
+### Archivos modificados
+
+- Código: `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `StoreManagerTeamRosterService.php`, `CommercialCommissionClosureService.php`,
+  `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`.
+- Diagnóstico y vista: `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`,
+  `resources/views/reports/commercial-commissions/index.blade.php`.
+- Pruebas: `tests/Feature/StoreManagerSettlementIntegrationTest.php`,
+  `CommissionMonthClosureTest.php` y `CommercialCommissionDashboardTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`
+  y este `HANDOFF`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- No se modificaron fórmulas, dependencias, configuración, migraciones,
+  cierres definitivos ni funcionalidades ajenas.
+- La decoración `definitive` se realiza al leer un snapshot aprobado y no
+  muta el payload persistido ni la base de datos. El diagnóstico sigue siendo
+  read-only y, si el cierre es definitivo, consulta el snapshot congelado.
+- No se inventan adscripciones ni se penalizan participantes sin pertenencia
+  resoluble. Las filas provisionales permanecen disponibles para diagnóstico y
+  resultado operativo, pero no certifican.
+- No se añadieron consultas Salesforce, secretos, PII ni escrituras
+  productivas; la lectura continúa usando la réplica local.
+
+### Pruebas y verificaciones ejecutadas
+
+- `StoreManagerSettlementIntegrationTest`: 64/64, 352 assertions; incluye la
+  aceptación de A Coruña con dos participantes externos y total operativo de
+  `0,00 €`.
+- `CommissionMonthClosureTest`: 23/23, 200 assertions.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 2/2, 6 assertions.
+- `StoreManagerTeamRosterEvidenceImportTest`: 5/5, 14 assertions.
+- `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions.
+- `CommissionGovernanceEvolutionTest`: 19/19, 76 assertions.
+- `CommercialCommissionDashboardTest`: 61/61, 511 assertions.
+- `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
+- `CommercialCommissionApiTest`: 23/23, 160 assertions.
+- `CommercialCommissionAuditProjectionServiceTest`: 7/7, 56 assertions.
+- `SalesforceUsersDelegationSyncTest`: 14/14, 98 assertions.
+- Pint y lint PHP canónico: correctos; `git diff --check`: correcto.
+- `npm run build`: correcto; manifests y conjunto de assets versionados sin
+  cambios ni artefactos obsoletos.
+- El preflight mantiene el hallazgo de entorno conocido: `php` y `composer`
+  no están en `PATH`; las pruebas se ejecutaron con el PHP canónico de Herd
+  mediante el wrapper seguro, sin modificar scripts ni configuración.
+- Se invocó `report_docs_maintainer` para revisar el diff, pero no devolvió un
+  resultado utilizable y fue cerrado por timeout; el agente principal aplicó
+  el fallback documental y revisó el diff.
+- Se intentó ejecutar localmente el validador documental y sus pruebas, pero
+  este checkout no dispone de un intérprete Python ejecutable (el alias de
+  WindowsApps no puede iniciar). La validación queda delegada al check remoto
+  `Documentation integrity / docs-integrity` sobre el commit publicado.
+
+### Acciones manuales, riesgos y pendientes
+
+No ejecutar migraciones productivas, sincronizaciones Salesforce, aprobaciones,
+cierres, despliegues, merge ni abrir otra PR. Tras el push a la misma rama, CI
+debe completar los seis checks de PR #183: cuatro variantes de CI, `CI / test`
+y `Documentation integrity / docs-integrity`. La PR debe seguir en draft. La
+validación continúa siendo sintética y no sustituye la revisión productiva de
+identidades, roster y datos económicos.
+
 ## 2026-12-10 — resultado operativo de Store Manager y entregas compartidas entre delegaciones
 
 ### Resumen y resultado

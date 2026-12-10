@@ -240,7 +240,11 @@ class CommercialCommissionClosureService
             ->where(['month' => $selected->format('Y-m'), 'closure_scope' => $scope, 'status' => CommercialCommissionClosure::STATUS_DEFINITIVE])
             ->first();
 
-        return $closure?->snapshots()->where('version', $closure->snapshot_version)->first()?->payload;
+        $snapshot = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
+
+        return $snapshot === null
+            ? null
+            : $this->decorateApprovedSnapshot($snapshot->payload, $scope);
     }
 
     /** @return array<string, mixed>|null */
@@ -255,7 +259,47 @@ class CommercialCommissionClosureService
             ->whereIn('status', [CommercialCommissionClosure::STATUS_PENDING_APPROVAL, CommercialCommissionClosure::STATUS_DEFINITIVE])
             ->first();
 
-        return $closure?->snapshots()->where('version', $closure->snapshot_version)->first()?->payload;
+        $snapshot = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
+
+        if ($snapshot === null) {
+            return null;
+        }
+
+        return $closure->status === CommercialCommissionClosure::STATUS_DEFINITIVE
+            ? $this->decorateApprovedSnapshot($snapshot->payload, $scope)
+            : $snapshot->payload;
+    }
+
+    /** @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function decorateApprovedSnapshot(array $payload, string $scope): array
+    {
+        if ($scope !== CommercialCommissionClosure::SCOPE_DELEGATIONS
+            || ! isset($payload['delegations']['delegation_rows'])
+            || ! is_array($payload['delegations']['delegation_rows'])) {
+            return $payload;
+        }
+
+        $payload['delegations']['delegation_rows'] = collect($payload['delegations']['delegation_rows'])
+            ->map(function (mixed $row): mixed {
+                if (! is_array($row)
+                    || ($row['store_manager_plan'] ?? null) !== 'october_2026'
+                    || ($row['store_manager_status'] ?? null) !== 'calculated'
+                    || ! is_numeric($row['total_commission'] ?? null)) {
+                    return $row;
+                }
+
+                return [
+                    ...$row,
+                    'store_manager_display_status_code' => 'definitive',
+                    'store_manager_display_status_label' => 'Definitiva',
+                ];
+            })
+            ->values()
+            ->all();
+
+        return $payload;
     }
 
     public function nextOpenMonth(?string $requested = null, string $scope = CommercialCommissionClosure::SCOPE_COMMERCIALS): string

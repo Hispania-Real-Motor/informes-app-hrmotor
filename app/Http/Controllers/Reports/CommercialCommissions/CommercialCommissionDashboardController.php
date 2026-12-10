@@ -578,6 +578,7 @@ class CommercialCommissionDashboardController extends Controller
                     $delegationRows,
                     $commercialDashboard['delegation_global_issues'] ?? [],
                     ReportUserAccess::canAudit($request),
+                    $delegationSnapshot !== null,
                 )
                 : $this->commissionSheet(
                     'Delegaciones',
@@ -738,8 +739,12 @@ class CommercialCommissionDashboardController extends Controller
     }
 
     /** @param array<int, array<string, mixed>> $rows */
-    private function storeManagerCommissionSheet(array $rows, array $globalIssues = [], bool $includeEmploymentDates = false): array
-    {
+    private function storeManagerCommissionSheet(
+        array $rows,
+        array $globalIssues = [],
+        bool $includeEmploymentDates = false,
+        bool $isDefinitiveSnapshot = false,
+    ): array {
         $money = static fn (mixed $value): string|float => is_numeric($value) ? round((float) $value, 2) : 'Pendiente';
 
         return [
@@ -748,7 +753,7 @@ class CommercialCommissionDashboardController extends Controller
                 'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Ajuste reseñas',
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
-                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Total operativo', 'Total definitivo',
+                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
                 'Incidencias certificación', 'Incidencias económicas', 'Incidencias incertidumbre', 'Incidencias globales',
             ],
             'rows' => collect($rows)->map(function (array $row, int $index) use ($money, $globalIssues, $includeEmploymentDates): array {

@@ -51,12 +51,13 @@ miembros operativos:
   `current_salesforce_assignment` y estado provisional.
 
 Una cobertura histórica verificada evalúa cada operación por el día completo de
-`cv_signed_date` dentro de `[coverage_from, coverage_to)`. Una observación
-provisional usa sus intervalos disponibles; una asignación actual explícita
-permite la evaluación operativa, pero no acredita retrospectivamente el mes.
-Conflictos de cobertura e identidades inválidas no se incorporan al roster
-operativo. La certificación sigue requiriendo el roster estricto verificado,
-subtotales conocidos y ausencia de incertidumbre.
+`cv_signed_date` dentro de `[coverage_from, coverage_to)`. La resolución estricta
+comprueba la cobertura continua de cada usuario y de cada intervalo: una fila
+verificada no acredita por sí sola otra fila provisional distinta. La observación
+provisional sigue disponible para el roster operativo y sus importes, pero no
+certifica el mes. Conflictos de cobertura e identidades inválidas no se
+incorporan al roster operativo. La certificación sigue requiriendo el roster
+estricto verificado, subtotales conocidos y ausencia de incertidumbre.
 
 ### Regla vigente de entregas compartidas
 
@@ -66,13 +67,14 @@ tienda (`deliveries_count`), con `individual_deliveries_count` y
 relacionarse con el propietario y con el participante compartido; esto no
 duplica la entrega ni cambia la delegación económica propia de cada comercial.
 
-Cuando el participante compartido pertenece operativamente a otra delegación
-—por roster operativo de otra tienda o por `salesforce_users.user_delegation`—
-se clasifica como `external_participant`. No entra en `team_components` del
-equipo económico de la tienda física, no genera allí incentivo, penalización ni
-bloqueo, y se conserva en `team_external_participants`/el detalle informativo.
-Si no puede resolverse si pertenece al equipo, se conserva como participante
-`membership_unknown` y se registra incertidumbre sin aplicar penalización; no
+Cuando el participante compartido tiene una adscripción válida a otra
+delegación —por roster operativo de otra tienda o por
+`salesforce_users.user_delegation`— se clasifica como `external_participant`.
+No entra en `team_components` del equipo económico de la tienda física, no
+genera allí incentivo, penalización ni bloqueo, y se conserva en
+`team_external_participants`/el detalle informativo. Una delegación nula, vacía,
+desconocida o ambigua no demuestra pertenencia externa: se conserva como
+`membership_unknown`, se registra incertidumbre sin aplicar penalización y no
 se inventa una adscripción.
 
 Las reglas económicas individuales de financiación y garantías de entregas
@@ -98,9 +100,11 @@ El payload separa el cálculo económico conocido de la certificación:
   sin componentes conocidos usa `pending_economic` («Pendiente económico»).
 - El gate interno `certifiable_complete`, junto con las fuentes locales y la
   ausencia de incidencias globales, produce `store_manager_status=calculated`.
-  Solo entonces `total_commission` y el estado visible `definitive` («Definitiva»)
-  quedan disponibles. No se crea un KPI oficial nuevo llamado «certifiable»;
-  es un estado de certificación del contrato de la fila.
+  Un cálculo live completo expone `total_commission` y el estado visible
+  `calculated` («Calculada»), pero no está aprobado. `definitive` («Definitiva»)
+  solo se muestra al servir el snapshot de Delegaciones cuyo cierre está
+  efectivamente aprobado. No se crea un KPI oficial nuevo llamado
+  «certifiable»; es un estado de certificación del contrato de la fila.
 
 Las incidencias globales de entregas, compras o esquema mantienen el total
 canónico nulo y el estado global pendiente, aunque una suma operativa pueda
@@ -1396,13 +1400,13 @@ mensajes completos. Un cero no abre diálogo.
 
 La hoja XLSX `Delegaciones` exporta `Roster`, `Miembros verificados`,
 `Miembros observados`, `Desglose equipo`, `Estado local`, `Estado global`,
-`Total local provisional`, `Total definitivo`, `Incidencias` e `Incidencias
-globales`, además de los importes existentes. Los componentes JSON incluyen el
-estado de adscripción y si el intervalo es remunerable; no hay una exportación
-CSV específica del plan. Queda una discrepancia de presentación pendiente: el
-contador visible de «Miembros verificados» se alimenta de miembros con al menos
-un intervalo verificado, mientras que el estado agregado puede seguir siendo
-provisional o conflictivo por otro intervalo; no se corrige en esta revisión.
+`Total local provisional`, `Total calculado` o `Total definitivo` según exista
+un snapshot aprobado, `Incidencias` e `Incidencias globales`, además de los
+importes existentes. Los componentes JSON incluyen el estado de adscripción y
+si el intervalo es remunerable; no hay una exportación CSV específica del plan.
+El contador visible de «Miembros verificados» exige cobertura continua
+verificada por usuario e intervalo; una evidencia provisional distinta conserva
+el estado provisional y el importe operativo no certificable.
 
 Las pruebas de integración cubren el escenario sintético de 630 EUR, el campo
 financiero correcto, la exención del jefe, miembros sin entregas, entregas
