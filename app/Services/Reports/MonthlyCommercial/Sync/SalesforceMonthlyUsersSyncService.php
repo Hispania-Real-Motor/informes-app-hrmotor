@@ -19,6 +19,8 @@ class SalesforceMonthlyUsersSyncService
         'Comerciales Partner Community',
     ];
 
+    private const DATASET_TIMEZONE = 'Europe/Madrid';
+
     private readonly SalesforceUserEmploymentDateFieldResolver $employmentDateResolver;
 
     public function __construct(
@@ -200,7 +202,7 @@ SOQL;
             '__EMPLOYMENT_DATE_FIELD__',
         ], [
             $quotedIds,
-            $employmentField === null ? '' : '    '.$employmentField.",\n",
+            $this->employmentFieldProjection($employmentField),
         ], $soql);
     }
 
@@ -229,14 +231,22 @@ SOQL;
 
         return str_replace(
             '__EMPLOYMENT_DATE_FIELD__',
-            $employmentField === null ? '' : '    '.$employmentField.",\n",
+            $this->employmentFieldProjection($employmentField),
             $soql,
         );
     }
 
     private function parseDateTime(mixed $value): ?CarbonImmutable
     {
-        return blank($value) ? null : CarbonImmutable::parse($value);
+        if (blank($value)) {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($value);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function parseDate(mixed $value): ?string
@@ -246,10 +256,21 @@ SOQL;
         }
 
         try {
-            return CarbonImmutable::parse((string) $value)->toDateString();
+            return CarbonImmutable::parse((string) $value)
+                ->setTimezone(self::DATASET_TIMEZONE)
+                ->toDateString();
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private function employmentFieldProjection(?string $employmentField): string
+    {
+        if ($employmentField === null || strcasecmp($employmentField, 'CreatedDate') === 0) {
+            return '';
+        }
+
+        return '    '.$employmentField.",\n";
     }
 
     private function employmentEvidenceStatus(array $discovery, ?string $employmentField, mixed $rawValue): string

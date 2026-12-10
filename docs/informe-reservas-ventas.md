@@ -1,5 +1,15 @@
 # Informe de Reservas / Ventas
 
+## Revisión transversal — 2026-12-10 — separación de la antigüedad de Comisiones
+
+La autorización de `Salesforce.User.CreatedDate` como evidencia de antigüedad
+se limita a Comisiones → Delegaciones desde noviembre de 2026. Reservas/Ventas
+no consume ese campo para atribución, delegación histórica, snapshots,
+disponibilidad, KPI, cierres, auditoría ni exportación; mantiene sus fuentes y
+periodos contractuales vigentes. La regla evita convertir una fecha técnica de
+alta de Salesforce en historia de responsables o en una fecha contractual de
+este informe.
+
 ## 2026-12-10 — conservación auditable de la observación de delegación
 
 La captura compartida de `CommercialDelegationSnapshotService` conserva en

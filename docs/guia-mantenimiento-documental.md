@@ -224,6 +224,15 @@ cuerpo como contrato y valida el SHA del dispatch contra `origin/main`. Sirve
 para recuperar una ejecución cuando un evento automático no se programe; no
 edita la PR, no hace push y conserva los disparadores ordinarios.
 
+La auditoría de dependencias de CI conserva el resultado completo de
+`composer audit --locked --no-dev --format=json` y lo pasa por
+`scripts/validate-composer-runtime-audit.php`. El wrapper solo acepta
+`PKSA-4hy6-m98j-dz9f` y `PKSA-8qx3-n5y5-vvnd` cuando `composer.lock` contiene
+`laravel/framework` `13.46.0` o posterior, fuera de los rangos oficiales de
+`CVE-2026-114508` y `CVE-2025-27515`; cualquier otro aviso, paquete abandonado,
+salida inválida o fallo de Composer mantiene el job en rojo. No se silencian
+avisos mediante una exclusión global de `composer.json`.
+
 Cuando la base de una PR apilada se integra en `main`, la PR dependiente debe
 volver a dirigirse a `main`. Si la pila requirió una base temporal en los
 workflows, retírala de CI y Documentation integrity y actualiza la prueba de

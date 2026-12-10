@@ -9,7 +9,10 @@ La evidencia temporal mínima se amplió con
 observación real y no cierra una fila abierta. Un snapshot abierto solo puede
 verificar un mes cerrado cuando esa observación alcanza el fin del mes; sin
 seguimiento, con huecos o con origen histórico insuficiente queda provisional.
-No se usa `User.CreatedDate` ni la delegación actual para certificar historia.
+No se usa `User.CreatedDate` ni la delegación actual para certificar historia
+de roster, delegaciones o responsables. Una excepción separada permite usarlo
+solo como antigüedad económica de Comisiones cuando está configurado y aprobado
+según la sección vigente de evidencia laboral.
 
 `SalesforceStoreManagerRosterSyncService` valida que las migraciones de valor
 bruto y última observación estén instaladas. Un esquema incompleto devuelve
@@ -977,14 +980,24 @@ Los cierres económicos de Comisiones son independientes para `commercials`, `de
 
 El plan de jefes de tienda usa una resolución explícita y aditiva de la fecha
 laboral de `User`: `SalesforceUserEmploymentDateFieldResolver` llama a
-`SalesforceClient::describe('User')` y considera candidatos los campos
-accesibles de tipo fecha con señales de empleo/inicio. Un candidato no es
-aprobación empresarial: el API name debe ser confirmado por negocio y coincidir
-con `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo entonces el estado es
-`approved` y el sincronizador mensual incluye el campo exacto en su SOQL. No se
-adivinan nombres de API ni se usa `CreatedDate`, login o actividad. La evidencia
-se persiste en `salesforce_users` con fecha, API name, procedencia, instante y
-estado; el modelo la oculta por defecto.
+`SalesforceClient::describe('User')` y considera candidatos ordinarios los
+campos accesibles de tipo fecha con señales de empleo/inicio. Un candidato no
+es aprobación empresarial: el API name debe ser confirmado por negocio y
+coincidir con `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo entonces el
+estado es `approved` y el sincronizador mensual incluye el campo exacto en su
+SOQL. `CreatedDate`, login y actividad no entran en esa detección semántica. La
+excepción vigente desde `2026-11-01` permite configurar literalmente
+`CreatedDate` solo cuando `describe('User')` confirma un campo exacto, accesible
+y `date`/`datetime`; no se adivinan otros API name. La evidencia se persiste en
+`salesforce_users` con fecha, API name, procedencia, instante y estado; el
+modelo la oculta por defecto.
+
+En la excepción, la procedencia es `salesforce.User.CreatedDate` y el valor se
+normaliza a fecha civil `Europe/Madrid`. El SOQL evita duplicar el campo y los
+estados de ausencia/invalidación dejan la componente pendiente. La excepción
+solo alimenta antigüedad y penalización de Comisiones → Delegaciones; no
+reescribe `salesforce_delegation_manager_history`, snapshots o roster, no
+certifica responsables y no cambia los otros informes ni la fórmula existente.
 
 La migración `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`
 es aditiva. El corte de negocio es `2026-11-01`: noviembre y meses posteriores

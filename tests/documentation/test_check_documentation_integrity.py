@@ -51,6 +51,12 @@ def no_impact(scope: str, evidence: str) -> str:
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_runtime_dependency_audit_keeps_unexpected_findings_blocking(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("composer audit --locked --no-dev --format=json", workflow)
+        self.assertIn("scripts/validate-composer-runtime-audit.php", workflow)
+        self.assertIn("audit_status=$?", workflow)
+
     def test_shared_generation_infrastructure_is_not_outside_reports(self) -> None:
         for path in ("app/Providers/AppServiceProvider.php",
                      "app/Services/Salesforce/SalesforceClient.php",

@@ -1,5 +1,96 @@
 # Handoff para agentes
 
+## 2026-12-10 — excepción explícita de `User.CreatedDate` para Comisiones
+
+### Objetivo y resultado
+
+En la rama `codex/store-manager-employment-created-date`, basada en
+`f683f918` (merge de PR 181), se habilita `salesforce.User.CreatedDate` como
+fuente de antigüedad de **Comisiones → Delegaciones** desde `2026-11-01`, solo
+con configuración literal, metadata compatible y estado `approved`. La
+detección semántica ordinaria sigue excluyendo `CreatedDate`; la excepción no
+es contractual, no certifica adscripciones ni responsables históricos y no se
+extiende a otros informes.
+
+### Archivos modificados
+
+- Código: `app/Services/Reports/MonthlyCommercial/Sync/SalesforceUserEmploymentDateFieldResolver.php`,
+  `app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyUsersSyncService.php` y
+  `config/commercial_commissions.php`.
+- Seguridad/CI: `composer.lock`, `.github/workflows/ci.yml` y
+  `scripts/validate-composer-runtime-audit.php`.
+- Pruebas: `tests/Unit/SalesforceUsersDelegationSyncTest.php` y
+  `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
+  `docs/operaciones-produccion.md`, `docs/decisiones-negocio-pendientes.md`,
+  `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este archivo.
+  La guía y la prueba del contrato de Documentation Integrity también se
+  actualizaron para describir y proteger la auditoría de dependencias.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+El resolver valida que `CreatedDate` exista en `User`, sea accesible y tenga
+tipo `date`/`datetime`; sin `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD=CreatedDate`
+no se aprueba. El sincronizador reutiliza la columna ya proyectada, evita el
+duplicado en SOQL normal e histórico, normaliza `datetime` a fecha civil
+`Europe/Madrid` y conserva `employment_date`, API name, procedencia, instante y
+estado existentes. Nulos/inválidos/futuros siguen pendientes. No hay migración:
+el esquema de evidencia de PR 181 es suficiente.
+
+La auditoría de dependencias descubrió avisos nuevos en el lock base. Se
+actualizaron Laravel a `v13.46.0`, Guzzle a `7.17.5` y las dependencias
+transitivas resueltas; la auditoría local deja únicamente dos rangos históricos
+que Composer reporta contra la rama 13. El wrapper de CI solo acepta esos dos
+IDs tras comprobar la versión segura del lock y mantiene cualquier otro hallazgo
+como fallo. No se añadió una exclusión global ni se cambiaron dependencias de
+producción mediante un despliegue.
+
+No hay escrituras Salesforce, cambios de `.env`, llamadas remotas durante HTTP,
+fórmulas, objetivos, compras, entregas, reseñas, identidades físicas, roster,
+histórico de responsables ni cierres modificados. No se ejecutaron migraciones,
+sincronizaciones productivas, aprobaciones ni despliegues. La configuración y
+el sync productivos quedan descritos para una ventana autorizada en
+`docs/operaciones-produccion.md`.
+
+### Pruebas y verificaciones
+
+- `SalesforceUsersDelegationSyncTest`: 13/13, 92 assertions.
+- `StoreManagerSettlementIntegrationTest`: 54/54, 285 assertions.
+- `SalesforceSyncMonthlyCommercialCommandTest`: 4/4, 64 assertions.
+- `SalesforceStoreManagerRosterSyncTest`: 13/13, 79 assertions.
+- `CommercialDelegationSnapshotServiceTest`: 6/6, 43 assertions.
+- `CommissionMonthClosureTest`: 23/23, 197 assertions.
+- `CommercialCommissionDashboardTest`: 60/60, 509 assertions.
+- `CommercialCommissionSourceReadinessTest`: 30/30, 84 assertions.
+- `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
+- `SalesforceDelegationManagerSyncTest`: 2/2, 11 assertions.
+- Total focalizado tras actualizar dependencias: 218 tests y 1.463 assertions,
+  sin fallos.
+- Pint sobre los PHP afectados: correcto; `git diff --check`: correcto.
+- `composer validate --no-check-publish --strict`: correcto; el wrapper de
+  auditoría de runtime pasa contra la salida JSON real y acepta únicamente los
+  dos IDs verificados con Laravel `13.46.0`.
+- El preflight confirmó aislamiento y ausencia de `.env`; el PATH canónico no
+  expone PHP/Composer, por lo que las pruebas se ejecutaron con el wrapper y
+  el PHP local de Herd, usando dependencias coherentes con `composer.lock`.
+- El build de frontend no aplica: no se modificaron fuentes ni `public/build/`.
+- `report_docs_maintainer` revisó y actualizó exclusivamente documentación;
+  el validador oficial local no pudo ejecutarse porque Python/`py` no están
+  disponibles. CI debe certificar el contrato sobre el cuerpo y SHA finales.
+
+### Acciones manuales, riesgos y pendientes
+
+En producción, un responsable debe autorizar la configuración literal, ejecutar
+el diagnóstico read-only, comprobar `approved`, ejecutar el sync mensual y
+revisar estados/procedencia antes de preparar o cerrar noviembre. No ejecutar
+ese procedimiento desde esta rama. El validador documental y la matriz CI
+deben ejecutarse sobre el commit final y el cuerpo real de la PR. No hay cambio
+incompatible de esquema; el riesgo residual es que una configuración ausente,
+metadata incompatible, valor inválido o fecha futura mantenga la liquidación
+pendiente deliberadamente.
+
 ## 2026-12-10 — PR 181: cierre de auditoría del roster automático
 
 ### Objetivo y resultado de implementación
@@ -16,7 +107,8 @@ la última observación real. Un snapshot abierto solo se verifica cuando esa
 observación alcanza el fin del mes; de lo contrario queda provisional con
 `open_snapshot_without_followup` u
 `open_snapshot_observed_before_month_end`. Se eliminó el uso de la delegación
-actual como fuente histórica alternativa y no se usa `User.CreatedDate`.
+actual como fuente histórica alternativa y no se usa `User.CreatedDate` para
+certificar el historial de roster/responsables.
 
 El sincronizador valida la presencia de `delegation_source_value` y
 `last_observed_at`. Si falta el esquema, devuelve `technical_failure` y abre

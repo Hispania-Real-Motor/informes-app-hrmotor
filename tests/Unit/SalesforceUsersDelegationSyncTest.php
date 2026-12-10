@@ -60,6 +60,35 @@ class SalesforceUsersDelegationSyncTest extends TestCase
         $this->assertNotContains('LastLoginDate', collect($result['candidates'])->pluck('name')->all());
     }
 
+    public function test_created_date_exige_metadatos_compatibles_y_accesibles(): void
+    {
+        $client = Mockery::mock(SalesforceClient::class);
+        $client->shouldReceive('describe')->times(3)->andReturn(
+            ['name' => 'User', 'fields' => []],
+            ['name' => 'User', 'fields' => [[
+                'name' => 'CreatedDate',
+                'type' => 'datetime',
+                'label' => 'Created Date',
+                'isAccessible' => false,
+            ]]],
+            ['name' => 'User', 'fields' => [[
+                'name' => 'CreatedDate',
+                'type' => 'string',
+                'label' => 'Created Date',
+                'isAccessible' => true,
+            ]]],
+        );
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+
+        foreach (range(1, 3) as $ignored) {
+            $result = (new SalesforceUserEmploymentDateFieldResolver($client))->discover();
+
+            $this->assertSame('approved_field_unavailable', $result['status']);
+            $this->assertNull($result['approved_field']);
+            $this->assertFalse(data_get($result, 'approval.business_approved'));
+        }
+    }
+
     public function test_no_selecciona_un_campo_laboral_si_los_metadatos_son_ambiguos(): void
     {
         $client = new class extends SalesforceClient
@@ -181,6 +210,146 @@ class SalesforceUsersDelegationSyncTest extends TestCase
         $this->assertFalse($user->is_active);
         $this->assertNotSame($user->created_date?->toDateString(), $user->employment_date?->toDateString());
         $this->assertStringContainsString('TEST_EMPLOYMENT_START__c', implode("\n", $client->queries));
+    }
+
+    public function test_sincroniza_created_date_autorizado_sin_duplicar_soql_y_mantiene_idempotencia(): void
+    {
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'palma',
+            'delegation_name' => 'Palma',
+            'salesforce_user_id' => '005-created-date',
+            'member_name' => 'Usuario CreatedDate',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture',
+            'evidence_reference' => 'fixture-created-date',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+
+        $client = new class extends SalesforceClient
+        {
+            public array $queries = [];
+
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [
+                        ['name' => 'CreatedDate', 'type' => 'datetime', 'label' => 'Created Date', 'isAccessible' => true],
+                        ['name' => 'LastLoginDate', 'type' => 'datetime', 'label' => 'Last Login Date', 'isAccessible' => true],
+                    ],
+                ];
+            }
+
+            public function query(string $soql): array
+            {
+                $this->queries[] = $soql;
+                if (! str_contains($soql, 'WHERE Id IN')) {
+                    return [];
+                }
+
+                return [[
+                    'Id' => '005-created-date',
+                    'Name' => 'Usuario CreatedDate',
+                    'Email' => 'created-date@example.test',
+                    'CreatedDate' => '2026-08-31T23:30:00.000+0000',
+                    'Profile' => ['Name' => 'Marketing'],
+                    'USR_SEL_Delegacion__c' => 'Palma',
+                    'Comision_Tasador__c' => false,
+                    'IsActive' => false,
+                ]];
+            }
+        };
+
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        CarbonImmutable::setTestNow('2026-12-10 10:00:00');
+        $service = new SalesforceMonthlyUsersSyncService($client);
+
+        $first = $service->sync();
+        $user = SalesforceUser::query()->where('salesforce_id', '005-created-date')->firstOrFail();
+        $firstSyncedAt = $user->employment_date_synced_at?->toIso8601String();
+
+        $this->assertSame(1, $first['saved']);
+        $this->assertSame('approved', data_get($first, 'employment_date_discovery.status'));
+        $this->assertSame('2026-09-01', $user->employment_date?->toDateString());
+        $this->assertSame('CreatedDate', $user->employment_date_field);
+        $this->assertSame('salesforce.User.CreatedDate', $user->employment_date_source);
+        $this->assertSame('approved', $user->employment_date_evidence_status);
+        $this->assertCount(2, $client->queries);
+        foreach ($client->queries as $query) {
+            $this->assertSame(1, substr_count($query, 'CreatedDate'));
+        }
+
+        $client->queries = [];
+        CarbonImmutable::setTestNow('2026-12-10 10:05:00');
+        $second = $service->sync();
+        $user->refresh();
+
+        $this->assertSame(1, $second['unchanged']);
+        $this->assertSame(0, $second['updated']);
+        $this->assertSame($firstSyncedAt, $user->employment_date_synced_at?->toIso8601String());
+        $this->assertSame('2026-09-01', $user->employment_date?->toDateString());
+        foreach ($client->queries as $query) {
+            $this->assertSame(1, substr_count($query, 'CreatedDate'));
+        }
+    }
+
+    public function test_created_date_invalido_o_nulo_queda_pendiente_sin_interrumpir_la_sincronizacion(): void
+    {
+        $client = new class extends SalesforceClient
+        {
+            public array $record = [
+                'Id' => '005-created-date-invalid',
+                'Name' => 'Usuario CreatedDate inválido',
+                'Email' => 'created-date-invalid@example.test',
+                'CreatedDate' => 'not-a-date',
+                'Profile' => ['Name' => 'Compra/Venta'],
+                'USR_SEL_Delegacion__c' => 'Palma',
+                'Comision_Tasador__c' => false,
+                'IsActive' => true,
+            ];
+
+            public function __construct() {}
+
+            public function describe(string $object): array
+            {
+                return [
+                    'name' => $object,
+                    'fields' => [[
+                        'name' => 'CreatedDate',
+                        'type' => 'datetime',
+                        'label' => 'Created Date',
+                        'isAccessible' => true,
+                    ]],
+                ];
+            }
+
+            public function query(string $soql): array
+            {
+                return [$this->record];
+            }
+        };
+
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        $service = new SalesforceMonthlyUsersSyncService($client);
+
+        $invalid = $service->sync();
+        $user = SalesforceUser::query()->where('salesforce_id', '005-created-date-invalid')->firstOrFail();
+        $this->assertSame('approved_invalid_value', $user->employment_date_evidence_status);
+        $this->assertNull($user->employment_date);
+        $this->assertNull($user->created_date);
+        $this->assertSame('approved', data_get($invalid, 'employment_date_discovery.status'));
+
+        $client->record['CreatedDate'] = null;
+        $missing = $service->sync();
+        $user->refresh();
+        $this->assertSame('approved_missing_value', $user->employment_date_evidence_status);
+        $this->assertNull($user->employment_date);
+        $this->assertSame(1, $missing['updated']);
     }
 
     public function test_guarda_delegacion_de_usuario_salesforce(): void

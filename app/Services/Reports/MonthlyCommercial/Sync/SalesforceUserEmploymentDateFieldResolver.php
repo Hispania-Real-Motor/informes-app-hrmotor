@@ -9,6 +9,8 @@ class SalesforceUserEmploymentDateFieldResolver
 {
     public const OBJECT = 'User';
 
+    public const EXPLICIT_COMMISSION_SENIORITY_FIELD = 'CreatedDate';
+
     public function __construct(private readonly SalesforceClient $client) {}
 
     /**
@@ -42,8 +44,10 @@ class SalesforceUserEmploymentDateFieldResolver
             ];
         }
 
-        $candidates = collect($describe['fields'] ?? [])
+        $fields = collect($describe['fields'] ?? [])
             ->filter(fn (mixed $field): bool => is_array($field))
+            ->values();
+        $candidates = $fields
             ->map(fn (array $field): ?array => $this->candidate($field))
             ->filter()
             ->sortByDesc('score')
@@ -56,20 +60,26 @@ class SalesforceUserEmploymentDateFieldResolver
             ->all();
 
         $candidateField = count($candidates) === 1 ? $candidates[0] : null;
-        $approvedField = collect($candidates)
+        $semanticApprovedField = collect($candidates)
             ->first(fn (array $candidate): bool => $configuredField !== null
                 && $candidate['name'] === $configuredField);
-        $fieldEvaluations = collect($describe['fields'] ?? [])
-            ->filter(fn (mixed $field): bool => is_array($field))
+        $explicitCommissionSeniorityField = $this->explicitCommissionSeniorityField($fields->all(), $configuredField);
+        $approvedField = $explicitCommissionSeniorityField ?? $semanticApprovedField;
+        $fieldEvaluations = $fields
             ->map(function (array $field) use ($candidates, $configuredField): array {
                 $name = trim((string) ($field['name'] ?? ''));
+                $isSemanticCandidate = collect($candidates)->contains('name', $name);
+                $isExplicitCommissionSeniorityField = $configuredField === self::EXPLICIT_COMMISSION_SENIORITY_FIELD
+                    && $name === self::EXPLICIT_COMMISSION_SENIORITY_FIELD
+                    && $this->dateFieldMetadata($field) !== null;
 
                 return [
                     'name' => $name,
                     'type' => Str::lower(trim((string) ($field['type'] ?? ''))),
                     'accessible' => array_key_exists('isAccessible', $field) ? (bool) $field['isAccessible'] : null,
-                    'candidate' => collect($candidates)->contains('name', $name),
-                    'business_approved' => $configuredField !== null && $configuredField === $name && collect($candidates)->contains('name', $name),
+                    'candidate' => $isSemanticCandidate,
+                    'business_approved' => $isExplicitCommissionSeniorityField
+                        || ($configuredField !== null && $configuredField === $name && $isSemanticCandidate),
                 ];
             })
             ->filter(fn (array $evaluation): bool => $evaluation['name'] !== '')
@@ -79,6 +89,7 @@ class SalesforceUserEmploymentDateFieldResolver
         $status = $approvedField !== null
             ? 'approved'
             : match (true) {
+                $configuredField === self::EXPLICIT_COMMISSION_SENIORITY_FIELD => 'approved_field_unavailable',
                 $candidates === [] && $configuredField !== null => 'approved_field_unavailable',
                 $candidates === [] => 'not_found',
                 count($candidates) > 1 => 'ambiguous',
@@ -114,17 +125,15 @@ class SalesforceUserEmploymentDateFieldResolver
      */
     private function candidate(array $field): ?array
     {
-        $apiName = trim((string) ($field['name'] ?? ''));
-        $type = Str::lower(trim((string) ($field['type'] ?? '')));
-        if ($apiName === ''
-            || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', $apiName) !== 1
-            || ! in_array($type, ['date', 'datetime'], true)
-            || ($field['isAccessible'] ?? true) === false) {
+        $metadata = $this->dateFieldMetadata($field);
+        if ($metadata === null) {
             return null;
         }
 
-        $label = trim((string) ($field['label'] ?? ''));
-        $description = trim((string) ($field['description'] ?? ''));
+        $apiName = $metadata['name'];
+        $type = $metadata['type'];
+        $label = $metadata['label'];
+        $description = $metadata['description'];
         $text = $this->normalize($apiName.' '.$label.' '.$description);
 
         if ($this->containsAny($text, [
@@ -187,13 +196,58 @@ class SalesforceUserEmploymentDateFieldResolver
         $score += filled($description) ? 1 : 0;
 
         return [
+            ...$metadata,
+            'score' => $score,
+        ];
+    }
+
+    /**
+     * CreatedDate is a controlled commission-seniority exception. It is not
+     * a semantic employment candidate and therefore never broadens discovery.
+     * It is approved only when the exact field is explicitly configured and
+     * Salesforce metadata confirms an accessible date/datetime field.
+     *
+     * @param  array<int, array<string, mixed>>  $fields
+     * @return array<string, mixed>|null
+     */
+    private function explicitCommissionSeniorityField(array $fields, ?string $configuredField): ?array
+    {
+        if ($configuredField !== self::EXPLICIT_COMMISSION_SENIORITY_FIELD) {
+            return null;
+        }
+
+        foreach ($fields as $field) {
+            if (($field['name'] ?? null) !== self::EXPLICIT_COMMISSION_SENIORITY_FIELD) {
+                continue;
+            }
+
+            return $this->dateFieldMetadata($field);
+        }
+
+        return null;
+    }
+
+    /** @param array<string, mixed> $field
+     * @return array<string, mixed>|null
+     */
+    private function dateFieldMetadata(array $field): ?array
+    {
+        $apiName = trim((string) ($field['name'] ?? ''));
+        $type = Str::lower(trim((string) ($field['type'] ?? '')));
+        if ($apiName === ''
+            || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', $apiName) !== 1
+            || ! in_array($type, ['date', 'datetime'], true)
+            || ($field['isAccessible'] ?? true) === false) {
+            return null;
+        }
+
+        return [
             'name' => $apiName,
-            'label' => $label,
+            'label' => trim((string) ($field['label'] ?? '')),
             'type' => $type,
-            'description' => $description,
+            'description' => trim((string) ($field['description'] ?? '')),
             'accessible' => array_key_exists('isAccessible', $field) ? (bool) $field['isAccessible'] : null,
             'nillable' => (bool) ($field['nillable'] ?? true),
-            'score' => $score,
         ];
     }
 

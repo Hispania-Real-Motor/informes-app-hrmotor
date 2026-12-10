@@ -1,5 +1,15 @@
 # Informe de Interests — contrato ROT-1
 
+## Revisión transversal — 2026-12-10 — fuente de antigüedad de Comisiones
+
+La excepción que permite resolver la antigüedad de Comisiones → Delegaciones
+desde `Salesforce.User.CreatedDate` pertenece al sincronizador de
+`MonthlyCommercial` y solo se activa con su configuración literal y metadata
+autorizada. No es una fuente de Interests: no cambia sus universos, filtros,
+fuentes Salesforce, fórmulas, disponibilidad, publicación, auditoría ni
+permisos. Esta separación se mantiene aunque el validador documental agrupe el
+sincronizador mensual compartido bajo los dominios de Interests y Reservas.
+
 ## Metadatos de sincronización compartidos — 2026-12-10
 
 `ReportSyncRunService` admite ahora que un comando con fases independientes

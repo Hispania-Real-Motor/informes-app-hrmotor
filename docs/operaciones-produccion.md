@@ -19,6 +19,57 @@ existente:
 php artisan salesforce:sync-monthly-commercial
 ```
 
+### Antigüedad de Comisiones y excepción `User.CreatedDate` (preparación)
+
+Desde `2026-11-01`, la liquidación de **Comisiones → Delegaciones** requiere
+evidencia laboral Salesforce local aprobada. La configuración literal
+`SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD=CreatedDate` es una excepción
+empresarial controlada, no una selección automática: la metadata de
+`describe('User')` debe confirmar el campo exacto, accesible y de tipo
+`date`/`datetime`. La detección semántica ordinaria sigue excluyendo
+`CreatedDate`, login, actividad, Opportunity, delegación y tienda.
+
+En una ventana autorizada, antes del sync mensual:
+
+1. Comprobar el release, permisos y migración aditiva de evidencia laboral
+   `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table.php`.
+   Verificar la configuración efectiva sin imprimir el `.env`, secretos ni el
+   contenido completo de configuración. Si no se ha aprobado literalmente
+   `CreatedDate`, detener esta ruta y usar el campo semántico empresarial
+   previamente validado.
+2. Ejecutar únicamente en esa ventana el diagnóstico read-only
+   `php artisan commissions:discover-salesforce-user-employment-field` y
+   comprobar que devuelve `status=approved`, `approval.business_approved=true`
+   y la evaluación accesible `date`/`datetime` de `CreatedDate`. Un estado
+   `approved_field_unavailable`, `unavailable` o cualquier valor no válido no
+   autoriza la liquidación ni un fallback a `hr_employment_dates`.
+3. Ejecutar el sync mensual ya existente solo después de la autorización:
+   `php artisan salesforce:sync-monthly-commercial`. Revisar sus contadores,
+   la procedencia `salesforce.User.CreatedDate`, los estados de evidencia y la
+   idempotencia del refresco. La fecha se interpreta como fecha civil
+   `Europe/Madrid`; nulos o valores no interpretables dejan la componente
+   pendiente (`approved_missing_value`/`approved_invalid_value`).
+4. Antes de preparar o cerrar noviembre, comprobar mediante la superficie de
+   auditoría autorizada que la fila usa `employment_date_field=CreatedDate`,
+   `employment_date_source=salesforce.User.CreatedDate` y estado `approved`.
+   No registrar nombres, emails, User IDs, payloads Salesforce ni cifras
+   productivas en partes o documentación. Un valor conservado físicamente tras
+   una ejecución inválida es solo evidencia histórica de auditoría y no se
+   reutiliza para calcular.
+
+Esta excepción no reconstruye responsables ni intervalos de delegación. El
+histórico de `salesforce_delegation_manager_history`, los snapshots y el roster
+se validan con sus propias evidencias; `User.CreatedDate` no sustituye una
+observación, un intervalo `history_verified` ni un responsable de cierre. No se
+aplica a las otras cinco pestañas.
+
+Para rollback o desactivación, no borrar columnas, snapshots ni filas y no
+revertir migraciones. Cambiar la configuración solo mediante el procedimiento
+aprobado a un campo laboral semántico validado o dejar la ruta sin aprobación,
+reconstruir la caché de configuración según el despliegue y mantener la
+liquidación pendiente hasta una nueva evidencia `approved`. Esta revisión no
+ejecuta ninguno de estos comandos ni consulta Salesforce o producción.
+
 El comando sincroniza usuarios, captura snapshots y después reconstruye el
 roster desde la réplica local. Para una reconstrucción histórica explícita se
 debe revisar y autorizar el rango `--from/--to` antes de ejecutarlo. La salida
@@ -46,9 +97,11 @@ liquidación. No hay sincronización Salesforce durante la lectura HTTP.
 Un snapshot abierto solo es acreditable para noviembre si su
 `last_observed_at` real alcanza el fin del mes. Si no alcanza ese límite, se
 mantiene provisional con la causa visible; no se genera una baja retrospectiva
-ni se usa `User.CreatedDate` o la delegación actual. Si la migración de esa
-columna falta, detener la ejecución de roster como fallo técnico y no aplicar
-parches SQL manuales en producción.
+ni se usa la delegación actual. `User.CreatedDate` solo puede servir para la
+antigüedad económica de Comisiones bajo la excepción controlada anterior; nunca
+acredita por sí solo la historia del roster. Si la migración de esa columna
+falta, detener la ejecución de roster como fallo técnico y no aplicar parches
+SQL manuales en producción.
 
 La migración `2026_12_10_100000_allow_multiple_roster_sources.php` sustituye la
 unicidad histórica por una identidad con `source`. Antes de revertirla, comprobar
