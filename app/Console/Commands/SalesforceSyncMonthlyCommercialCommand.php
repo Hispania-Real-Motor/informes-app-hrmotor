@@ -6,6 +6,7 @@ use App\Models\SalesforceActivity;
 use App\Models\SalesforceLead;
 use App\Models\SalesforceLeadActivitySummary;
 use App\Models\SalesforceUser;
+use App\Services\Reports\CommercialCommissions\Sync\SalesforceStoreManagerRosterSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceLeadActivitySummaryService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyActivitiesSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyLeadsSyncService;
@@ -35,6 +36,7 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
         SalesforceMonthlyLeadsSyncService $leadsSync,
         SalesforceMonthlyActivitiesSyncService $activitiesSync,
         SalesforceLeadActivitySummaryService $summaryService,
+        SalesforceStoreManagerRosterSyncService $rosterSync,
         ReportSyncRunService $syncRuns,
     ): int {
         @ini_set('memory_limit', '512M');
@@ -88,6 +90,15 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
                 }
             }
 
+            $roster = $rosterSync->sync($periodStart, $periodEnd);
+            $this->line('Roster Store Manager insertado/actualizado/sin cambios: '
+                .($roster['inserted'] ?? 0).'/'.($roster['updated'] ?? 0).'/'.($roster['unchanged'] ?? 0));
+            $this->line('Roster Store Manager verificado/provisional: '
+                .($roster['verified_rows'] ?? 0).'/'.($roster['provisional_rows'] ?? 0));
+            foreach ($roster['unresolved'] ?? [] as $reason => $count) {
+                $this->warn('Roster Store Manager pendiente ('.$reason.'): '.$count);
+            }
+
             $leads = $leadsSync->sync($periodStart, $periodEnd);
             $this->line('Leads consultados: '.$leads['queried']);
             $this->line('Leads guardados: '.$leads['saved']);
@@ -131,6 +142,7 @@ class SalesforceSyncMonthlyCommercialCommand extends Command
             $this->invalidateDashboardCache();
             $syncRuns->complete($syncRun, CarbonImmutable::parse($leads['synced_at'] ?? now()), [
                 'users' => $users,
+                'store_manager_roster' => $roster,
                 'leads' => $leads,
                 'tasks' => $tasks,
                 'events' => $events,

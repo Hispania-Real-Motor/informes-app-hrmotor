@@ -914,6 +914,7 @@ class CommercialCommissionDashboardService
         $teamRoster = $this->storeManagerRoster->resolve($month, collect($targets)->pluck('store_name')->all());
         $teamMemberIds = collect($teamRoster)
             ->flatMap(fn (array $result): array => array_keys($result['members'] ?? []))
+            ->merge(collect($teamRoster)->flatMap(fn (array $result): array => array_keys($result['observed_members'] ?? [])))
             ->merge($opportunities->flatMap(fn (SalesforceOpportunity $row): array => array_values(array_filter([
                 $row->owner_id,
                 $row->shared_delivery_id,
@@ -1005,27 +1006,29 @@ class CommercialCommissionDashboardService
                 $issues[] = 'Payload de reseñas incoherente: recuento y media no son compatibles.';
             }
             $issues = array_values(array_unique([...$issues, ...$team['issues']]));
-            $complete = $globalIssues === []
-                && $issues === []
+            $localComplete = $issues === []
                 && $deliveryKpi['status'] === 'calculated'
                 && $purchaseKpi['status'] === 'calculated'
                 && $reviewAmount !== null && $team['complete'];
-            $total = $complete
+            $totalLocalProvisional = $localComplete
                 ? $calculator->finalTotal((float) $deliveryKpi['incentive'], (float) $purchaseKpi['incentive'], $reviewAmount, $team['subtotals'])
                 : null;
+            $complete = $globalIssues === [] && $localComplete;
+            $total = $complete ? $totalLocalProvisional : null;
             $status = $complete && $total !== null ? 'calculated' : 'pending_source';
+            $localStatusCode = $this->storeManagerStatusCode(
+                $localComplete ? 'calculated' : 'pending_source',
+                $issues,
+                $purchaseConflicts,
+                $storeKey,
+                $team['roster_status'],
+                $reviewStatus,
+                $deliveryKpi['status'],
+                $purchaseKpi['status'],
+            );
             $statusCode = $globalIssues !== []
                 ? 'pending_reconciliation'
-                : $this->storeManagerStatusCode(
-                    $status,
-                    $issues,
-                    $purchaseConflicts,
-                    $storeKey,
-                    $team['roster_status'],
-                    $reviewStatus,
-                    $deliveryKpi['status'],
-                    $purchaseKpi['status'],
-                );
+                : $localStatusCode;
 
             return [
                 'delegation_name' => $target['store_name'],
@@ -1056,6 +1059,14 @@ class CommercialCommissionDashboardService
                 'store_manager_status' => $status,
                 'store_manager_status_code' => $statusCode,
                 'store_manager_status_label' => $this->storeManagerStatusLabel($statusCode),
+                'store_manager_local_status' => $localComplete ? 'calculated_provisional' : 'pending_source',
+                'store_manager_local_status_code' => $localStatusCode,
+                'store_manager_local_status_label' => $localComplete
+                    ? 'Calculable provisionalmente'
+                    : $this->storeManagerStatusLabel($localStatusCode),
+                'store_manager_global_status' => $globalIssues === [] ? 'clear' : 'with_issues',
+                'store_manager_global_status_label' => $globalIssues === [] ? 'Sin incidencias globales' : 'Incidencias globales pendientes',
+                'store_manager_global_issues' => $globalIssues,
                 'store_manager_issues' => $issues,
                 'purchase_conflict_evidence' => collect($purchaseConflicts)
                     ->filter(fn (array $stores): bool => in_array($storeKey, $stores, true))
@@ -1080,6 +1091,8 @@ class CommercialCommissionDashboardService
                 'team_roster_status' => $team['roster_status'],
                 'team_roster_evidence_count' => $team['roster_evidence_count'],
                 'team_member_count' => $team['member_count'],
+                'team_observed_member_count' => $team['observed_member_count'],
+                'team_provisional_member_count' => $team['provisional_member_count'],
                 'store_manager_salesforce_user_id' => $manager['store_manager_salesforce_user_id'] ?? null,
                 'store_manager_name' => $manager['store_manager_name'] ?? null,
                 'store_manager_history_status' => $manager['store_manager_history_status'] ?? 'unverified',
@@ -1089,6 +1102,7 @@ class CommercialCommissionDashboardService
                 'store_manager_alert' => $manager['store_manager_alert'] ?? null,
                 'store_manager_evidence_count' => $manager['store_manager_evidence_count'] ?? 0,
                 'total_commission' => $total,
+                'total_commission_local_provisional' => $totalLocalProvisional,
                 'total_bruto' => $total,
                 'total_final' => $total,
                 'target_source' => $target['target_source'],
@@ -1164,9 +1178,12 @@ class CommercialCommissionDashboardService
         }
         $rosterMembers = collect($roster['members'] ?? [])
             ->mapWithKeys(fn (array $member, string $userId): array => [$userId => $member]);
+        $observedRosterMembers = collect($roster['observed_members'] ?? [])
+            ->mapWithKeys(fn (array $member, string $userId): array => [$userId => $member]);
         $memberIds = $individualOperations->keys()
             ->merge($sharedOperations->keys())
             ->merge($rosterMembers->keys())
+            ->merge($observedRosterMembers->keys())
             ->map(fn (mixed $id): string => (string) $id)
             ->filter()
             ->unique()
@@ -1190,10 +1207,14 @@ class CommercialCommissionDashboardService
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
             $member = $rosterMembers->get($ownerId);
+            $observedMember = $observedRosterMembers->get($ownerId);
             $memberIssues = [];
             $primaryRows = collect();
 
             if ($member === null) {
+                if ($observedMember !== null) {
+                    $memberIssues[] = 'La adscripción observada de '.$ownerId.' es provisional y no se puede remunerar hasta verificar su cobertura histórica.';
+                }
                 foreach ($rawIndividualRows->merge($sharedRows) as $row) {
                     $memberIssues[] = 'La operación '.(string) ($row->salesforce_id ?: 'sin Salesforce ID').' no figura en el roster histórico verificado para '.$ownerId.'.';
                 }
@@ -1294,7 +1315,11 @@ class CommercialCommissionDashboardService
             }
             $subtotals[$ownerId] = $subtotal;
             $components[$ownerId] = [
-                'member_name' => $member['member_name'] ?? null,
+                'member_name' => $member['member_name'] ?? $observedMember['member_name'] ?? null,
+                'assignment_status' => $member['verification_status'] ?? $observedMember['verification_status'] ?? 'unverified',
+                'is_roster_verified' => $member !== null && ($observedMember['verification_status'] ?? 'verified') === 'verified',
+                'observed_individual_deliveries' => $member === null ? $rawIndividualRows->count() : 0,
+                'observed_shared_deliveries' => $member === null ? $sharedRows->count() : 0,
                 'deliveries' => $primaryRows->count(),
                 'individual_deliveries' => $primaryRows->count(),
                 'primary_deliveries' => $primaryRows->count(),
@@ -1329,6 +1354,10 @@ class CommercialCommissionDashboardService
             'roster_status' => $roster['status'] ?? 'pending',
             'roster_evidence_count' => (int) ($roster['evidence_count'] ?? 0),
             'member_count' => $rosterMembers->count(),
+            'observed_member_count' => $observedRosterMembers->count(),
+            'provisional_member_count' => $observedRosterMembers
+                ->filter(fn (array $member): bool => ($member['verification_status'] ?? 'provisional') !== 'verified')
+                ->count(),
         ];
     }
 
@@ -1455,6 +1484,10 @@ class CommercialCommissionDashboardService
         $operationEnd = $operationStart->addDay();
 
         foreach ($member['coverage_intervals'] ?? [] as $interval) {
+            if (($interval['history_verified'] ?? false) !== true) {
+                continue;
+            }
+
             try {
                 $coverageFrom = CarbonImmutable::parse((string) ($interval['from'] ?? ''));
                 $coverageTo = blank($interval['to'] ?? null)

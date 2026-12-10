@@ -1,5 +1,41 @@
 # Operaciones de producción
 
+## Roster Store Manager: sincronización desde Salesforce local (preparación)
+
+Esta integración queda preparada para revisión y **no autoriza una ejecución
+productiva desde esta entrega**. No ejecutar Salesforce, no aprobar noviembre,
+no modificar cierres y no usar el propietario actual para reconstruir historia.
+
+En una ventana aprobada, comprobar primero el commit, backups, permisos y
+esquema. Aplicar las migraciones aditivas
+`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
+`2026_12_10_100000_allow_multiple_roster_sources.php` mediante el procedimiento
+normal de despliegue; no hacer rollback para desactivar la funcionalidad ni
+eliminar evidencia. La ejecución prevista es la existente:
+
+```text
+php artisan salesforce:sync-monthly-commercial
+```
+
+El comando sincroniza usuarios, captura snapshots y después reconstruye el
+roster desde la réplica local. Para una reconstrucción histórica explícita se
+debe revisar y autorizar el rango `--from/--to` antes de ejecutarlo. La salida
+debe conservar los contadores insertado/actualizado/sin cambios,
+verificado/provisional y motivos pendientes; una alerta pendiente no se debe
+convertir manualmente en verificada sin evidencia de cobertura.
+
+Antes de certificar noviembre, conciliar los intervalos y las identidades
+físicas. `Malga`, Málaga sin valor bruto distinguible, historias abiertas o con
+huecos, usuarios ausentes en la réplica y transferencias mantienen el estado
+provisional. La evidencia manual y automática se conserva por separado; una
+ausencia en una ejecución incremental no autoriza borrado. Validar también que
+Santa Bárbara tenga objetivo autorizado e identidad física independiente y que
+la conciliación de Palma y compras/entregas de PR 179/180 siga sin incidencias.
+
+El dashboard puede mostrar un total local provisional para diagnóstico, pero
+solo el total definitivo y los intervalos `history_verified` son aptos para
+liquidación. No hay sincronización Salesforce durante la lectura HTTP.
+
 ## Campañas: atribución operativa provisional por mes habilitado
 
 Este procedimiento **no está autorizado para ejecución por el despliegue de

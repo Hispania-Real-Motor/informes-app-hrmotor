@@ -1,5 +1,95 @@
 # Handoff para agentes
 
+## 2026-12-10 — roster automático de Store Manager desde Salesforce local
+
+### Resumen y archivos modificados
+
+- Se añadió `SalesforceStoreManagerRosterSyncService` al flujo existente
+  `salesforce:sync-monthly-commercial`, después del sync de usuarios y de la
+  captura de snapshots. El servicio usa solo las réplicas locales y no hace
+  SOQL durante el dashboard ni durante la lectura HTTP.
+- `CommercialDelegationSnapshot` conserva el valor bruto de delegación en
+  `delegation_source_value`. La evidencia automática queda source-scoped en
+  `store_manager_commission_roster_members`, preservando las filas manuales,
+  las fuentes, los intervalos y la idempotencia. La ausencia incremental no
+  borra evidencia.
+- El dashboard y el XLSX de Delegaciones distinguen Team/State/Total
+  observado, verificado, provisional, estado local/global, total local
+  provisional y total definitivo. Solo intervalos `history_verified` pueden
+  remunerar operaciones; no se modifican fórmula, objetivos, compras,
+  entregas físicas ni cierres.
+- Archivos de aplicación: `app/Console/Commands/SalesforceSyncMonthlyCommercialCommand.php`,
+  `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`,
+  `app/Models/CommercialDelegationSnapshot.php`, los servicios de dashboard,
+  roster, snapshots y el nuevo
+  `app/Services/Reports/CommercialCommissions/Sync/SalesforceStoreManagerRosterSyncService.php`,
+  la vista `resources/views/reports/commercial-commissions/index.blade.php`.
+  Migraciones: `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`
+  y `2026_12_10_100000_allow_multiple_roster_sources.php`. Test nuevo:
+  `tests/Feature/SalesforceStoreManagerRosterSyncTest.php`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La verificación histórica exige cobertura completa civil, una tienda objetivo
+  autorizada, identidad local única y periodo cerrado. `Malga`, Málaga sin
+  valor bruto distinguible, huecos, solapamientos, transferencias,
+  contradicciones manual/automática e identidades ausentes quedan pendientes.
+  Un usuario inactivo no se descarta si su snapshot cubre el periodo, pero el
+  propietario actual no certifica noviembre.
+- Las migraciones son aditivas: una columna raw para preservar evidencia y un
+  índice único por fuente para permitir coexistencia manual/automática. Los
+  cierres definitivos protegen sus filas. No hay credenciales, payloads
+  Salesforce ni datos productivos en los documentos o fixtures.
+- El sync hace una carga de usuarios por lote lógico, transacción por mes y
+  avisos técnicos sin nombres; no introduce N+1 remoto, consultas Salesforce
+  en render ni cron nuevo. Los estados provisionales son visibles pero no
+  remunerables.
+
+### Pruebas y verificaciones
+
+- Pasaron: `SalesforceStoreManagerRosterSyncTest` (6 tests, 49 assertions),
+  `CommercialDelegationSnapshotServiceTest` (6/39),
+  `StoreManagerTeamRosterEvidenceImportTest` (5/14),
+  `SalesforceSyncMonthlyCommercialCommandTest` (2/20),
+  `SalesforceUsersDelegationSyncTest` (10/60),
+  `StoreManagerSettlementIntegrationTest` (53/279),
+  `CommercialCommissionDashboardTest` (60/509),
+  `CommercialCommissionSourceReadinessTest` (30/84),
+  `CommissionMonthClosureTest` (23/197),
+  `CommissionVisibilitySecurityTest` (13/99),
+  `CommissionGovernanceEvolutionTest` (19/72),
+  `SalesforceDelegationManagerSyncTest` (2/11) y
+  `CommercialPerformanceMonthlyRosterServiceTest` (2/6).
+- `php -l` sobre todos los PHP afectados, Pint y
+  `node scripts/verify-built-assets.mjs` pasaron. No hubo cambios en
+  `public/build/` ni en inputs Vite.
+- La suite completa aislada terminó con 1.973 tests: 1.906 pasaron, 17
+  fallaron, 49 dieron error, 1 quedó omitido y 22 fueron risky. Los fallos
+  reproducibles pertenecen a `CampaignCurrentStatusTest`,
+  `OperationalMonitorSchedulerTest`, `OperationalTaskReviewTest`,
+  `OperationalTasksTest` y `SeoExecutiveDailyEmailTest` (tarea no habilitada
+  para scheduler y transporte de correo vacío), rutas no modificadas por esta
+  tarea. Deben revisarse en CI/infraestructura antes de afirmar suite global
+  verde; no se alteraron para ocultarlos.
+- El preflight detectó que PHP/Composer no están en PATH y se usó el PHP 8.4
+  local con el launcher seguro; Composer audit y matrices MySQL/MariaDB quedan
+  pendientes de CI. El validador Python documental no pudo ejecutarse porque
+  los shims `python.exe`/`python3.exe` no arrancan en este entorno.
+
+### Acciones manuales, riesgos y contrato de PR
+
+- No ejecutar migraciones productivas, sincronizaciones Salesforce,
+  reconstrucciones de noviembre, aprobación económica, merge ni despliegue sin
+  autorización. Validar antes el objetivo de Santa Bárbara, la independencia
+  de Málaga, la conciliación de Palma y la evidencia física PR 179/180.
+- La delegación `report_docs_maintainer` fue invocada con el diff y el alcance
+  de Comisiones, pero no devolvió resultado utilizable tras varias esperas y
+  fue cerrada; este handoff y los documentos funcionales/matriz se revisaron
+  mediante fallback del agente principal. No se afirma que el agente haya
+  validado los cambios.
+- Contrato de PR: `Docs-Impact: updated`,
+  `Docs-Matrix-Impact: updated`, `Docs-Scope: commissions`.
+
 ## 2026-12-10 — PR #180: compatibilidad histórica de compras con IDs Salesforce no catalogados
 
 ### Resumen y archivos modificados

@@ -1,6 +1,35 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-03.
+Actualizado: 2026-12-10.
+
+## Roster automático de Store Manager desde Salesforce local (2026-12-10)
+
+La cadena mensual existente `salesforce:sync-monthly-commercial` sincroniza
+primero `salesforce_users` y captura sus cambios en
+`commercial_delegation_snapshots`. `SalesforceStoreManagerRosterSyncService`
+consume exclusivamente esas réplicas y los objetivos locales; no consulta
+Salesforce ni se ejecuta durante el render HTTP. Los snapshots conservan el
+valor bruto de delegación en `delegation_source_value`, separado de la
+normalización usada por Reservas/Ventas.
+
+La evidencia automática se persiste en
+`store_manager_commission_roster_members` con procedencia propia y una
+identidad que incluye mes, tienda, User ID, inicio de cobertura y fuente. Las
+filas manuales y automáticas pueden coexistir para auditoría; una ausencia
+incremental no borra filas. Un intervalo abierto o incompleto, una
+transferencia, una tienda ambigua (`Malga` incluido), una identidad local
+ausente o una contradicción física deja la asignación provisional/pending.
+Un usuario inactivo sigue siendo utilizable solo si existe evidencia histórica
+que cubre el periodo. El propietario actual no certifica un mes cerrado.
+
+El dashboard distingue miembros observados/verificados, estado local/global,
+total local provisional y total definitivo. Solo intervalos con
+`history_verified=true` pueden cubrir operaciones remunerables; los estados
+provisionales son visibles para diagnóstico y nunca habilitan una liquidación.
+Los cierres definitivos de Delegaciones protegen sus filas y no se alteran.
+Las migraciones aditivas son
+`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
+`2026_12_10_100000_allow_multiple_roster_sources.php`.
 
 ## Resolución mensual operativa compartida (2026-12-01)
 

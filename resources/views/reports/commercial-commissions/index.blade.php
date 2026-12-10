@@ -71,6 +71,7 @@
     $newStoreManagerStatus = $delegationRows->first()['store_manager_status'] ?? null;
     $newStoreReviewsAdjustment = $pendingSafeSum('store_reviews_adjustment');
     $newStoreTotal = $pendingSafeSum('total_commission');
+    $newStoreLocalTotal = $pendingSafeSum('total_commission_local_provisional');
     $callCenterTotalAutomatic = (float) $callCenterSummaryRows->sum('automatic_total');
     $callCenterTotalPurchases = (float) $callCenterSummaryRows->sum('purchase_commission');
     $callCenterTotalSales = (float) $callCenterSummaryRows->sum('sales_commission');
@@ -570,7 +571,8 @@
                                     </div>
                                     <div class="platform-comparison-metrics">
                                         <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatPending($newStoreReviewsAdjustment) }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Total final</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Total local provisional</span><strong>{{ $formatPending($newStoreLocalTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Total definitivo</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
                                     </div>
                                 </article>
                             @else
@@ -619,6 +621,8 @@
                                         $storeManagerIssueDialogId = 'store-manager-issues-'.\Illuminate\Support\Str::slug(($row['delegation_name'] ?? 'store').'-'.$loop->index);
                                         $teamRosterVerified = ($row['team_roster_status'] ?? null) === 'verified';
                                         $teamMemberCount = $row['team_member_count'] ?? null;
+                                        $teamObservedMemberCount = $row['team_observed_member_count'] ?? 0;
+                                        $teamProvisionalMemberCount = $row['team_provisional_member_count'] ?? 0;
                                     @endphp
                                     <tr>
                                         <td>{{ $row['delegation_name'] }}</td>
@@ -641,43 +645,59 @@
                                              {{ $row['store_reviews_adjustment'] === null ? 'Pendiente' : number_format($row['store_reviews_adjustment'], 2, ',', '.').' €' }}
                                              <small>{{ $row['reviews_count'] === null ? 'reseñas pendientes' : $row['reviews_count'].' reseñas · '.($row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 3, ',', '.')) }}</small>
                                          </td>
+                                          <td class="num">
+                                              {{ $teamMemberCount === null ? '0' : number_format((int) $teamMemberCount, 0, ',', '.') }} verificados
+                                              @if ($teamObservedMemberCount > $teamMemberCount)
+                                                  <small> · {{ number_format((int) $teamProvisionalMemberCount, 0, ',', '.') }} observados provisionales</small>
+                                              @endif
+                                              @if (! empty($row['team_components']))
+                                                  <details class="commission-team-details">
+                                                      <summary>Ver desglose</summary>
+                                                       @foreach ($row['team_components'] as $memberId => $component)
+                                                           @php
+                                                               $componentCondition = $component['exemption_reason'] ?? null;
+                                                               $componentAgeMonths = $component['employment_age_months'] ?? null;
+                                                               $componentEmploymentStatus = $component['employment_status'] ?? null;
+                                                               $componentAssignmentStatus = $component['assignment_status'] ?? 'unverified';
+                                                               $componentIsVerified = ($component['is_roster_verified'] ?? false) === true;
+                                                           @endphp
+                                                           <div>
+                                                               <strong>{{ $component['member_name'] ?? $memberId }}</strong>
+                                                               · {{ $componentIsVerified ? 'adscripción verificada' : 'adscripción provisional / no remunerable' }}
+                                                               · individuales {{ $componentIsVerified ? ($component['individual_deliveries'] ?? $component['deliveries'] ?? 0) : ($component['observed_individual_deliveries'] ?? 0) }}
+                                                               · compartidas {{ $componentIsVerified ? ($component['shared_deliveries'] ?? 0) : ($component['observed_shared_deliveries'] ?? 0) }}
+                                                               · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
+                                                               · financiación {{ $formatPending($component['financing'] ?? null) }} €
+                                                               · garantías {{ $formatPending($component['guarantee'] ?? null) }} €
+                                                               · penalización ordinaria {{ $formatPending($component['penalty'] ?? null) }} €
+                                                               · subtotal {{ $formatPending($component['subtotal'] ?? null) }} €
+                                                               @if ($componentAssignmentStatus !== 'verified') · estado {{ $componentAssignmentStatus }}@endif
+                                                               @if (filled($componentCondition)) · {{ $componentCondition }}@endif
+                                                               @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
+                                                                   · fecha laboral {{ $component['employment_date'] }} · {{ $componentAgeMonths === null ? 'antigüedad no disponible' : $componentAgeMonths.' meses naturales al cierre' }} · fuente {{ $component['employment_date_source'] ?? 'Salesforce' }}
+                                                               @elseif (is_string($componentEmploymentStatus) && str_starts_with($componentEmploymentStatus, 'pending'))
+                                                                   · antigüedad pendiente
+                                                               @endif
+                                                           </div>
+                                                      @endforeach
+                                                  </details>
+                                              @endif
+                                          </td>
+                                          <td>
+                                              <span>{{ $row['store_manager_local_status_label'] ?? ($row['store_manager_status_label'] ?? 'Pendiente') }}</span>
+                                              @if (($row['store_manager_global_status'] ?? 'clear') !== 'clear')
+                                                  <small> · {{ $row['store_manager_global_status_label'] ?? 'Incidencias globales pendientes' }}</small>
+                                              @endif
+                                          </td>
                                          <td class="num">
-                                             @if (! $teamRosterVerified)
-                                                 <span title="El roster del equipo no está verificado">Pendiente</span>
+                                             @if ($row['total_commission'] !== null)
+                                                 {{ number_format($row['total_commission'], 2, ',', '.').' €' }}
+                                              @elseif (($row['total_commission_local_provisional'] ?? null) !== null)
+                                                  {{ number_format($row['total_commission_local_provisional'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Provisional local</small>
                                              @else
-                                                 {{ $teamMemberCount === null ? 'Pendiente' : number_format((int) $teamMemberCount, 0, ',', '.') }} miembros
-                                                 @if (! empty($row['team_components']))
-                                                     <details class="commission-team-details">
-                                                         <summary>Ver desglose</summary>
-                                                          @foreach ($row['team_components'] as $memberId => $component)
-                                                              @php
-                                                                  $componentCondition = $component['exemption_reason'] ?? null;
-                                                                  $componentAgeMonths = $component['employment_age_months'] ?? null;
-                                                                  $componentEmploymentStatus = $component['employment_status'] ?? null;
-                                                              @endphp
-                                                              <div>
-                                                                  <strong>{{ $component['member_name'] ?? $memberId }}</strong>
-                                                                  · individuales {{ $component['individual_deliveries'] ?? $component['deliveries'] ?? 0 }}
-                                                                  · compartidas {{ $component['shared_deliveries'] ?? 0 }}
-                                                                  · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
-                                                                  · financiación {{ $formatPending($component['financing'] ?? null) }} €
-                                                                  · garantías {{ $formatPending($component['guarantee'] ?? null) }} €
-                                                                  · penalización ordinaria {{ $formatPending($component['penalty'] ?? null) }} €
-                                                                  · subtotal {{ $formatPending($component['subtotal'] ?? null) }} €
-                                                                  @if (filled($componentCondition)) · {{ $componentCondition }}@endif
-                                                                  @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
-                                                                      · fecha laboral {{ $component['employment_date'] }} · {{ $componentAgeMonths === null ? 'antigüedad no disponible' : $componentAgeMonths.' meses naturales al cierre' }} · fuente {{ $component['employment_date_source'] ?? 'Salesforce' }}
-                                                                  @elseif ($componentEmploymentStatus === 'pending')
-                                                                      · antigüedad pendiente
-                                                                  @endif
-                                                              </div>
-                                                         @endforeach
-                                                     </details>
-                                                 @endif
+                                                 Pendiente
                                              @endif
                                          </td>
-                                         <td>{{ $row['store_manager_status_label'] ?? ($row['store_manager_status'] === 'calculated' ? 'Calculada' : 'Pendiente') }}</td>
-                                        <td class="num">{{ $row['total_commission'] === null ? 'Pendiente' : number_format($row['total_commission'], 2, ',', '.').' €' }}</td>
                                         <td class="num commission-issues-cell">
                                             @if ($storeManagerIssueCount > 0)
                                                 <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $storeManagerIssueDialogId }}" aria-haspopup="dialog" aria-controls="{{ $storeManagerIssueDialogId }}" title="Ver {{ $storeManagerIssueCount }} incidencia(s)">{{ $storeManagerIssueCount }}</button>

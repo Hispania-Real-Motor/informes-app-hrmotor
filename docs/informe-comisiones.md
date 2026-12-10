@@ -1,5 +1,81 @@
 # Informe de Comisiones
 
+## 2026-12-10 — roster automático de Store Manager desde snapshots locales
+
+Esta revisión afecta a **Comisiones → Delegaciones**, plan de jefes de tienda
+`october_2026`. No modifica objetivos, fórmulas, cierres, entregas físicas,
+otras pestañas de Comisiones ni los otros cinco informes.
+
+La cadena vigente es local y queda encadenada al comando existente
+`salesforce:sync-monthly-commercial`: `SalesforceMonthlyUsersSyncService`
+actualiza la réplica `salesforce_users` a partir de `User.Id`, `Name`,
+`Profile.Name`, `USR_SEL_Delegacion__c` e `IsActive`; después
+`CommercialDelegationSnapshotService::captureCurrentUsers()` conserva intervalos
+de delegación/zona en `commercial_delegation_snapshots`, y
+`SalesforceStoreManagerRosterSyncService::sync()` reconstruye los meses que
+intersectan la ventana solicitada. El servicio del roster no consulta Salesforce
+ni el dashboard durante la lectura: consume únicamente las réplicas y objetivos
+locales ya persistidos. El comando guarda las estadísticas del roster en su
+`report_sync_run` y avisa por cada motivo que quede sin resolver.
+
+Cada snapshot conserva ahora también `delegation_source_value`, el valor bruto
+de la delegación observado antes de normalizarlo a `delegation`/`zone`. Las
+fuentes automáticas admitidas son `salesforce_user_observation` y
+`business_bootstrap_2026_04`; la evidencia manual continúa con sus procedencias
+propias. El roster distingue la procedencia en la identidad de la fila
+`(month, delegation_key, salesforce_user_id, coverage_from, source)`, por lo que
+una observación automática no sobrescribe una confirmación manual. Una fila
+automática provisional se puede actualizar cuando el intervalo subyacente se
+cierra; una fila automática ya verificada no se sobrescribe silenciosamente.
+La ausencia de un usuario o snapshot en una ventana incremental no elimina
+evidencia histórica existente.
+
+La verificación usa intervalos semiabiertos `[coverage_from, coverage_to)` y
+los límites civiles de `Europe/Madrid`, persistidos en UTC. Para un mes cerrado
+exige cobertura continua desde el primer día hasta el siguiente, sin huecos,
+solapamientos ni dos tiendas distintas, una tienda objetivo autorizada y una
+identidad local única con nombre. Un intervalo abierto, una historia incompleta,
+una transferencia dentro del mes, una fuente no soportada, una identidad local
+ausente o la discrepancia entre evidencia física manual y automática deja el
+resultado provisional o pendiente. `Malga`/Málaga no se asigna por aproximación:
+si la evidencia bruta no permite distinguir una tienda, se conserva la
+incidencia. Los snapshots históricos sin valor bruto no se reinterpretan como
+una nueva evidencia inequívoca cuando solo contienen la normalización antigua de
+Málaga.
+
+Los usuarios inactivos se conservan cuando existe un snapshot que cubre el
+periodo; el estado actual del usuario no sustituye un intervalo histórico. El
+`user_delegation` actual solo puede completar el valor bruto de un snapshot
+abierto sin ese valor y, precisamente por estar abierto, no permite certificar
+un mes cerrado. Por tanto, el propietario vigente en diciembre no acredita por
+sí solo noviembre. Los meses con cierre de Delegaciones definitivo quedan
+protegidos y el sincronizador no los reescribe.
+
+La resolución expone por tienda miembros observados, miembros admitidos con
+intervalos verificables y estados de componente `verified`, `provisional`,
+`conflict` o `invalid_identity`. Ningún intervalo no verificado entra en
+`operationCoveredByRoster`; sus operaciones observadas pueden aparecer en el
+desglose, pero no producen subtotal remunerable. El payload separa el estado
+local del estado global: `total_commission_local_provisional` solo se calcula
+cuando la tienda es completa con sus fuentes locales; `total_commission` exige
+además que no existan incidencias globales de entregas, compras o conciliación.
+Los incentivos individuales que sí tienen fuente válida pueden seguir visibles,
+pero no convierten un total pendiente en definitivo.
+
+La vista y la hoja XLSX `Delegaciones` distinguen miembros observados y
+verificados, estado local/global, total local provisional y total definitivo,
+además de conservar las incidencias. La exportación no cambia las demás hojas.
+La migración del valor bruto es
+`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
+la clave única por fuente es
+`2026_12_10_100000_allow_multiple_roster_sources.php`.
+
+La prueba `SalesforceStoreManagerRosterSyncTest` cubre reconstrucción cerrada e
+idempotente, promoción de intervalo abierto, hueco histórico sin fallback al
+usuario actual, transferencia, `Malga` ambiguo y coexistencia/conflicto de
+evidencia manual y automática. Son fixtures sintéticas: no acreditan una
+ejecución productiva ni cifras de noviembre.
+
 ## 2026-12-10 — compatibilidad histórica de compras con IDs Salesforce no catalogados
 
 La protección de identidad física no usa el formato `a00` por sí solo para
@@ -981,11 +1057,13 @@ tienda y `unresolved_evidence`. No se usa `delivery_store` como fallback.
 
 El equipo se separa de las operaciones. La adscripción mensual acreditada se
 lee de `store_manager_commission_roster_members`, con identidad Salesforce,
-periodo, procedencia, referencia y verificación. Si no existe evidencia, el
-payload puede conservar componentes observados para diagnóstico, pero la tabla
-no muestra subtotales ni miembros no acreditados: muestra el equipo como
-pendiente y mantiene nulos el total y el cierre. Un miembro acreditado sin
-entregas conserva su fila con incentivos de volumen cero.
+periodo, cobertura, procedencia, referencia y verificación. La evidencia puede
+ser manual o automática desde `commercial_delegation_snapshots`; ambas se
+conservan por `source` para auditoría. Si no existe una adscripción verificable,
+el payload puede conservar miembros observados y sus operaciones para
+diagnóstico, pero la tabla no debe presentarlos como remunerables: el subtotal,
+el total local y el total definitivo permanecen pendientes. Un miembro
+acreditado sin entregas conserva su fila con incentivos de volumen cero.
 
 Una entrega compartida se cuenta una sola vez en el volumen físico de la
 tienda. La fila separa `deliveries_count`, `individual_deliveries_count` y
@@ -999,13 +1077,14 @@ económica. Una operación compartida no puede alcanzar por sí sola el mínimo 
 producir un incentivo económico individual.
 
 La vigencia del roster se aplica a cada operación por `cv_signed_date` dentro
-del intervalo semiabierto `[coverage_from, coverage_to)`. Un miembro con una
-operación fuera de su intervalo acreditado queda con incidencia y su subtotal
-es nulo. Las coberturas solapadas o contradictorias para el mismo usuario y
-mes, incluso entre tiendas distintas, dejan el componente pendiente; no hay
-fallback al propietario de la Opportunity.
+del intervalo semiabierto `[coverage_from, coverage_to)`. Solo los intervalos
+con `history_verified=true` cubren una operación. Un miembro con una operación
+fuera de su intervalo acreditado queda con incidencia y su subtotal es nulo.
+Las coberturas solapadas o contradictorias para el mismo usuario y mes, incluso
+entre tiendas distintas, dejan el componente pendiente; no hay fallback al
+propietario de la Opportunity ni al usuario actualmente asignado.
 
-La evidencia se puede validar e importar mediante
+La evidencia manual se puede validar e importar mediante
 `commissions:import-store-manager-roster <file>`, con las cabeceras
 `month,delegation_name,salesforce_user_id,member_name,coverage_from,coverage_to,source,evidence_reference,recorded_by,history_verified`.
 Por defecto el comando valida y no escribe; `--dry-run` hace explícito ese
@@ -1016,9 +1095,16 @@ exige identidad local no ambigua, cobertura que intersecte el mes, referencia y
 actor, normaliza la delegación, rechaza duplicados y solapamientos de cobertura
 del mismo usuario y no permite modificar un periodo con cierre definitivo. Una
 fila ya existente solo se acepta si coincide exactamente; no se sobrescribe
-silenciosamente. No existe evidencia en esta revisión de la fuente externa
-autorizada ni de una ejecución productiva del comando; por tanto, el roster real
-y su conciliación siguen pendientes.
+silenciosamente.
+
+La ruta automática se ejecuta después de usuarios y snapshots dentro de
+`salesforce:sync-monthly-commercial`; reconstruye solo los meses que intersectan
+`--from/--to` o la ventana incremental y escribe con el actor técnico
+`service:salesforce-sync-monthly-commercial`. No borra filas por ausencia
+incremental, deja abiertas/provisionales las historias incompletas y conserva la
+evidencia manual. En esta revisión no hay ejecución productiva ni conciliación
+externa autorizada acreditada; los datos reales del roster y las cifras de
+noviembre siguen pendientes.
 
 La atribución del responsable procede del histórico local
 `salesforce_delegation_manager_history`, resuelto por
@@ -1101,18 +1187,27 @@ mismas columnas, además de roster, miembros, estado e incidencias, y conserva
 `Pendiente` cuando un importe no es numérico; no se encontró una exportación
 CSV específica del plan nuevo.
 
-La tabla nueva muestra los incentivos de entregas y compras cuando su cálculo
-individual está verificado aunque el total de la tienda siga pendiente; los
-importes se marcan como provisionales y no cambian el total ni habilitan un
-cierre. Si el roster no está verificado no se muestran subtotales ni miembros
-no acreditados. Las incidencias se presentan como un contador compacto; el
-botón abre un diálogo accesible con delegación, contador, cierre y mensajes
-completos. Un cero no abre diálogo. La hoja XLSX `Delegaciones` conserva los
-importes y el estado global de la fila, pero no añade columnas separadas para
-`store_deliveries_incentive_status`, `store_purchases_incentive_status` ni la
-marca visual `Provisional`; esta diferencia de auditoría de exportación queda
-pendiente de decisión si el consumidor del XLSX necesita distinguir cada
-incentivo parcial.
+La tabla nueva distingue evidencia observada, verificada y provisional: muestra
+componentes individuales cuando existe cálculo local, pero marca como
+«provisional / no remunerable» cualquier intervalo de adscripción que no sea
+`history_verified`. `total_commission_local_provisional` solo se publica cuando
+la evidencia local y las entregas del plan están completas; `total_commission`
+requiere además que no haya incidencias globales. Ninguno de esos estados
+modifica la fórmula, los objetivos o el cierre. La pantalla separa el estado
+local del estado global y muestra contadores de miembros verificados,
+observados y provisionales. Las incidencias se presentan como un contador
+compacto; el botón abre un diálogo accesible con delegación, contador, cierre y
+mensajes completos. Un cero no abre diálogo.
+
+La hoja XLSX `Delegaciones` exporta `Roster`, `Miembros verificados`,
+`Miembros observados`, `Desglose equipo`, `Estado local`, `Estado global`,
+`Total local provisional`, `Total definitivo`, `Incidencias` e `Incidencias
+globales`, además de los importes existentes. Los componentes JSON incluyen el
+estado de adscripción y si el intervalo es remunerable; no hay una exportación
+CSV específica del plan. Queda una discrepancia de presentación pendiente: el
+contador visible de «Miembros verificados» se alimenta de miembros con al menos
+un intervalo verificado, mientras que el estado agregado puede seguir siendo
+provisional o conflictivo por otro intervalo; no se corrige en esta revisión.
 
 Las pruebas de integración cubren el escenario sintético de 630 EUR, el campo
 financiero correcto, la exención del jefe, miembros sin entregas, entregas
@@ -1123,14 +1218,16 @@ verificado y que una brecha impida declarar cobertura mensual completa. Las
 pruebas de cierre cubren la ausencia de la referencia aprobada de octubre,
 métricas de reseñas ausentes, el umbral sin redondeo previo y snapshots válidos
 de cero/positivos. El código sí permite preparar y aprobar un candidato cuando
-toda la evidencia resulta verificable. Las regresiones nuevas de esta iteración
-son `StoreManagerSettlementIntegrationTest::test_verified_store_volume_incentives_remain_visible_while_another_source_is_pending`,
-`CommercialCommissionDelegationReviewsServiceTest` para `not_mapped` y el
-refresco explícito, y `OperationalTasksTest`/`OperationalTaskReviewTest` para
-el catálogo y su conteo de tareas; usan fixtures y `Http::fake`, no evidencia
-productiva. En esta revisión no se importaron datos productivos ni se aprobó
-octubre; la evidencia real de roster, la conciliación de las tasaciones y los
-datos RR. HH. autorizados siguen pendientes.
+toda la evidencia resulta verificable. Las regresiones de roster automático son
+`SalesforceStoreManagerRosterSyncTest`: cierre e idempotencia, promoción de una
+observación abierta, hueco sin fallback al propietario actual, transferencia
+entre tiendas, ambigüedad `Malga` y coexistencia/conflicto de evidencia manual y
+automática. Las demás regresiones de esta iteración cubren el desglose de
+reseñas y el catálogo operativo; usan fixtures y `Http::fake`, no evidencia
+productiva. En esta revisión no se ejecutó el sincronizador, no se importaron
+datos productivos ni se aprobó octubre o noviembre; la evidencia real de roster,
+la conciliación de las tasaciones y los datos RR. HH. autorizados siguen
+pendientes.
 
 ### Revisión de Resumen Ejecutivo mensual — 2026-11-30
 

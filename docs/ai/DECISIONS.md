@@ -1,5 +1,34 @@
 # Decisiones técnicas
 
+## 2026-12-10 — roster automático source-scoped y certificación fail-closed
+
+- La sincronización automática del roster se acopla después de usuarios y
+  snapshots dentro de `salesforce:sync-monthly-commercial`; el servicio nuevo
+  solo lee las réplicas locales y los objetivos ya autorizados. No se añade
+  una llamada Salesforce al dashboard ni una tarea cron duplicada.
+- El snapshot conserva `delegation_source_value` además de la delegación
+  normalizada. La evidencia automática usa la procedencia del snapshot y una
+  identidad source-scoped en `store_manager_commission_roster_members`, de
+  modo que una fila automática no sobrescribe una confirmación manual. Una
+  fila automática provisional puede promoverse al cerrar su intervalo; una
+  fila automática verificada no se reemplaza silenciosamente ante una
+  discrepancia.
+- La ausencia incremental es no destructiva. Los usuarios inactivos se
+  conservan si el snapshot cubre el mes, pero ningún User ID actual sustituye
+  una historia cerrada ausente. El valor actual solo completa un snapshot
+  abierto sin valor bruto y ese intervalo sigue sin poder certificar el mes.
+- La certificación exige cobertura civil completa, sin huecos ni
+  solapamientos, una única tienda objetivo y periodo cerrado. `Malga` y los
+  snapshots históricos de Málaga sin valor bruto permanecen ambiguos; las
+  transferencias y contradicciones manual/automática quedan observadas y
+  pendientes. Solo intervalos `history_verified` pueden atribuir operaciones
+  remunerables. El estado local puede mostrar un total provisional; el total
+  definitivo sigue bloqueado por incidencias globales.
+- Las migraciones de esta decisión son aditivas y no alteran fórmulas,
+  objetivos, entregas físicas ni cierres definitivos:
+  `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`
+  y `2026_12_10_100000_allow_multiple_roster_sources.php`.
+
 ## 2026-12-10 — consistencia única de compras e identidad física contradictoria de PR 180
 
 - `resolvePurchaseAttributions()` recibe todas las oportunidades del periodo que

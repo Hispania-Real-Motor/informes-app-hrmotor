@@ -16,6 +16,7 @@ class CommercialDelegationSnapshot extends Model
     protected $fillable = [
         'salesforce_user_id',
         'delegation',
+        'delegation_source_value',
         'zone',
         'observed_from',
         'observed_until',

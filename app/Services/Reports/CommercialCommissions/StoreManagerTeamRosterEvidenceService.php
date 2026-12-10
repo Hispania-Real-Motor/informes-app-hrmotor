@@ -5,6 +5,7 @@ namespace App\Services\Reports\CommercialCommissions;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionRosterMember;
 use App\Models\SalesforceUser;
+use App\Services\Reports\ReservationsSales\CommercialDelegationSnapshotService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -12,6 +13,12 @@ use Illuminate\Validation\ValidationException;
 
 class StoreManagerTeamRosterEvidenceService
 {
+    public const SOURCE_SALESFORCE_OBSERVED = CommercialDelegationSnapshotService::SOURCE_OBSERVED;
+
+    public const SOURCE_SALESFORCE_BOOTSTRAP = CommercialDelegationSnapshotService::SOURCE_BUSINESS_BOOTSTRAP;
+
+    public const AUTOMATIC_ACTOR = 'service:salesforce-sync-monthly-commercial';
+
     /** @var array<string, array<int, array{salesforce_id: string|null, name: string|null}>> */
     private array $identityCache = [];
 
@@ -21,6 +28,8 @@ class StoreManagerTeamRosterEvidenceService
         'direction_confirmation',
         'it_confirmation',
         'manual_review',
+        self::SOURCE_SALESFORCE_OBSERVED,
+        self::SOURCE_SALESFORCE_BOOTSTRAP,
     ];
 
     public function __construct(
@@ -131,6 +140,7 @@ class StoreManagerTeamRosterEvidenceService
             'delegation_key' => $validated['delegation_key'],
             'salesforce_user_id' => $validated['salesforce_user_id'],
             'coverage_from' => $validated['coverage_from'],
+            'source' => $validated['source'],
         ];
         $existing = CommercialCommissionRosterMember::query()->where($identity)->first();
         if ($existing !== null) {
@@ -152,6 +162,79 @@ class StoreManagerTeamRosterEvidenceService
         return CommercialCommissionRosterMember::query()->create([
             ...$validated,
             'imported_by' => $importedBy,
+        ]);
+    }
+
+    /**
+     * Persist evidence produced by the Salesforce roster reconstruction.
+     *
+     * Automatic rows are source-scoped so a manual row with the same period
+     * remains available for audit. A provisional automatic row may be closed
+     * or promoted when the underlying snapshot gains a definitive end date;
+     * a verified automatic row is immutable when a later run disagrees.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{member: CommercialCommissionRosterMember, action: string}
+     */
+    public function recordAutomatic(array $validated): array
+    {
+        if (! $this->isAutomaticSource((string) ($validated['source'] ?? ''))) {
+            throw ValidationException::withMessages([
+                'roster' => ['La evidencia automática debe usar una procedencia Salesforce permitida.'],
+            ]);
+        }
+
+        $validated = [
+            ...$validated,
+            'coverage_from' => $this->persistenceDate($validated['coverage_from'] ?? null),
+            'coverage_to' => $this->persistenceDate($validated['coverage_to'] ?? null, nullable: true),
+        ];
+
+        $identity = [
+            'month' => $validated['month'],
+            'delegation_key' => $validated['delegation_key'],
+            'salesforce_user_id' => $validated['salesforce_user_id'],
+            'coverage_from' => $validated['coverage_from'],
+            'source' => $validated['source'],
+        ];
+        $existing = CommercialCommissionRosterMember::query()
+            ->where($identity)
+            ->lockForUpdate()
+            ->first();
+
+        if ($existing === null) {
+            return [
+                'member' => CommercialCommissionRosterMember::query()->create([
+                    ...$validated,
+                    'recorded_by' => self::AUTOMATIC_ACTOR,
+                    'imported_by' => self::AUTOMATIC_ACTOR,
+                ]),
+                'action' => 'inserted',
+            ];
+        }
+
+        $incoming = $this->auditPayload($validated);
+        $stored = $this->auditPayload([
+            ...$existing->only(array_keys($incoming)),
+            'coverage_from' => $existing->getRawOriginal('coverage_from'),
+            'coverage_to' => $existing->getRawOriginal('coverage_to'),
+        ]);
+        if ($incoming === $stored) {
+            return ['member' => $existing, 'action' => 'unchanged'];
+        }
+
+        if ($existing->recorded_by === self::AUTOMATIC_ACTOR && ! $existing->history_verified) {
+            $existing->fill([
+                ...$validated,
+                'recorded_by' => self::AUTOMATIC_ACTOR,
+                'imported_by' => self::AUTOMATIC_ACTOR,
+            ])->save();
+
+            return ['member' => $existing->refresh(), 'action' => 'updated'];
+        }
+
+        throw ValidationException::withMessages([
+            'roster' => ['La evidencia Salesforce existente y verificada no puede sobrescribirse silenciosamente.'],
         ]);
     }
 
@@ -188,6 +271,9 @@ class StoreManagerTeamRosterEvidenceService
 
                     $sameKey = $left['delegation_key'] === $right['delegation_key']
                         && $this->sameDate($left['coverage_from'] ?? null, $right['coverage_from'] ?? null);
+                    if ($this->hasAutomaticSource($left, $right)) {
+                        continue;
+                    }
                     if ($sameKey && $left['_source'] !== $right['_source']) {
                         continue;
                     }
@@ -259,8 +345,54 @@ class StoreManagerTeamRosterEvidenceService
     private function auditValue(mixed $value): mixed
     {
         return $value instanceof \DateTimeInterface
-            ? CarbonImmutable::instance($value)->toIso8601String()
+            ? CarbonImmutable::instance($value)->utc()->toIso8601String()
             : $value;
+    }
+
+    /** @param array<string, mixed> $values @return array<string, mixed> */
+    private function auditPayload(array $values): array
+    {
+        return collect($values)->mapWithKeys(function (mixed $value, string $key): array {
+            if (in_array($key, ['coverage_from', 'coverage_to'], true)) {
+                $date = $this->persistenceDate($value, nullable: $key === 'coverage_to');
+
+                return [$key => $date === null ? null : CarbonImmutable::parse($date, 'UTC')->toIso8601String()];
+            }
+
+            return [$key => $this->auditValue($value)];
+        })->all();
+    }
+
+    private function persistenceDate(mixed $value, bool $nullable = false): ?string
+    {
+        if ($value === null || ($nullable && trim((string) $value) === '')) {
+            return null;
+        }
+
+        try {
+            $date = $value instanceof \DateTimeInterface
+                ? CarbonImmutable::instance($value)->utc()
+                : CarbonImmutable::parse((string) $value, 'UTC')->utc();
+
+            return $date->toDateTimeString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function isAutomaticSource(string $source): bool
+    {
+        return in_array($source, [
+            self::SOURCE_SALESFORCE_OBSERVED,
+            self::SOURCE_SALESFORCE_BOOTSTRAP,
+        ], true);
+    }
+
+    /** @param array<string, mixed> $left  @param array<string, mixed> $right */
+    private function hasAutomaticSource(array $left, array $right): bool
+    {
+        return $this->isAutomaticSource((string) ($left['source'] ?? ''))
+            || $this->isAutomaticSource((string) ($right['source'] ?? ''));
     }
 
     public function hasDefinitiveDelegationClosure(string $month): bool
