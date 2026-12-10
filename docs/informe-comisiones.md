@@ -203,6 +203,42 @@ la clave `issues`, que no se rellena cuando existen pendientes. Un resultado
 con incidencias puede terminar por tanto con código 0; la salida JSON y
 `ready=false` son la evidencia fiable mientras esta discrepancia no se corrija.
 
+## 2026-12-10 — excepción explícita de `User.CreatedDate` para antigüedad de Comisiones
+
+Esta precisión afecta únicamente a **Comisiones → Delegaciones** y a la
+antigüedad usada por la liquidación de jefes de tienda desde `2026-11-01`. La
+regla semántica general no cambia: `CreatedDate` no es candidato automático de
+empleo y no se selecciona por aparecer en la metadata. Existe, sin embargo, una
+excepción empresarial explícita: si
+`SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD` contiene literalmente
+`CreatedDate`, `SalesforceClient::describe('User')` confirma que el campo es
+accesible y de tipo `date`/`datetime`, y la evidencia queda en estado `approved`,
+el campo se autoriza como fuente de antigüedad de Comisiones.
+
+En ese caso `SalesforceMonthlyUsersSyncService` reutiliza la persistencia de
+evidencia existente: `salesforce.User.CreatedDate` se guarda como procedencia en
+`salesforce_users.employment_date_source`, junto con `employment_date_field`,
+`employment_date`, `employment_date_synced_at` y
+`employment_date_evidence_status`. El campo se proyecta una sola vez en cada
+SOQL, incluso en el refresco por `WHERE Id IN (...)`. El valor `datetime` se
+convierte a fecha civil `Europe/Madrid` antes de persistirse; un valor nulo o no
+interpretable conserva la identidad local pero deja la evidencia
+`approved_missing_value` o `approved_invalid_value`, sin habilitar la
+liquidación.
+
+La excepción solo cambia la procedencia admisible de la antigüedad. No cambia la
+fórmula de tres meses naturales, el umbral de 100 EUR, los mínimos, las
+exenciones, los nulos, los redondeos, la deduplicación, los cierres ni la
+exportación. Tampoco reconstruye historial de delegaciones o responsables:
+`salesforce_delegation_manager_history`, los snapshots y el roster siguen siendo
+las fuentes de sus intervalos y no aceptan `User.CreatedDate` como sustituto.
+La excepción no se extiende a las otras cinco pestañas ni convierte el
+`salesforce_users.created_date` general en una fecha laboral para otros informes.
+
+Las pruebas sintéticas cubren describe inaccesible/no compatible, aprobación
+explícita, SOQL sin duplicar, conversión `Europe/Madrid`, idempotencia y valores
+nulos/no válidos. No acreditan una ejecución Salesforce o productiva.
+
 ## 2026-12-09 — liquidación de noviembre y evidencia laboral Salesforce
 
 Esta sección describe el comportamiento vigente para noviembre de 2026 y los
@@ -212,16 +248,15 @@ RR. HH. en noviembre.
 
 La fecha laboral de un usuario de Salesforce se descubre mediante
 `SalesforceClient::describe('User')` antes de construir el SOQL mensual. El
-resolver solo considera candidatos los campos accesibles de tipo
+resolver solo considera candidatos ordinarios los campos accesibles de tipo
 `date`/`datetime` cuyo nombre, etiqueta o descripción evidencie empleo e
-inicio/alta; rechaza `CreatedDate`, fechas de actividad/login, campos de
-Opportunity, delegación o tienda, y no adivina ningún API name. Un único
-candidato es solo evidencia técnica: no es aprobación empresarial ni se usa
-para calcular. El uso económico exige que la empresa confirme el campo real y
-lo configure explícitamente en `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`;
-solo si esa configuración coincide con el candidato válido devuelve
-`approved_field` y habilita la sincronización. El diagnóstico administrativo
-de solo lectura es `commissions:discover-salesforce-user-employment-field`.
+inicio/alta; `CreatedDate`, fechas de actividad/login, campos de Opportunity,
+delegación o tienda quedan fuera de esa detección semántica y no se adivina
+ningún API name. La excepción empresarial explícita de `CreatedDate` está
+documentada arriba y exige configuración literal y metadata compatible. Un
+único candidato ordinario es solo evidencia técnica: no es aprobación
+empresarial ni se usa para calcular. El diagnóstico administrativo de solo
+lectura es `commissions:discover-salesforce-user-employment-field`.
 
 Los estados de descubrimiento (`unavailable`, `not_found`, `ambiguous`,
 `candidate`, `approved_field_unavailable` y `approved`) se distinguen del
@@ -244,7 +279,9 @@ de usuarios en una fuente implícita. La migración aditiva es
 `2026_12_09_120000_add_employment_evidence_to_salesforce_users_table`.
 
 Desde `2026-11-01`, Delegaciones solo usa esa evidencia local proveniente de
-Salesforce para la antigüedad; nunca usa `hr_employment_dates` como sustituto.
+Salesforce para la antigüedad; puede proceder de un campo semántico aprobado o
+de la excepción literal `User.CreatedDate` descrita arriba. Nunca usa
+`hr_employment_dates` como sustituto.
 Para meses anteriores se conserva el contrato histórico de RR. HH. mientras
 exista evidencia local válida. La ausencia de la migración, del valor, del
 campo aprobado o de la fuente sincronizada mantiene la componente pendiente.
@@ -315,10 +352,11 @@ reescribe por esta lógica. No se modifican Campaigns, Área Manager ni Contact
 Center.
 
 La evidencia de esta actualización es sintética: las pruebas cubren
-descubrimiento/ambigüedad/inaccesibilidad del campo, sincronización de User,
-regla de tres meses, exención de tasadores, Palma/Mallorca, deduplicación y
-separación global/local. No acredita un campo Salesforce real, una carga de
-roster productiva ni cifras de noviembre.
+descubrimiento/ambigüedad/inaccesibilidad del campo, la excepción explícita de
+`CreatedDate`, sincronización de User, SOQL idempotente, normalización
+`Europe/Madrid`, valores nulos/no válidos, regla de tres meses, exención de
+tasadores, Palma/Mallorca, deduplicación y separación global/local. No acredita
+un campo Salesforce real, una carga de roster productiva ni cifras de noviembre.
 
 ## Alcance del contrato mensual — 2026-12-01
 
@@ -1130,7 +1168,10 @@ el CSV se valida contra un `SalesforceUser` local, se persiste en
 `hr_employment_dates` y exige `--imported-by` en modo escritura. Desde noviembre
 la fecha efectiva se descubre en `User` mediante `describe`, se sincroniza a
 `salesforce_users` con su API name y procedencia, y no se sustituye por RR. HH.
-ni por `User.CreatedDate`.
+La excepción literal `User.CreatedDate` solo puede servir para esta antigüedad
+de Comisiones cuando está configurada y aprobada; no sustituye el histórico de
+responsables, los snapshots ni el roster, ni se usa para reconstruir sus
+intervalos.
 
 Para el plan de octubre, el resolver solo toma como responsable al cierre una
 fila con `history_verified` que cubra el último instante del mes. La cobertura

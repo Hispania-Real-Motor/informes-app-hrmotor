@@ -234,8 +234,14 @@ WHERE IsActive = TRUE
 ORDER BY Name
 
 `User.CreatedDate` se persiste como `salesforce_users.created_date` para
-trazabilidad futura. No interviene actualmente en la elegibilidad, los filtros,
-los universos, las fórmulas, los cierres ni las exportaciones de Comisiones.
+trazabilidad general. Desde `2026-11-01`, existe una excepción separada y
+explícita para la antigüedad de **Comisiones → Delegaciones**: solo si
+`SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD=CreatedDate` y el `describe('User')`
+confirma un campo accesible `date`/`datetime`, el sincronizador lo persiste
+también como `salesforce.User.CreatedDate` en la evidencia laboral existente.
+No interviene por ello en la elegibilidad, filtros, universos, fórmulas, cierres
+o exportaciones de las otras pestañas, ni convierte `created_date` en fecha
+laboral para otros informes.
 
 
 4. PESTAÑA COMERCIALES
@@ -1011,7 +1017,9 @@ Pruebas:
 14. CAUTELAS
 ============
 
-- No mezclar CreatedDate, fecha de reserva y fecha de firma.
+- No mezclar `Opportunity.CreatedDate`, fecha de reserva y fecha de firma. La
+  excepción controlada de `User.CreatedDate` solo representa antigüedad de
+  Comisiones y no sustituye esas fechas de negocio.
 - No reutilizar el universo de Comerciales en Delegaciones o Financieros.
 - Tienda de entrega y delegación del propietario son ejes distintos.
 - Una entrega compartida puede aparecer en dos participantes para el desglose
@@ -1055,6 +1063,17 @@ Pruebas:
   tienda física de compra, identidad de operación, roster de equipo, reseñas o
   antigüedad laboral. No se sustituye una fuente ausente por el propietario de
   Salesforce.
+- Desde `2026-11-01`, la antigüedad de la pestaña Delegaciones puede usar la
+  excepción empresarial literal `User.CreatedDate`, pero solo tras validar
+  `describe('User')` y obtener `approved`; la detección semántica ordinaria
+  sigue excluyendo `CreatedDate`, login, actividad, Opportunity, delegación y
+  tienda. El valor se normaliza a fecha civil `Europe/Madrid`, se persiste en
+  `salesforce_users.employment_date` con API name/procedencia/estado, y un valor
+  nulo o inválido deja la componente pendiente.
+- Esta excepción no sirve para reconstruir el histórico de responsables o
+  delegaciones: `salesforce_delegation_manager_history`, snapshots y roster
+  conservan sus propios intervalos. Tampoco se aplica a los otros cinco
+  informes.
 - La resolución contextual de tiendas del plan reconoce, por ID físico
   Salesforce, `rivas`, `malaga-ortega`, `malaga-almacha` y
   `malaga-santa-barbara`; el ID se compara sin distinguir mayúsculas y es
@@ -1202,15 +1221,19 @@ Pruebas:
   `SalesforceClient::describe('User')`. Un candidato único de tipo fecha con
   semántica explícita de empleo/inicio es solo candidato: la aprobación
   empresarial exige configurar `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`
-  con ese API name. Solo la coincidencia configurada se consulta y persiste en
-  `salesforce_users`; no se usa `User.CreatedDate`, login, actividad, un nombre
-  supuesto ni un fallback de RR. HH. Si la descripción es ambigua, inaccesible,
+  con ese API name. La excepción independiente permite configurar literalmente
+  `CreatedDate` cuando el mismo `describe('User')` confirma que es accesible y
+  de tipo `date`/`datetime`; solo la coincidencia aprobada se consulta y
+  persiste en `salesforce_users`. La proyección SOQL no duplica `CreatedDate` y
+  su fecha se interpreta en `Europe/Madrid`. No se usan login, actividad, un
+  nombre supuesto ni un fallback de RR. HH. Si la descripción es ambigua, inaccesible,
   no encuentra candidato, el campo configurado deja de ser candidato o el
   valor es vacío/inválido, la evidencia queda pendiente (`candidate_unapproved`,
   `discovery_ambiguous`, `discovery_unavailable`, `approved_missing_value` o
   `approved_invalid_value`, según el caso). La última fecha válida puede
   conservarse físicamente para auditoría, pero no se reutiliza mientras el
-  estado no sea `approved`.
+  estado no sea `approved`. Esta excepción no altera la atribución histórica de
+  responsables/delegaciones ni los contratos de los otros informes.
 - La antigüedad se comprueba al cierre del mes: `fecha + 3 meses naturales <
   fin de mes` es `>3 meses`; si no, es `<=3 meses` y no recibe la penalización
   ordinaria. Una fecha futura deja la componente `pending_future`, sin

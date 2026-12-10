@@ -137,17 +137,24 @@ productiva:
   (34/907/499) y Palma quedan protegidas. Sigue pendiente acreditar en
   producción la autorización empresarial de cualquier nueva tienda y su
   ejecución administrativa; no se deben fabricar filas cero.
-- El `describe('User')` solo produce un candidato técnico; no es aprobación
-  empresarial. La empresa debe confirmar el campo Salesforce real y configurar
-  `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD`; solo esa coincidencia habilita
-  `approved` y la consulta económica. Debe acreditarse una sincronización
-  autorizada a `salesforce_users`. Desde noviembre de 2026 el plan no acepta
-  `hr_employment_dates` como fallback; esa tabla solo conserva compatibilidad
-  histórica para meses anteriores. Si el descubrimiento posterior es ambiguo,
-  inaccesible o el valor es vacío/inválido, se conserva la última fecha válida
-  para auditoría pero no se reutiliza evidencia stale. `ImportHrEmploymentDates`
-  sigue exigiendo actor al escribir y bloqueando períodos definitivos, pero no
-  aporta por sí mismo la fuente empresarial ni sustituye el campo Salesforce.
+- La decisión de fuente para la antigüedad de Comisiones queda cerrada en código
+  con una excepción explícita: desde `2026-11-01`, la empresa puede configurar
+  literalmente `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD=CreatedDate`, pero
+  solo `describe('User')` con metadata accesible `date`/`datetime` produce
+  `approved`. La detección semántica ordinaria sigue excluyendo `CreatedDate` y
+  no se adivinan API name. Debe acreditarse todavía una sincronización
+  autorizada a `salesforce_users` y la verificación del campo real en la
+  organización productiva.
+- Desde noviembre de 2026 el plan no acepta `hr_employment_dates` como fallback;
+  esa tabla solo conserva compatibilidad histórica para meses anteriores. Si el
+  descubrimiento posterior es ambiguo, inaccesible o el valor es vacío/inválido,
+  se conserva la última fecha válida para auditoría pero no se reutiliza
+  evidencia stale. `ImportHrEmploymentDates` sigue exigiendo actor al escribir y
+  bloqueando períodos definitivos, pero no aporta por sí mismo la fuente
+  empresarial ni sustituye el campo Salesforce.
+- La excepción de `CreatedDate` no resuelve ninguna decisión sobre histórico de
+  responsables/delegaciones: no rellena `salesforce_delegation_manager_history`,
+  snapshots ni roster, y no se aplica a los otros cinco informes.
 - Mantener el contrato del endpoint interno de reseñas: fuente válida, cero
   confirmado, payload incompleto, error, media fuera de 0--5 y caducidad son
   estados distintos; la precisión de la media debe conservarse hasta aplicar

@@ -44,6 +44,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
         $this->seedStoreManagerFixture();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
 
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
         $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
@@ -58,6 +59,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
         $this->assertSame(280.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(630.0, $row['total_commission']);
+        $this->assertSame('legacy_hr_employment_dates', data_get($row, 'team_components.TEAM-1.employment_date_source'));
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.employment_date_field'));
     }
 
     public function test_november_does_not_fallback_to_hr_employment_dates(): void
@@ -84,15 +87,42 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame([], $payload['delegation_global_issues']);
     }
 
+    public function test_november_uses_authorized_created_date_for_the_existing_penalty_rule(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'employment_date' => '2026-07-31',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => 0.0,
+            'garantia_total' => 0.0,
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertSame('CreatedDate', data_get($row, 'team_components.TEAM-1.employment_date_field'));
+        $this->assertSame('salesforce.User.CreatedDate', data_get($row, 'team_components.TEAM-1.employment_date_source'));
+        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
+    }
+
     public function test_future_employment_date_remains_pending_and_never_generates_a_penalty(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
         $this->seedStoreManagerFixture();
         $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
         SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
             'employment_date' => '2026-12-15',
-            'employment_date_field' => 'TEST_EMPLOYMENT_START__c',
-            'employment_date_source' => 'salesforce.User.TEST_EMPLOYMENT_START__c',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
             'employment_date_evidence_status' => 'approved',
         ]);
 

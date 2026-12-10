@@ -1,12 +1,39 @@
 # Decisiones técnicas
 
+## 2026-12-10 — excepción explícita de `User.CreatedDate` para antigüedad de Comisiones
+
+- La regla general de descubrimiento sigue siendo semántica: `CreatedDate`,
+  login, actividad, Opportunity, delegación y tienda no son candidatos
+  automáticos de alta/reingreso. Como excepción empresarial separada, desde
+  `2026-11-01` se admite `User.CreatedDate` únicamente para la antigüedad de la
+  liquidación de **Comisiones → Delegaciones** cuando
+  `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD` coincide literalmente y
+  `describe('User')` confirma el campo exacto, accesible y de tipo `date` o
+  `datetime`.
+- La aprobación deja la evidencia con procedencia
+  `salesforce.User.CreatedDate` en las columnas laborales existentes de
+  `salesforce_users`; el SOQL evita proyectar el campo dos veces y la fecha se
+  normaliza a `Europe/Madrid`. Valores nulos o no interpretables no calculan y
+  conservan el estado pendiente correspondiente. La fórmula, el umbral, las
+  exenciones, los nulos, el redondeo, el cierre y la exportación no cambian.
+- La excepción no es una fuente de historial de delegaciones o responsables:
+  no rellena `salesforce_delegation_manager_history`, snapshots ni roster, no
+  sustituye intervalos verificados y no se aplica a los otros cinco informes.
+  `salesforce_users.created_date` mantiene además su finalidad general de
+  trazabilidad y no se convierte globalmente en fecha laboral.
+- La implementación está contrastada con tests sintéticos de metadata
+  inaccesible/no compatible, aprobación explícita, ausencia/invalidación,
+  SOQL sin duplicado, idempotencia y zona horaria. La autorización y la
+  ejecución productiva del campo siguen pendientes de verificación operativa.
+
 ## 2026-12-10 — cierre de auditoría: observación posterior y aislamiento técnico
 
 - `last_observed_at` es una extensión explícita y auditable de los snapshots.
   Una observación real posterior al fin de noviembre puede demostrar continuidad
   de una adscripción abierta; no se escribe `observed_until` ficticio ni se
-  utiliza la delegación actual o `User.CreatedDate`. Sin esa observación, el
-  roster conserva estado provisional y la causa concreta.
+  utiliza la delegación actual o `User.CreatedDate` para certificar historia de
+  roster/responsables. Sin esa observación, el roster conserva estado provisional
+  y la causa concreta.
 - El roster exige sus columnas de evidencia y devuelve un fallo técnico de
   esquema cuando faltan. El comando general captura solo el proceso de roster,
   registra `technical_failure`, conserva el `report_sync_run` como `completed`
@@ -117,8 +144,10 @@ La migración adicional de esta decisión es
 
 - La antigüedad del equipo de Delegaciones desde noviembre de 2026 debe
   provenir de un campo real del objeto Salesforce `User`, no de una convención
-  de nombre, `CreatedDate`, login, actividad ni de un campo de Opportunity.
-  `SalesforceUserEmploymentDateFieldResolver` consulta `describe('User')` y
+  de nombre, login, actividad ni de un campo de Opportunity. La exclusión de
+  `CreatedDate` en esta decisión se refiere a la detección semántica ordinaria;
+  la excepción literal y acotada para la antigüedad de Comisiones queda
+  documentada en la decisión de 2026-12-10. `SalesforceUserEmploymentDateFieldResolver` consulta `describe('User')` y
   solo considera candidatos los campos accesibles de tipo fecha cuya metadata
   indique empleo/inicio; un candidato único no es aprobación empresarial.
   `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD` debe ser confirmado por el
