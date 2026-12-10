@@ -1,5 +1,48 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: parche de dependencia bloqueado por auditoría
+
+### Resumen y archivos modificados
+
+- El job `CI / test` del SHA `e0ca928276f6155c330a31a2be790cec644300fc`
+  falló en `Audit runtime dependencies`, antes de preparar la base de datos o
+  ejecutar PHP, porque `nesbot/carbon` 3.11.4 tenía dos avisos nuevos de
+  seguridad (`CVE-2026-141398` y `CVE-2026-140253`).
+- Se actualizó `composer.lock` a `nesbot/carbon` 3.15.2, versión corregida, y
+  se incorporó su dependencia transitoria `symfony/polyfill-time` v1.42.0.
+  No se cambió `composer.json`: la restricción transitoria existente de Laravel
+  ya permite la versión corregida y el `content-hash` permanece válido.
+- También se actualizó este handoff. El cambio no altera la lógica, los datos,
+  las fórmulas ni la documentación funcional de los seis informes, por lo que
+  no requiere una nueva revisión documental de Comisiones.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones Salesforce ni escrituras productivas.
+- El cambio elimina la exposición conocida de Carbon en el lockfile y conserva
+  `composer audit --locked --no-dev` como control obligatorio; no se relajó ni
+  se suprimió ninguna comprobación de seguridad.
+- El parche solo cambia dependencias de ejecución y añade el polyfill requerido;
+  no introduce consultas, llamadas de red en la aplicación ni coste de
+  ejecución adicional fuera del comportamiento normal de Carbon.
+
+### Pruebas y acciones pendientes
+
+- Verificados localmente: parseo JSON completo de `composer.lock`, Carbon
+  `3.15.2` y `symfony/polyfill-time` `v1.42.0` presentes, y `git diff --check`.
+- No fue posible ejecutar Composer localmente: no hay PHP/Composer y Docker
+  está instalado pero el daemon Linux no está disponible. La generación del
+  bloque se contrastó con los metadatos publicados de Packagist; CI debe
+  validar `composer install` y la auditoría en el nuevo SHA.
+- El siguiente paso obligatorio es publicar el commit en la rama existente de
+  PR #180 y comprobar de nuevo en el SHA final los seis checks, manteniendo el
+  PR en draft y sin merge, despliegue o sincronización Salesforce.
+- El job fallido de referencia es
+  `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/48509380852`;
+  los cuatro jobs de base de datos/provisional estaban aún en curso al
+  diagnosticar el bloqueo.
+
 ## 2026-12-10 — PR #180: consistencia final de compras físicas (worktree antes de CI)
 
 ### Resumen y archivos modificados
