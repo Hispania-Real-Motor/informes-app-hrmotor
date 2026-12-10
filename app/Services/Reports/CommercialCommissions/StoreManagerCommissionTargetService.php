@@ -443,7 +443,6 @@ class StoreManagerCommissionTargetService
      * authorized Store Manager target keys for the current month.
      *
      * @param  array<int, string>|null  $authorizedStoreKeys
-     *
      * @return array<string, mixed>
      */
     public function resolvePhysicalStore(?string $delegationId, ?string $delegationName, ?array $authorizedStoreKeys = null): array

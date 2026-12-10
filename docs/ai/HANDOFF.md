@@ -49,8 +49,14 @@
 - `git diff --check`: correcto.
 - `pwsh -NoProfile -File scripts/test-preflight.ps1`: frontera de seguridad,
   raíz, ausencia de `.env` y ausencia de credenciales heredadas correctas;
-  PHP y Composer no están instalados en este worktree, por lo que PHPUnit,
-  Pint, Composer audit y las matrices MySQL/MariaDB quedan pendientes de CI.
+  PHP y Composer no están disponibles en el PATH del worktree. Con el PHP 8.4
+  local fuera del PATH, el launcher seguro ejecutó la suite focalizada con
+  **53 tests, 279 assertions**, y Pint pasa tras aplicar su formato requerido.
+  Composer audit y las matrices MySQL/MariaDB quedan pendientes de CI.
+- En el primer CI de `43b9c74c15f222f7bf9c02a45a363ef4e4308bc7`, PHP tests pasó
+  y Pint falló únicamente por formato (`braces_position`, espacios de operadores
+  y separación PHPDoc). El formato se corrigió sin cambiar lógica; el nuevo
+  SHA debe volver a certificar los seis checks.
 - El mantenedor `report_docs_maintainer` fue invocado con el diff desde
   `f66943fcb75ca08d3430a14484c6051631089f77` y el alcance de Comisiones. Tras
   tres esperas de 60 segundos sin resultado ni cambios, se cerró y se aplicó

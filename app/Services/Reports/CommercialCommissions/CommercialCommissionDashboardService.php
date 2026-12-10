@@ -758,8 +758,7 @@ class CommercialCommissionDashboardService
         SalesforceOpportunity $row,
         ?array $attribution = null,
         array $authorizedStoreKeys = [],
-    ): array
-    {
+    ): array {
         $delegationId = trim((string) $row->purchase_delegation_id);
         $delegationName = trim((string) $row->purchase_delegation_name);
         $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName, $authorizedStoreKeys);
