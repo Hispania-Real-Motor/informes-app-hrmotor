@@ -12,11 +12,16 @@
 - La resolución de un ID físico confirmado mantiene preferencia sobre un nombre
   desconocido o ambiguo (`Malga`), pero no ignora un nombre que identifica
   inequívocamente otra tienda confirmada. Ese caso devuelve `contradiction`,
-  conserva ID/nombre originales y no atribuye la compra. Un ID Salesforce no
-  confirmado tampoco puede ser sustituido silenciosamente por un alias físico
-  confirmado; los identificadores legacy no Salesforce de Palma y otras
-  delegaciones conservan el fallback contextual histórico para no alterar las
-  23 compras válidas de Palma.
+  conserva ID/nombre originales y no atribuye la compra. La llamada directa al
+  resolutor sin objetivos autorizados mantiene `unknown` para un ID Salesforce
+  no catalogado. En la resolución mensual de compras, el dashboard y el
+  diagnóstico pasan el conjunto de claves de objetivos ya cargado: un ID
+  Salesforce no catalogado solo puede usar un nombre histórico normalizado que
+  no corresponda a uno de los cuatro alias confirmados y que coincida con una
+  clave autorizada del mes. El ID original no se incorpora al catálogo; los
+  alias confirmados siguen protegidos, los identificadores legacy conservan su
+  fallback histórico y dos IDs físicos distintos para una misma tasación siguen
+  siendo conflicto.
 - El dashboard expone el resumen generado con la misma resolución en
   `diagnostics.store_manager_purchase_reconciliation`, incluida la distribución
   `eligible_unique_by_store`. Es evidencia de conciliación local y no una

@@ -437,18 +437,29 @@ class StoreManagerCommissionTargetService
     /**
      * Resolve source-side physical delegation evidence for Store Manager.
      * A confirmed Salesforce ID remains authoritative unless the accompanying
-     * name unequivocally identifies another confirmed physical store. Unknown
-     * Salesforce-style IDs are not silently replaced by a known physical name.
+     * name unequivocally identifies another confirmed physical store. A
+     * Salesforce-style ID that is not in the small confirmed catalogue can
+     * use an unequivocal historical name only when the caller supplies the
+     * authorized Store Manager target keys for the current month.
+     *
+     * @param  array<int, string>|null  $authorizedStoreKeys
      *
      * @return array<string, mixed>
      */
-    public function resolvePhysicalStore(?string $delegationId, ?string $delegationName): array
+    public function resolvePhysicalStore(?string $delegationId, ?string $delegationName, ?array $authorizedStoreKeys = null): array
     {
         $originalId = trim((string) $delegationId);
         $originalName = trim((string) $delegationName);
         $id = strtolower($originalId);
         $comparable = $this->physicalNameComparable($originalName);
         $nameKey = self::PHYSICAL_DELEGATION_NAME_ALIASES[$comparable] ?? null;
+        $normalizedNameKey = $nameKey ?? $this->normalizeKey($originalName);
+        $authorizedKeys = collect($authorizedStoreKeys ?? [])
+            ->map(fn (mixed $key): string => $this->normalizeKey((string) $key))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
         $evidence = [
             'physical_delegation_id' => $originalId !== '' ? $originalId : null,
             'physical_delegation_name' => $originalName !== '' ? $originalName : null,
@@ -505,6 +516,20 @@ class StoreManagerCommissionTargetService
         }
 
         if ($id !== '' && ($nameKey !== null || $this->looksLikeSalesforcePhysicalId($id))) {
+            if ($nameKey === null
+                && $this->looksLikeSalesforcePhysicalId($id)
+                && $normalizedNameKey !== ''
+                && in_array($normalizedNameKey, $authorizedKeys, true)) {
+                return [
+                    ...$evidence,
+                    'status' => 'matched',
+                    'store_key' => $normalizedNameKey,
+                    'matched_by' => 'authorized_historical_physical_name',
+                    'reason' => null,
+                    'name_store_key' => $normalizedNameKey,
+                ];
+            }
+
             return [
                 ...$evidence,
                 'status' => 'unknown',

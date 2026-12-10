@@ -1058,13 +1058,17 @@ Pruebas:
 - La resolución contextual de tiendas del plan reconoce, por ID físico
   Salesforce, `rivas`, `malaga-ortega`, `malaga-almacha` y
   `malaga-santa-barbara`; el ID se compara sin distinguir mayúsculas y es
-  autoritativo para compras salvo contradicción explícita con el nombre. Sin ID
-  confirmado, el nombre normalizado admite Rivas, Málaga/Málaga Ortega, Málaga
-  Centro/Málaga Almacha y Málaga Santa Bárbara. Un ID confirmado acompañado del
-  alias inequívoco de otra tienda queda `contradiction`, conserva ambas
-  evidencias y no se atribuye; `Malga` queda `ambiguous` y no se atribuye por
-  aproximación. Un ID Salesforce no confirmado no se sustituye silenciosamente
-  por un alias físico confirmado. En la ruta de entregas la réplica solo aporta
+  autoritativo para compras salvo contradicción explícita con el nombre. Sin ID,
+  o con un identificador legacy que no tenga formato Salesforce, el nombre
+  normalizado conserva el fallback contextual histórico. Un ID Salesforce de
+  15/18 caracteres no catalogado solo puede usar un nombre histórico que no
+  corresponda a uno de los cuatro alias confirmados y que coincida con una
+  clave autorizada para el mes; no se incorpora automáticamente el ID al
+  catálogo. Un ID confirmado acompañado del alias inequívoco de otra tienda
+  queda `contradiction`, conserva ambas evidencias y no se atribuye; `Malga`
+  queda `ambiguous` y no se atribuye por aproximación. Un ID Salesforce no
+  confirmado acompañado de un alias físico confirmado permanece protegido y no
+  se sustituye silenciosamente. En la ruta de entregas la réplica solo aporta
   `delivery_store`: el resolutor se invoca sin ID y no puede recuperar un ID
   físico desde owner. Esta tabla de alias pertenece solo a Store Manager y no
   cambia otros informes.
@@ -1091,11 +1095,12 @@ Pruebas:
 - Desde octubre de 2026, las compras de jefes de tienda identifican la fuente
   física con `purchase_appraisal_id`, `purchase_delegation_id` y
   `purchase_delegation_name`; la resolución usa primero el ID físico confirmado
-  y, si no está confirmado, el nombre físico normalizado mediante la
-  configuración de objetivos. Palma, Mallorca y sus variantes convergen en
-  `store_key = palma`. Se deduplican por `purchase_appraisal_id`: la misma
-  tasación con el mismo ID físico y clave canónica es duplicada, pero IDs
-  físicos distintos son conflicto. La resolución se hace sobre todas las
+  y, para un ID Salesforce no catalogado, solo permite el nombre físico
+  normalizado si no es uno de los cuatro alias confirmados y coincide con el
+  conjunto de objetivos autorizados del mes. Palma, Mallorca y sus variantes
+  convergen en `store_key = palma`. Se deduplican por `purchase_appraisal_id`:
+  la misma tasación con el mismo ID físico y clave canónica es duplicada, pero
+  IDs físicos distintos son conflicto. La resolución se hace sobre todas las
   oportunidades del periodo que comparten tasación antes de filtrar evidencia
   incompleta; basta una fila incompleta, ambigua, desconocida o contradictoria
   para retirar toda la tasación del conteo y conservar la evidencia de todas sus

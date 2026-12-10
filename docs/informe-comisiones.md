@@ -1,5 +1,24 @@
 # Informe de Comisiones
 
+## 2026-12-10 — compatibilidad histórica de compras con IDs Salesforce no catalogados
+
+La protección de identidad física no usa el formato `a00` por sí solo para
+rechazar una compra histórica. En la resolución mensual de compras, un ID
+Salesforce de 15 o 18 caracteres que no esté en el catálogo confirmado puede
+resolverse mediante el nombre físico normalizado únicamente cuando ese nombre
+no pertenece a uno de los cuatro alias confirmados y coincide exactamente con
+una clave de tienda autorizada para el mes. La atribución conserva el ID
+original como evidencia y no incorpora el ID al catálogo confirmado. Este
+fallback contextual restaura nombres históricos como Palma o Pamplona sin
+convertir una denominación ambigua en una certificación.
+
+Los cuatro alias confirmados siguen protegidos: un ID desconocido acompañado
+de Rivas, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha o Málaga Santa
+Bárbara permanece `unknown`; `Malga` permanece `ambiguous`. Un ID confirmado
+que contradiga el alias inequívoco de otra tienda sigue siendo
+`contradiction`. La resolución de entregas y las llamadas directas sin el
+conjunto autorizado del mes no activan este fallback.
+
 ## 2026-12-09 — identidad física contextual y objetivos variables de Store Manager
 
 El alcance de este cambio es **Comisiones → Delegaciones**, plan de jefes de
@@ -26,11 +45,13 @@ asigna por aproximación. Un ID confirmado prevalece cuando el nombre es
 desconocido o ambiguo, pero si el nombre identifica inequívocamente otra tienda
 confirmada la resolución pasa a `contradiction`, conserva ambos valores y no
 atribuye la compra. Un ID Salesforce no confirmado no se sustituye por un alias
-físico confirmado; los identificadores legacy de delegaciones que no pertenecen
-a esa allowlist conservan el fallback contextual existente para no alterar el
-contrato histórico de Palma. La ruta de entregas no persiste un ID físico
-equivalente: llama al mismo resolutor con ID nulo y usa únicamente
-`delivery_store` como evidencia de tienda.
+físico confirmado: si tiene formato Salesforce, solo puede usar un nombre
+histórico normalizado que no sea uno de esos alias confirmados y que coincida
+con una clave de tienda autorizada para el mes. Los identificadores legacy de
+delegaciones que no pertenecen a esa allowlist conservan el fallback contextual
+existente. La ruta de entregas no persiste un ID físico equivalente: llama al
+mismo resolutor con ID nulo y usa únicamente `delivery_store` como evidencia de
+tienda.
 
 Las entregas del plan usan exclusivamente `delivery_store`. El comando
 read-only `commissions:reconcile-store-manager-deliveries YYYY-MM` aplica el
@@ -944,12 +965,15 @@ la evidencia disponible por Opportunity, incluidos `owner_delegation` y
 
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
-campos de atribución física. El resolutor usa primero un ID físico confirmado y
-solo después el nombre normalizado, detectando la contradicción explícita entre
-un ID confirmado y el alias de otra tienda confirmada. La misma tasación se
-deduplica por `purchase_appraisal_id`. Identidades físicas distintas para una
-tasación son conflicto; una identidad ambigua/no resoluble, una tasación
-firmada en más de un mes o una tienda que no sea objetivo generan una
+campos de atribución física. El resolutor usa primero un ID físico confirmado.
+Sin ID confirmado, un ID Salesforce no catalogado solo permite el nombre
+histórico normalizado cuando no corresponde a uno de los cuatro alias
+confirmados y coincide con una clave autorizada del mes; un ID legacy conserva
+el fallback contextual histórico. Así se detecta también la contradicción
+explícita entre un ID confirmado y el alias de otra tienda confirmada. La misma
+tasación se deduplica por `purchase_appraisal_id`. Identidades físicas distintas
+para una tasación son conflicto; una identidad ambigua/no resoluble, una
+tasación firmada en más de un mes o una tienda que no sea objetivo generan una
 incidencia y retiran esa compra del conteo. El dashboard y el diagnóstico
 read-only comparten `resolvePurchaseAttributions()` y el dashboard expone en
 `diagnostics.store_manager_purchase_reconciliation` los mismos recuentos por

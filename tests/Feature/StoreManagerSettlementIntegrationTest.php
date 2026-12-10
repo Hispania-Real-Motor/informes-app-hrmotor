@@ -246,7 +246,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
                 'owner_id' => 'PURCHASE-OWNER',
                 'owner_is_active' => true,
                 'purchase_appraisal_id' => 'PALMA-SAME-APPRAISAL',
-                'purchase_delegation_id' => 'STORE-PALMA-1',
+                'purchase_delegation_id' => 'a00Qx000000P1LM',
                 'purchase_delegation_name' => $delegationName,
                 'cv_signed' => true,
                 'cv_signed_date' => '2026-11-15',
@@ -337,7 +337,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
                 'record_type_name' => 'Tasacion',
                 'owner_id' => 'PURCHASE-OWNER',
                 'purchase_appraisal_id' => 'PALMA-23-APPRAISAL-'.$index,
-                'purchase_delegation_id' => 'STORE-PALMA-23',
+                'purchase_delegation_id' => 'a00Qx000000P1LM',
                 'purchase_delegation_name' => ['Palma', 'Mallorca', 'Palma de Mallorca'][$index % 3],
                 'cv_signed' => true,
                 'cv_signed_date' => '2026-11-15',
@@ -346,8 +346,60 @@ class StoreManagerSettlementIntegrationTest extends TestCase
 
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
         $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Palma');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Palma');
 
         $this->assertSame(23, $row['purchases_count']);
+        $this->assertSame(23, $diagnostic['eligible_unique_count']);
+        $this->assertSame(23, $payload['diagnostics']['store_manager_purchase_reconciliation']['eligible_unique_by_store']['palma']);
+        $this->assertSame([], $payload['delegation_global_issues']);
+    }
+
+    public function test_historical_target_accepts_unregistered_eighteen_character_salesforce_physical_id(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Norte',
+            'store_key' => 'pamplona',
+            'store_name' => 'Pamplona',
+            'delivery_target' => 32,
+            'purchase_target' => 20,
+            'source_sha256' => hash('sha256', 'fixture-pamplona-salesforce-id'),
+            'source_label' => 'fixture de integración',
+        ]);
+        foreach (['HISTORICAL-PAMPLONA-1', 'HISTORICAL-PAMPLONA-2'] as $index => $salesforceId) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $salesforceId,
+                'name' => 'Compra Pamplona histórica '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Tasacion',
+                'owner_id' => 'PURCHASE-OWNER',
+                'owner_is_active' => true,
+                'purchase_appraisal_id' => 'PAMPLONA-APPRAISAL-'.$index,
+                'purchase_delegation_id' => 'a00Qx000000PAMPLN0',
+                'purchase_delegation_name' => 'Pamplona',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $service = app(StoreManagerCommissionTargetService::class);
+        $resolution = $service->resolvePhysicalStore(
+            'a00Qx000000PAMPLN0',
+            'Pamplona',
+            ['pamplona'],
+        );
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Pamplona');
+        $diagnostic = app(CommercialCommissionDashboardService::class)->reconcileStoreManagerPurchases('2026-11', 'Pamplona');
+
+        $this->assertSame('matched', $resolution['status']);
+        $this->assertSame('authorized_historical_physical_name', $resolution['matched_by']);
+        $this->assertSame('pamplona', $resolution['store_key']);
+        $this->assertSame('a00Qx000000PAMPLN0', $resolution['physical_delegation_id']);
+        $this->assertSame(2, $row['purchases_count']);
+        $this->assertSame($row['purchases_count'], $diagnostic['eligible_unique_count']);
+        $this->assertSame(2, $payload['diagnostics']['store_manager_purchase_reconciliation']['eligible_unique_by_store']['pamplona']);
         $this->assertSame([], $payload['delegation_global_issues']);
     }
 
@@ -392,6 +444,13 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('malaga-santa-barbara', $service->resolvePhysicalStore('a00Qx00000o8EQqIAM', 'Malga')['store_key']);
         $this->assertSame('contradiction', $service->resolvePhysicalStore('a007R000010UF74QAG', 'Málaga Centro')['status']);
         $this->assertSame('unknown', $service->resolvePhysicalStore('a00Qx00000zzzzzzzz', 'Málaga Centro')['status']);
+        $this->assertSame('unknown', $service->resolvePhysicalStore(
+            'a00Qx000000P1LM',
+            'Málaga Centro',
+            ['malaga-almacha'],
+        )['status']);
+        $this->assertSame('unknown', $service->resolvePhysicalStore('a00Qx000000P1LM', 'Palma')['status']);
+        $this->assertSame('matched', $service->resolvePhysicalStore('a00Qx000000P1LM', 'Palma', ['palma'])['status']);
         $this->assertSame('ambiguous', $service->resolvePhysicalStore(null, 'HR Motor Malga')['status']);
 
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
@@ -644,7 +703,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             'source_sha256' => hash('sha256', 'fixture-palma-different-id'),
             'source_label' => 'fixture de integración',
         ]);
-        foreach (['STORE-PALMA-1', 'STORE-PALMA-2'] as $index => $delegationId) {
+        foreach (['a00Qx000000P1LM', 'a00Qx000000P2LM'] as $index => $delegationId) {
             SalesforceOpportunity::query()->create([
                 'salesforce_id' => 'PALMA-DIFFERENT-ID-'.$index,
                 'name' => 'Compra Palma conflicto '.$index,

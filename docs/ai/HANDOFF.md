@@ -1,5 +1,74 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: compatibilidad histórica de compras con IDs Salesforce no catalogados
+
+### Resumen y archivos modificados
+
+- La regresión estaba en la guarda que trataba todo ID físico con formato
+  Salesforce de 15/18 caracteres no incluido en el pequeño catálogo como
+  `unknown`, aunque el nombre de una tienda histórica coincidiera sin
+  ambigüedad con un objetivo autorizado del mes.
+- `StoreManagerCommissionTargetService::resolvePhysicalStore()` acepta ahora
+  opcionalmente las claves autorizadas del mes. Solo para la ruta mensual de
+  compras, un ID Salesforce no catalogado puede resolverse por el nombre
+  normalizado cuando no es uno de los cuatro alias confirmados y coincide con
+  una clave autorizada; el ID original se mantiene como evidencia y no se
+  incorpora al catálogo confirmado.
+- `CommercialCommissionDashboardService` pasa el mismo conjunto de objetivos
+  autorizado a la resolución compartida del dashboard y del diagnóstico,
+  incluidas sus evidencias de pendientes/conflictos. Entregas y llamadas
+  directas sin contexto autorizado conservan el comportamiento protegido.
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php` usa IDs Salesforce
+  sintéticos de 15 caracteres para Palma, prueba Pamplona con uno de 18 y
+  mantiene los casos de deduplicación, conflicto, contradicción, `Malga`,
+  evidencia incompleta y Santa Bárbara sin objetivo.
+- Documentación actualizada: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, objetivos, fórmulas, Carbon,
+  variables de entorno, sincronizaciones Salesforce ni escrituras productivas.
+  La PR #180 y el histórico de octubre no se reescriben.
+- Los cuatro mappings confirmados siguen siendo autoritativos; un ID
+  desconocido con Rivas, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha o
+  Málaga Santa Bárbara permanece protegido, `Malga` sigue ambiguo y una
+  contradicción ID/nombre continúa bloqueando la tasación. Las tasaciones
+  incompletas y las identidades físicas distintas siguen bloqueadas y conservan
+  Opportunity ID, ID físico y nombre originales en la evidencia.
+- El conjunto autorizado se obtiene de los objetivos ya cargados del mes y se
+  reutiliza en la resolución en memoria; no se añaden consultas remotas, N+1,
+  dependencias ni llamadas a Salesforce.
+
+### Pruebas y verificaciones disponibles
+
+- `node --test tests/js/*.test.mjs`: **119/119**.
+- `node scripts/verify-built-assets.mjs`: correcto; no se modificó
+  `public/build/` porque no hay inputs frontend afectados.
+- `git diff --check`: correcto.
+- `pwsh -NoProfile -File scripts/test-preflight.ps1`: frontera de seguridad,
+  raíz, ausencia de `.env` y ausencia de credenciales heredadas correctas;
+  PHP y Composer no están instalados en este worktree, por lo que PHPUnit,
+  Pint, Composer audit y las matrices MySQL/MariaDB quedan pendientes de CI.
+- El mantenedor `report_docs_maintainer` fue invocado con el diff desde
+  `f66943fcb75ca08d3430a14484c6051631089f77` y el alcance de Comisiones. Tras
+  tres esperas de 60 segundos sin resultado ni cambios, se cerró y se aplicó
+  el fallback documental por el agente principal, contrastando código, tests,
+  informes, matriz, decisiones y contexto.
+
+### Acciones manuales, riesgos y contrato de PR
+
+- Publicar únicamente en la rama existente de PR #180 y comprobar los seis
+  checks sobre el SHA final: `CI / test`, los cuatro jobs de base de datos o
+  provisional/Stock y `Documentation integrity`. Mantener la PR en draft.
+- No ejecutar migraciones productivas, sincronizaciones Salesforce, aprobación
+  económica, merge ni despliegue. La autorización productiva de nombres e IDs
+  históricos sigue pendiente de una conciliación read-only con Salesforce; los
+  fixtures solo demuestran el contrato del código.
+- Contrato documental: `Docs-Impact: updated`,
+  `Docs-Matrix-Impact: updated`, `Docs-Scope: commissions`.
+
 ## 2026-12-10 — PR #180: cierre de CI sobre el SHA final
 
 - SHA final publicado: `e73d42ee370a021722ee75811ec9ce353d3cd5af`.

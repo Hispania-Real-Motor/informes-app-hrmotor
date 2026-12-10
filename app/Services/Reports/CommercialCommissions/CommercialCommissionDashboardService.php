@@ -238,23 +238,24 @@ class CommercialCommissionDashboardService
         $rowsForResolution = $rawRows
             ->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id))
             ->values();
-        $resolvedPurchases = $this->resolvePurchaseAttributions($rowsForResolution);
+        $configuredTargetKeys = collect($targets)
+            ->flatMap(fn (array $candidate): array => $this->storeManagerTargetKeys($candidate))
+            ->unique()
+            ->values();
+        $authorizedStoreKeys = $configuredTargetKeys->all();
+        $resolvedPurchases = $this->resolvePurchaseAttributions($rowsForResolution, $authorizedStoreKeys);
         $purchaseConflicts = $resolvedPurchases['conflicts'];
         $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
         $purchaseUnresolvedAppraisals = $resolvedPurchases['unresolved_appraisals'];
         $purchaseUnresolvedEvidence = $resolvedPurchases['unresolved_evidence'];
         $targetKey = $target === null ? null : $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
-        $configuredTargetKeys = collect($targets)
-            ->flatMap(fn (array $candidate): array => $this->storeManagerTargetKeys($candidate))
-            ->unique()
-            ->values();
-        $unknownDelegationRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($configuredTargetKeys): bool {
-            $attribution = $this->purchasePhysicalAttribution($row);
+        $unknownDelegationRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($configuredTargetKeys, $authorizedStoreKeys): bool {
+            $attribution = $this->purchasePhysicalAttribution($row, $authorizedStoreKeys);
 
             return $attribution === null || ! $configuredTargetKeys->contains($attribution['store_key']);
         })->values();
-        $otherDelegationRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($configuredTargetKeys, $targetKey): bool {
-            $attribution = $this->purchasePhysicalAttribution($row);
+        $otherDelegationRows = $completeRows->filter(function (SalesforceOpportunity $row) use ($configuredTargetKeys, $targetKey, $authorizedStoreKeys): bool {
+            $attribution = $this->purchasePhysicalAttribution($row, $authorizedStoreKeys);
 
             return $attribution !== null
                 && $configuredTargetKeys->contains($attribution['store_key'])
@@ -638,7 +639,7 @@ class CommercialCommissionDashboardService
     }
 
     /** @return array{delegation_id: string, delegation_name: string, store_key: string}|null */
-    private function purchasePhysicalAttribution(SalesforceOpportunity $row): ?array
+    private function purchasePhysicalAttribution(SalesforceOpportunity $row, array $authorizedStoreKeys = []): ?array
     {
         $delegationId = trim((string) $row->purchase_delegation_id);
         $delegationName = trim((string) $row->purchase_delegation_name);
@@ -646,7 +647,7 @@ class CommercialCommissionDashboardService
             return null;
         }
 
-        $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName);
+        $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName, $authorizedStoreKeys);
         if ($resolution['store_key'] === null) {
             return null;
         }
@@ -670,7 +671,7 @@ class CommercialCommissionDashboardService
      *     unresolved_evidence: array<string, array<int, array<string, mixed>>>
      * }
      */
-    private function resolvePurchaseAttributions(Collection $rows): array
+    private function resolvePurchaseAttributions(Collection $rows, array $authorizedStoreKeys = []): array
     {
         $groups = $rows->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->purchase_appraisal_id));
         $attributions = [];
@@ -681,10 +682,10 @@ class CommercialCommissionDashboardService
 
         foreach ($groups as $appraisal => $appraisalRows) {
             $entries = $appraisalRows
-                ->map(function (SalesforceOpportunity $row): array {
+                ->map(function (SalesforceOpportunity $row) use ($authorizedStoreKeys): array {
                     return [
                         'row' => $row,
-                        'attribution' => $this->purchasePhysicalAttribution($row),
+                        'attribution' => $this->purchasePhysicalAttribution($row, $authorizedStoreKeys),
                     ];
                 })
                 ->values();
@@ -694,7 +695,7 @@ class CommercialCommissionDashboardService
             if ($unresolvedRows->isNotEmpty()) {
                 $unresolvedAppraisals[] = (string) $appraisal;
                 $unresolvedEvidence[(string) $appraisal] = $entries
-                    ->map(fn (array $entry): array => $this->purchaseAuditEvidence($entry['row'], $entry['attribution']))
+                    ->map(fn (array $entry): array => $this->purchaseAuditEvidence($entry['row'], $entry['attribution'], $authorizedStoreKeys))
                     ->unique(fn (array $evidence): string => implode('|', [
                         (string) ($evidence['salesforce_id'] ?? ''),
                         (string) ($evidence['purchase_appraisal_id'] ?? ''),
@@ -724,7 +725,7 @@ class CommercialCommissionDashboardService
                     ->values()
                     ->all();
                 $conflictEvidence[(string) $appraisal] = $attributedRows
-                    ->map(fn (array $entry): array => $this->purchaseAuditEvidence($entry['row'], $entry['attribution']))
+                    ->map(fn (array $entry): array => $this->purchaseAuditEvidence($entry['row'], $entry['attribution'], $authorizedStoreKeys))
                     ->unique(fn (array $evidence): string => implode('|', [
                         (string) ($evidence['salesforce_id'] ?? ''),
                         (string) ($evidence['purchase_appraisal_id'] ?? ''),
@@ -750,13 +751,18 @@ class CommercialCommissionDashboardService
 
     /**
      * @param  array{delegation_id: string, delegation_name: string, store_key: string}|null  $attribution
+     * @param  array<int, string>  $authorizedStoreKeys
      * @return array<string, mixed>
      */
-    private function purchaseAuditEvidence(SalesforceOpportunity $row, ?array $attribution = null): array
+    private function purchaseAuditEvidence(
+        SalesforceOpportunity $row,
+        ?array $attribution = null,
+        array $authorizedStoreKeys = [],
+    ): array
     {
         $delegationId = trim((string) $row->purchase_delegation_id);
         $delegationName = trim((string) $row->purchase_delegation_name);
-        $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName);
+        $resolution = $this->storeManagerTargets->resolvePhysicalStore($delegationId, $delegationName, $authorizedStoreKeys);
         $attribution ??= $delegationId !== '' && $delegationName !== '' && $resolution['store_key'] !== null
             ? [
                 'delegation_id' => $delegationId,
@@ -806,6 +812,18 @@ class CommercialCommissionDashboardService
         $purchasesForResolution = $purchases
             ->filter(fn (SalesforceOpportunity $row): bool => filled($row->purchase_appraisal_id))
             ->values();
+        $targetKeys = collect($targets)
+            ->pluck('store_key')
+            ->map(fn (mixed $key): string => $this->storeManagerTargets->normalizeKey((string) $key))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $authorizedStoreKeys = collect($targets)
+            ->flatMap(fn (array $target): array => $this->storeManagerTargetKeys($target))
+            ->unique()
+            ->values()
+            ->all();
         $deliveriesByStore = collect();
         foreach ($opportunities as $row) {
             $salesforceId = (string) ($row->salesforce_id ?: 'sin Salesforce ID');
@@ -829,7 +847,7 @@ class CommercialCommissionDashboardService
             ...$deliverySourceIssues,
             ...$purchaseSourceIssues,
         ]));
-        $resolvedPurchases = $this->resolvePurchaseAttributions($purchasesForResolution);
+        $resolvedPurchases = $this->resolvePurchaseAttributions($purchasesForResolution, $authorizedStoreKeys);
         $purchaseAttributions = $resolvedPurchases['attributions'];
         $purchaseConflicts = $resolvedPurchases['conflicts'];
         $purchaseConflictEvidence = $resolvedPurchases['conflict_evidence'];
@@ -864,10 +882,6 @@ class CommercialCommissionDashboardService
             unset($purchaseOwners[$appraisal]);
         }
         $purchasesByStore = collect($purchaseOwners)->countBy();
-        $targetKeys = collect($targets)
-            ->pluck('store_key')
-            ->map(fn (mixed $key): string => $this->storeManagerTargets->normalizeKey((string) $key))
-            ->all();
         foreach ($purchaseOwners as $appraisal => $storeKey) {
             if (! in_array($storeKey, $targetKeys, true)) {
                 $purchaseSourceIssues[] = $storeKey === 'malaga-santa-barbara'
