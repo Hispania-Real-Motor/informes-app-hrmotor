@@ -1,5 +1,26 @@
 # Decisiones técnicas
 
+## 2026-12-10 — cierre de auditoría: observación posterior y aislamiento técnico
+
+- `last_observed_at` es una extensión explícita y auditable de los snapshots.
+  Una observación real posterior al fin de noviembre puede demostrar continuidad
+  de una adscripción abierta; no se escribe `observed_until` ficticio ni se
+  utiliza la delegación actual o `User.CreatedDate`. Sin esa observación, el
+  roster conserva estado provisional y la causa concreta.
+- El roster exige sus columnas de evidencia y devuelve un fallo técnico de
+  esquema cuando faltan. El comando general captura solo el proceso de roster,
+  registra `technical_failure`, conserva el `report_sync_run` como `completed`
+  para no bloquear los datasets generales, marca `stats.overall_status=partial`
+  y devuelve fallo para reintento, mientras continúa las sincronizaciones
+  comerciales independientes.
+- La carga mensual precarga objetivos, usuarios/identidades y filas de roster,
+  bloquea las filas existentes una sola vez y reutiliza esas colecciones para
+  validación, escritura y detección de contradicciones. La unicidad y la
+  validación de procedencia permanecen intactas.
+
+La migración adicional de esta decisión es
+`2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`.
+
 ## 2026-12-10 — roster automático source-scoped y certificación fail-closed
 
 - La sincronización automática del roster se acopla después de usuarios y
@@ -15,8 +36,9 @@
   discrepancia.
 - La ausencia incremental es no destructiva. Los usuarios inactivos se
   conservan si el snapshot cubre el mes, pero ningún User ID actual sustituye
-  una historia cerrada ausente. El valor actual solo completa un snapshot
-  abierto sin valor bruto y ese intervalo sigue sin poder certificar el mes.
+  una historia cerrada ausente. Un snapshot legacy sin valor bruto no obtiene
+  esa evidencia desde el valor actual; una observación posterior debe estar
+  persistida para poder certificar el mes.
 - La certificación exige cobertura civil completa, sin huecos ni
   solapamientos, una única tienda objetivo y periodo cerrado. `Malga` y los
   snapshots históricos de Málaga sin valor bruto permanecen ambiguos; las
@@ -26,8 +48,9 @@
   definitivo sigue bloqueado por incidencias globales.
 - Las migraciones de esta decisión son aditivas y no alteran fórmulas,
   objetivos, entregas físicas ni cierres definitivos:
-  `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`
-  y `2026_12_10_100000_allow_multiple_roster_sources.php`.
+  `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`,
+  `2026_12_10_100000_allow_multiple_roster_sources.php` y
+  `2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`.
 
 ## 2026-12-10 — consistencia única de compras e identidad física contradictoria de PR 180
 

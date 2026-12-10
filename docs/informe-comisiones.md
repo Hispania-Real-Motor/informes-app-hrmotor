@@ -2,9 +2,11 @@
 
 ## 2026-12-10 — roster automático de Store Manager desde snapshots locales
 
-Esta revisión afecta a **Comisiones → Delegaciones**, plan de jefes de tienda
-`october_2026`. No modifica objetivos, fórmulas, cierres, entregas físicas,
-otras pestañas de Comisiones ni los otros cinco informes.
+Esta revisión afecta a **Comisiones → Delegaciones**, con el plan base de jefes
+de tienda `october_2026` y las materializaciones mensuales autorizadas desde
+noviembre de 2026. No modifica objetivos, fórmulas, cierres, entregas físicas ni
+otras pestañas de Comisiones. Las rutas compartidas de snapshots y metadatos de
+sincronización se describen también en Reservas/Ventas; no alteran sus KPI.
 
 La cadena vigente es local y queda encadenada al comando existente
 `salesforce:sync-monthly-commercial`: `SalesforceMonthlyUsersSyncService`
@@ -19,7 +21,9 @@ locales ya persistidos. El comando guarda las estadísticas del roster en su
 `report_sync_run` y avisa por cada motivo que quede sin resolver.
 
 Cada snapshot conserva ahora también `delegation_source_value`, el valor bruto
-de la delegación observado antes de normalizarlo a `delegation`/`zone`. Las
+de la delegación observado antes de normalizarlo a `delegation`/`zone`, y
+`last_observed_at`, el instante UTC de la última observación real del mismo
+intervalo. Las
 fuentes automáticas admitidas son `salesforce_user_observation` y
 `business_bootstrap_2026_04`; la evidencia manual continúa con sus procedencias
 propias. El roster distingue la procedencia en la identidad de la fila
@@ -34,8 +38,13 @@ La verificación usa intervalos semiabiertos `[coverage_from, coverage_to)` y
 los límites civiles de `Europe/Madrid`, persistidos en UTC. Para un mes cerrado
 exige cobertura continua desde el primer día hasta el siguiente, sin huecos,
 solapamientos ni dos tiendas distintas, una tienda objetivo autorizada y una
-identidad local única con nombre. Un intervalo abierto, una historia incompleta,
-una transferencia dentro del mes, una fuente no soportada, una identidad local
+identidad local única con nombre. Un snapshot abierto solo puede acreditar el
+mes si `last_observed_at` es una observación real igual o posterior al fin de
+noviembre; en ese caso se conserva como `coverage_to` el instante observado, no
+una baja ficticia. Si falta esa observación, queda explícitamente provisional
+(`open_snapshot_without_followup` o
+`open_snapshot_observed_before_month_end`). Una historia incompleta, una
+transferencia dentro del mes, una fuente no soportada, una identidad local
 ausente o la discrepancia entre evidencia física manual y automática deja el
 resultado provisional o pendiente. `Malga`/Málaga no se asigna por aproximación:
 si la evidencia bruta no permite distinguir una tienda, se conserva la
@@ -44,12 +53,11 @@ una nueva evidencia inequívoca cuando solo contienen la normalización antigua 
 Málaga.
 
 Los usuarios inactivos se conservan cuando existe un snapshot que cubre el
-periodo; el estado actual del usuario no sustituye un intervalo histórico. El
-`user_delegation` actual solo puede completar el valor bruto de un snapshot
-abierto sin ese valor y, precisamente por estar abierto, no permite certificar
-un mes cerrado. Por tanto, el propietario vigente en diciembre no acredita por
-sí solo noviembre. Los meses con cierre de Delegaciones definitivo quedan
-protegidos y el sincronizador no los reescribe.
+periodo; el estado actual del usuario no sustituye un intervalo histórico. Un
+snapshot anterior a la conservación del valor bruto no obtiene esa evidencia
+desde `user_delegation` actual. Por tanto, el propietario vigente en diciembre no
+acredita por sí solo noviembre. Los meses con cierre de Delegaciones definitivo
+quedan protegidos y el sincronizador no los reescribe.
 
 La resolución expone por tienda miembros observados, miembros admitidos con
 intervalos verificables y estados de componente `verified`, `provisional`,
@@ -65,15 +73,20 @@ pero no convierten un total pendiente en definitivo.
 La vista y la hoja XLSX `Delegaciones` distinguen miembros observados y
 verificados, estado local/global, total local provisional y total definitivo,
 además de conservar las incidencias. La exportación no cambia las demás hojas.
-La migración del valor bruto es
+Las migraciones de evidencia son
 `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
-la clave única por fuente es
-`2026_12_10_100000_allow_multiple_roster_sources.php`.
+`2026_12_10_100000_allow_multiple_roster_sources.php`, junto con
+`2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`.
+Si falta alguna, el sync devuelve fallo técnico de esquema y el comando general
+continúa Leads/Tasks/Events/summaries; el run conserva su estado técnico de
+fuente para esos informes, pero registra `stats.overall_status=partial`, deja el
+roster no satisfactorio y devuelve fallo para reintento.
 
 La prueba `SalesforceStoreManagerRosterSyncTest` cubre reconstrucción cerrada e
-idempotente, promoción de intervalo abierto, hueco histórico sin fallback al
-usuario actual, transferencia, `Malga` ambiguo y coexistencia/conflicto de
-evidencia manual y automática. Son fixtures sintéticas: no acreditan una
+idempotente, observación posterior real de un intervalo abierto, ausencia de
+seguimiento, transferencia posterior al cierre, protección contra fallback
+retrospectivo, hueco histórico, `Malga` ambiguo, aislamiento de error de esquema
+y ausencia de consultas N+1. Son fixtures sintéticas: no acreditan una
 ejecución productiva ni cifras de noviembre.
 
 ## 2026-12-10 — compatibilidad histórica de compras con IDs Salesforce no catalogados

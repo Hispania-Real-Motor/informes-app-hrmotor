@@ -2,6 +2,24 @@
 
 Actualizado: 2026-12-10.
 
+## Cierre de auditoría del roster automático (2026-12-10)
+
+La evidencia temporal mínima se amplió con
+`commercial_delegation_snapshots.last_observed_at`: es el último instante de
+observación real y no cierra una fila abierta. Un snapshot abierto solo puede
+verificar un mes cerrado cuando esa observación alcanza el fin del mes; sin
+seguimiento, con huecos o con origen histórico insuficiente queda provisional.
+No se usa `User.CreatedDate` ni la delegación actual para certificar historia.
+
+`SalesforceStoreManagerRosterSyncService` valida que las migraciones de valor
+bruto y última observación estén instaladas. Un esquema incompleto devuelve
+`technical_failure/schema_missing`; `salesforce:sync-monthly-commercial` guarda
+el estado independiente del roster, mantiene el run general como `completed`
+para no bloquear esos informes, marca `stats.overall_status=partial` y devuelve
+fallo para reintento, mientras continúa Leads, Tasks, Events y summaries. Las identidades, objetivos y filas
+de roster se precargan por mes y se protegen con una transacción mensual para
+evitar consultas N+1 sin eliminar comprobaciones de identidad o conflictos.
+
 ## Roster automático de Store Manager desde Salesforce local (2026-12-10)
 
 La cadena mensual existente `salesforce:sync-monthly-commercial` sincroniza
@@ -28,8 +46,9 @@ total local provisional y total definitivo. Solo intervalos con
 provisionales son visibles para diagnóstico y nunca habilitan una liquidación.
 Los cierres definitivos de Delegaciones protegen sus filas y no se alteran.
 Las migraciones aditivas son
-`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php` y
-`2026_12_10_100000_allow_multiple_roster_sources.php`.
+`2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`,
+`2026_12_10_100000_allow_multiple_roster_sources.php` y
+`2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`.
 
 ## Resolución mensual operativa compartida (2026-12-01)
 

@@ -1,5 +1,14 @@
 # Informe de Llamadas
 
+## Metadatos de sincronización compartidos — 2026-12-10
+
+`ReportSyncRunService` conserva la compatibilidad de las ejecuciones de
+Llamadas: las llamadas existentes siguen registrando `completed` y sin error.
+El nuevo estado parcial se usa únicamente para dejar constancia de una fase
+independiente del comando mensual comercial; Llamadas no consume el roster de
+Store Manager ni sus snapshots. No cambian su fuente Salesforce, clasificación,
+filtros, KPI, auditoría, exportación ni permisos.
+
 ## Alcance del contrato mensual — 2026-12-01
 
 Esta entrega añade un resolutor y una allowlist para Leads/Intereses y

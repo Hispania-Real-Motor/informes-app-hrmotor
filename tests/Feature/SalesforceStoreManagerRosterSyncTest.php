@@ -11,6 +11,7 @@ use App\Services\Reports\CommercialCommissions\Sync\SalesforceStoreManagerRoster
 use App\Services\Reports\ReservationsSales\CommercialDelegationSnapshotService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SalesforceStoreManagerRosterSyncTest extends TestCase
@@ -86,6 +87,154 @@ class SalesforceStoreManagerRosterSyncTest extends TestCase
         $this->assertSame(1, $second['verified_rows']);
         $this->assertTrue(CommercialCommissionRosterMember::query()->sole()->history_verified);
         $this->assertSame($to->utc()->toDateTimeString(), CommercialCommissionRosterMember::query()->sole()->getRawOriginal('coverage_to'));
+    }
+
+    public function test_verifies_an_open_snapshot_when_a_real_observation_reaches_beyond_month_end(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $this->seedUser('005000000000001', 'Comercial estable', active: true, delegation: 'Alicante');
+        $from = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $to = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        $lastObservedAt = CarbonImmutable::parse('2026-12-03 09:00:00', 'Europe/Madrid');
+        $this->seedSnapshot('005000000000001', 'Alicante', 'Alicante', $from, null, $lastObservedAt);
+
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($from, $to);
+        $member = CommercialCommissionRosterMember::query()->sole();
+
+        $this->assertSame(1, $result['verified_rows']);
+        $this->assertSame(0, $result['provisional_rows']);
+        $this->assertTrue($member->history_verified);
+        $this->assertSame($lastObservedAt->utc()->toDateTimeString(), $member->getRawOriginal('coverage_to'));
+        $this->assertArrayNotHasKey('open_snapshot_without_followup', $result['unresolved']);
+        $this->assertArrayNotHasKey('open_snapshot_observed_before_month_end', $result['unresolved']);
+    }
+
+    public function test_does_not_certify_an_open_snapshot_without_a_real_later_observation(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $this->seedUser('005000000000001', 'Comercial sin seguimiento', active: true, delegation: 'Alicante');
+        $from = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $to = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        $this->seedSnapshot('005000000000001', 'Alicante', 'Alicante', $from, null);
+
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($from, $to);
+        $member = CommercialCommissionRosterMember::query()->sole();
+
+        $this->assertSame(0, $result['verified_rows']);
+        $this->assertSame(1, $result['provisional_rows']);
+        $this->assertFalse($member->history_verified);
+        $this->assertNull($member->getRawOriginal('coverage_to'));
+        $this->assertSame(1, $result['unresolved']['open_snapshot_without_followup'] ?? 0);
+    }
+
+    public function test_keeps_an_open_snapshot_provisional_when_the_last_observation_is_before_month_end(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $this->seedUser('005000000000001', 'Comercial con seguimiento incompleto', active: true, delegation: 'Alicante');
+        $from = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $to = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        $lastObservedAt = CarbonImmutable::parse('2026-11-20 09:00:00', 'Europe/Madrid');
+        $this->seedSnapshot('005000000000001', 'Alicante', 'Alicante', $from, null, $lastObservedAt);
+
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($from, $to);
+        $member = CommercialCommissionRosterMember::query()->sole();
+
+        $this->assertSame(0, $result['verified_rows']);
+        $this->assertSame(1, $result['provisional_rows']);
+        $this->assertFalse($member->history_verified);
+        $this->assertSame($lastObservedAt->utc()->toDateTimeString(), $member->getRawOriginal('coverage_to'));
+        $this->assertSame(1, $result['unresolved']['open_snapshot_observed_before_month_end'] ?? 0);
+    }
+
+    public function test_observation_after_a_transfer_keeps_the_closed_month_on_the_original_store(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $this->seedTarget('murcia', 'Murcia');
+        $this->seedUser('005000000000001', 'Comercial trasladado después', active: true, delegation: 'Murcia');
+        $monthStart = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $monthEnd = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        $transferObservedAt = CarbonImmutable::parse('2026-12-02 09:00:00', 'Europe/Madrid');
+        $this->seedSnapshot('005000000000001', 'Alicante', 'Alicante', $monthStart, $transferObservedAt, $transferObservedAt);
+        $this->seedSnapshot('005000000000001', 'Murcia', 'Murcia', $transferObservedAt, null, CarbonImmutable::parse('2026-12-10 09:00:00', 'Europe/Madrid'));
+
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($monthStart, $monthEnd);
+        $member = CommercialCommissionRosterMember::query()->sole();
+
+        $this->assertSame(1, $result['verified_rows']);
+        $this->assertSame('alicante', $member->delegation_key);
+        $this->assertTrue($member->history_verified);
+        $this->assertSame($transferObservedAt->utc()->toDateTimeString(), $member->getRawOriginal('coverage_to'));
+    }
+
+    public function test_does_not_use_current_delegation_as_retrospective_evidence(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $this->seedUser('005000000000001', 'Comercial sin fuente histórica', active: true, delegation: 'Alicante');
+        $from = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $to = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        $this->seedSnapshot('005000000000001', null, null, $from, null, CarbonImmutable::parse('2026-12-03 09:00:00', 'Europe/Madrid'));
+
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($from, $to);
+
+        $this->assertDatabaseCount('store_manager_commission_roster_members', 0);
+        $this->assertSame(1, $result['unresolved']['missing_delegation'] ?? 0);
+        $this->assertSame(0, $result['verified_rows']);
+    }
+
+    public function test_preloads_targets_and_roster_rows_without_queries_per_member(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-10 12:00:00', 'Europe/Madrid'));
+        $this->seedTarget('alicante', 'Alicante');
+        $from = CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid');
+        $to = CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid');
+        foreach (range(1, 25) as $index) {
+            $userId = sprintf('005%012d', $index);
+            $this->seedUser($userId, 'Comercial '.$index, active: false, delegation: 'Alicante');
+            $this->seedSnapshot($userId, 'Alicante', 'Alicante', $from, $to);
+        }
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $result = app(SalesforceStoreManagerRosterSyncService::class)->sync($from, $to);
+        $queries = DB::getQueryLog();
+        $selectsFrom = static fn (string $table): int => collect($queries)
+            ->filter(function (array $query) use ($table): bool {
+                $sql = strtolower(preg_replace('/\s+/', ' ', trim($query['query'])) ?? '');
+                $tablePattern = preg_quote(strtolower($table), '/');
+
+                return str_starts_with($sql, 'select')
+                    && preg_match('/\bfrom\s+["`]?'.$tablePattern.'["`]?\b/', $sql) === 1;
+            })
+            ->count();
+
+        $this->assertSame(25, $result['inserted']);
+        $this->assertSame(1, $selectsFrom('store_manager_commission_targets'), 'targets');
+        $this->assertSame(1, $selectsFrom('store_manager_commission_roster_members'), 'roster');
+        $this->assertSame(1, $selectsFrom('salesforce_users'), 'users');
+    }
+
+    public function test_missing_observation_schema_is_reported_as_a_technical_failure(): void
+    {
+        $migration = require database_path('migrations/2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php');
+        $migration->down();
+
+        try {
+            $result = app(SalesforceStoreManagerRosterSyncService::class)->sync(
+                CarbonImmutable::parse('2026-11-01 00:00:00', 'Europe/Madrid'),
+                CarbonImmutable::parse('2026-12-01 00:00:00', 'Europe/Madrid'),
+            );
+
+            $this->assertSame('technical_failure', $result['status']);
+            $this->assertSame('schema_missing', $result['technical_reason']);
+            $this->assertContains('commercial_delegation_snapshots.last_observed_at', $result['missing_schema']);
+        } finally {
+            $migration->up();
+        }
     }
 
     public function test_keeps_partial_history_provisional_and_does_not_use_current_delegation_for_a_closed_gap(): void
@@ -249,6 +398,7 @@ class SalesforceStoreManagerRosterSyncTest extends TestCase
         ?string $sourceValue,
         CarbonImmutable $from,
         ?CarbonImmutable $to,
+        ?CarbonImmutable $lastObservedAt = null,
     ): void {
         CommercialDelegationSnapshot::query()->create([
             'salesforce_user_id' => $salesforceId,
@@ -257,6 +407,7 @@ class SalesforceStoreManagerRosterSyncTest extends TestCase
             'zone' => 'Norte',
             'observed_from' => $from->utc()->toDateTimeString(),
             'observed_until' => $to?->utc()->toDateTimeString(),
+            'last_observed_at' => ($lastObservedAt ?? ($to ?? null))?->utc()->toDateTimeString(),
             'source' => CommercialDelegationSnapshotService::SOURCE_OBSERVED,
         ]);
     }

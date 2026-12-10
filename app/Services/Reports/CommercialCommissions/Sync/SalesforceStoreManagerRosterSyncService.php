@@ -57,17 +57,72 @@ class SalesforceStoreManagerRosterSyncService
             'targetless_months' => [],
         ];
 
-        if (! Schema::hasTable('commercial_delegation_snapshots')
-            || ! Schema::hasTable('salesforce_users')
-            || ! Schema::hasTable('store_manager_commission_roster_members')) {
-            return $result + ['status' => 'schema_missing'];
+        $requiredSchema = [
+            'commercial_delegation_snapshots' => ['delegation_source_value', 'last_observed_at'],
+            'salesforce_users' => [],
+            'store_manager_commission_roster_members' => [],
+        ];
+        $missingSchema = [];
+        foreach ($requiredSchema as $table => $columns) {
+            if (! Schema::hasTable($table)) {
+                $missingSchema[] = $table;
+
+                continue;
+            }
+            foreach ($columns as $column) {
+                if (! Schema::hasColumn($table, $column)) {
+                    $missingSchema[] = $table.'.'.$column;
+                }
+            }
+        }
+        if ($missingSchema !== []) {
+            $this->alerts->open(
+                'store_manager_roster_sync_technical',
+                'high',
+                self::COMMAND_SOURCE,
+                'schema:'.hash('sha256', implode('|', $missingSchema)),
+                'La sincronización técnica del roster no puede ejecutarse porque falta su esquema requerido.',
+                ['missing_schema' => $missingSchema],
+            );
+
+            return $result + [
+                'status' => 'technical_failure',
+                'technical_reason' => 'schema_missing',
+                'missing_schema' => $missingSchema,
+            ];
         }
 
         $month = $this->monthStart($from);
         $periodEnd = $to->setTimezone(self::DATASET_TIMEZONE);
         while ($month->lessThan($periodEnd)) {
-            $monthResult = $this->syncMonth($month);
             $monthKey = $month->format('Y-m');
+            try {
+                $monthResult = $this->syncMonth($month);
+            } catch (\Throwable $exception) {
+                report($exception);
+                try {
+                    $this->alerts->open(
+                        'store_manager_roster_sync_technical',
+                        'high',
+                        self::COMMAND_SOURCE,
+                        'month:'.hash('sha256', $monthKey.'|'.$exception::class),
+                        'La sincronización técnica del roster no pudo persistir el mes indicado.',
+                        [
+                            'month' => $monthKey,
+                            'exception_type' => $exception::class,
+                        ],
+                    );
+                } catch (\Throwable $alertException) {
+                    report($alertException);
+                }
+
+                return $result + [
+                    'status' => 'technical_failure',
+                    'technical_reason' => 'exception',
+                    'failed_month' => $monthKey,
+                ];
+            }
+
             $result['months_processed']++;
             $result['months'][$monthKey] = collect($monthResult)
                 ->except(['diagnostics'])
@@ -142,11 +197,10 @@ class SalesforceStoreManagerRosterSyncService
             'zone',
             'observed_from',
             'observed_until',
+            'last_observed_at',
             'source',
         ];
-        if (Schema::hasColumn('commercial_delegation_snapshots', 'delegation_source_value')) {
-            $snapshotColumns[] = 'delegation_source_value';
-        }
+        $snapshotColumns[] = 'delegation_source_value';
 
         $snapshots = CommercialDelegationSnapshot::query()
             ->where('observed_from', '<', $monthEnd)
@@ -162,13 +216,23 @@ class SalesforceStoreManagerRosterSyncService
         return DB::transaction(function () use ($base, $snapshots, $users, $month, $monthStart, $monthEnd, $targetKeys, $targetByKey): array {
             $result = $base;
             $closedMonth = CarbonImmutable::now('UTC')->greaterThanOrEqualTo($monthEnd);
+            $monthKey = $month->format('Y-m');
+            $snapshotUserIds = $snapshots->pluck('salesforce_user_id')->filter()->unique()->values();
+            $rosterRows = $snapshotUserIds->isEmpty()
+                ? collect()
+                : CommercialCommissionRosterMember::query()
+                    ->where('month', $monthKey)
+                    ->whereIn('salesforce_user_id', $snapshotUserIds->all())
+                    ->lockForUpdate()
+                    ->get();
+            $rosterByIdentity = $rosterRows->keyBy(fn (CommercialCommissionRosterMember $row): string => $this->rosterIdentityKey($row));
+            $rosterByUser = $rosterRows->groupBy('salesforce_user_id');
 
-            $snapshots->groupBy('salesforce_user_id')->each(function (Collection $userSnapshots, string $userId) use (&$result, $users, $month, $monthStart, $monthEnd, $targetKeys, $targetByKey, $closedMonth): void {
+            $snapshots->groupBy('salesforce_user_id')->each(function (Collection $userSnapshots, string $userId) use (&$result, &$rosterByIdentity, &$rosterByUser, $users, $month, $monthStart, $monthEnd, $targetKeys, $targetByKey, $closedMonth): void {
                 $user = $users->get($userId);
                 $evaluations = $userSnapshots
                     ->map(fn (CommercialDelegationSnapshot $snapshot): array => $this->evaluateSnapshot(
                         $snapshot,
-                        $user,
                         $monthStart,
                         $monthEnd,
                         $targetKeys,
@@ -239,8 +303,23 @@ class SalesforceStoreManagerRosterSyncService
                             'evidence_reference' => 'commercial_delegation_snapshot:'.$evaluation['snapshot']->id,
                             'recorded_by' => StoreManagerTeamRosterEvidenceService::AUTOMATIC_ACTOR,
                             'history_verified' => $historyVerified,
-                        ]);
-                        $recorded = $this->evidence->recordAutomatic($validated);
+                        ], $targetKeys, $user);
+                        $recorded = $this->evidence->recordAutomatic(
+                            $validated,
+                            $rosterByIdentity->get($this->rosterIdentityKey($validated)),
+                            lookupExisting: false,
+                        );
+                        $rosterByIdentity->put(
+                            $this->rosterIdentityKey($validated),
+                            $recorded['member'],
+                        );
+                        $rosterByUser->put(
+                            $userId,
+                            $rosterByUser->get($userId, collect())
+                                ->reject(fn (CommercialCommissionRosterMember $row): bool => $row->getKey() === $recorded['member']->getKey())
+                                ->push($recorded['member'])
+                                ->values(),
+                        );
                         $result[$recorded['action']]++;
                         $result[$historyVerified ? 'verified_rows' : 'provisional_rows']++;
                     } catch (ValidationException) {
@@ -250,10 +329,7 @@ class SalesforceStoreManagerRosterSyncService
                     }
                 }
 
-                $storedRows = CommercialCommissionRosterMember::query()
-                    ->where('month', $month->format('Y-m'))
-                    ->where('salesforce_user_id', $userId)
-                    ->get();
+                $storedRows = $rosterByUser->get($userId, collect());
                 if ($this->hasContradictoryCoverage($storedRows)) {
                     $result['conflicts']++;
                     $this->addUnresolved($result, 'contradictory_roster_evidence');
@@ -271,7 +347,6 @@ class SalesforceStoreManagerRosterSyncService
     /** @return array<string, mixed> */
     private function evaluateSnapshot(
         CommercialDelegationSnapshot $snapshot,
-        ?SalesforceUser $user,
         CarbonImmutable $monthStart,
         CarbonImmutable $monthEnd,
         array $targetKeys,
@@ -283,6 +358,7 @@ class SalesforceStoreManagerRosterSyncService
         // monthly coverage assessment.
         $observedFrom = $this->snapshotDate($snapshot, 'observed_from');
         $observedUntil = $this->snapshotDate($snapshot, 'observed_until');
+        $lastObservedAt = $this->snapshotDate($snapshot, 'last_observed_at');
         if ($observedFrom === null) {
             return [
                 'snapshot' => $snapshot,
@@ -298,11 +374,14 @@ class SalesforceStoreManagerRosterSyncService
         }
         $intervalStart = $observedFrom->greaterThan($monthStart) ? $observedFrom : $monthStart;
         $intervalEnd = $observedUntil === null || $observedUntil->greaterThan($monthEnd) ? $monthEnd : $observedUntil;
+        $historicalThrough = $observedUntil ?? $lastObservedAt;
+        $evidenceEnd = $historicalThrough ?? $observedFrom;
+        $rosterCoverageTo = $observedUntil !== null
+            || ($lastObservedAt !== null && $lastObservedAt->greaterThan($monthStart))
+            ? $historicalThrough
+            : null;
         $rosterSource = $this->rosterSource((string) $snapshot->source);
         $sourceValue = trim((string) ($snapshot->delegation_source_value ?? ''));
-        if ($sourceValue === '' && $snapshot->observed_until === null && $user !== null) {
-            $sourceValue = trim((string) ($user->user_delegation ?? ''));
-        }
 
         $resolution = $this->resolveStore(
             $snapshot,
@@ -321,7 +400,11 @@ class SalesforceStoreManagerRosterSyncService
         return [
             'snapshot' => $snapshot,
             'coverage_from' => $observedFrom,
-            'coverage_to' => $observedUntil,
+            'coverage_to' => $rosterCoverageTo,
+            'historical_through' => $historicalThrough,
+            'evidence_end' => $evidenceEnd,
+            'historical_through_month_end' => $historicalThrough?->greaterThanOrEqualTo($monthEnd) === true,
+            'snapshot_closed' => $observedUntil !== null,
             'interval_start' => $intervalStart,
             'interval_end' => $intervalEnd,
             'roster_source' => $rosterSource,
@@ -340,6 +423,13 @@ class SalesforceStoreManagerRosterSyncService
         foreach ($evaluations as $evaluation) {
             $start = $evaluation['interval_start'];
             $end = $evaluation['interval_end'];
+            if (($evaluation['snapshot_closed'] ?? false) !== true
+                && ($evaluation['historical_through'] ?? null) === null) {
+                $reason ??= 'open_snapshot_without_followup';
+            } elseif (($evaluation['snapshot_closed'] ?? false) !== true
+                && ($evaluation['historical_through_month_end'] ?? false) !== true) {
+                $reason ??= 'open_snapshot_observed_before_month_end';
+            }
             if ($previousEnd !== null && $start->lessThan($previousEnd)) {
                 $reason ??= 'overlapping_snapshot_intervals';
             }
@@ -351,11 +441,10 @@ class SalesforceStoreManagerRosterSyncService
             } else {
                 $targetKeys[] = (string) $evaluation['resolution']['store_key'];
             }
-            if ($evaluation['coverage_to'] === null) {
-                $reason ??= 'open_snapshot_interval';
-            }
-            if ($end->greaterThan($cursor)) {
-                $cursor = $end;
+            $evidenceEnd = $evaluation['evidence_end'] ?? $end;
+            $boundedEvidenceEnd = $evidenceEnd->greaterThan($monthEnd) ? $monthEnd : $evidenceEnd;
+            if ($boundedEvidenceEnd->greaterThan($cursor)) {
+                $cursor = $boundedEvidenceEnd;
             }
             $previousEnd = $previousEnd === null || $end->greaterThan($previousEnd) ? $end : $previousEnd;
         }
@@ -475,9 +564,34 @@ class SalesforceStoreManagerRosterSyncService
             'incomplete_history',
             'overlapping_snapshot_intervals',
             'contradictory_store_history',
-            'open_snapshot_interval',
+            'open_snapshot_without_followup',
+            'open_snapshot_observed_before_month_end',
             'period_not_closed',
         ], true);
+    }
+
+    private function rosterIdentityKey(array|CommercialCommissionRosterMember $row): string
+    {
+        $coverageFrom = $row instanceof CommercialCommissionRosterMember
+            ? $row->getRawOriginal('coverage_from')
+            : ($row['coverage_from'] ?? null);
+        if ($coverageFrom instanceof \DateTimeInterface) {
+            $coverageFrom = CarbonImmutable::instance($coverageFrom)->utc()->toDateTimeString();
+        } else {
+            try {
+                $coverageFrom = CarbonImmutable::parse((string) $coverageFrom, 'UTC')->utc()->toDateTimeString();
+            } catch (\Throwable) {
+                $coverageFrom = (string) $coverageFrom;
+            }
+        }
+
+        return implode('|', [
+            $row instanceof CommercialCommissionRosterMember ? (string) $row->month : (string) ($row['month'] ?? ''),
+            $row instanceof CommercialCommissionRosterMember ? (string) $row->delegation_key : (string) ($row['delegation_key'] ?? ''),
+            $row instanceof CommercialCommissionRosterMember ? (string) $row->salesforce_user_id : (string) ($row['salesforce_user_id'] ?? ''),
+            $coverageFrom,
+            $row instanceof CommercialCommissionRosterMember ? (string) $row->source : (string) ($row['source'] ?? ''),
+        ]);
     }
 
     /** @param array<string, mixed> $left @param array<string, mixed> $right */
@@ -517,6 +631,8 @@ class SalesforceStoreManagerRosterSyncService
             'snapshot_id' => $evaluation['snapshot']->id ?? null,
             'store_key' => $evaluation['resolution']['store_key'] ?? null,
             'reason' => $reason,
+            'observed_through' => $evaluation['historical_through']?->toIso8601String(),
+            'historical_through_month_end' => $evaluation['historical_through_month_end'] ?? false,
         ];
     }
 

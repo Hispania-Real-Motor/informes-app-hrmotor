@@ -37,9 +37,17 @@ class StoreManagerTeamRosterEvidenceService
         private readonly StoreManagerCommissionTargetService $targets,
     ) {}
 
-    /** @param array<string, mixed> $input */
-    public function validate(array $input): array
-    {
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  array<int, string>|null  $authorizedTargetKeys
+     * @param  SalesforceUser|null  $localIdentity  A preloaded identity for
+     *                                              the monthly batch; standalone imports keep the database lookup.
+     */
+    public function validate(
+        array $input,
+        ?array $authorizedTargetKeys = null,
+        ?SalesforceUser $localIdentity = null,
+    ): array {
         $month = $this->month($input['month'] ?? null);
         $delegationName = trim((string) ($input['delegation_name'] ?? ''));
         $salesforceUserId = trim((string) ($input['salesforce_user_id'] ?? ''));
@@ -61,10 +69,18 @@ class StoreManagerTeamRosterEvidenceService
         if (! $this->validSalesforceId($salesforceUserId)) {
             $errors[] = 'salesforce_user_id no es un ID Salesforce valido.';
         }
-        if ($salesforceUserId !== '' && ! Schema::hasTable('salesforce_users')) {
+        if ($salesforceUserId !== '' && $localIdentity === null && ! Schema::hasTable('salesforce_users')) {
             $errors[] = 'No existe el registro local de usuarios Salesforce necesario para verificar la identidad.';
         } elseif ($salesforceUserId !== '') {
-            $identityMatches = $this->localIdentities($salesforceUserId);
+            if ($localIdentity !== null && (string) $localIdentity->salesforce_id !== $salesforceUserId) {
+                $errors[] = 'La identidad local precargada no coincide con el usuario Salesforce indicado.';
+            }
+            $identityMatches = $localIdentity !== null
+                ? [[
+                    'salesforce_id' => $localIdentity->salesforce_id,
+                    'name' => $localIdentity->name,
+                ]]
+                : $this->localIdentities($salesforceUserId);
             if ($identityMatches === []) {
                 $errors[] = 'salesforce_user_id no tiene una identidad local verificable; no se acepta solo por su formato.';
             } elseif (count($identityMatches) > 1) {
@@ -103,9 +119,15 @@ class StoreManagerTeamRosterEvidenceService
         $delegationKey = $delegationName === ''
             ? ''
             : $this->formulaConfig->delegationKey($delegationName);
-        if ($month !== null && $delegationKey !== '' && Schema::hasTable('store_manager_commission_targets')
-            && ! collect($this->targets->forMonth($month))->contains(fn (array $target): bool => $target['store_key'] === $delegationKey)) {
-            $errors[] = 'La tienda no tiene un objetivo persistido para el mes indicado.';
+        if ($month !== null && $delegationKey !== ''
+            && ($authorizedTargetKeys !== null || Schema::hasTable('store_manager_commission_targets'))) {
+            $hasAuthorizedTarget = $authorizedTargetKeys !== null
+                ? in_array($delegationKey, $authorizedTargetKeys, true)
+                : collect($this->targets->forMonth($month))
+                    ->contains(fn (array $target): bool => $target['store_key'] === $delegationKey);
+            if (! $hasAuthorizedTarget) {
+                $errors[] = 'La tienda no tiene un objetivo persistido para el mes indicado.';
+            }
         }
         if ($month !== null && $coverageFrom !== null
             && ($coverageFrom->greaterThanOrEqualTo($month->addMonth())
@@ -174,10 +196,17 @@ class StoreManagerTeamRosterEvidenceService
      * a verified automatic row is immutable when a later run disagrees.
      *
      * @param  array<string, mixed>  $validated
+     * @param  CommercialCommissionRosterMember|null  $existing  A row already
+     *                                                           locked by the caller's batch transaction, when available.
+     * @param  bool  $lookupExisting  Whether standalone callers should query
+     *                                when the batch did not preload a matching row.
      * @return array{member: CommercialCommissionRosterMember, action: string}
      */
-    public function recordAutomatic(array $validated): array
-    {
+    public function recordAutomatic(
+        array $validated,
+        ?CommercialCommissionRosterMember $existing = null,
+        bool $lookupExisting = true,
+    ): array {
         if (! $this->isAutomaticSource((string) ($validated['source'] ?? ''))) {
             throw ValidationException::withMessages([
                 'roster' => ['La evidencia automática debe usar una procedencia Salesforce permitida.'],
@@ -197,10 +226,12 @@ class StoreManagerTeamRosterEvidenceService
             'coverage_from' => $validated['coverage_from'],
             'source' => $validated['source'],
         ];
-        $existing = CommercialCommissionRosterMember::query()
-            ->where($identity)
-            ->lockForUpdate()
-            ->first();
+        if ($lookupExisting && $existing === null) {
+            $existing = CommercialCommissionRosterMember::query()
+                ->where($identity)
+                ->lockForUpdate()
+                ->first();
+        }
 
         if ($existing === null) {
             return [

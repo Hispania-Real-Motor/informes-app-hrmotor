@@ -38,8 +38,10 @@ class CommercialDelegationSnapshotServiceTest extends TestCase
         $this->assertSame(CommercialDelegationSnapshotService::SOURCE_OBSERVED, $rows[0]->source);
         $this->assertSame('Alicante', $rows[0]->delegation);
         $this->assertSame('2026-08-01 00:00:00', $rows[0]->observed_until->toDateTimeString());
+        $this->assertSame('2026-08-01 00:00:00', $rows[0]->last_observed_at->toDateTimeString());
         $this->assertSame('Murcia', $rows[1]->delegation);
         $this->assertSame('2026-08-20 00:00:00', $rows[1]->observed_until->toDateTimeString());
+        $this->assertSame('2026-08-20 00:00:00', $rows[1]->last_observed_at->toDateTimeString());
         $this->assertNull($rows[0]->open_marker);
         $this->assertNull($rows[1]->open_marker);
         $this->assertDatabaseHas('operational_alerts', [
@@ -88,7 +90,9 @@ class CommercialDelegationSnapshotServiceTest extends TestCase
         $this->assertSame('2026-03-31 22:00:00', $bootstrap->observed_from->toDateTimeString());
         $this->assertSame('2026-08-27 08:00:00', $bootstrap->observed_until->toDateTimeString());
         $this->assertNull($bootstrap->open_marker);
+        $this->assertSame('2026-08-27 08:00:00', $bootstrap->last_observed_at->toDateTimeString());
         $this->assertSame('2026-08-27 08:00:00', $observed->observed_from->toDateTimeString());
+        $this->assertSame('2026-08-27 08:00:00', $observed->last_observed_at->toDateTimeString());
         $this->assertNull($observed->observed_until);
     }
 

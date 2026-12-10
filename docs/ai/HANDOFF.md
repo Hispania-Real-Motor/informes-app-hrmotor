@@ -1,5 +1,112 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR 181: cierre de auditoría del roster automático
+
+### Objetivo y resultado de implementación
+
+Se mantiene la implementación del roster de PR 181 y se corrigen tres riesgos
+de auditoría: la verificación de meses cerrados con snapshots abiertos, el
+aislamiento del roster dentro de `salesforce:sync-monthly-commercial` y las
+consultas repetitivas por miembro. No se modifican fórmulas, objetivos,
+compras de Palma, identidades Rivas/Málaga, cierres definitivos ni datos
+productivos.
+
+`CommercialDelegationSnapshot` conserva `last_observed_at`, el instante UTC de
+la última observación real. Un snapshot abierto solo se verifica cuando esa
+observación alcanza el fin del mes; de lo contrario queda provisional con
+`open_snapshot_without_followup` u
+`open_snapshot_observed_before_month_end`. Se eliminó el uso de la delegación
+actual como fuente histórica alternativa y no se usa `User.CreatedDate`.
+
+El sincronizador valida la presencia de `delegation_source_value` y
+`last_observed_at`. Si falta el esquema, devuelve `technical_failure` y abre
+una alerta técnica. El comando captura únicamente esa fase: Leads, Tasks,
+Events y summaries continúan. El `report_sync_run` conserva `status=completed`
+para no retirar la disponibilidad de esos informes, pero registra
+`stats.overall_status=partial`, el estado del roster como
+`technical_failure` y un mensaje técnico sanitizado; si falla la preparación
+de snapshots/bootstrap, se marca la misma fase independiente y se omite su
+reconstrucción con datos incompletos. El comando devuelve `FAILURE` para
+permitir el reintento. Las excepciones se reportan y no se convierten en
+incidencias de negocio.
+
+La carga mensual reutiliza objetivos, usuarios/identidades y filas de roster
+precargadas. Las filas existentes se bloquean una vez por mes y se reutilizan
+para escritura, validación y contradicciones; se conserva la unicidad
+source-scoped, la idempotencia, la protección de cierres y la separación entre
+observado/verificado.
+
+### Archivos modificados
+
+- Código: `app/Console/Commands/SalesforceSyncMonthlyCommercialCommand.php`,
+  `app/Models/CommercialDelegationSnapshot.php`,
+  `app/Services/Reports/CommercialCommissions/Sync/SalesforceStoreManagerRosterSyncService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterEvidenceService.php`,
+  `app/Services/Reports/ReservationsSales/CommercialDelegationSnapshotService.php`,
+  `app/Services/Reports/ReportSyncRunService.php`.
+- Base de datos:
+  `database/migrations/2026_12_10_110000_add_last_observed_at_to_commercial_delegation_snapshots.php`.
+- Pruebas: `tests/Feature/SalesforceStoreManagerRosterSyncTest.php` y
+  `tests/Feature/SalesforceSyncMonthlyCommercialCommandTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/informe-reservas-ventas.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/reglas-negocio-leads.md`, `docs/informe-llamadas.md`,
+  `docs/informe-campanas.md`, `docs/informe-stock.md`,
+  `docs/operaciones-produccion.md`, `docs/ai/PROJECT_CONTEXT.md`,
+  `docs/ai/DECISIONS.md` y este `docs/ai/HANDOFF.md`.
+
+### Base de datos, seguridad y rendimiento
+
+La migración nueva es aditiva y usa `DATETIME` UTC para no depender de la zona
+de sesión de MySQL/MariaDB. No se ejecutó ninguna migración productiva. La
+recuperación del índice source-scoped exige inspeccionar colisiones antes de
+volver a la unicidad anterior; no se deben borrar evidencias para forzar un
+rollback. El roster sigue siendo de solo lectura respecto a Salesforce, no
+expone payloads ni credenciales y falla cerrado cuando falta evidencia o
+esquema. La consulta por objetivos, usuarios y roster se realiza por lote
+lógico mensual; se mantiene la validación de identidad, objetivo, procedencia y
+conflicto.
+
+### Verificación ejecutada y pendientes
+
+El preflight confirmó worktree aislado y sin `.env`. Los wrappers canónicos no
+encontraron `php`/Composer en PATH ni el launcher Herd esperado, pero el runner
+directo disponible en este checkout sí permitió ejecutar las comprobaciones
+focalizadas:
+
+- `php artisan test --filter=SalesforceStoreManagerRosterSyncTest`: 13/13,
+  79 assertions.
+- `php artisan test --filter=SalesforceSyncMonthlyCommercialCommandTest`: 4/4,
+  45 assertions.
+- `php artisan test --filter=CommercialDelegationSnapshotServiceTest`: 6/6,
+  43 assertions.
+- Regresión de comisiones y consumidores de `ReportSyncRunService`:
+  93/93, 344 assertions.
+- Regresión de sincronización de usuarios y settlement económico:
+  63/63, 339 assertions.
+- `php vendor/bin/pint` sobre los PHP afectados: correcto.
+- `node scripts/verify-built-assets.mjs` y `git diff --check`: correctos.
+
+No se ejecutó una matriz MySQL/MariaDB local. `composer audit --no-interaction`
+detectó dos avisos medios pendientes en `nesbot/carbon` (CVE-2026-141398 y
+CVE-2026-140253); no se modificó la dependencia porque esta tarea no autoriza
+una actualización transversal. Debe revisarse con el responsable de
+dependencias antes de integrar.
+
+También se debe ejecutar el validador documental sobre el SHA final y el cuerpo
+real de PR 181. En este checkout no hay Python ejecutable ni cuerpo de PR
+disponible para esa validación.
+
+Se intentó invocar `report_docs_maintainer`, pero la sesión del subagente abrió
+el checkout de PR 180 (`e176914`) y no el checkout de PR 181; su resultado se
+descarta y no se considera validación delegada. Se aplica el fallback manual:
+revisión del diff funcional y documental, contraste con la guía y preparación
+del contrato de la PR. El validador documental sigue pendiente porque no hay
+Python ejecutable ni cuerpo real de la PR disponible en este checkout.
+
+No se han ejecutado sincronizaciones Salesforce, migraciones productivas,
+despliegues, aprobaciones económicas ni merge. PR 181 debe permanecer draft.
+
 ## 2026-12-10 — roster automático de Store Manager desde Salesforce local
 
 Commit local/publicado: `f4055ded4c3b12075cc7b4fa2dce684b4bfe10a3` en la rama

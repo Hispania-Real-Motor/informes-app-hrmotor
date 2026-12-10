@@ -1,5 +1,14 @@
 # Informe de Campañas
 
+## Metadatos de sincronización compartidos — 2026-12-10
+
+La ampliación opcional de `ReportSyncRunService` permite registrar un estado
+técnico parcial en `stats` sin cambiar el contrato de las ejecuciones existentes.
+El comando mensual comercial puede continuar sus fases de Leads/Tasks/Events y
+summaries aunque el roster independiente falle; Campañas no consume ese roster
+ni el nuevo dato de snapshots. No cambian sus fuentes, fechas, filtros, KPI,
+atribuciones, cierres ni exportaciones.
+
 ## Compatibilidad del esquema temporal
 
 Las tablas operativas de campañas usan `DATETIME` para los instantes que no

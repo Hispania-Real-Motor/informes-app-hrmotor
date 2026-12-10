@@ -7,8 +7,10 @@ use App\Services\Reports\MonthlyCommercial\Sync\SalesforceLeadActivitySummarySer
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyActivitiesSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyLeadsSyncService;
 use App\Services\Reports\MonthlyCommercial\Sync\SalesforceMonthlyUsersSyncService;
+use App\Services\Reports\CommercialCommissions\Sync\SalesforceStoreManagerRosterSyncService;
 use App\Services\Reports\ReservationsSales\CommercialDelegationSnapshotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use RuntimeException;
 use Tests\TestCase;
 
 class SalesforceSyncMonthlyCommercialCommandTest extends TestCase
@@ -49,7 +51,50 @@ class SalesforceSyncMonthlyCommercialCommandTest extends TestCase
             ->assertSuccessful();
     }
 
-    private function mockSyncDependencies(bool $withBootstrap): void
+    public function test_un_fallo_tecnico_del_roster_no_detiene_la_actualizacion_comercial(): void
+    {
+        $this->mockSyncDependencies(false);
+        $this->mock(SalesforceStoreManagerRosterSyncService::class, function ($mock): void {
+            $mock->shouldReceive('sync')->once()->andThrow(new RuntimeException('fixture roster failure'));
+        });
+
+        $this->artisan('salesforce:sync-monthly-commercial', ['--days' => 60])
+            ->expectsOutputToContain('Leads consultados: 2')
+            ->expectsOutputToContain('Tasks consultadas: 3')
+            ->expectsOutputToContain('Events consultados: 4')
+            ->expectsOutputToContain('Summaries por lead generados: 2')
+            ->expectsOutputToContain('Sincronizacion mensual comercial completada parcialmente')
+            ->assertExitCode(1);
+
+        $run = ReportSyncRun::query()->sole();
+        $this->assertSame('completed', $run->status);
+        $this->assertSame('completed', $run->stats['commercial_sync_status']);
+        $this->assertSame('partial', $run->stats['overall_status']);
+        $this->assertSame('technical_failure', $run->stats['store_manager_roster_status']);
+        $this->assertSame('La sincronización del roster no se completó técnicamente.', $run->error_message);
+    }
+
+    public function test_un_fallo_de_preparacion_historica_tampoco_detiene_la_actualizacion_comercial(): void
+    {
+        $this->mockSyncDependencies(false, snapshotFails: true);
+        $this->mock(SalesforceStoreManagerRosterSyncService::class, function ($mock): void {
+            $mock->shouldReceive('sync')->never();
+        });
+
+        $this->artisan('salesforce:sync-monthly-commercial', ['--days' => 60])
+            ->expectsOutputToContain('Leads consultados: 2')
+            ->expectsOutputToContain('Tasks consultadas: 3')
+            ->expectsOutputToContain('Events consultados: 4')
+            ->expectsOutputToContain('Summaries por lead generados: 2')
+            ->expectsOutputToContain('Sincronizacion mensual comercial completada parcialmente')
+            ->assertExitCode(1);
+
+        $run = ReportSyncRun::query()->sole();
+        $this->assertSame('partial', $run->stats['overall_status']);
+        $this->assertSame('snapshot_capture', $run->stats['store_manager_roster']['technical_reason']);
+    }
+
+    private function mockSyncDependencies(bool $withBootstrap, bool $snapshotFails = false): void
     {
         $this->mock(SalesforceMonthlyUsersSyncService::class, function ($mock): void {
             $mock->shouldReceive('sync')->once()->andReturn([
@@ -59,13 +104,18 @@ class SalesforceSyncMonthlyCommercialCommandTest extends TestCase
             ]);
         });
 
-        $this->mock(CommercialDelegationSnapshotService::class, function ($mock) use ($withBootstrap): void {
-            $mock->shouldReceive('captureCurrentUsers')->once()->ordered()->andReturn([
-                'created' => 1,
-                'closed' => 0,
-                'unchanged' => 0,
-                'observed_at' => '2026-08-27T08:00:00+00:00',
-            ]);
+        $this->mock(CommercialDelegationSnapshotService::class, function ($mock) use ($withBootstrap, $snapshotFails): void {
+            $capture = $mock->shouldReceive('captureCurrentUsers')->once()->ordered();
+            if ($snapshotFails) {
+                $capture->andThrow(new RuntimeException('fixture snapshot preparation failure'));
+            } else {
+                $capture->andReturn([
+                    'created' => 1,
+                    'closed' => 0,
+                    'unchanged' => 0,
+                    'observed_at' => '2026-08-27T08:00:00+00:00',
+                ]);
+            }
             $bootstrap = $mock->shouldReceive('bootstrapHistoricalAssignments');
             if ($withBootstrap) {
                 $bootstrap->once()->ordered()->andReturn([
