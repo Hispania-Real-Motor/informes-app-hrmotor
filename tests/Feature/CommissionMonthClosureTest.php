@@ -685,6 +685,8 @@ class CommissionMonthClosureTest extends TestCase
             'month' => '2026-07', 'ready' => true, 'issues' => [], 'warnings' => [],
             'delegation_rows' => [[
                 'delegation_name' => 'Alicante', 'total_commission' => 3100,
+                'store_manager_plan' => 'october_2026', 'store_manager_status' => 'calculated',
+                'store_manager_display_status_code' => 'calculated', 'store_manager_display_status_label' => 'Calculada',
                 'store_manager_salesforce_user_id' => '005PEDRO', 'store_manager_name' => 'Pedro',
                 'store_manager_distinct_count' => 3, 'store_manager_alert' => 'Alicante ha tenido 3 jefes de tienda demostrados durante julio de 2026.',
             ]],
@@ -694,6 +696,8 @@ class CommissionMonthClosureTest extends TestCase
         $components = array_fill_keys(array_keys($service->requiredComponents('delegations')), true);
 
         $service->prepare('2026-07', 'delegations', $components, $admin);
+        $candidate = $service->candidateOrDefinitiveSnapshot('2026-07', 'delegations');
+        $this->assertSame('calculated', data_get($candidate, 'delegations.delegation_rows.0.store_manager_display_status_code'));
         $service->approve('2026-07', 'delegations', $admin);
         SalesforceDelegationManagerHistory::query()->create([
             'source_key' => 'future', 'delegation_salesforce_id' => 'a01000000000001', 'delegation_name' => 'Alicante',
@@ -705,6 +709,8 @@ class CommissionMonthClosureTest extends TestCase
         $snapshot = $service->definitiveSnapshot('2026-07', 'delegations');
         $this->assertSame('005PEDRO', data_get($snapshot, 'delegations.delegation_rows.0.store_manager_salesforce_user_id'));
         $this->assertSame(3100, data_get($snapshot, 'delegations.delegation_rows.0.total_commission'));
+        $this->assertSame('definitive', data_get($snapshot, 'delegations.delegation_rows.0.store_manager_display_status_code'));
+        $this->assertSame('Definitiva', data_get($snapshot, 'delegations.delegation_rows.0.store_manager_display_status_label'));
         $this->assertStringContainsString('3 jefes', data_get($snapshot, 'delegations.delegation_rows.0.store_manager_alert'));
     }
 

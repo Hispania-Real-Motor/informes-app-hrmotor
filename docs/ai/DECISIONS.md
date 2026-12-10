@@ -1,5 +1,24 @@
 # Decisiones técnicas
 
+## 2026-12-10 — decisión de negocio confirmada: entregas compartidas entre delegaciones
+
+- La entrega física se atribuye una sola vez a la delegación de la tienda donde
+  se realiza. El propietario y el participante compartido mantienen su propia
+  delegación económica; participar en la operación no transfiere al segundo al
+  equipo económico de la tienda física.
+- Un participante de otra delegación queda fuera de los componentes económicos
+  de la tienda física y no genera allí incentivo, penalización ni bloqueo. Ambos
+  participantes pueden conservarse en el desglose informativo. La ausencia del
+  segundo en el roster de la tienda física no se trata como incidencia de
+  adscripción bloqueante.
+- Esta decisión no modifica las reglas económicas individuales de financiación
+  ni garantías de las entregas compartidas. Cualquier cambio posterior requiere
+  confirmación explícita de Dirección Comercial.
+- La regresión se cubre para compartidas dentro de la misma delegación y entre
+  delegaciones en `StoreManagerSettlementIntegrationTest`; la identidad de
+  owner/participante se recupera en lote en
+  `SalesforceUsersDelegationSyncTest`.
+
 ## 2026-12-10 — auditoría de runtime con verificación de versiones seguras
 
 - `composer.lock` se actualiza a `laravel/framework` `v13.46.0` y

@@ -2,6 +2,35 @@
 
 Actualizado: 2026-12-10.
 
+## Resultado operativo de Store Manager y entregas compartidas (2026-12-10)
+
+La pestaña **Comisiones → Delegaciones** separa la atribución física de una
+entrega de la pertenencia económica del comercial. Una entrega compartida se
+cuenta una sola vez en la delegación física; el propietario y el participante
+conservan sus delegaciones económicas. Si el participante pertenece a otra
+delegación, se muestra como externo en el detalle, no entra en el equipo
+económico de la tienda física y no genera allí incentivos, penalizaciones ni
+bloqueo. La ausencia de ese participante en el roster de la tienda física no
+es por sí misma una incidencia de adscripción. Las reglas individuales de
+financiación y garantías de entregas compartidas permanecen sin cambios.
+
+`DelegationManagerHistoryResolver::resolveOperational()` prioriza la identidad
+de cierre histórica verificada. Un candidato histórico único o la última
+observación actual inequívoca son provisionales y nunca mutan
+`history_verified`; una rotación parcial es alerta de auditoría, no bloqueo
+autónomo del resultado operativo. `StoreManagerTeamRosterService` compone el
+roster operativo desde evidencia verificada, observaciones con identidad válida
+y usuarios locales activos elegibles (`Compra/Venta`, `Comerciales Partner
+Community` o `commission_appraiser`). El resultado operativo no es por sí mismo
+certificable ni definitivo.
+
+El dashboard expone estados y campos separados para subtotal parcial, total
+operativo, certificación y total definitivo. El comando
+`commissions:diagnose-store-manager YYYY-MM` es read-only y no materializa
+objetivos. `SalesforceMonthlyUsersSyncService` rastrea en lotes los User ID de
+propietarios y participantes compartidos existentes en la réplica local, sin
+llamadas remotas por usuario durante el render.
+
 ## Cierre de auditoría del roster automático (2026-12-10)
 
 La evidencia temporal mínima se amplió con

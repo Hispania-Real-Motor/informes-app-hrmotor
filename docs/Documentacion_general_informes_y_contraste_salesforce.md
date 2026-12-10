@@ -862,6 +862,25 @@ está en `Calculo_comisiones_comerciales.txt`.
 - Endpoint interno de reseñas: bonus/penalización de delegaciones.
 - XLSX: cancelaciones de financiación.
 
+#### Alcance focal de Store Manager (2026-12-10)
+
+La pestaña afectada por la revisión es **Comisiones → Delegaciones**. El
+sincronizador `SalesforceMonthlyUsersSyncService::trackedUserIds()` añade a su
+refresco por lotes los `Opportunity.owner_id` y
+`Opportunity.Entrega_Compartida__c` (`shared_delivery_id`) distintos que ya
+existen en `salesforce_opportunities`; persiste su identidad, perfil,
+delegación actual, activo y marca de tasador en `salesforce_users`. Esta
+precarga solo aporta evidencia local para el roster económico operativo y no
+convierte el owner en fallback de la tienda física ni modifica las otras cinco
+pestañas. El dashboard lee la réplica local y no consulta Salesforce durante
+el render.
+
+En una entrega compartida, la tienda cuenta una única operación física. Un
+participante cuya delegación operativa sea otra queda como detalle externo del
+Store Manager de la tienda física, fuera de su equipo económico y sin incentivo,
+penalización o bloqueo allí. Las reglas económicas individuales de financiación
+y garantías de entregas compartidas quedan fuera de este cambio.
+
 Campos de `Opportunity` usados, además de los de Reservas/Ventas:
 
 - `Entrega_Compartida__c`, `Entrega_Compartida__r.Name`;
@@ -1026,6 +1045,9 @@ funcional.
 
 - vista `/informes/comisiones-comerciales`;
 - XLSX `/informes/comisiones-comerciales/export/comisiones.xlsx`;
+- diagnóstico read-only `commissions:diagnose-store-manager YYYY-MM` para
+  responsables, roster operativo, entregas compartidas y estados/totales de
+  Store Manager; no materializa objetivos ni sustituye un cierre;
 - CSV de entregas de delegación:
   `/informes/comisiones-comerciales/export/delegation-deliveries.csv`;
 - CSV de Call Center sin captador:

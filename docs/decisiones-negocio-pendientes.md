@@ -1,6 +1,6 @@
 # Decisiones de negocio pendientes
 
-Actualizado: 2026-09-08.
+Actualizado: 2026-12-10.
 
 Este documento contiene exclusivamente decisiones que el código no puede tomar
 sin una definición funcional o una validación externa. Las decisiones ya
@@ -119,10 +119,15 @@ productiva:
   (`purchase_delegation_id` + clave canónica) entra en conflicto entre tiendas,
   la tasación no cuenta, bloquea el total mediante `delegation_global_issues` y
   conserva las referencias de todas las Opportunities en
-  `purchase_conflict_evidence`/`conflict_evidence`. Sigue pendiente la
-  conciliación productiva y que una operación compartida continúe siendo solo
-  volumen físico, sin economía individual duplicada; la evidencia sintética no
-  aprueba ningún dato productivo.
+  `purchase_conflict_evidence`/`conflict_evidence`. La regla de negocio de
+  entregas compartidas queda cerrada en código: una operación se cuenta una
+  sola vez en la delegación física; cada comercial conserva su delegación
+  económica; un participante de otra delegación queda fuera del equipo
+  económico de la tienda física y no genera allí incentivos, penalizaciones ni
+  bloqueo, aunque ambos permanezcan en el detalle informativo. No se han
+  cambiado las reglas económicas individuales de financiación y garantías de
+  entregas compartidas. Sigue pendiente la conciliación productiva; la
+  evidencia sintética no aprueba ningún dato productivo.
 - La resolución contextual de Store Manager ya está cerrada en código para los
   cuatro IDs físicos confirmados de Rivas y las tres tiendas de Málaga; Rivas,
   Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y Málaga Santa Bárbara son
@@ -155,6 +160,16 @@ productiva:
 - La excepción de `CreatedDate` no resuelve ninguna decisión sobre histórico de
   responsables/delegaciones: no rellena `salesforce_delegation_manager_history`,
   snapshots ni roster, y no se aplica a los otros cinco informes.
+- La atribución del responsable de cierre queda cerrada en código para el
+  resultado operativo: se prioriza el cierre histórico verificado; si falta,
+  se puede mostrar un candidato histórico único o la última observación actual
+  inequívoca, siempre como provisional y sin promover `history_verified`. Desde
+  octubre, una rotación parcial es alerta de auditoría y no bloquea por sí sola
+  la atribución mensual. Sigue pendiente acreditar la fuente autorizada, la
+  cobertura productiva y el cierre certificable en datos reales.
+- El diagnóstico `commissions:diagnose-store-manager YYYY-MM` queda disponible
+  como lectura técnica local para conciliar esos estados; no sustituye la
+  aprobación ni certifica cifras productivas.
 - Mantener el contrato del endpoint interno de reseñas: fuente válida, cero
   confirmado, payload incompleto, error, media fuera de 0--5 y caducidad son
   estados distintos; la precisión de la media debe conservarse hasta aplicar

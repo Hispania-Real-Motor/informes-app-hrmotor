@@ -71,7 +71,13 @@
     $newStoreManagerStatus = $delegationRows->first()['store_manager_status'] ?? null;
     $newStoreReviewsAdjustment = $pendingSafeSum('store_reviews_adjustment');
     $newStoreTotal = $pendingSafeSum('total_commission');
-    $newStoreLocalTotal = $pendingSafeSum('total_commission_local_provisional');
+    $newStoreOperationalTotal = $pendingSafeSum('store_manager_operational_total');
+    $hasDefinitiveStoreManagerSnapshot = $isNewStoreManagerPlan
+        && $closureScope === 'delegations'
+        && ($commissionClosure['status'] ?? null) === 'definitive';
+    $newStorePartialTotal = $delegationRows
+        ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_total'] ?? null))
+        ->sum('store_manager_partial_total');
     $callCenterTotalAutomatic = (float) $callCenterSummaryRows->sum('automatic_total');
     $callCenterTotalPurchases = (float) $callCenterSummaryRows->sum('purchase_commission');
     $callCenterTotalSales = (float) $callCenterSummaryRows->sum('sales_commission');
@@ -566,13 +572,14 @@
                             @if ($isNewStoreManagerPlan)
                                 <article class="card platform-comparison-card">
                                     <div class="platform-comparison-head">
-                                        <strong>Liquidación económica provisional</strong>
-                                        <span>Los importes pendientes no se convierten en cero.</span>
+                                        <strong>{{ $hasDefinitiveStoreManagerSnapshot ? 'Liquidación económica definitiva' : 'Liquidación económica calculada' }}</strong>
+                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'El cálculo live no es definitivo hasta la aprobación del snapshot.' }}</span>
                                     </div>
                                     <div class="platform-comparison-metrics">
                                         <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatPending($newStoreReviewsAdjustment) }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Total local provisional</span><strong>{{ $formatPending($newStoreLocalTotal) }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Total definitivo</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Total operativo</span><strong>{{ $formatPending($newStoreOperationalTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Subtotal parcial conocido</span><strong>{{ number_format((float) $newStorePartialTotal, 2, ',', '.') }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Total definitivo' : 'Total calculado' }}</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
                                     </div>
                                 </article>
                             @else
@@ -611,7 +618,7 @@
                             <table data-sortable-table="commission-delegations" id="commissionDelegationTable">
                                 <thead><tr>
                                     <th>Tienda</th><th>Jefe</th><th>Meta entregas</th><th>Entregas físicas</th><th>Entregas individuales</th><th>Compartidas</th><th>Meta compras</th><th>Compras</th>
-                                    <th>Incentivo entregas</th><th>Incentivo compras</th><th>Reseñas</th><th>Equipo</th><th>Estado</th><th>Total</th><th>Incidencias</th>
+                                    <th>Incentivo entregas</th><th>Incentivo compras</th><th>Reseñas</th><th>Equipo económico</th><th>Estado</th><th>Total</th><th>Incidencias</th>
                                 </tr></thead>
                                 <tbody data-sort-body="commission-delegations">
                                 @foreach ($delegationRows as $row)
@@ -620,13 +627,21 @@
                                         $storeManagerIssueCount = count($storeManagerIssues);
                                         $storeManagerIssueDialogId = 'store-manager-issues-'.\Illuminate\Support\Str::slug(($row['delegation_name'] ?? 'store').'-'.$loop->index);
                                         $teamRosterVerified = ($row['team_roster_status'] ?? null) === 'verified';
-                                        $teamMemberCount = $row['team_member_count'] ?? null;
-                                        $teamObservedMemberCount = $row['team_observed_member_count'] ?? 0;
                                         $teamProvisionalMemberCount = $row['team_provisional_member_count'] ?? 0;
+                                        $teamOperationalMemberCount = $row['team_operational_member_count'] ?? 0;
+                                        $teamOperationalVerifiedCount = $row['team_operational_verified_member_count'] ?? 0;
+                                        $teamExternalParticipantCount = $row['team_external_participant_count'] ?? 0;
+                                        $teamUnresolvedParticipantCount = $row['team_unresolved_participant_count'] ?? 0;
                                     @endphp
                                     <tr>
                                         <td>{{ $row['delegation_name'] }}</td>
-                                        <td>{{ $row['store_manager_name'] ?? 'Pendiente' }}</td>
+                                        <td>
+                                            {{ $row['store_manager_name'] ?? 'Pendiente' }}
+                                            <small>{{ $row['store_manager_manager_operational_status_label'] ?? 'Responsable pendiente' }} · {{ $row['store_manager_operational_source'] ?? 'sin procedencia' }}</small>
+                                            @if (filled($row['store_manager_alert'] ?? null))
+                                                <span class="type-pill pending" title="{{ $row['store_manager_alert'] }}">Revisar rotación</span>
+                                            @endif
+                                        </td>
                                         <td class="num">{{ number_format($row['target_deliveries'], 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['deliveries_count'], 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['individual_deliveries_count'] ?? 0, 0, ',', '.') }}</td>
@@ -646,9 +661,13 @@
                                              <small>{{ $row['reviews_count'] === null ? 'reseñas pendientes' : $row['reviews_count'].' reseñas · '.($row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 3, ',', '.')) }}</small>
                                          </td>
                                           <td class="num">
-                                              {{ $teamMemberCount === null ? '0' : number_format((int) $teamMemberCount, 0, ',', '.') }} verificados
-                                              @if ($teamObservedMemberCount > $teamMemberCount)
-                                                  <small> · {{ number_format((int) $teamProvisionalMemberCount, 0, ',', '.') }} observados provisionales</small>
+                                               {{ number_format((int) $teamOperationalMemberCount, 0, ',', '.') }} económicos
+                                               <small> · {{ number_format((int) $teamOperationalVerifiedCount, 0, ',', '.') }} verificados · {{ number_format((int) $teamProvisionalMemberCount, 0, ',', '.') }} provisionales</small>
+                                               @if ($teamExternalParticipantCount > 0)
+                                                   <small> · {{ number_format((int) $teamExternalParticipantCount, 0, ',', '.') }} participantes externos (no económicos)</small>
+                                               @endif
+                                               @if ($teamUnresolvedParticipantCount > 0)
+                                                   <small> · {{ number_format((int) $teamUnresolvedParticipantCount, 0, ',', '.') }} adscripciones sin resolver</small>
                                               @endif
                                               @if (! empty($row['team_components']))
                                                   <details class="commission-team-details">
@@ -662,8 +681,8 @@
                                                                $componentIsVerified = ($component['is_roster_verified'] ?? false) === true;
                                                            @endphp
                                                            <div>
-                                                               <strong>{{ $component['member_name'] ?? $memberId }}</strong>
-                                                               · {{ $componentIsVerified ? 'adscripción verificada' : 'adscripción provisional / no remunerable' }}
+                                                                <strong>{{ $component['member_name'] ?? $memberId }}</strong>
+                                                                · {{ $componentIsVerified ? 'adscripción verificada' : 'adscripción provisional operativa' }}
                                                                · individuales {{ $componentIsVerified ? ($component['individual_deliveries'] ?? $component['deliveries'] ?? 0) : ($component['observed_individual_deliveries'] ?? 0) }}
                                                                · compartidas {{ $componentIsVerified ? ($component['shared_deliveries'] ?? 0) : ($component['observed_shared_deliveries'] ?? 0) }}
                                                                · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
@@ -682,9 +701,21 @@
                                                       @endforeach
                                                   </details>
                                               @endif
+                                               @if (! empty($row['team_external_participants']))
+                                                   <details class="commission-team-details">
+                                                       <summary>Participantes compartidos externos</summary>
+                                                       @foreach ($row['team_external_participants'] as $participant)
+                                                           <div>
+                                                               <strong>{{ $participant['member_name'] ?? $participant['salesforce_user_id'] }}</strong>
+                                                               · no pertenece al equipo económico de {{ $row['delegation_name'] }}
+                                                               · {{ $participant['physical_shared_deliveries'] ?? 0 }} entrega(s) física(s)
+                                                           </div>
+                                                       @endforeach
+                                                   </details>
+                                               @endif
                                           </td>
                                           <td>
-                                              <span>{{ $row['store_manager_local_status_label'] ?? ($row['store_manager_status_label'] ?? 'Pendiente') }}</span>
+                                               <span>{{ $row['store_manager_display_status_label'] ?? ($row['store_manager_local_status_label'] ?? ($row['store_manager_status_label'] ?? 'Pendiente')) }}</span>
                                               @if (($row['store_manager_global_status'] ?? 'clear') !== 'clear')
                                                   <small> · {{ $row['store_manager_global_status_label'] ?? 'Incidencias globales pendientes' }}</small>
                                               @endif
@@ -692,8 +723,11 @@
                                          <td class="num">
                                              @if ($row['total_commission'] !== null)
                                                  {{ number_format($row['total_commission'], 2, ',', '.').' €' }}
-                                              @elseif (($row['total_commission_local_provisional'] ?? null) !== null)
-                                                  {{ number_format($row['total_commission_local_provisional'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Provisional local</small>
+                                                 @if (! $hasDefinitiveStoreManagerSnapshot)<small class="commission-provisional-note">Calculada; pendiente de aprobación</small>@endif
+                                               @elseif (($row['store_manager_operational_total'] ?? null) !== null)
+                                                   {{ number_format($row['store_manager_operational_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Operativo provisional</small>
+                                               @elseif (($row['store_manager_partial_total'] ?? null) !== null)
+                                                   {{ number_format($row['store_manager_partial_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Parcial sin suelo</small>
                                              @else
                                                  Pendiente
                                              @endif

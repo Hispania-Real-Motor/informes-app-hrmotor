@@ -1022,14 +1022,14 @@ Pruebas:
   Comisiones y no sustituye esas fechas de negocio.
 - No reutilizar el universo de Comerciales en Delegaciones o Financieros.
 - Tienda de entrega y delegación del propietario son ejes distintos.
-- Una entrega compartida puede aparecer en dos participantes para el desglose
-  físico, pero es una sola operación. El volumen de tienda la cuenta una vez;
-  `individual_deliveries_count` excluye las compartidas y solo las entregas
-  individuales alimentan el incentivo, financiación y garantías de cada
-  usuario. La penalización, si corresponde, se evalúa sobre el componente
-  individual y no convierte la operación compartida en una operación
-  económica. El secundario recibe una participación física, no ownership ni un
-  incentivo económico individual por esa operación.
+- Una entrega compartida es una sola operación física. El volumen de tienda la
+  cuenta una vez; `individual_deliveries_count` excluye las compartidas. El
+  propietario y el participante pueden aparecer en el detalle informativo,
+  pero un participante de otra delegación no entra en el equipo económico de la
+  tienda física ni genera allí incentivo, penalización o bloqueo. Cada
+  comercial conserva su propia identidad/delegación económica; las reglas
+  individuales de financiación y garantías de entregas compartidas no se
+  modifican en esta revisión.
 - Los bonus secuenciales de Delegaciones se multiplican; no se suman.
 - Contact Center tiene una ventana de cierre que llega hasta el día 10 del mes
   siguiente.
@@ -1154,16 +1154,26 @@ Pruebas:
   se convierte en cero. La zona no reconocida es una incidencia bloqueante.
 - La adscripción histórica del equipo se conserva en
   `store_manager_commission_roster_members`; los miembros sin entregas no se
-  eliminan. Una entrega compartida aparece en el propietario y en el miembro
-  secundario acreditado para el desglose físico, pero no crea economía
-  individual: el conteo físico de tienda la incluye una vez y los componentes
-  individuales solo usan operaciones no compartidas dentro de la vigencia del
-  usuario. La penalización individual puede seguir reflejando un mínimo no
-  alcanzado, pero no atribuye economía a la operación compartida. Una operación
-  fuera de `coverage_from`/`coverage_to` deja el subtotal de ese usuario
-  pendiente. Coberturas solapadas o contradictorias del mismo usuario y mes
-  bloquean el componente. Sin roster verificado el desglose puede ser
-  provisional, pero el total no es certificable.
+  eliminan. La resolución estricta comprueba la cobertura continua de cada
+  usuario e intervalo: una evidencia verificada no convierte en acreditada una
+  cobertura provisional distinta. La resolución operativa puede añadir
+  observaciones con identidad válida y usuarios locales activos con
+  delegación/perfil comercial coincidente, siempre con procedencia provisional y
+  sin cambiar `history_verified`; esa evidencia mantiene disponible el importe
+  operativo, pero no la certificación. Una entrega compartida aparece como
+  detalle físico del propietario y del participante; el conteo físico de tienda
+  la incluye una vez. Solo una adscripción válida a otra delegación clasifica al
+  participante como externo: no entra en el equipo económico de la tienda
+  física, no genera allí incentivo, penalización ni bloqueo y queda en el
+  detalle. Una adscripción nula, vacía, desconocida o ambigua queda como
+  `membership_unknown`, sin penalización ni adscripción inventada. Los
+  componentes económicos individuales solo usan operaciones no compartidas
+  dentro de la vigencia operativa; las reglas individuales de financiación y
+  garantías de entregas compartidas no cambian.
+  Una operación fuera de `coverage_from`/`coverage_to` deja el subtotal de ese
+  usuario pendiente. Coberturas solapadas o contradictorias e identidades
+  inválidas bloquean el componente. Sin roster estricto verificado el resultado
+  operativo puede mostrarse, pero no es certificable.
 
   La evidencia manual se valida e importa con
   `commissions:import-store-manager-roster <file>`: por defecto es una
@@ -1200,20 +1210,27 @@ Pruebas:
   registran en `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots`
   y `2026_12_10_100000_allow_multiple_roster_sources`.
 
-  El dashboard diferencia observado, verificado, provisional, local provisional
-  y total definitivo. Solo los intervalos `history_verified` son remunerables;
-  ningún componente o total provisional altera la fórmula, los objetivos, el
-  cierre ni las entregas físicas. No hay evidencia de una ejecución productiva
-  o de la fuente externa autorizada en esta revisión. El sincronizador toma los
-  User ID locales y una identidad ausente de `salesforce_users` queda como
-  incidencia de identidad pendiente, no se elimina ni se sustituye por el
-  propietario de la Opportunity.
-- En el plan de octubre, el responsable al cierre solo es utilizable si la fila
-  de histórico está marcada `history_verified` y cubre el último instante del
-  mes. La cobertura de rotaciones debe estar compuesta por intervalos verificados
-  que cubran el mes completo sin huecos; cualquiera de los dos controles
-  incompletos deja la fila económica pendiente y no muestra una identidad no
-  verificada como responsable certificado.
+  El dashboard diferencia roster económico operativo, componentes provisionales,
+  resultado parcial, gate certificable y total definitivo. Un resultado
+  operativo puede usar evidencia provisional, pero no modifica fórmulas,
+  objetivos, cierres ni evidencia histórica. El subtotal parcial suma los
+  componentes numéricos conocidos y se redondea a dos decimales; el total
+  operativo solo aparece cuando el equipo operativo, los KPI de tienda y las
+  reseñas están calculados. El gate `certifiable_complete` exige además roster
+  estricto verificado y ausencia de incertidumbre; un cálculo live completo se
+  muestra como `calculated`/«Calculada» y solo el snapshot de Delegaciones cuyo
+  cierre está aprobado se muestra como `definitive`/«Definitiva». No hay
+  evidencia de una ejecución productiva o de la fuente externa autorizada en
+  esta revisión. El sincronizador toma los User ID locales y una identidad
+  ausente de `salesforce_users` queda pendiente, no se elimina ni se sustituye
+  por el propietario de la Opportunity.
+- En el plan de octubre, el responsable de cierre verificado conserva la
+  atribución económica mensual aunque la cobertura de rotaciones sea parcial;
+  la alerta permanece para auditoría y no bloquea por sí sola. Sin cierre
+  verificado, `DelegationManagerHistoryResolver` puede mostrar un candidato
+  histórico único o la última observación actual inequívoca como provisional,
+  sin promover `history_verified`; varios candidatos dejan el responsable
+  ambiguo.
 - Antes de noviembre de 2026, las fechas históricas de alta/reingreso pueden
   proceder de `ImportHrEmploymentDates`, que valida un CSV contra
   `SalesforceUser`, persiste `hr_employment_dates` y exige `--imported-by`.

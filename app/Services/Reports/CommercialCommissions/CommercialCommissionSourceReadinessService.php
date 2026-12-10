@@ -89,9 +89,10 @@ class CommercialCommissionSourceReadinessService
                 return $row['store_manager_status'] !== $expectedStatus;
             });
             $blocking = collect($blocking)->merge($pendingRows->map(fn (array $row): string => 'La tienda '.($row['delegation_name'] ?? 'desconocida').' tiene componentes económicos pendientes.'));
-            if ($period->greaterThanOrEqualTo(CarbonImmutable::parse('2026-10-01'))) {
-                $blocking = $blocking->merge($validManagerAlerts);
-            }
+            // From the October 2026 Store Manager plan onward, the closing
+            // manager owns the whole monthly attribution. Multiple historical
+            // managers remain an audit warning and must not block preparation
+            // by themselves.
 
             // Legacy snapshots may retain obsolete coverage warnings. Remove only
             // alerts explicitly linked to manager rows, preserving source warnings.

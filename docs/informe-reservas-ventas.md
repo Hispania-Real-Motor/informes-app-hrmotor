@@ -217,6 +217,11 @@ Actualizado: 2026-12-04.
   ni vehículos. Un usuario que solo exista en el roster, conserve actividad
   histórica o esté inactivo puede mantenerse en la dimensión sin alterar la
   elegibilidad ni el universo de Reservas/Ventas.
+- Para Store Manager, el mismo refresco puede incluir `owner_id` y
+  `shared_delivery_id` de `salesforce_opportunities`. Esa ampliación sirve
+  únicamente para resolver participantes compartidos en Comisiones y no cambia
+  la atribución, deduplicación, fechas pivote, KPI ni exportaciones de
+  Reservas/Ventas.
 - La fecha laboral y su procedencia solo se incorporan como evidencia utilizable
   cuando el resolver dispone de un campo Salesforce válido, accesible y
   aprobado mediante la configuración explícita. Los estados de evidencia pueden
