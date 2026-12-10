@@ -48,7 +48,19 @@ valores anteriores/nuevos. La pantalla administrativa Coeficientes expone un
 formulario separado para estos objetivos; el backend acepta únicamente valores
 enteros por `store_key`, autoriza solo Admin y vuelve a comprobar el cierre
 económico dentro de la transacción. Area Manager, el plan histórico de
-Delegaciones, fórmulas, snapshots y otros informes permanecen separados.
+Delegaciones, fórmulas, snapshots y otros informes permanecen separados. Desde
+este delta, la resolución física del plan es contextual: IDs confirmados de
+Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara prevalecen sobre
+nombres desconocidos o ambiguos, pero un alias inequívoco de otra tienda
+confirmada produce `contradiction`; `Malga` es ambiguo. Un ID Salesforce no
+confirmado no se sustituye silenciosamente por un alias físico confirmado. Para
+compras, el dashboard y el diagnóstico pasan el conjunto autorizado del mes y
+permiten que un ID Salesforce no catalogado use solo un nombre histórico
+normalizado que no corresponda a esos cuatro alias y coincida con una clave
+autorizada; el ID original queda como evidencia y no se añade al catálogo. Las
+altas posteriores a octubre pueden ampliar el conjunto autorizado solo mediante
+`admin_override` auditado, y la materialización posterior hereda esas claves sin
+alterar octubre.
 
 ## Atribución operativa de Campañas (2026-11-13, PR Draft pendiente)
 
@@ -943,10 +955,18 @@ reescriben.
 El builder de Delegaciones separa incidencias globales de fuente de las locales,
 deduplica compras por tasación e identidad física mediante una resolución
 compartida con el diagnóstico, conserva la normalización de Palma/Mallorca en
-la clave canónica `palma` y ofrece un diagnóstico read-only. Los conflictos
-entre tiendas bloquean el total y conservan la evidencia de las Opportunities
-en `purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por
-conjetura ni por `delivery_store`.
+la clave canónica `palma` y ofrece un diagnóstico read-only. La resolución
+mensual recibe también las claves de objetivos autorizadas: un ID Salesforce de
+15/18 caracteres que no esté catalogado puede recuperar una denominación
+histórica inequívoca solo cuando coincide con una de esas claves y no es uno de
+los cuatro alias físicos confirmados. La identidad original se conserva para
+deduplicación y auditoría; no se registra un ID nuevo como confirmado. La resolución
+agrupa todas las oportunidades de una tasación antes de filtrar evidencia
+incompleta; una sola fila pendiente retira toda la tasación del conteo y
+conserva la evidencia de todas las Opportunities. Los conflictos entre tiendas
+y las contradicciones ID/nombre bloquean el total y conservan la evidencia en
+`purchase_conflict_evidence`/`conflict_evidence`; no se resuelven por conjetura
+ni por `delivery_store`.
 Ese diagnóstico separa otras tiendas configuradas de desconocidas, no certifica
 datos productivos ni ejecuta sincronizaciones; la conciliación real de Palma,
 el roster productivo y la aprobación/configuración empresarial del campo

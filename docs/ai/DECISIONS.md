@@ -1,5 +1,49 @@
 # Decisiones técnicas
 
+## 2026-12-10 — consistencia única de compras e identidad física contradictoria de PR 180
+
+- `resolvePurchaseAttributions()` recibe todas las oportunidades del periodo que
+  comparten `purchase_appraisal_id`, incluidas las que tienen evidencia física
+  incompleta. Una sola fila `missing`, `unknown`, `ambiguous` o `contradiction`
+  deja pendiente toda la tasación; el dashboard y
+  `commissions:reconcile-store-manager-purchases` no pueden certificarla ni
+  contarla como única. La evidencia de todas las oportunidades se conserva en
+  `unresolved_evidence`.
+- La resolución de un ID físico confirmado mantiene preferencia sobre un nombre
+  desconocido o ambiguo (`Malga`), pero no ignora un nombre que identifica
+  inequívocamente otra tienda confirmada. Ese caso devuelve `contradiction`,
+  conserva ID/nombre originales y no atribuye la compra. La llamada directa al
+  resolutor sin objetivos autorizados mantiene `unknown` para un ID Salesforce
+  no catalogado. En la resolución mensual de compras, el dashboard y el
+  diagnóstico pasan el conjunto de claves de objetivos ya cargado: un ID
+  Salesforce no catalogado solo puede usar un nombre histórico normalizado que
+  no corresponda a uno de los cuatro alias confirmados y que coincida con una
+  clave autorizada del mes. El ID original no se incorpora al catálogo; los
+  alias confirmados siguen protegidos, los identificadores legacy conservan su
+  fallback histórico y dos IDs físicos distintos para una misma tasación siguen
+  siendo conflicto.
+- El dashboard expone el resumen generado con la misma resolución en
+  `diagnostics.store_manager_purchase_reconciliation`, incluida la distribución
+  `eligible_unique_by_store`. Es evidencia de conciliación local y no una
+  aprobación productiva ni una llamada a Salesforce.
+
+## 2026-12-09 — identidad física contextual y objetivos variables de Store Manager
+
+- La resolución de identidad física está acotada al plan de jefes de tienda y
+  compara sin distinguir mayúsculas los cuatro IDs Salesforce confirmados para
+  Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara. El nombre
+  normalizado es fallback contextual; `Malga` es `ambiguous` y no se atribuye
+  por similitud. Esta allowlist no se reutiliza en los otros informes.
+- Las entregas solo se atribuyen desde `delivery_store`. El diagnóstico
+  `commissions:reconcile-store-manager-deliveries` conserva owner y
+  report-owner como evidencia, pero nunca los usa para sustituir la tienda
+  física. Una entrega `missing`, `ambiguous` o `unknown`, o conocida sin
+  objetivo autorizado, queda pendiente y bloquea la certificación del bloque.
+- Octubre mantiene la referencia inmutable de 34/907/499 y Palma no cambia de
+  contrato. Desde noviembre, los conjuntos de objetivos pueden variar: la
+  herencia inserta solo claves ausentes y una alta explícita exige objetivos
+  completos, permiso, cierre no protegido y evento con actor, hash y operación.
+
 ## 2026-12-09 — resolución única de conflictos de compras físicas de PR 179
 
 - `CommercialCommissionDashboardService` resuelve una sola atribución por

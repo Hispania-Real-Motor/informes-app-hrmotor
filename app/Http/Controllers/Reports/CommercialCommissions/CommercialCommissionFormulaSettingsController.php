@@ -8,6 +8,7 @@ use App\Services\Reports\CommercialCommissions\StoreManagerCommissionTargetServi
 use App\Support\ReportUserAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -63,21 +64,43 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'targets.*' => ['required', 'array'],
             'targets.*.delivery_target' => ['required', 'integer', 'min:0'],
             'targets.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'new_targets' => ['nullable', 'array', 'max:1'],
+            'new_targets.*' => ['nullable', 'array'],
+            'new_targets.*.zone' => ['nullable', 'string', 'max:80'],
+            'new_targets.*.store_name' => ['nullable', 'string', 'max:120'],
+            'new_targets.*.delivery_target' => ['nullable', 'integer', 'min:0'],
+            'new_targets.*.purchase_target' => ['nullable', 'integer', 'min:0'],
         ]);
         $reportUser = ReportUserAccess::reportUser($request);
         abort_unless($reportUser !== null, 403);
 
-        $updated = $this->storeManagerTargets->updateForMonth(
-            $selectedMonth,
-            $data['targets'],
-            (int) $reportUser->id,
-        );
+        $newTargets = collect($data['new_targets'] ?? [])
+            ->filter(fn (mixed $target): bool => is_array($target) && collect($target)->contains(fn (mixed $value): bool => filled($value)))
+            ->values()
+            ->all();
+        [$updated, $added] = DB::transaction(function () use ($selectedMonth, $data, $newTargets, $reportUser): array {
+            $updated = $this->storeManagerTargets->updateForMonth(
+                $selectedMonth,
+                $data['targets'],
+                (int) $reportUser->id,
+            );
+            $added = $this->storeManagerTargets->addForMonth(
+                $selectedMonth,
+                $newTargets,
+                (int) $reportUser->id,
+            );
+
+            return [$updated, $added];
+        });
 
         return redirect()
             ->route('reports.commission-settings.index', ['month' => $selectedMonth->format('Y-m')])
-            ->with('status', $updated > 0
-                ? 'Objetivos de jefes de tienda actualizados correctamente.'
-                : 'No había cambios en los objetivos de jefes de tienda.');
+            ->with('status', match (true) {
+                $added > 0 && $updated > 0 => 'Objetivos de jefes de tienda actualizados y nuevas tiendas autorizadas correctamente.',
+                $added > 0 => 'Nuevas tiendas autorizadas correctamente.',
+                $updated > 0 => 'Objetivos de jefes de tienda actualizados correctamente.',
+                default => 'No había cambios en los objetivos de jefes de tienda.',
+            });
     }
 
     public function update(Request $request): RedirectResponse

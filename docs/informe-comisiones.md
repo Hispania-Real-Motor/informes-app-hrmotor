@@ -1,5 +1,119 @@
 # Informe de Comisiones
 
+## 2026-12-10 — compatibilidad histórica de compras con IDs Salesforce no catalogados
+
+La protección de identidad física no usa el formato `a00` por sí solo para
+rechazar una compra histórica. En la resolución mensual de compras, un ID
+Salesforce de 15 o 18 caracteres que no esté en el catálogo confirmado puede
+resolverse mediante el nombre físico normalizado únicamente cuando ese nombre
+no pertenece a uno de los cuatro alias confirmados y coincide exactamente con
+una clave de tienda autorizada para el mes. La atribución conserva el ID
+original como evidencia y no incorpora el ID al catálogo confirmado. Este
+fallback contextual restaura nombres históricos como Palma o Pamplona sin
+convertir una denominación ambigua en una certificación.
+
+Los cuatro alias confirmados siguen protegidos: un ID desconocido acompañado
+de Rivas, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha o Málaga Santa
+Bárbara permanece `unknown`; `Malga` permanece `ambiguous`. Un ID confirmado
+que contradiga el alias inequívoco de otra tienda sigue siendo
+`contradiction`. La resolución de entregas y las llamadas directas sin el
+conjunto autorizado del mes no activan este fallback.
+
+## 2026-12-09 — identidad física contextual y objetivos variables de Store Manager
+
+El alcance de este cambio es **Comisiones → Delegaciones**, plan de jefes de
+tienda `october_2026`. No cambia las otras cinco pestañas ni introduce una
+normalización común para otros informes.
+
+La identidad física de tienda se resuelve en
+`StoreManagerCommissionTargetService::resolvePhysicalStore()` con contexto del
+plan. En compras, los IDs físicos confirmados se comparan sin distinguir
+mayúsculas y son la evidencia autoritativa cuando están presentes:
+
+| ID físico Salesforce | Clave Store Manager |
+| --- | --- |
+| `a007R000010UF74QAG` | `rivas` |
+| `a00Qx00000L8PV7IAN` | `malaga-ortega` |
+| `a00Qx00000L8gpIIAR` | `malaga-almacha` |
+| `a00Qx00000o8EQqIAM` | `malaga-santa-barbara` |
+
+Si una compra no trae uno de esos IDs, el nombre se compara tras quitar el
+prefijo `HR Motor`, pasar a ASCII/minúsculas y aplicar los alias del plan: Rivas
+o Rivas-Vaciamadrid, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y
+Málaga Santa Bárbara. La grafía `Malga` es deliberadamente `ambiguous`; no se
+asigna por aproximación. Un ID confirmado prevalece cuando el nombre es
+desconocido o ambiguo, pero si el nombre identifica inequívocamente otra tienda
+confirmada la resolución pasa a `contradiction`, conserva ambos valores y no
+atribuye la compra. Un ID Salesforce no confirmado no se sustituye por un alias
+físico confirmado: si tiene formato Salesforce, solo puede usar un nombre
+histórico normalizado que no sea uno de esos alias confirmados y que coincida
+con una clave de tienda autorizada para el mes. Los identificadores legacy de
+delegaciones que no pertenecen a esa allowlist conservan el fallback contextual
+existente. La ruta de entregas no persiste un ID físico equivalente: llama al
+mismo resolutor con ID nulo y usa únicamente `delivery_store` como evidencia de
+tienda.
+
+Las entregas del plan usan exclusivamente `delivery_store`. El comando
+read-only `commissions:reconcile-store-manager-deliveries YYYY-MM` aplica el
+mismo universo de entregas elegibles y devuelve `matched`, `missing`,
+`ambiguous` o `unknown`, con recuentos, filas completas y `pending_rows` por
+Opportunity. `owner_delegation` y `report_owner_delegation` se conservan como
+evidencia disponible y posibles inconsistencias, pero nunca sustituyen una
+tienda física vacía o inválida. En cualquier mes activo del plan, el dashboard
+agrega estas incidencias a `delegation_global_issues` y no cuenta la entrega;
+una tienda conocida sin objetivo autorizado (por ejemplo Málaga Santa Bárbara
+en un mes que aún no la autoriza) queda también pendiente y no crea una fila
+con cero.
+
+Las compras mantienen la resolución global por tasación ya documentada. Los
+tres campos `purchase_appraisal_id`, `purchase_delegation_id` y
+`purchase_delegation_name` son obligatorios para certificar una oportunidad;
+la resolución se ejecuta sobre todas las oportunidades del periodo que
+comparten `purchase_appraisal_id`, antes de filtrar las filas incompletas. Si
+una oportunidad de la tasación tiene evidencia física incompleta, ambigua,
+desconocida o contradictoria, toda la tasación entra en
+`unresolved_appraisals` con `unresolved_evidence`, no cuenta como compra única
+en el dashboard ni en `eligible_unique` y mantiene el bloqueo global. La
+evidencia de todas las oportunidades del grupo se conserva. Una identidad
+completa que normaliza a una clave que no está autorizada para el mes se
+clasifica como delegación desconocida/pendiente y tampoco se atribuye a una
+fila. No se convierte la evidencia del propietario en atribución física. Los
+conflictos entre identidades físicas siguen usando `conflict_evidence` y
+bloqueando el total conforme al contrato anterior.
+
+Los objetivos son inmutables en octubre: la importación de ese mes exige la
+referencia de 34 tiendas y totales 907/499, y la edición o alta administrativa
+se rechaza. Desde noviembre, la importación exige `YYYY-MM`, mes igual o
+posterior a octubre y un conjunto no vacío; no impone 34 tiendas. Esa ruta CSV
+valida zona, cantidades y claves normalizadas, pero no llama a
+`resolvePhysicalStore()`, por lo que la aplicación de la ambigüedad física a
+una importación CSV sigue pendiente de decisión/corrección. La materialización
+mensual hereda solo claves ausentes, conserva los valores propios y registra
+`source_type`/`source_month`. La alta administrativa posterior desde
+Coeficientes sí requiere zona y ambos objetivos enteros no negativos, rechaza
+una identidad ambigua o duplicada, comprueba el cierre dentro de la transacción
+y guarda `admin_override`, actor, hash, operación y evento en
+`store_manager_commission_target_events`. Los estados `pending_approval` y
+`definitive` permanecen protegidos; no se completan ni modifican
+automáticamente. Un objetivo añadido a noviembre puede heredarse a diciembre
+y siguientes, por lo que el conjunto posterior a octubre es variable.
+
+La pestaña de configuración solo expone el alta a usuarios con permiso de
+gestión y al mes editable. El dashboard y el snapshot consumen las filas
+materializadas, incluidos `target_source`; no se fabrican objetivos ni ceros
+para tiendas no autorizadas. Octubre y la identidad canónica de Palma quedan
+fuera de este cambio.
+
+La implementación actual acepta hasta diez altas en la validación del endpoint,
+pero la vista renderiza un único bloque `new_targets[0]`; no se debe describir
+la interfaz como un alta múltiple hasta que ambas superficies coincidan.
+
+El comando de diagnóstico calcula `ready` a partir de `pending_rows`, pero su
+envoltorio `ReconcileStoreManagerDeliveries` decide el código de salida mirando
+la clave `issues`, que no se rellena cuando existen pendientes. Un resultado
+con incidencias puede terminar por tanto con código 0; la salida JSON y
+`ready=false` son la evidencia fiable mientras esta discrepancia no se corrija.
+
 ## 2026-12-09 — liquidación de noviembre y evidencia laboral Salesforce
 
 Esta sección describe el comportamiento vigente para noviembre de 2026 y los
@@ -133,7 +247,7 @@ permite ejecutar el esquema completo en MariaDB 10.6 con modo estricto sin
 crear fechas cero; no modifica las reglas de cálculo ni la certificación
 económica de Comisiones.
 
-Actualizado: 2026-11-27.
+Actualizado: 2026-12-09.
 
 La guía completa, orientada a presentar y auditar la pestaña **Financieros**, se
 encuentra en `docs/informe-comisiones-financieras.md`. Incluye campos Salesforce,
@@ -840,17 +954,30 @@ intervalo `[inicio del mes, inicio del mes siguiente)`, por
 `cv_signed_date`, con contrato firmado, etapa distinta de `Cerrada Perdida` y
 tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`. Esta consulta compartida
 no filtra por propietario activo, delegación, zona ni gestión de venta. La
-atribución de la pestaña normaliza `delivery_store`; una tienda vacía o una
-tienda no vacía que no coincida con un objetivo genera una incidencia global de
-fuente desde noviembre. Queda fuera del agrupado de las 34 filas, bloquea la
+atribución de la pestaña resuelve `delivery_store` con los alias contextuales
+del plan; una tienda vacía, ambigua o una tienda no vacía que no coincida con
+un objetivo genera una incidencia global de fuente en cualquier mes activo del
+plan. Queda fuera del agrupado de las filas autorizadas, bloquea la
 certificación del conjunto y no se duplica como incidencia local de cada fila.
+El diagnóstico `commissions:reconcile-store-manager-deliveries YYYY-MM` expone
+la evidencia disponible por Opportunity, incluidos `owner_delegation` y
+`report_owner_delegation`, pero esos campos no son fallback.
 
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
-campos de atribución física. Se deduplican por `purchase_appraisal_id`; un ID,
-nombre o clave normalizada de delegación contradictorios, una tasación firmada
-en más de un mes o una tienda que no sea objetivo generan una incidencia y
-retiran esa compra del conteo. No se usa `delivery_store` como fallback.
+campos de atribución física. El resolutor usa primero un ID físico confirmado.
+Sin ID confirmado, un ID Salesforce no catalogado solo permite el nombre
+histórico normalizado cuando no corresponde a uno de los cuatro alias
+confirmados y coincide con una clave autorizada del mes; un ID legacy conserva
+el fallback contextual histórico. Así se detecta también la contradicción
+explícita entre un ID confirmado y el alias de otra tienda confirmada. La misma
+tasación se deduplica por `purchase_appraisal_id`. Identidades físicas distintas
+para una tasación son conflicto; una identidad ambigua/no resoluble, una
+tasación firmada en más de un mes o una tienda que no sea objetivo generan una
+incidencia y retiran esa compra del conteo. El dashboard y el diagnóstico
+read-only comparten `resolvePurchaseAttributions()` y el dashboard expone en
+`diagnostics.store_manager_purchase_reconciliation` los mismos recuentos por
+tienda y `unresolved_evidence`. No se usa `delivery_store` como fallback.
 
 El equipo se separa de las operaciones. La adscripción mensual acreditada se
 lee de `store_manager_commission_roster_members`, con identidad Salesforce,
@@ -957,15 +1084,17 @@ la aprobación vuelve a calcular el ajuste con el mismo calculador y rechaza el
  `0,009` del valor derivado. La media `3,995`, por
 ejemplo, conserva su precisión y produce el tramo inferior, no el de `>= 4`.
 
-La aprobación valida el snapshot congelado, no un cálculo vivo: exige el plan
-`october_2026`, 34 filas únicas, objetivos y claves de tienda congelados y
-coincidentes con la referencia aprobada, versión vigente, fuente SHA-256 y
-etiqueta repetidas por objetivo, equipo acreditado, responsable de cierre y
-rotaciones verificadas, reseñas verificadas con sus métricas congeladas,
-componentes numéricos, coherencia entre volumen físico/individual/compartido,
-subtotales por Salesforce User ID conciliados y total igual a la suma de
-incentivos de entregas, compras, reseñas y equipo. Un estado `calculated` por sí
-solo no certifica el cierre. La interfaz muestra los contadores de entregas físicas,
+La aprobación valida el snapshot congelado, no un cálculo vivo: en octubre
+exige el plan `october_2026`, 34 filas únicas, objetivos y claves de tienda
+congelados y coincidentes con la referencia aprobada, versión vigente, fuente
+SHA-256 y etiqueta repetidas por objetivo; en meses posteriores exige el
+conjunto autorizado completo del mes, sin imponer la cardinalidad 34. En ambos
+casos exige equipo acreditado, responsable de cierre y rotaciones verificadas,
+reseñas verificadas con sus métricas congeladas, componentes numéricos,
+coherencia entre volumen físico/individual/compartido, subtotales por
+Salesforce User ID conciliados y total igual a la suma de incentivos de
+entregas, compras, reseñas y equipo. Un estado `calculated` por sí solo no
+certifica el cierre. La interfaz muestra los contadores de entregas físicas,
 individuales y compartidas, y el desglose de cada usuario con sus entregas
 individuales/compartidas y subtotal. La hoja XLSX `Delegaciones` exporta las
 mismas columnas, además de roster, miembros, estado e incidencias, y conserva

@@ -1,5 +1,345 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: compatibilidad histórica de compras con IDs Salesforce no catalogados
+
+### Resumen y archivos modificados
+
+- La regresión estaba en la guarda que trataba todo ID físico con formato
+  Salesforce de 15/18 caracteres no incluido en el pequeño catálogo como
+  `unknown`, aunque el nombre de una tienda histórica coincidiera sin
+  ambigüedad con un objetivo autorizado del mes.
+- `StoreManagerCommissionTargetService::resolvePhysicalStore()` acepta ahora
+  opcionalmente las claves autorizadas del mes. Solo para la ruta mensual de
+  compras, un ID Salesforce no catalogado puede resolverse por el nombre
+  normalizado cuando no es uno de los cuatro alias confirmados y coincide con
+  una clave autorizada; el ID original se mantiene como evidencia y no se
+  incorpora al catálogo confirmado.
+- `CommercialCommissionDashboardService` pasa el mismo conjunto de objetivos
+  autorizado a la resolución compartida del dashboard y del diagnóstico,
+  incluidas sus evidencias de pendientes/conflictos. Entregas y llamadas
+  directas sin contexto autorizado conservan el comportamiento protegido.
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php` usa IDs Salesforce
+  sintéticos de 15 caracteres para Palma, prueba Pamplona con uno de 18 y
+  mantiene los casos de deduplicación, conflicto, contradicción, `Malga`,
+  evidencia incompleta y Santa Bárbara sin objetivo.
+- Documentación actualizada: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, objetivos, fórmulas, Carbon,
+  variables de entorno, sincronizaciones Salesforce ni escrituras productivas.
+  La PR #180 y el histórico de octubre no se reescriben.
+- Los cuatro mappings confirmados siguen siendo autoritativos; un ID
+  desconocido con Rivas, Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha o
+  Málaga Santa Bárbara permanece protegido, `Malga` sigue ambiguo y una
+  contradicción ID/nombre continúa bloqueando la tasación. Las tasaciones
+  incompletas y las identidades físicas distintas siguen bloqueadas y conservan
+  Opportunity ID, ID físico y nombre originales en la evidencia.
+- El conjunto autorizado se obtiene de los objetivos ya cargados del mes y se
+  reutiliza en la resolución en memoria; no se añaden consultas remotas, N+1,
+  dependencias ni llamadas a Salesforce.
+
+### Pruebas y verificaciones disponibles
+
+- `node --test tests/js/*.test.mjs`: **119/119**.
+- `node scripts/verify-built-assets.mjs`: correcto; no se modificó
+  `public/build/` porque no hay inputs frontend afectados.
+- `git diff --check`: correcto.
+- `pwsh -NoProfile -File scripts/test-preflight.ps1`: frontera de seguridad,
+  raíz, ausencia de `.env` y ausencia de credenciales heredadas correctas;
+  PHP y Composer no están disponibles en el PATH del worktree. Con el PHP 8.4
+  local fuera del PATH, el launcher seguro ejecutó la suite focalizada con
+  **53 tests, 279 assertions**, y Pint pasa tras aplicar su formato requerido.
+  Composer audit y las matrices MySQL/MariaDB quedan pendientes de CI.
+- En el primer CI de `43b9c74c15f222f7bf9c02a45a363ef4e4308bc7`, PHP tests pasó
+  y Pint falló únicamente por formato (`braces_position`, espacios de operadores
+  y separación PHPDoc). El formato se corrigió sin cambiar lógica; el nuevo
+  SHA `06430583eda36bcd205f56988d169a5d35655a51` volvió a certificar los seis
+  checks: CI run `48519921108` y `Documentation integrity` run `48519921068`
+  terminaron en `success`. CI confirmó `test`, `stock-mysql-8-0`,
+  `stock-mariadb-10-6`, `october-provisional-mysql` y
+  `october-provisional-mariadb`.
+- El mantenedor `report_docs_maintainer` fue invocado con el diff desde
+  `f66943fcb75ca08d3430a14484c6051631089f77` y el alcance de Comisiones. Tras
+  tres esperas de 60 segundos sin resultado ni cambios, se cerró y se aplicó
+  el fallback documental por el agente principal, contrastando código, tests,
+  informes, matriz, decisiones y contexto.
+
+### Acciones manuales, riesgos y contrato de PR
+
+- La rama existente de PR #180 queda publicada en el SHA
+  `06430583eda36bcd205f56988d169a5d35655a51`; los seis checks están verdes y
+  la PR se mantiene en draft.
+- No ejecutar migraciones productivas, sincronizaciones Salesforce, aprobación
+  económica, merge ni despliegue. La autorización productiva de nombres e IDs
+  históricos sigue pendiente de una conciliación read-only con Salesforce; los
+  fixtures solo demuestran el contrato del código.
+- Contrato documental: `Docs-Impact: updated`,
+  `Docs-Matrix-Impact: updated`, `Docs-Scope: commissions`.
+
+## 2026-12-10 — PR #180: cierre de CI sobre el SHA final
+
+- SHA final publicado: `e73d42ee370a021722ee75811ec9ce353d3cd5af`.
+- CI run `48512711099` terminó en `success`: `test`,
+  `stock-mysql-8-0`, `stock-mariadb-10-6`, `october-provisional-mysql` y
+  `october-provisional-mariadb` pasan.
+- `Documentation integrity` run `48512711111` terminó en `success`.
+  Quedan certificados los seis checks exigidos sobre el mismo SHA.
+- La PR #180 sigue abierta y en draft. No se hizo merge, despliegue,
+  aprobación económica, migración ni sincronización Salesforce.
+- El worktree está limpio y `git diff --check origin/main...HEAD` pasa. Las
+  limitaciones locales siguen siendo la ausencia de PHP/Composer y de un
+  daemon Docker funcional; las pruebas PHP, Pint, Composer, build y suites de
+  base de datos quedaron validadas por CI.
+
+## 2026-12-10 — PR #180: diagnóstico de compras con ceros explícitos
+
+### Resumen y archivos modificados
+
+- El CI del commit `cd8e56708adaf9b76a56d161b5d840aa7f487302` confirmó que
+  `composer install` y `composer audit --locked --no-dev` ya pasan tras el
+  parche de Carbon. El único fallo fue una aserción del test nuevo: cuando una
+  tienda objetivo no tiene compras elegibles, el mapa
+  `eligible_unique_by_store` omitía la clave y devolvía `null` al leerla.
+- `CommercialCommissionDashboardService` inicializa ahora con cero las claves
+  de todas las tiendas objetivo y después mezcla los recuentos reales. Así el
+  dashboard y el diagnóstico exponen el mismo valor entero, incluido `0`, sin
+  atribuir grupos pendientes.
+- El agente `report_docs_maintainer` se invocó con el diff de Comisiones, pero
+  tras tres esperas acotadas no devolvió resultado y se cerró. Como fallback,
+  el agente principal contrastó el cambio con `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt` y
+  `docs/matriz-trazabilidad-kpi.md`: ya describen los recuentos por tienda y
+  la comparación con `purchases_count`, por lo que no se hizo una edición
+  cosmética de esos documentos. Este handoff registra el resultado.
+
+### Seguridad, rendimiento y validación
+
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones Salesforce ni escrituras productivas. El cambio no altera
+  fórmulas, deduplicación, bloqueo de pendientes ni evidencia física.
+- La inicialización se hace sobre las claves de objetivos ya cargadas y no
+  añade consultas ni llamadas externas.
+- Verificado localmente: `git diff --check`, coherencia de assets y ausencia de
+  llamadas adicionales al método; la prueba PHP correspondiente quedó cubierta
+  por el fallo preciso del CI anterior y requiere el siguiente run tras este
+  parche. El CI remoto pasó 1.964 tests hasta detectar exclusivamente esta
+  aserción (`StoreManagerSettlementIntegrationTest`, línea 308).
+- Mantener PR #180 en draft y comprobar en el nuevo SHA los seis checks antes
+  de finalizar; no hacer merge, despliegue ni sincronización Salesforce.
+
+## 2026-12-10 — PR #180: parche de dependencia bloqueado por auditoría
+
+### Resumen y archivos modificados
+
+- El job `CI / test` del SHA `e0ca928276f6155c330a31a2be790cec644300fc`
+  falló en `Audit runtime dependencies`, antes de preparar la base de datos o
+  ejecutar PHP, porque `nesbot/carbon` 3.11.4 tenía dos avisos nuevos de
+  seguridad (`CVE-2026-141398` y `CVE-2026-140253`).
+- Se actualizó `composer.lock` a `nesbot/carbon` 3.15.2, versión corregida, y
+  se incorporó su dependencia transitoria `symfony/polyfill-time` v1.42.0.
+  No se cambió `composer.json`: la restricción transitoria existente de Laravel
+  ya permite la versión corregida y el `content-hash` permanece válido.
+- También se actualizó este handoff. El cambio no altera la lógica, los datos,
+  las fórmulas ni la documentación funcional de los seis informes, por lo que
+  no requiere una nueva revisión documental de Comisiones.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones Salesforce ni escrituras productivas.
+- El cambio elimina la exposición conocida de Carbon en el lockfile y conserva
+  `composer audit --locked --no-dev` como control obligatorio; no se relajó ni
+  se suprimió ninguna comprobación de seguridad.
+- El parche solo cambia dependencias de ejecución y añade el polyfill requerido;
+  no introduce consultas, llamadas de red en la aplicación ni coste de
+  ejecución adicional fuera del comportamiento normal de Carbon.
+
+### Pruebas y acciones pendientes
+
+- Verificados localmente: parseo JSON completo de `composer.lock`, Carbon
+  `3.15.2` y `symfony/polyfill-time` `v1.42.0` presentes, y `git diff --check`.
+- No fue posible ejecutar Composer localmente: no hay PHP/Composer y Docker
+  está instalado pero el daemon Linux no está disponible. La generación del
+  bloque se contrastó con los metadatos publicados de Packagist; CI debe
+  validar `composer install` y la auditoría en el nuevo SHA.
+- El siguiente paso obligatorio es publicar el commit en la rama existente de
+  PR #180 y comprobar de nuevo en el SHA final los seis checks, manteniendo el
+  PR en draft y sin merge, despliegue o sincronización Salesforce.
+- El job fallido de referencia es
+  `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/48509380852`;
+  los cuatro jobs de base de datos/provisional estaban aún en curso al
+  diagnosticar el bloqueo.
+
+## 2026-12-10 — PR #180: consistencia final de compras físicas (worktree antes de CI)
+
+### Resumen y archivos modificados
+
+- Se corrigió la diferencia entre el recuento `purchases_count` del dashboard y
+  `eligible_unique_count` del diagnóstico. Ambos caminos resuelven ahora el
+  mismo conjunto mensual de oportunidades agrupadas por
+  `purchase_appraisal_id`, incluyendo filas con evidencia física incompleta
+  antes de decidir la atribución.
+- Una tasación con cualquier oportunidad `missing`, `unknown`, `ambiguous` o
+  `contradiction` queda pendiente, no cuenta como única elegible y conserva la
+  evidencia de todas sus oportunidades. El dashboard expone el resumen común en
+  `diagnostics.store_manager_purchase_reconciliation`, incluida la distribución
+  `eligible_unique_by_store` y `unresolved_evidence`.
+- `resolvePhysicalStore()` mantiene la preferencia del ID confirmado, pero
+  devuelve `contradiction` cuando el nombre inequívoco pertenece a otra tienda
+  confirmada. `Malga` con ID Santa Bárbara sigue resolviendo por ID. Un ID
+  Salesforce no confirmado no se sustituye por alias físico confirmado; se
+  conserva el fallback legacy necesario para no alterar las 23 compras válidas
+  de Palma.
+- Archivos funcionales/test: `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`,
+  `app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php`
+  y `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este handoff.
+
+### Base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de esquema, variables de entorno, cambios de
+  objetivos/fórmulas, sincronizaciones Salesforce ni escrituras productivas.
+- La evidencia original de ID/nombre, estado, razón y claves derivadas queda en
+  `unresolved_evidence`; una contradicción no puede producir comisión ni cero
+  certificado. La incidencia se agrega a `delegation_global_issues` y mantiene
+  el bloqueo de preparación/cierre.
+- El dashboard reutiliza las oportunidades del periodo ya recuperadas y el
+  resultado del resolvedor en memoria; no añade consultas N+1 ni llamadas
+  Salesforce. El diagnóstico de consola sigue siendo read-only.
+
+### Pruebas y verificaciones disponibles
+
+- `pwsh -NoProfile -File scripts/test-preflight.ps1`: pasó la frontera de
+  seguridad, ausencia de `.env` y credenciales heredadas; no pudo continuar
+  porque este entorno no expone PHP ni Composer.
+- `node --test tests/js/*.test.mjs`: **119/119**.
+- `node scripts/verify-built-assets.mjs`: correcto; no se modificó
+  `public/build/` porque el cambio no afecta inputs frontend.
+- `git diff --check`: correcto.
+- PHPUnit focalizado/completo, Pint, `php -l`, `composer validate`, build Vite,
+  MariaDB/MySQL y validador documental local quedan pendientes del entorno/CI:
+  no hay PHP, Composer, Docker, npm ni Python utilizables en este worktree.
+
+### Mantenimiento documental y acciones pendientes
+
+- Se invocó `report_docs_maintainer` con el diff funcional y el alcance de
+  Comisiones. Tras tres esperas acotadas no devolvió resultado ni cambios y se
+  cerró; el agente principal aplicó el procedimiento documental como fallback
+  y revisó el diff de los informes, la matriz y las decisiones. No se afirma que
+  el agente delegado haya completado la revisión.
+- Contrato de PR: `Docs-Impact: updated`, `Docs-Matrix-Impact: updated`,
+  `Docs-Scope: commissions`.
+- Publicar únicamente en la rama existente de PR #180, mantenerla en draft y
+  comprobar sobre el SHA final los seis checks: `CI / test`, los cuatro jobs de
+  base de datos/provisional/Stock y `Documentation integrity`. No hacer merge,
+  despliegue, aprobación económica ni sincronización Salesforce.
+- Riesgo pendiente: los cuatro IDs/nombres físicos y el fallback legacy de Palma
+  siguen acreditados por código/fixtures, no por una fuente productiva externa;
+  la conciliación real debe continuar siendo read-only y cualquier incidencia
+  permanecer pendiente.
+
+## 2026-12-09 — Store Manager contextual y objetivos variables (worktree sin commit)
+
+Se revisó el diff completo desde la base
+`1e1b1684b7c1de0b15219885716b8d760d507cf4` hasta el estado actual del worktree.
+La base coincide con `HEAD`; el cambio funcional está sin commit y contiene
+modificaciones en importación, configuración, resolución del dashboard,
+objetivos y pruebas, además del archivo no rastreado
+`app/Console/Commands/ReconcileStoreManagerDeliveries.php`. Este pase solo
+modifica documentación y deja intactos `app/`, `tests/`, Blade y assets.
+
+### Contrato comprobado
+
+- `StoreManagerCommissionTargetService::resolvePhysicalStore()` es contextual
+  al plan. Los IDs físicos confirmados de Rivas, Málaga Ortega, Málaga Almacha
+  y Málaga Santa Bárbara prevalecen sobre los nombres; `Malga` es ambiguo.
+  Los alias de nombre se limitan a Store Manager y no se convierten en una
+  normalización transversal.
+- Las entregas se resuelven únicamente desde `delivery_store`. El diagnóstico
+  read-only `commissions:reconcile-store-manager-deliveries YYYY-MM` devuelve
+  estados `matched`, `missing`, `ambiguous` y `unknown`, recuentos, `rows` y
+  `pending_rows`. Owner y report-owner son evidencia disponible, nunca
+  fallback; una entrega no resuelta o sin objetivo autorizado bloquea el
+  bloque y no fabrica una fila cero.
+- Las compras no resolubles conservan `unresolved_appraisals` y
+  `unresolved_evidence`; los conflictos mantienen la resolución global y sus
+  evidencias ya documentadas.
+- Octubre permanece protegido por 34 tiendas y totales 907/499; Palma no
+  cambia de contrato. Desde noviembre, la importación acepta conjuntos no
+  vacíos posteriores a octubre y la materialización hereda solo claves
+  ausentes. Las altas administrativas exigen zona, objetivos completos,
+  identidad no ambigua, permiso y cierre no protegido; persisten
+  `admin_override`, actor, hash, operación y evento.
+- Cierres `pending_approval` y `definitive` no se completan ni modifican por
+  materialización; los snapshots siguen siendo la evidencia congelada. No se
+  modificaron sincronizadores Salesforce ni configuración funcional fuera del
+  módulo de Comisiones.
+
+### Documentación actualizada
+
+- `docs/informe-comisiones.md`.
+- `docs/Calculo_comisiones_comerciales.txt`.
+- `docs/decisiones-negocio-pendientes.md`.
+- `docs/matriz-trazabilidad-kpi.md`.
+- `docs/ai/PROJECT_CONTEXT.md`.
+- `docs/ai/DECISIONS.md`.
+- Este `docs/ai/HANDOFF.md`.
+- `scripts/check_documentation_integrity.py` y
+  `tests/documentation/test_check_documentation_integrity.py` para mapear el
+  comando de diagnóstico como parte de Comisiones.
+- `docs/guia-mantenimiento-documental.md` para conservar la trazabilidad del
+  mapa de controles documentales.
+
+### Discrepancias, seguridad y rendimiento
+
+No se acreditó que los cuatro IDs/nombres físicos sean correctos en una fuente
+productiva; la allowlist está demostrada únicamente por código y fixtures.
+Tampoco se acreditó una autorización productiva para nuevas tiendas ni una
+ejecución real del importador/diagnósticos. El riesgo de atribución silenciosa
+se reduce manteniendo `Malga`, vacíos y tiendas sin objetivo en estado
+pendiente. El diagnóstico solo lee la réplica local y conserva evidencia por
+Opportunity; no consulta Salesforce ni introduce un listado global de usuarios.
+El comando considera `ready=false` como salida no exitosa aunque el resultado
+no tenga una clave `issues`, y el formulario limita explícitamente a una alta
+administrativa por guardado para mantener alineados la validación y la vista.
+
+### Contrato Docs-Impact
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+
+### Validación y acciones pendientes
+
+- Se revisaron las rutas funcionales modificadas y la adición de
+  `ReconcileStoreManagerDeliveries.php`, junto con los tests focales,
+  cierres/snapshots y documentación previa.
+- Suites focales finales: `StoreManagerSettlementIntegrationTest` 48/48,
+  214 assertions; `StoreManagerCommissionTargetImportTest` 6/6, 29
+  assertions; `StoreManagerCommissionTargetInheritanceTest` 11/11, 64
+  assertions; `CommercialCommissionDashboardTest` 60/60, 509 assertions;
+  `CommissionMonthClosureTest` 23/23, 197 assertions;
+  `CommissionVisibilitySecurityTest` 13/13, 99 assertions.
+- También pasaron Pint, las comprobaciones PHP de sintaxis, `node --test
+  tests/js/*.test.mjs` (119/119), `npm run build`,
+  `npm run verify:assets` y `git diff --check`. El build no produjo cambios
+  adicionales en `public/build/`.
+- No se ejecutaron migraciones, comandos de sincronización, consultas
+  Salesforce ni despliegues. MariaDB/MySQL no estuvo disponible localmente
+  (Docker daemon y clientes no instalados); la cobertura remota quedó validada
+  por CI.
+- El validador documental y sus pruebas no pudieron ejecutarse porque este
+- entorno no dispone de Python 3. En GitHub Actions, `Documentation integrity`
+  pasó 57 pruebas y la validación del cuerpo de la PR; el workflow `CI` pasó
+  `test`, `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6` y `stock-mysql-8-0` para el SHA final. La entrada exacta
+  del comando se añadió al mapa para evitar una falsa excepción
+  `Docs-Outside-*`.
+
 ## 2026-12-09 — conciliación física compartida de PR 179 (commit 1219e56)
 
 El commit publicado

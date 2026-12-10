@@ -112,6 +112,12 @@ class IntegrityTests(unittest.TestCase):
             checker.domains_for("app/Console/Commands/ImportHrEmploymentDates.php"),
         )
 
+    def test_store_manager_delivery_diagnostic_maps_to_commissions(self) -> None:
+        self.assertEqual(
+            {"commissions"},
+            checker.domains_for("app/Console/Commands/ReconcileStoreManagerDeliveries.php"),
+        )
+
     def test_contact_center_lead_sync_metadata_and_index_map_only_to_commissions(self) -> None:
         for path in (
             "app/Services/Reports/MonthlyCommercial/Sync/SalesforceMonthlyLeadsSyncService.php",

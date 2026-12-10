@@ -31,6 +31,45 @@ class StoreManagerCommissionTargetService
 
     private const MAX_MATERIALIZATION_MONTHS = 120;
 
+    private const STORE_MANAGER_ZONES = [
+        'Levante',
+        'Norte',
+        'Cataluña',
+        'Sur',
+        'Madrid',
+    ];
+
+    /**
+     * Physical Salesforce delegation identities are deliberately scoped to
+     * the Store Manager plan. Other reports must keep their own equivalences.
+     * The IDs are compared case-insensitively, while the original value is
+     * retained by the dashboard as audit evidence.
+     *
+     * @var array<string, string>
+     */
+    private const PHYSICAL_DELEGATION_KEYS = [
+        'a007r000010uf74qag' => 'rivas',
+        'a00qx00000l8pv7ian' => 'malaga-ortega',
+        'a00qx00000l8gpiiar' => 'malaga-almacha',
+        'a00qx00000o8eqqiam' => 'malaga-santa-barbara',
+    ];
+
+    /** @var array<string, string> */
+    private const PHYSICAL_DELEGATION_NAME_ALIASES = [
+        'rivas' => 'rivas',
+        'rivas vaciamadrid' => 'rivas',
+        'malaga' => 'malaga-ortega',
+        'malaga ortega' => 'malaga-ortega',
+        'malaga centro' => 'malaga-almacha',
+        'malaga almacha' => 'malaga-almacha',
+        'malaga santa barbara' => 'malaga-santa-barbara',
+    ];
+
+    /** @var array<int, string> */
+    private const AMBIGUOUS_PHYSICAL_DELEGATION_NAMES = [
+        'malga',
+    ];
+
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
     ) {}
@@ -207,6 +246,167 @@ class StoreManagerCommissionTargetService
         });
     }
 
+    /**
+     * Add explicitly authorised Store Manager targets for a later month.
+     *
+     * A new physical store must never receive inferred objectives. The caller
+     * has to provide the zone and both objectives, and the operation is
+     * recorded as an administrative event. October remains immutable because
+     * this method is available only from the editable period onwards.
+     *
+     * @param  array<int, array<string, mixed>>  $targets
+     */
+    public function addForMonth(CarbonImmutable|string $month, array $targets, int $reportUserId): int
+    {
+        $selected = $this->month($month);
+        if ($targets === []) {
+            return 0;
+        }
+        if (! $this->isEditableTargetMonth($selected)) {
+            throw ValidationException::withMessages([
+                'month' => 'Los objetivos originales de octubre de 2026 no se pueden modificar.',
+            ]);
+        }
+        if (! Schema::hasTable('store_manager_commission_targets')) {
+            throw ValidationException::withMessages([
+                'targets' => 'No existe el esquema de objetivos de jefes de tienda.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($selected, $targets, $reportUserId): int {
+            $monthKey = $selected->format('Y-m');
+            $closure = $this->delegationClosure($monthKey, true);
+            if ($closure?->status === CommercialCommissionClosure::STATUS_DEFINITIVE) {
+                throw ValidationException::withMessages([
+                    'month' => 'El bloque de Delegaciones es definitivo. Debe reabrirse antes de añadir una tienda.',
+                ]);
+            }
+            if ($closure?->status === CommercialCommissionClosure::STATUS_PENDING_APPROVAL) {
+                throw ValidationException::withMessages([
+                    'month' => 'El candidato de Delegaciones está pendiente de aprobación. Debe prepararse de nuevo antes de añadir una tienda.',
+                ]);
+            }
+
+            $existingKeys = StoreManagerCommissionTarget::query()
+                ->where('month', $monthKey)
+                ->lockForUpdate()
+                ->pluck('store_key')
+                ->map(fn (mixed $key): string => (string) $key)
+                ->all();
+            $seenKeys = array_fill_keys($existingKeys, true);
+            $prepared = [];
+
+            foreach ($targets as $target) {
+                if (! is_array($target)) {
+                    throw ValidationException::withMessages([
+                        'new_targets' => 'Cada alta de tienda debe incluir una zona, un nombre y sus dos objetivos.',
+                    ]);
+                }
+
+                $zone = trim((string) ($target['zone'] ?? ''));
+                $storeName = trim((string) ($target['store_name'] ?? $target['store'] ?? ''));
+                $deliveryTarget = $target['delivery_target'] ?? null;
+                $purchaseTarget = $target['purchase_target'] ?? null;
+                $physicalNameResolution = $this->resolvePhysicalStore(null, $storeName);
+                $storeKey = $physicalNameResolution['store_key'] ?? $this->normalizeKey($storeName);
+
+                if (! in_array($zone, self::STORE_MANAGER_ZONES, true)
+                    || $storeName === ''
+                    || $storeKey === ''
+                    || ! $this->isNonNegativeInteger($deliveryTarget)
+                    || ! $this->isNonNegativeInteger($purchaseTarget)) {
+                    throw ValidationException::withMessages([
+                        'new_targets' => 'Las altas deben tener una zona válida, un nombre y objetivos enteros no negativos.',
+                    ]);
+                }
+                if ($physicalNameResolution['status'] === 'ambiguous') {
+                    throw ValidationException::withMessages([
+                        'new_targets' => 'La tienda '.$storeName.' tiene una identidad física ambigua y no puede autorizarse automáticamente.',
+                    ]);
+                }
+                if (isset($seenKeys[$storeKey])) {
+                    throw ValidationException::withMessages([
+                        'new_targets' => 'La tienda '.$storeName.' ya está autorizada para el mes o aparece duplicada en la solicitud.',
+                    ]);
+                }
+
+                $seenKeys[$storeKey] = true;
+                $prepared[] = [
+                    'zone' => $zone,
+                    'store_key' => $storeKey,
+                    'store_name' => $storeName,
+                    'delivery_target' => (int) $deliveryTarget,
+                    'purchase_target' => (int) $purchaseTarget,
+                ];
+            }
+
+            $operationId = (string) Str::uuid();
+            $now = now();
+            $sourceLabel = 'Alta administrativa de objetivos Store Manager';
+            $sourceSha = hash('sha256', json_encode([
+                'operation_id' => $operationId,
+                'month' => $monthKey,
+                'targets' => $prepared,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+            $rows = array_map(fn (array $target): array => [
+                'month' => $monthKey,
+                'zone' => $target['zone'],
+                'store_key' => $target['store_key'],
+                'store_name' => $target['store_name'],
+                'delivery_target' => $target['delivery_target'],
+                'purchase_target' => $target['purchase_target'],
+                'source_sha256' => $sourceSha,
+                'source_label' => $sourceLabel,
+                'source_type' => self::SOURCE_TYPE_ADMIN,
+                'source_month' => null,
+                'imported_by' => $reportUserId,
+                'modified_by' => $reportUserId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], $prepared);
+
+            StoreManagerCommissionTarget::query()->insert($rows);
+            $persisted = StoreManagerCommissionTarget::query()
+                ->where('month', $monthKey)
+                ->whereIn('store_key', array_column($prepared, 'store_key'))
+                ->get()
+                ->keyBy('store_key');
+            $events = [];
+            foreach ($prepared as $target) {
+                $persistedTarget = $persisted->get($target['store_key']);
+                if ($persistedTarget === null) {
+                    continue;
+                }
+
+                $events[] = [
+                    'target_id' => $persistedTarget->id,
+                    'month' => $monthKey,
+                    'store_key' => $target['store_key'],
+                    'operation_id' => $operationId,
+                    'event_type' => self::SOURCE_TYPE_ADMIN,
+                    'source_month' => null,
+                    'report_user_id' => $reportUserId,
+                    'before_delivery_target' => null,
+                    'before_purchase_target' => null,
+                    'after_delivery_target' => $target['delivery_target'],
+                    'after_purchase_target' => $target['purchase_target'],
+                    'metadata' => json_encode([
+                        'source_type' => self::SOURCE_TYPE_ADMIN,
+                        'source_label' => $sourceLabel,
+                        'source_sha256' => $sourceSha,
+                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+            if ($events !== []) {
+                $this->recordEvents($events);
+            }
+
+            return count($prepared);
+        });
+    }
+
     public function isEditableTargetMonth(CarbonImmutable|string $month): bool
     {
         return $this->month($month)->greaterThanOrEqualTo(CarbonImmutable::parse(self::EDITABLE_FROM));
@@ -232,6 +432,142 @@ class StoreManagerCommissionTargetService
             'llica-de-vall' => 'llica-de-vall',
             default => $key,
         };
+    }
+
+    /**
+     * Resolve source-side physical delegation evidence for Store Manager.
+     * A confirmed Salesforce ID remains authoritative unless the accompanying
+     * name unequivocally identifies another confirmed physical store. A
+     * Salesforce-style ID that is not in the small confirmed catalogue can
+     * use an unequivocal historical name only when the caller supplies the
+     * authorized Store Manager target keys for the current month.
+     *
+     * @param  array<int, string>|null  $authorizedStoreKeys
+     * @return array<string, mixed>
+     */
+    public function resolvePhysicalStore(?string $delegationId, ?string $delegationName, ?array $authorizedStoreKeys = null): array
+    {
+        $originalId = trim((string) $delegationId);
+        $originalName = trim((string) $delegationName);
+        $id = strtolower($originalId);
+        $comparable = $this->physicalNameComparable($originalName);
+        $nameKey = self::PHYSICAL_DELEGATION_NAME_ALIASES[$comparable] ?? null;
+        $normalizedNameKey = $nameKey ?? $this->normalizeKey($originalName);
+        $authorizedKeys = collect($authorizedStoreKeys ?? [])
+            ->map(fn (mixed $key): string => $this->normalizeKey((string) $key))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $evidence = [
+            'physical_delegation_id' => $originalId !== '' ? $originalId : null,
+            'physical_delegation_name' => $originalName !== '' ? $originalName : null,
+            'id_store_key' => null,
+            'name_store_key' => $nameKey,
+        ];
+
+        if ($id !== '' && isset(self::PHYSICAL_DELEGATION_KEYS[$id])) {
+            $idKey = self::PHYSICAL_DELEGATION_KEYS[$id];
+            if ($nameKey !== null && $nameKey !== $idKey) {
+                return [
+                    ...$evidence,
+                    'status' => 'contradiction',
+                    'store_key' => null,
+                    'matched_by' => null,
+                    'reason' => sprintf(
+                        'Contradicción física: el ID "%s" corresponde a "%s", pero el nombre "%s" corresponde inequívocamente a "%s". No se atribuye hasta resolver ambas evidencias.',
+                        $originalId,
+                        $idKey,
+                        $originalName,
+                        $nameKey,
+                    ),
+                    'id_store_key' => $idKey,
+                ];
+            }
+
+            return [
+                ...$evidence,
+                'status' => 'matched',
+                'store_key' => $idKey,
+                'matched_by' => 'physical_delegation_id',
+                'reason' => null,
+                'id_store_key' => $idKey,
+            ];
+        }
+
+        if ($comparable === '') {
+            return [
+                ...$evidence,
+                'status' => 'missing',
+                'store_key' => null,
+                'matched_by' => null,
+                'reason' => 'No hay nombre de delegación física verificable.',
+            ];
+        }
+        if (in_array($comparable, self::AMBIGUOUS_PHYSICAL_DELEGATION_NAMES, true)) {
+            return [
+                ...$evidence,
+                'status' => 'ambiguous',
+                'store_key' => null,
+                'matched_by' => null,
+                'reason' => 'La grafía "'.$originalName.'" es ambigua y no se puede atribuir automáticamente.',
+            ];
+        }
+
+        if ($id !== '' && ($nameKey !== null || $this->looksLikeSalesforcePhysicalId($id))) {
+            if ($nameKey === null
+                && $this->looksLikeSalesforcePhysicalId($id)
+                && $normalizedNameKey !== ''
+                && in_array($normalizedNameKey, $authorizedKeys, true)) {
+                return [
+                    ...$evidence,
+                    'status' => 'matched',
+                    'store_key' => $normalizedNameKey,
+                    'matched_by' => 'authorized_historical_physical_name',
+                    'reason' => null,
+                    'name_store_key' => $normalizedNameKey,
+                ];
+            }
+
+            return [
+                ...$evidence,
+                'status' => 'unknown',
+                'store_key' => null,
+                'matched_by' => null,
+                'reason' => $nameKey !== null
+                    ? sprintf(
+                        'El ID físico "%s" no está confirmado; aunque el nombre "%s" coincide con "%s", no se atribuye por nombre sin una identidad física confirmada.',
+                        $originalId,
+                        $originalName,
+                        $nameKey,
+                    )
+                    : sprintf('El ID físico "%s" no está confirmado y no se puede validar su correspondencia con el nombre "%s".', $originalId, $originalName),
+            ];
+        }
+
+        $key = $nameKey ?? $this->normalizeKey($originalName);
+        if ($key === '') {
+            return [
+                ...$evidence,
+                'status' => 'unknown',
+                'store_key' => null,
+                'matched_by' => null,
+                'reason' => 'La delegación física no tiene una clave normalizada verificable.',
+            ];
+        }
+
+        return [
+            ...$evidence,
+            'status' => 'matched',
+            'store_key' => $key,
+            'matched_by' => 'physical_delegation_name',
+            'reason' => null,
+        ];
+    }
+
+    private function looksLikeSalesforcePhysicalId(string $id): bool
+    {
+        return preg_match('/^a00[a-z0-9]{12}(?:[a-z0-9]{3})?$/i', $id) === 1;
     }
 
     /**
@@ -563,5 +899,17 @@ class StoreManagerCommissionTargetService
     private function monthKey(CarbonImmutable|string $month): string
     {
         return $this->month($month)->format('Y-m');
+    }
+
+    private function physicalNameComparable(?string $value): string
+    {
+        $label = Str::of(trim((string) $value))
+            ->ascii()
+            ->lower()
+            ->replaceMatches('/[^a-z0-9]+/', ' ')
+            ->trim()
+            ->toString();
+
+        return preg_replace('/^hr motor\s+/D', '', $label) ?? $label;
     }
 }

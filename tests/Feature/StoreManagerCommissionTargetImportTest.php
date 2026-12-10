@@ -114,6 +114,50 @@ class StoreManagerCommissionTargetImportTest extends TestCase
         $this->assertEquals($before, $after);
     }
 
+    public function test_later_month_accepts_an_authorized_variable_set_without_changing_october(): void
+    {
+        $this->artisan('commissions:import-store-manager-targets', [
+            'file' => self::FILE,
+            '--month' => '2026-10',
+            '--write' => true,
+        ])->assertExitCode(0);
+
+        $relativeFile = 'storage/framework/testing/store-manager-targets-november-variable.csv';
+        $absoluteFile = base_path($relativeFile);
+        if (! is_dir(dirname($absoluteFile))) {
+            mkdir(dirname($absoluteFile), 0777, true);
+        }
+        $contents = file_get_contents(base_path(self::FILE));
+        $this->assertIsString($contents);
+        file_put_contents($absoluteFile, rtrim($contents).PHP_EOL.'Sur,Málaga Santa Bárbara,18,11'.PHP_EOL);
+
+        try {
+            $this->artisan('commissions:import-store-manager-targets', [
+                'file' => $relativeFile,
+                '--month' => '2026-11',
+                '--write' => true,
+            ])->assertExitCode(0);
+        } finally {
+            if (is_file($absoluteFile)) {
+                unlink($absoluteFile);
+            }
+        }
+
+        $this->assertSame(34, (int) DB::table('store_manager_commission_targets')->where('month', '2026-10')->count());
+        $this->assertSame(35, (int) DB::table('store_manager_commission_targets')->where('month', '2026-11')->count());
+        $this->assertSame(925, (int) DB::table('store_manager_commission_targets')->where('month', '2026-11')->sum('delivery_target'));
+        $this->assertSame(510, (int) DB::table('store_manager_commission_targets')->where('month', '2026-11')->sum('purchase_target'));
+        $this->assertDatabaseHas('store_manager_commission_targets', [
+            'month' => '2026-11',
+            'store_key' => 'malaga-santa-barbara',
+            'store_name' => 'Málaga Santa Bárbara',
+        ]);
+        $this->assertDatabaseMissing('store_manager_commission_targets', [
+            'month' => '2026-10',
+            'store_key' => 'malaga-santa-barbara',
+        ]);
+    }
+
     private function closure(string $scope, string $status, int $snapshotVersion = 0): CommercialCommissionClosure
     {
         return CommercialCommissionClosure::query()->create([

@@ -544,6 +544,33 @@
                     </div>
 
                     @if ($canEditStoreManagerTargets ?? false)
+                        <div class="notice" style="margin-top: 1rem;">
+                            <strong>Alta de tienda autorizada (opcional)</strong>
+                            <div class="small">Solo se incorporará cuando se indiquen expresamente zona y objetivos. No se asignan valores por defecto.</div>
+                            <div class="report-user-form-grid" style="margin-top: .75rem;">
+                                <label>
+                                    Nombre de la tienda
+                                    <input name="new_targets[0][store_name]" type="text" maxlength="120" value="{{ old('new_targets.0.store_name') }}">
+                                </label>
+                                <label>
+                                    Zona
+                                    <select name="new_targets[0][zone]">
+                                        <option value="">Seleccionar…</option>
+                                        @foreach (['Levante', 'Norte', 'Cataluña', 'Sur', 'Madrid'] as $zone)
+                                            <option value="{{ $zone }}" @selected(old('new_targets.0.zone') === $zone)>{{ $zone }}</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                <label>
+                                    Objetivo entregas
+                                    <input name="new_targets[0][delivery_target]" type="number" step="1" min="0" value="{{ old('new_targets.0.delivery_target') }}">
+                                </label>
+                                <label>
+                                    Objetivo compras
+                                    <input name="new_targets[0][purchase_target]" type="number" step="1" min="0" value="{{ old('new_targets.0.purchase_target') }}">
+                                </label>
+                            </div>
+                        </div>
                         <div class="report-user-form-actions">
                             <button type="submit" class="main-tab active">Guardar objetivos del mes</button>
                         </div>
