@@ -2,16 +2,17 @@
 
 ## 2026-12-10 — corrección de fixture MariaDB posterior a CI
 
-CI detectó que dos inserciones de la regresión de transferencia económica
-usaban `TEAM-TRANSFER-ECONOMIC` como `salesforce_user_id`. El valor superaba
-el `varchar(18)` definido para `hr_employment_dates`, aunque la ejecución
-local con SQLite no imponía ese límite. Se sustituyó únicamente por
-`TEAM-TRANSFER-ECON` y se actualizaron sus dos aserciones; no cambia lógica
+CI detectó que dos fixtures de la regresión de transferencia usaban
+`TEAM-TRANSFER-NOVEMBER` y `TEAM-TRANSFER-ECONOMIC` como `salesforce_user_id`.
+Superaban el `varchar(18)` definido en las tablas de roster y
+`hr_employment_dates`, aunque la ejecución local con SQLite no imponía ese
+límite. Se sustituyeron únicamente por `TEAM-TRANSFER-NOV` y
+`TEAM-TRANSFER-ECON`, con sus aserciones correspondientes; no cambia lógica
 productiva, fórmulas, esquema ni datos reales.
 
 La regresión focalizada volvió a quedar en verde: `StoreManagerSettlementIntegrationTest`,
 73/73 tests y 410 aserciones. El job remoto que falló fue
-`CI / october-provisional-mariadb`; los otros cinco checks del SHA anterior
+`CI / october-provisional-mariadb`; los otros cinco checks de cada ejecución
 estaban en verde. CI debe reejecutarse para certificar el nuevo commit.
 
 ## 2026-12-10 — revisión documental de bloqueos operativos de Store Manager

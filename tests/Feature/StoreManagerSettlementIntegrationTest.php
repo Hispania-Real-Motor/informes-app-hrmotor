@@ -1612,7 +1612,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
         $this->seedStoreManagerFixture();
         $user = SalesforceUser::query()->create([
-            'salesforce_id' => 'TEAM-TRANSFER-NOVEMBER',
+            'salesforce_id' => 'TEAM-TRANSFER-NOV',
             'name' => 'Comercial transferido',
             'profile_name' => 'Compra/Venta',
             'user_delegation' => 'Santander',
@@ -1653,7 +1653,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         );
 
         foreach (['bilbao', 'santander'] as $delegationKey) {
-            $member = $result[$delegationKey]['operational_members']['TEAM-TRANSFER-NOVEMBER'];
+            $member = $result[$delegationKey]['operational_members']['TEAM-TRANSFER-NOV'];
             $this->assertFalse($member['coverage_conflict']);
             $this->assertSame('verified', $result[$delegationKey]['status']);
             $this->assertSame('verified_roster', $member['operational_source']);
