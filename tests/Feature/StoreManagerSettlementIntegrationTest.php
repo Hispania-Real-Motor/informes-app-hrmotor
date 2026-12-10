@@ -1683,7 +1683,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             ]);
         }
         $user = SalesforceUser::query()->create([
-            'salesforce_id' => 'TEAM-TRANSFER-ECONOMIC',
+            'salesforce_id' => 'TEAM-TRANSFER-ECON',
             'name' => 'Comercial transferido económico',
             'profile_name' => 'Compra/Venta',
             'user_delegation' => 'Santander Test',
@@ -1742,8 +1742,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         foreach (['Bilbao Test', 'Santander Test'] as $delegationName) {
             $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', $delegationName);
             $this->assertNotNull($row);
-            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECONOMIC.penalty'));
-            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECONOMIC.subtotal'));
+            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECON.penalty'));
+            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECON.subtotal'));
             $this->assertStringContainsString('transferencia temporal', implode(' ', $row['store_manager_economic_issues']));
             $this->assertNull($row['store_manager_operational_total']);
         }

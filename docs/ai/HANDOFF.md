@@ -1,11 +1,25 @@
 # Handoff para agentes
 
+## 2026-12-10 — corrección de fixture MariaDB posterior a CI
+
+CI detectó que dos inserciones de la regresión de transferencia económica
+usaban `TEAM-TRANSFER-ECONOMIC` como `salesforce_user_id`. El valor superaba
+el `varchar(18)` definido para `hr_employment_dates`, aunque la ejecución
+local con SQLite no imponía ese límite. Se sustituyó únicamente por
+`TEAM-TRANSFER-ECON` y se actualizaron sus dos aserciones; no cambia lógica
+productiva, fórmulas, esquema ni datos reales.
+
+La regresión focalizada volvió a quedar en verde: `StoreManagerSettlementIntegrationTest`,
+73/73 tests y 410 aserciones. El job remoto que falló fue
+`CI / october-provisional-mariadb`; los otros cinco checks del SHA anterior
+estaban en verde. CI debe reejecutarse para certificar el nuevo commit.
+
 ## 2026-12-10 — revisión documental de bloqueos operativos de Store Manager
 
 La revisión fue realizada por `report_docs_maintainer` y revisada por el agente
-principal. Se contrastó el diff completo del worktree frente a
-`b7d9d270b9c84adda2a91015e50b47eccbe94ad8`; `HEAD` sigue en esa misma
-referencia y la tarea no tiene commit. El diff original contiene 13 rutas
+principal. En el momento de esa revisión se contrastó el diff completo del
+worktree frente a `b7d9d270b9c84adda2a91015e50b47eccbe94ad8`; todavía no había
+commit. El diff original contenía 13 rutas
 modificadas: cinco de aplicación, tres de tests y cinco documentales. Tras esta
 revisión el worktree contiene 14 rutas, con la actualización adicional de
 `docs/decisiones-negocio-pendientes.md`. El agente documental solo modificó
