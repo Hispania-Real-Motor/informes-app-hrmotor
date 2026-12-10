@@ -21,6 +21,7 @@ extiende a otros informes.
   `tests/Feature/StoreManagerSettlementIntegrationTest.php`.
 - Documentación: `docs/informe-comisiones.md`,
   `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
   `docs/operaciones-produccion.md`, `docs/decisiones-negocio-pendientes.md`,
   `docs/ai/DECISIONS.md`, `docs/ai/PROJECT_CONTEXT.md` y este archivo.
 
