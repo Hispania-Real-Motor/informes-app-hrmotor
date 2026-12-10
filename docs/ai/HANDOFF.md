@@ -1,5 +1,20 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: cierre de CI sobre el SHA final
+
+- SHA final publicado: `e73d42ee370a021722ee75811ec9ce353d3cd5af`.
+- CI run `48512711099` terminó en `success`: `test`,
+  `stock-mysql-8-0`, `stock-mariadb-10-6`, `october-provisional-mysql` y
+  `october-provisional-mariadb` pasan.
+- `Documentation integrity` run `48512711111` terminó en `success`.
+  Quedan certificados los seis checks exigidos sobre el mismo SHA.
+- La PR #180 sigue abierta y en draft. No se hizo merge, despliegue,
+  aprobación económica, migración ni sincronización Salesforce.
+- El worktree está limpio y `git diff --check origin/main...HEAD` pasa. Las
+  limitaciones locales siguen siendo la ausencia de PHP/Composer y de un
+  daemon Docker funcional; las pruebas PHP, Pint, Composer, build y suites de
+  base de datos quedaron validadas por CI.
+
 ## 2026-12-10 — PR #180: diagnóstico de compras con ceros explícitos
 
 ### Resumen y archivos modificados
