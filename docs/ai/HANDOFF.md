@@ -71,17 +71,18 @@ penalización para la tienda física.
   el fallback documental y revisó el diff.
 - Se intentó ejecutar localmente el validador documental y sus pruebas, pero
   este checkout no dispone de un intérprete Python ejecutable (el alias de
-  WindowsApps no puede iniciar). La validación queda delegada al check remoto
-  `Documentation integrity / docs-integrity` sobre el commit publicado.
+  WindowsApps no puede iniciar). El check remoto
+  `Documentation integrity / docs-integrity` pasó sobre `75dc3be7`.
 
 ### Acciones manuales, riesgos y pendientes
 
 No ejecutar migraciones productivas, sincronizaciones Salesforce, aprobaciones,
-cierres, despliegues, merge ni abrir otra PR. Tras el push a la misma rama, CI
-debe completar los seis checks de PR #183: cuatro variantes de CI, `CI / test`
-y `Documentation integrity / docs-integrity`. La PR debe seguir en draft. La
-validación continúa siendo sintética y no sustituye la revisión productiva de
-identidades, roster y datos económicos.
+cierres, despliegues, merge ni abrir otra PR. El commit `75dc3be7` pasó los seis
+checks de PR #183: `CI / october-provisional-mariadb`,
+`CI / october-provisional-mysql`, `CI / stock-mariadb-10-6`,
+`CI / stock-mysql-8-0`, `CI / test` y `Documentation integrity / docs-integrity`.
+La PR debe seguir en draft. La validación continúa siendo sintética y no
+sustituye la revisión productiva de identidades, roster y datos económicos.
 
 ## 2026-12-10 — resultado operativo de Store Manager y entregas compartidas entre delegaciones
 
