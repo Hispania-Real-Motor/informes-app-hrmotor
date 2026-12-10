@@ -13,7 +13,9 @@ productiva, fórmulas, esquema ni datos reales.
 La regresión focalizada volvió a quedar en verde: `StoreManagerSettlementIntegrationTest`,
 73/73 tests y 410 aserciones. El job remoto que falló fue
 `CI / october-provisional-mariadb`; los otros cinco checks de cada ejecución
-estaban en verde. CI debe reejecutarse para certificar el nuevo commit.
+estaban en verde. Tras acortar ambos fixtures, el SHA `55331479` obtuvo los
+6/6 checks remotos en verde, incluidos `Documentation integrity / docs-integrity`
+y las cinco variantes de CI.
 
 ## 2026-12-10 — revisión documental de bloqueos operativos de Store Manager
 
