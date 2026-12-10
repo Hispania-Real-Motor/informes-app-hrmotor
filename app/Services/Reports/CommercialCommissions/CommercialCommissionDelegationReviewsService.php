@@ -35,7 +35,10 @@ class CommercialCommissionDelegationReviewsService
             ]);
 
             return $normalizedLabels
-                ->mapWithKeys(fn (string $label) => [$label => $this->emptyPayload('not_configured')])
+                ->mapWithKeys(fn (string $label) => [$label => $this->emptyPayload(
+                    'not_configured',
+                    $this->formulaConfig->googleReviewsLocationForDelegation($label),
+                )])
                 ->all();
         }
 
@@ -102,9 +105,10 @@ class CommercialCommissionDelegationReviewsService
             foreach ($uncachedLabels as $delegationLabel) {
                 $cacheKey = $this->cacheKey($monthParam, $delegationLabel);
                 $response = $responses[$delegationLabel] ?? null;
+                $location = $this->formulaConfig->googleReviewsLocationForDelegation($delegationLabel);
 
                 if (! $response instanceof Response) {
-                    $results[$delegationLabel] = $this->emptyPayload('not_mapped');
+                    $results[$delegationLabel] = $this->emptyPayload('not_mapped', $location);
 
                     continue;
                 }
@@ -116,13 +120,14 @@ class CommercialCommissionDelegationReviewsService
                         'http_status' => $response->status(),
                         'month' => $month->format('Y-m'),
                     ]);
-                    $results[$delegationLabel] = $this->emptyPayload('remote_error');
+                    $results[$delegationLabel] = $this->emptyPayload('remote_error', $location, $response->status());
 
                     continue;
                 }
 
                 $payload = $this->normalizePayload([
                     ...(array) $response->json(),
+                    'mapping_location' => $location,
                     'fetched_at' => now()->toIso8601String(),
                 ]);
                 $results[$delegationLabel] = $payload;
@@ -160,16 +165,29 @@ class CommercialCommissionDelegationReviewsService
                 ? (float) $rawRating
                 : null,
             'technical_status' => $technicalStatus,
+            'technical_reason' => $technicalStatus === 'available'
+                ? 'valid_zero_or_nonzero_response'
+                : 'invalid_review_payload',
+            'mapping_location' => filled($payload['mapping_location'] ?? null) ? (string) $payload['mapping_location'] : null,
             'fetched_at' => filled($payload['fetched_at'] ?? null) ? (string) $payload['fetched_at'] : null,
         ];
     }
 
-    private function emptyPayload(string $technicalStatus): array
+    private function emptyPayload(string $technicalStatus, ?string $mappingLocation = null, ?int $remoteStatus = null): array
     {
         return [
             'reviews_count' => 0,
             'average_rating' => null,
             'technical_status' => $technicalStatus,
+            'technical_reason' => match ($technicalStatus) {
+                'not_mapped' => 'delegation_without_configured_location',
+                'remote_error' => 'remote_http_error',
+                'transport_error' => 'remote_transport_error',
+                'not_configured' => 'integration_credentials_or_endpoint_missing',
+                default => $technicalStatus,
+            },
+            'mapping_location' => $mappingLocation,
+            'remote_status' => $remoteStatus,
             'fetched_at' => null,
         ];
     }

@@ -755,6 +755,7 @@ class CommercialCommissionDashboardController extends Controller
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
                 'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
                 'Incidencias certificación', 'Incidencias económicas', 'Incidencias incertidumbre', 'Incidencias globales',
+                'Incidencias pertenencia', 'Exclusiones CreatedDate', 'Causas subtotales pendientes', 'Diagnóstico económico',
             ],
             'rows' => collect($rows)->map(function (array $row, int $index) use ($money, $globalIssues, $includeEmploymentDates): array {
                 $components = collect($row['team_components'] ?? [])->map(
@@ -765,6 +766,8 @@ class CommercialCommissionDashboardController extends Controller
                             'assignment_status' => $component['assignment_status'] ?? 'unverified',
                             'operational_status' => $component['operational_status'] ?? 'unverified',
                             'operational_source' => $component['operational_source'] ?? null,
+                            'operational_coverage_fallback' => ($component['operational_coverage_fallback'] ?? false) === true,
+                            'operational_fallback_reason' => $component['operational_fallback_reason'] ?? null,
                             'operational_provisional' => ($component['operational_provisional'] ?? true) === true,
                             'is_roster_verified' => ($component['is_roster_verified'] ?? false) === true,
                             'condition' => $component['exemption_reason'] ?? null,
@@ -775,6 +778,8 @@ class CommercialCommissionDashboardController extends Controller
                             'financing_incentive' => $money($component['financing'] ?? null),
                             'guarantee_incentive' => $money($component['guarantee'] ?? null),
                             'ordinary_penalty' => $money($component['penalty'] ?? null),
+                            'financial_data_status' => $component['financial_data_status'] ?? null,
+                            'guarantee_data_status' => $component['guarantee_data_status'] ?? null,
                             'subtotal' => $money($component['subtotal'] ?? null),
                         ];
                         if ($includeEmploymentDates) {
@@ -829,6 +834,10 @@ class CommercialCommissionDashboardController extends Controller
                     implode(' ', $row['store_manager_economic_issues'] ?? []),
                     implode(' ', $row['store_manager_uncertainty_issues'] ?? []),
                     $index === 0 ? implode(' ', $globalIssues) : '',
+                    implode(' ', $row['store_manager_membership_issues'] ?? []),
+                    json_encode($row['store_manager_created_date_exclusions'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    json_encode($row['store_manager_subtotal_pending_causes'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    json_encode($row['store_manager_economic_data_diagnostics'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ];
             })->values()->all(),
         ];

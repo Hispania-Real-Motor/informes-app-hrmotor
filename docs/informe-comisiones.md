@@ -9,6 +9,46 @@ pestañas reales del informe (`Comerciales`, `Call Center`, `Contact Center`,
 exportaciones. El cambio del sincronizador mensual solo amplía la precarga
 local de identidades que necesita esta pestaña.
 
+### Corrección de bloqueos operativos restantes — 2026-12-10
+
+Esta revisión mantiene las fórmulas, los objetivos, las reglas de financiación
+y garantías, los cierres y los controles de aprobación. Corrige únicamente la
+resolución operativa y la trazabilidad de sus pendientes:
+
+| Causa observada | Corrección vigente |
+| --- | --- |
+| Usuario actual creado después del cierre | Desde noviembre de 2026, un `CreatedDate` aprobado posterior al último día del mes excluye al candidato de la adscripción operativa. La exclusión conserva `salesforce.User.CreatedDate`, fecha, periodo y motivo en `store_manager_created_date_exclusions`; no elimina roster ni historial. Si existe evidencia histórica anterior a la creación, se conserva una incidencia de revisión; si solo hay una operación individual sin esa evidencia, el propietario queda fuera del roster bajo `economic_attribution_contract`. En ambos casos no se calcula antigüedad ni se aplica penalización. |
+| Evidencia histórica parcial compatible | Si las observaciones válidas del periodo pertenecen a la misma delegación que la adscripción actual, `resolveOperational()` usa una hipótesis provisional para los huecos no cubiertos. La procedencia es `current_salesforce_assignment_compatible_historical_gap`; no cambia `history_verified` ni el roster certificable. Transferencias, conflictos e identidades ambiguas no usan ese fallback. |
+| Participante compartido externo o desconocido | La evidencia histórica del periodo prevalece sobre la adscripción actual. Solo una delegación válida distinta produce `external_participant`; no entra en `team_components` ni penaliza la tienda física. Una adscripción nula, desconocida o ambigua queda `membership_unknown`. Si solo aparece en compartidas, la incertidumbre se diagnostica sin convertirla automáticamente en una obligación económica; la certificación sigue bloqueada hasta resolverla. |
+| Propietario individual fuera del equipo físico | Se separan tienda física, identidad, delegación económica y operación individual. Si el contrato vigente no permite atribuirla, se registra `economic_attribution_contract` como decisión pendiente, sin inventar adscripción, subtotal ni penalización. |
+| Garantía o reseña pendiente | En Store Manager, un `NULL` explícitamente devuelto por Salesforce en `Garant_a_Total__c` es un cero económico válido: no crea incidencia ni bloquea incentivo, penalización, subtotal o total operativo. `field_not_retrieved` y `sync_mapping_error` siguen siendo incidencias; `salesforce_null`, `available_zero` y `available` quedan diferenciados. La excepción no se extiende a `financial_commission`, Financieros ni reseñas. |
+
+Una transferencia temporal acreditada es una pertenencia económica válida: un usuario
+puede aparecer en dos equipos si sus intervalos verificados son consecutivos y no
+se solapan. La resolución une esos intervalos para validar el periodo, pero conserva
+las fechas de cada delegación y atribuye cada operación por `cv_signed_date`; no
+exige cobertura de mes completo dentro de cada tienda, no duplica operaciones ni
+economía y no trata la transferencia como contradicción. Si la transferencia puede
+cambiar el importe de la penalización mensual, el cálculo deja esa penalización
+pendiente de la decisión de distribución económica de Dirección Comercial y nunca
+aplica dos penalizaciones independientes de 100 EUR al mismo comercial y mes.
+
+El comando read-only `commissions:diagnose-store-manager YYYY-MM` expone ahora
+`issues_by_category` (`economic`, `membership`, `operational_uncertainty`,
+`certification` y `global`), causas agregadas que sí bloquean el resultado
+operativo, causas concretas de subtotales pendientes, exclusiones por
+`CreatedDate` y el diagnóstico de campos económicos. Las incidencias globales
+siguen separadas del importe operativo; un resultado live completo se presenta
+como `calculated`/provisional y solo un snapshot aprobado puede ser
+`definitive`.
+
+La cobertura sintética de noviembre incluye A Coruña con dos participantes
+externos y total operativo `0,00 €`, un hueco compatible y otro contradictorio
+de roster, usuarios creados en diciembre, propietario individual de otra
+delegación, garantía nula, reseña remota fallida, importe limitado a cero y
+protección de cierre. No se declaran resueltas las delegaciones parciales
+productivas sin evidencia suficiente.
+
 ### Responsable operativo y responsable de cierre
 
 `DelegationManagerHistoryResolver::resolveOperational()` conserva primero la
@@ -51,13 +91,14 @@ miembros operativos:
   `current_salesforce_assignment` y estado provisional.
 
 Una cobertura histórica verificada evalúa cada operación por el día completo de
-`cv_signed_date` dentro de `[coverage_from, coverage_to)`. La resolución estricta
-comprueba la cobertura continua de cada usuario y de cada intervalo: una fila
-verificada no acredita por sí sola otra fila provisional distinta. La observación
-provisional sigue disponible para el roster operativo y sus importes, pero no
-certifica el mes. Conflictos de cobertura e identidades inválidas no se
-incorporan al roster operativo. La certificación sigue requiriendo el roster
-estricto verificado, subtotales conocidos y ausencia de incertidumbre.
+`cv_signed_date` dentro de `[coverage_from, coverage_to)`. Una transferencia
+acreditada puede cubrir el periodo mediante la unión consecutiva de intervalos de
+dos delegaciones; cada equipo conserva únicamente su intervalo y sus operaciones.
+Una fila verificada no acredita por sí sola otra fila provisional distinta. La
+observación provisional sigue disponible para el roster operativo y sus importes,
+pero no certifica el mes. Conflictos de cobertura, solapamientos e identidades
+inválidas no se incorporan al roster operativo. La certificación requiere además
+subtotales conocidos, ausencia de incertidumbre e incidencias de certificación.
 
 ### Regla vigente de entregas compartidas
 
@@ -82,7 +123,9 @@ compartidas no cambian en esta revisión: `financial_commission`
 (`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`) se suman
 solo en las operaciones individuales del componente económico. La regla de
 atribución económica propia de cada comercial queda pendiente de cualquier
-decisión posterior no incluida en este diff.
+decisión posterior no incluida en este diff. La conversión de un `NULL` Salesforce
+de `Garant_a_Total__c` a cero es exclusiva de este cálculo de Store Manager y no
+modifica la regla económica de las entregas compartidas ni de Financieros.
 
 ### Estados, importes parciales y certificación
 
@@ -98,8 +141,9 @@ El payload separa el cálculo económico conocido de la certificación:
   provisional»).
 - Un parcial conocido sin las condiciones anteriores usa `partial` («Parcial»);
   sin componentes conocidos usa `pending_economic` («Pendiente económico»).
-- El gate interno `certifiable_complete`, junto con las fuentes locales y la
-  ausencia de incidencias globales, produce `store_manager_status=calculated`.
+- El gate interno `certifiable_complete`, la ausencia explícita de incidencias de
+  certificación y las fuentes locales, junto con la ausencia de incidencias
+  globales, produce `store_manager_status=calculated`.
   Un cálculo live completo expone `total_commission` y el estado visible
   `calculated` («Calculada»), pero no está aprobado. `definitive` («Definitiva»)
   solo se muestra al servir el snapshot de Delegaciones cuyo cierre está
@@ -128,15 +172,20 @@ La pestaña muestra ahora procedencia/estado del responsable, miembros
 económicos verificados/provisionales, participantes externos o sin adscripción,
 desglose compartido, subtotal parcial, total operativo y estado visible. La
 hoja XLSX `Delegaciones` refleja los mismos grupos de columnas y separa
-incidencias de certificación, económicas e incertidumbre. No se alteran las
-demás hojas del libro.
+incidencias de certificación, económicas, incertidumbre y pertenencia; también
+exporta exclusiones `CreatedDate`, causas de subtotales pendientes y el
+diagnóstico económico. No se alteran las demás hojas del libro.
 
 El comando `commissions:diagnose-store-manager YYYY-MM` es read-only: construye
 el dashboard con `materializeStoreManagerTargets=false`, consulta el estado de
 cierre local y emite JSON con filas, procedencia del responsable, miembros,
-totales, participantes externos e incidencias. No materializa objetivos ni
-escribe datos. `DiagnoseStoreManagerCommissionsCommandTest` cubre el contrato
-read-only y el rechazo de meses que no cumplen `YYYY-MM`.
+totales, participantes externos e incidencias por categorías, además de causas
+agregadas, subtotales pendientes y exclusiones temporales. Los estados de
+procedencia de campos económicos se conservan en el payload de Delegaciones y
+en la hoja XLSX; el comando no los proyecta como una columna adicional. No
+materializa objetivos ni escribe datos. `DiagnoseStoreManagerCommissionsCommandTest`
+cubre el contrato read-only, las categorías del diagnóstico y el rechazo de
+meses que no cumplen `YYYY-MM`.
 
 ## 2026-12-10 — roster automático de Store Manager desde snapshots locales
 
@@ -181,10 +230,13 @@ mes si `last_observed_at` es una observación real igual o posterior al fin de
 noviembre; en ese caso se conserva como `coverage_to` el instante observado, no
 una baja ficticia. Si falta esa observación, queda explícitamente provisional
 (`open_snapshot_without_followup` o
-`open_snapshot_observed_before_month_end`). Una historia incompleta, una
-transferencia dentro del mes, una fuente no soportada, una identidad local
-ausente o la discrepancia entre evidencia física manual y automática deja el
-resultado provisional o pendiente. `Malga`/Málaga no se asigna por aproximación:
+`open_snapshot_observed_before_month_end`). Una transferencia dentro del mes es
+válida cuando sus intervalos verificados son consecutivos y no se solapan: el
+periodo se cubre por la unión temporal, cada tienda conserva solo sus fechas y
+las operaciones se atribuyen por firma. Una historia incompleta fuera de esa
+regla, una fuente no soportada, una identidad local ausente o la discrepancia
+entre evidencia física manual y automática deja el resultado provisional o
+pendiente. `Malga`/Málaga no se asigna por aproximación:
 si la evidencia bruta no permite distinguir una tienda, se conserva la
 incidencia. Los snapshots históricos sin valor bruto no se reinterpretan como
 una nueva evidencia inequívoca cuando solo contienen la normalización antigua de
@@ -440,9 +492,18 @@ hay penalización ordinaria por mínimos. Una fecha posterior al cierre produce
 `pending_future`, no genera penalización y deja la fila pendiente, salvo que
 aplique una exención. Con más de tres meses y algún mínimo individual de
 entregas, comisión financiera o garantía no alcanzado se aplica una única
-penalización de 100 EUR por persona. Datos económicos ausentes, zona no
-reconocida o adscripción no verificable dejan el componente pendiente; no se
-convierten en cero. Los responsables verificados por el histórico de cierre y
+penalización de 100 EUR por persona. En Store Manager, un `NULL` de
+`Garant_a_Total__c` presente en el payload Salesforce se interpreta como cero
+válido; la ausencia del campo o un error de mapeo deja el componente pendiente.
+`financial_commission` mantiene su contrato de nulidad pendiente. Una transferencia
+temporal que pueda alterar la penalización queda pendiente de distribución y no
+recibe dos 100 EUR. Datos económicos no recuperados, zona no reconocida o
+adscripción no verificable dejan el componente pendiente. Las zonas desconocidas,
+`financial_commission` nula, una garantía cuyo campo no se recuperó o cuyo mapeo
+falló, y la antigüedad laboral ordinaria no verificable son incidencias
+bloqueantes. La excepción de `Garant_a_Total__c` explícitamente nulo en el
+payload Salesforce se interpreta como garantía `0,00 EUR` válida solo para Store
+Manager. Los responsables verificados por el histórico de cierre y
 los usuarios marcados como `commission_appraiser` quedan exentos, incluso sin
 fecha laboral válida. Los incentivos positivos y las penalizaciones/cancelaciones
 existentes permanecen independientes de esta validación.
@@ -1329,8 +1390,11 @@ identidad inequívoca mantiene la fila pendiente.
 La financiación individual compara `financial_commission`, persistencia de
 `Comisi_n_Financiera__c`, con el mínimo zonal; `importe_financiado` es solo el
 capital y no se utiliza para superar ese mínimo. Las zonas desconocidas,
-financiación o garantías nulas y la antigüedad laboral ordinaria no verificable
-son incidencias bloqueantes. Un responsable verificado en el histórico mensual
+`financial_commission` nula, una garantía cuyo campo no se recuperó o cuyo
+mapeo falló y la antigüedad laboral ordinaria no verificable son incidencias
+bloqueantes. Un `Garant_a_Total__c` explícitamente nulo en el payload Salesforce
+se interpreta como `0,00 EUR` válido únicamente para Store Manager. Un responsable
+verificado en el histórico mensual
 queda exento de la penalización ordinaria incluso sin fecha RR. HH.
 
 Para este plan las reseñas proceden del endpoint interno configurado en
@@ -1398,12 +1462,16 @@ observados y provisionales. Las incidencias se presentan como un contador
 compacto; el botón abre un diálogo accesible con delegación, contador, cierre y
 mensajes completos. Un cero no abre diálogo.
 
-La hoja XLSX `Delegaciones` exporta `Roster`, `Miembros verificados`,
-`Miembros observados`, `Desglose equipo`, `Estado local`, `Estado global`,
-`Total local provisional`, `Total calculado` o `Total definitivo` según exista
-un snapshot aprobado, `Incidencias` e `Incidencias globales`, además de los
-importes existentes. Los componentes JSON incluyen el estado de adscripción y
-si el intervalo es remunerable; no hay una exportación CSV específica del plan.
+La hoja XLSX `Delegaciones` exporta `Roster`, miembros económicos/verificados/
+provisionales, participantes externos o sin adscripción, `Desglose equipo`,
+`Desglose compartidas`, `Estado visible`, `Estado local`, `Estado global`,
+`Subtotal parcial`, `Total operativo`, `Total calculado` o `Total definitivo`
+según exista un snapshot aprobado, e incidencias de certificación, económicas,
+incertidumbre, pertenencia, exclusiones `CreatedDate`, causas de subtotales y
+diagnóstico económico, además de los importes existentes. Los componentes JSON
+incluyen la procedencia de cualquier fallback operativo, el estado de los
+campos financieros/de garantía y si el intervalo es remunerable; no hay una
+exportación CSV específica del plan.
 El contador visible de «Miembros verificados» exige cobertura continua
 verificada por usuario e intervalo; una evidencia provisional distinta conserva
 el estado provisional y el importe operativo no certificable.

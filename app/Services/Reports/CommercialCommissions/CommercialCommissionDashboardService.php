@@ -933,7 +933,7 @@ class CommercialCommissionDashboardService
             ->unique()
             ->values();
         $employmentUserColumns = ['salesforce_id', 'name', 'profile_name', 'user_delegation', 'is_active', 'commission_appraiser'];
-        foreach (['employment_date', 'employment_date_field', 'employment_date_source', 'employment_date_evidence_status'] as $column) {
+        foreach (['created_date', 'employment_date', 'employment_date_field', 'employment_date_source', 'employment_date_evidence_status'] as $column) {
             if (Schema::hasTable('salesforce_users') && Schema::hasColumn('salesforce_users', $column)) {
                 $employmentUserColumns[] = $column;
             }
@@ -987,7 +987,8 @@ class CommercialCommissionDashboardService
                         'user_id' => (string) $userId,
                         'delegation_key' => $delegationKey,
                         'member' => $member,
-                    ]);
+                    ])
+                    ->values();
             })
             ->groupBy('user_id')
             ->all();
@@ -1059,6 +1060,7 @@ class CommercialCommissionDashboardService
                 ...$economicIssues,
             ]));
             $localComplete = $economicIssues === []
+                && $certificationIssues === []
                 && $deliveryKpi['status'] === 'calculated'
                 && $purchaseKpi['status'] === 'calculated'
                 && $reviewAmount !== null
@@ -1162,7 +1164,13 @@ class CommercialCommissionDashboardService
                 'store_manager_issues' => $issues,
                 'store_manager_certification_issues' => $certificationIssues,
                 'store_manager_economic_issues' => $economicIssues,
+                'store_manager_membership_issues' => $team['membership_issues'] ?? [],
+                'store_manager_blocking_membership_issues' => $team['blocking_membership_issues'] ?? [],
                 'store_manager_uncertainty_issues' => $team['uncertainty_issues'] ?? [],
+                'store_manager_blocking_uncertainty_issues' => $team['blocking_uncertainty_issues'] ?? [],
+                'store_manager_created_date_exclusions' => $team['created_date_exclusions'] ?? [],
+                'store_manager_economic_data_diagnostics' => $team['economic_data_diagnostics'] ?? [],
+                'store_manager_subtotal_pending_causes' => $team['subtotal_pending_causes'] ?? [],
                 'purchase_conflict_evidence' => collect($purchaseConflicts)
                     ->filter(fn (array $stores): bool => in_array($storeKey, $stores, true))
                     ->mapWithKeys(fn (array $stores, string $appraisal): array => [
@@ -1180,6 +1188,9 @@ class CommercialCommissionDashboardService
                 'reviews_count' => is_array($review) ? ($review['reviews_count'] ?? null) : null,
                 'reviews_average_rating' => is_array($review) ? ($review['average_rating'] ?? null) : null,
                 'reviews_technical_status' => is_array($review) ? ($review['technical_status'] ?? 'not_available') : 'not_available',
+                'reviews_technical_reason' => is_array($review) ? ($review['technical_reason'] ?? null) : null,
+                'reviews_mapping_location' => is_array($review) ? ($review['mapping_location'] ?? null) : null,
+                'reviews_remote_status' => is_array($review) ? ($review['remote_status'] ?? null) : null,
                 'reviews_fetched_at' => is_array($review) ? ($review['fetched_at'] ?? null) : null,
                 'team_components' => $team['components'],
                 'team_subtotals' => $team['subtotals'],
@@ -1268,13 +1279,24 @@ class CommercialCommissionDashboardService
         array $operationalMemberships,
     ): array {
         $roster ??= [];
-        $certificationIssues = $roster['issues'] ?? ['Adscripción histórica del equipo no verificada para el periodo.'];
+        $certificationIssues = [
+            ...($roster['issues'] ?? ['Adscripción histórica del equipo no verificada para el periodo.']),
+            ...collect($roster['operational_issues'] ?? [])
+                ->reject(fn (string $issue): bool => str_contains(Str::lower($issue), 'composición operativa incluye adscripciones provisionales'))
+                ->all(),
+        ];
         $economicIssues = [];
+        $membershipIssues = [];
+        $blockingMembershipIssues = [];
         $uncertaintyIssues = [];
+        $blockingUncertaintyIssues = [];
         $subtotals = [];
         $components = [];
         $externalParticipants = [];
         $unresolvedParticipants = [];
+        $economicDataDiagnostics = [];
+        $subtotalPendingCauses = [];
+        $createdDateExclusions = $roster['excluded_current_members'] ?? [];
         $individualOperations = $operations
             ->filter(fn (SalesforceOpportunity $row): bool => blank($row->shared_delivery_id))
             ->filter(fn (SalesforceOpportunity $row): bool => filled($row->owner_id))
@@ -1295,6 +1317,7 @@ class CommercialCommissionDashboardService
         $verifiedMembers = collect($roster['members'] ?? []);
         $observedRosterMembers = collect($roster['observed_members'] ?? []);
         $memberIds = $operationalMembers->keys()->map(fn (mixed $id): string => (string) $id)->filter()->values();
+        $physicalDelegationKey = $this->formulaConfig->delegationKey((string) $target['store_name']);
         $selectedManagerId = (string) ($manager['store_manager_salesforce_user_id'] ?? '');
         $selectedManagerIsProvisional = ($manager['store_manager_operational_provisional'] ?? true) === true;
         $zone = Str::of((string) ($target['zone'] ?? ''))->ascii()->lower()->value();
@@ -1313,14 +1336,34 @@ class CommercialCommissionDashboardService
             }
 
             $operationIds = $rows->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))->values()->all();
+            $historicalDelegations = collect($operationalMemberships[$ownerId] ?? [])
+                ->pluck('delegation_key')
+                ->map(fn (mixed $key): string => trim((string) $key))
+                ->filter()
+                ->unique()
+                ->values();
+            $currentDelegation = $this->validCurrentDelegationKey($employmentUsers->get($ownerId)?->user_delegation);
+            $ownerDelegation = $historicalDelegations->count() === 1
+                ? (string) $historicalDelegations->first()
+                : $currentDelegation;
+            $ownerClassification = $ownerDelegation !== null && $ownerDelegation !== $physicalDelegationKey
+                ? 'individual_owner_other_delegation'
+                : 'individual_owner_membership_unresolved';
             $unresolvedParticipants[$ownerId] = [
                 'salesforce_user_id' => $ownerId,
                 'member_name' => $rows->first()?->owner_name,
                 'operation_ids' => $operationIds,
-                'classification' => 'unknown_economic_membership',
-                'provenance' => 'no_operational_roster_or_current_assignment',
+                'classification' => $ownerClassification,
+                'provenance' => $historicalDelegations->isNotEmpty()
+                    ? 'operational_roster_other_delegation'
+                    : ($currentDelegation !== null ? 'current_salesforce_assignment' : 'no_operational_roster_or_current_assignment'),
+                'economic_member' => false,
+                'pending_decision' => 'economic_attribution_contract',
+                'penalty_applied' => 0.0,
             ];
-            $economicIssues[] = 'No se puede determinar la pertenencia económica de '.$ownerId.' para sus operaciones individuales.';
+            $membershipIssues[] = 'La atribución económica de '.$ownerId.' para sus operaciones individuales queda pendiente del contrato económico vigente; la entrega física no determina su equipo.';
+            $blockingMembershipIssues[] = 'La atribución económica de '.$ownerId.' para sus operaciones individuales queda pendiente del contrato económico vigente; la entrega física no determina su equipo.';
+            $economicIssues[] = 'No se puede determinar la pertenencia económica de '.$ownerId.' para sus operaciones individuales; la decisión de atribución queda pendiente y no se ha aplicado penalización.';
         }
         foreach ($operations->filter(fn (SalesforceOpportunity $row): bool => blank($row->owner_id)) as $operation) {
             $economicIssues[] = 'La operación '.(string) ($operation->salesforce_id ?: 'sin Salesforce ID').' carece de propietario Salesforce verificable.';
@@ -1332,12 +1375,12 @@ class CommercialCommissionDashboardService
                 continue;
             }
 
-            $currentDelegationKey = $this->formulaConfig->delegationKey((string) $target['store_name']);
             [$classification, $provenance] = $this->classifySharedParticipantMembership(
                 $userId,
-                $currentDelegationKey,
+                $physicalDelegationKey,
                 $employmentUsers,
                 $operationalMemberships,
+                $month,
             );
             $participant = [
                 'salesforce_user_id' => $userId,
@@ -1355,7 +1398,12 @@ class CommercialCommissionDashboardService
                 $externalParticipants[$userId] = $participant;
             } else {
                 $unresolvedParticipants[$userId] = $participant;
-                $uncertaintyIssues[] = 'No se puede determinar si el participante compartido '.$userId.' pertenece al equipo o es externo; no se le ha aplicado penalización.';
+                $uncertaintyIssue = 'No se puede determinar si el participante compartido '.$userId.' pertenece al equipo o es externo; no se le ha aplicado penalización.';
+                $uncertaintyIssues[] = $uncertaintyIssue;
+                $membershipIssues[] = $uncertaintyIssue;
+                if ($individualOperations->has($userId)) {
+                    $blockingUncertaintyIssues[] = $uncertaintyIssue;
+                }
             }
         }
 
@@ -1377,14 +1425,27 @@ class CommercialCommissionDashboardService
             $economicIssues = [...$economicIssues, ...$memberIssues];
             $hasMissingFinancial = $primaryRows->isNotEmpty()
                 && $primaryRows->contains(fn (SalesforceOpportunity $row): bool => $row->financial_commission === null);
-            $hasMissingGuarantee = $primaryRows->isNotEmpty()
-                && $primaryRows->contains(fn (SalesforceOpportunity $row): bool => $row->garantia_total === null);
+            $financialDataDiagnostic = $this->opportunityFieldDiagnostic(
+                $primaryRows,
+                'financial_commission',
+                'Comisi_n_Financiera__c',
+            );
+            $guaranteeDataDiagnostic = $this->opportunityFieldDiagnostic(
+                $primaryRows,
+                'garantia_total',
+                'Garant_a_Total__c',
+            );
+            $economicDataDiagnostics[$ownerId] = [
+                'financial_commission' => $financialDataDiagnostic,
+                'guarantee_total' => $guaranteeDataDiagnostic,
+            ];
+            $hasMissingGuarantee = in_array($guaranteeDataDiagnostic['status'], ['field_not_retrieved', 'sync_mapping_error'], true);
             $financing = $primaryRows->isEmpty()
                 ? 0.0
                 : ($hasMissingFinancial ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) $row->financial_commission), 2));
             $guarantee = $primaryRows->isEmpty()
                 ? 0.0
-                : ($hasMissingGuarantee ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) $row->garantia_total), 2));
+                : ($hasMissingGuarantee ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) ($row->garantia_total ?? 0)), 2));
             $employmentUser = $employmentUsers->get($ownerId);
             $isAppraiser = $employmentUser?->commission_appraiser === true;
             $isVerifiedManager = isset($verifiedManagerIds[$ownerId])
@@ -1408,6 +1469,12 @@ class CommercialCommissionDashboardService
                 ? null
                 : ($isPostCutover ? $employmentUser?->employment_date_source : 'legacy_hr_employment_dates');
             $employmentField = $employmentDate === null || ! $isPostCutover ? null : $employmentUser?->employment_date_field;
+            $transferredAcrossDelegations = collect($operationalMemberships[$ownerId] ?? [])
+                ->pluck('delegation_key')
+                ->map(fn (mixed $delegationKey): string => trim((string) $delegationKey))
+                ->filter()
+                ->unique()
+                ->count() > 1;
             $penalty = null;
             $employmentPending = false;
             $employmentFuture = false;
@@ -1426,7 +1493,12 @@ class CommercialCommissionDashboardService
                 // is enough to establish a zero ordinary penalty.
                 $penalty = 0.0;
             } elseif ($primaryRows->count() < 10) {
-                $penalty = 100.0;
+                if ($transferredAcrossDelegations) {
+                    $employmentPending = true;
+                    $economicIssues[] = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                } else {
+                    $penalty = 100.0;
+                }
             } elseif ($minimums === null) {
                 $employmentPending = true;
                 $economicIssues[] = 'Zona de tienda ausente o no reconocida; no se puede validar la penalización individual de '.$ownerId.'.';
@@ -1434,7 +1506,12 @@ class CommercialCommissionDashboardService
                 $knownFinancialFailure = $financing !== null && $financing < $minimums[0];
                 $knownGuaranteeFailure = $guarantee !== null && $guarantee < $minimums[1];
                 if ($knownFinancialFailure || $knownGuaranteeFailure) {
-                    $penalty = 100.0;
+                    if ($transferredAcrossDelegations) {
+                        $employmentPending = true;
+                        $economicIssues[] = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                    } else {
+                        $penalty = 100.0;
+                    }
                 } elseif ($hasMissingFinancial || $hasMissingGuarantee) {
                     $employmentPending = true;
                     $economicIssues[] = 'No se puede determinar todavía la penalización individual de '.$ownerId.'; faltan mínimos económicos.';
@@ -1451,11 +1528,21 @@ class CommercialCommissionDashboardService
             if ($hasMissingGuarantee) {
                 $economicIssues[] = 'Garantías pendientes para '.$ownerId.'.';
             }
+            $memberSubtotalPendingCauses = [
+                ...$memberIssues,
+                ...($hasMissingFinancial ? ['Comisión financiera pendiente para '.$ownerId.'.'] : []),
+                ...($hasMissingGuarantee ? ['Garantías pendientes para '.$ownerId.'.'] : []),
+                ...($employmentPending ? ['Antigüedad laboral pendiente para '.$ownerId.'.'] : []),
+            ];
             $subtotal = $memberIssues === []
                 ? $calculator->individualSubtotal($delivery, $financingIncentive, $guaranteeIncentive, $penalty)
                 : null;
             if ($subtotal === null) {
                 $economicIssues[] = 'Subtotal individual pendiente para '.$ownerId.'.';
+                $subtotalPendingCauses[$ownerId] = array_values(array_unique([
+                    ...$memberSubtotalPendingCauses,
+                    'Subtotal individual pendiente para '.$ownerId.'.',
+                ]));
             }
             $subtotals[$ownerId] = $subtotal;
             $isProvisional = ($member['operational_provisional'] ?? true) === true || $selectedManagerIsProvisional && $isSelectedManager;
@@ -1464,6 +1551,8 @@ class CommercialCommissionDashboardService
                 'assignment_status' => $member['verification_status'] ?? 'unverified',
                 'operational_status' => $member['operational_status'] ?? 'unverified',
                 'operational_source' => $member['operational_source'] ?? null,
+                'operational_coverage_fallback' => (bool) ($member['operational_coverage_fallback'] ?? false),
+                'operational_fallback_reason' => $member['operational_fallback_reason'] ?? null,
                 'operational_provisional' => $isProvisional,
                 'is_economic_member' => true,
                 'is_roster_verified' => ! $isProvisional,
@@ -1486,6 +1575,8 @@ class CommercialCommissionDashboardService
                 'employment_date_source' => $employmentSource,
                 'employment_age_months' => $this->employmentAgeMonthsAtClose($employmentDate, $month),
                 'employment_evidence_status' => $employmentEvidenceStatus,
+                'financial_data_status' => $financialDataDiagnostic['status'],
+                'guarantee_data_status' => $guaranteeDataDiagnostic['status'],
                 'employment_status' => $isSelectedManager || $isVerifiedManager || $isAppraiser
                     ? 'exempt'
                     : ($employmentPending ? ($employmentFuture ? 'pending_future' : 'pending') : 'verified'),
@@ -1496,11 +1587,16 @@ class CommercialCommissionDashboardService
 
         $economicIssues = array_values(array_unique($economicIssues));
         $uncertaintyIssues = array_values(array_unique($uncertaintyIssues));
-        $allIssues = array_values(array_unique([...$certificationIssues, ...$economicIssues, ...$uncertaintyIssues]));
+        $allIssues = array_values(array_unique([
+            ...$certificationIssues,
+            ...$economicIssues,
+            ...$membershipIssues,
+            ...$uncertaintyIssues,
+        ]));
         $allSubtotalsKnown = $memberIds->isNotEmpty()
             && count($subtotals) === $memberIds->count()
             && collect($subtotals)->every(fn (mixed $subtotal): bool => is_numeric($subtotal));
-        $operationalComplete = ($economicIssues === [] && $uncertaintyIssues === [] && $allSubtotalsKnown)
+        $operationalComplete = ($economicIssues === [] && $blockingUncertaintyIssues === [] && $allSubtotalsKnown)
             && ($memberIds->isNotEmpty() || ($operations->isEmpty() && (int) ($roster['operational_member_count'] ?? 0) > 0));
         $certifiableComplete = $operationalComplete
             && ($roster['status'] ?? 'pending') === 'verified'
@@ -1514,7 +1610,13 @@ class CommercialCommissionDashboardService
             'issues' => $allIssues,
             'certification_issues' => $certificationIssues,
             'economic_issues' => $economicIssues,
+            'membership_issues' => array_values(array_unique($membershipIssues)),
+            'blocking_membership_issues' => array_values(array_unique($blockingMembershipIssues)),
             'uncertainty_issues' => $uncertaintyIssues,
+            'blocking_uncertainty_issues' => array_values(array_unique($blockingUncertaintyIssues)),
+            'created_date_exclusions' => array_values($createdDateExclusions),
+            'economic_data_diagnostics' => $economicDataDiagnostics,
+            'subtotal_pending_causes' => $subtotalPendingCauses,
             'subtotals' => $subtotals,
             'components' => $components,
             'external_participants' => $externalParticipants,
@@ -1548,6 +1650,7 @@ class CommercialCommissionDashboardService
         string $physicalDelegationKey,
         Collection $employmentUsers,
         array $operationalMemberships,
+        CarbonImmutable $month,
     ): array {
         $rosterDelegations = collect($operationalMemberships[$userId] ?? [])
             ->pluck('delegation_key')
@@ -1555,11 +1658,31 @@ class CommercialCommissionDashboardService
             ->filter()
             ->unique()
             ->values();
+        // A valid historical observation for the selected period has
+        // precedence over the live assignment. This prevents a later
+        // transfer from reclassifying the participant in the physical store.
+        if ($rosterDelegations->isNotEmpty()) {
+            $otherDelegations = $rosterDelegations
+                ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
+                ->values();
+
+            if ($rosterDelegations->count() === 1 && $otherDelegations->count() === 1) {
+                return ['external_participant', 'operational_roster_other_delegation'];
+            }
+
+            return [
+                'membership_unknown',
+                $rosterDelegations->count() > 1 ? 'membership_ambiguous_historical_evidence' : 'membership_not_resolved',
+            ];
+        }
+
         $currentUser = $employmentUsers->get($userId);
-        $currentDelegation = $this->validCurrentDelegationKey($currentUser?->user_delegation);
-        $candidateDelegations = $rosterDelegations
-            ->when($currentDelegation !== null, fn (Collection $keys): Collection => $keys->push($currentDelegation))
-            ->unique()
+        $currentDelegation = $this->currentAssignmentEligibleForPeriod($currentUser, $month)
+            ? $this->validCurrentDelegationKey($currentUser?->user_delegation)
+            : null;
+        $candidateDelegations = collect($currentDelegation !== null ? [$currentDelegation] : []);
+        $otherDelegations = $candidateDelegations
+            ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
             ->values();
         $otherDelegations = $candidateDelegations
             ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
@@ -1606,6 +1729,84 @@ class CommercialCommissionDashboardService
         return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
             ? $key
             : null;
+    }
+
+    private function currentAssignmentEligibleForPeriod(?SalesforceUser $user, CarbonImmutable $month): bool
+    {
+        if ($user === null || ! $month->greaterThanOrEqualTo(CarbonImmutable::parse('2026-11-01'))) {
+            return true;
+        }
+
+        $createdDate = $this->approvedCreatedDateForTemporalEligibility($user);
+
+        return $createdDate === null
+            || ! $createdDate->startOfDay()->greaterThan($month->endOfMonth()->startOfDay());
+    }
+
+    private function approvedCreatedDateForTemporalEligibility(?SalesforceUser $user): ?CarbonImmutable
+    {
+        if ($user === null
+            || $user->created_date === null
+            || $user->employment_date_evidence_status !== 'approved'
+            || $user->employment_date_field !== 'CreatedDate'
+            || $user->employment_date_source !== 'salesforce.User.CreatedDate') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::instance($user->created_date);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @param Collection<int, SalesforceOpportunity> $rows */
+    private function opportunityFieldDiagnostic(Collection $rows, string $modelField, string $salesforceField): array
+    {
+        if ($rows->isEmpty()) {
+            return [
+                'status' => 'not_applicable_no_individual_operations',
+                'source' => 'salesforce_opportunity_replica',
+                'salesforce_field' => $salesforceField,
+                'rows' => 0,
+            ];
+        }
+
+        $nullRows = $rows->filter(fn (SalesforceOpportunity $row): bool => $row->{$modelField} === null);
+        if ($nullRows->isEmpty()) {
+            $numericTotal = (float) $rows->sum(fn (SalesforceOpportunity $row): float => (float) $row->{$modelField});
+
+            return [
+                'status' => abs($numericTotal) < 0.00001 ? 'available_zero' : 'available',
+                'source' => 'salesforce_opportunity_replica',
+                'salesforce_field' => $salesforceField,
+                'rows' => $rows->count(),
+                'null_rows' => 0,
+            ];
+        }
+
+        $rawFieldStates = $nullRows->map(function (SalesforceOpportunity $row) use ($salesforceField): string {
+            $payload = is_array($row->raw_payload) ? $row->raw_payload : [];
+            if (! array_key_exists($salesforceField, $payload)) {
+                return 'field_not_retrieved';
+            }
+
+            return $payload[$salesforceField] === null
+                ? 'salesforce_null'
+                : 'mapping_error';
+        });
+        $status = $rawFieldStates->contains('mapping_error')
+            ? 'sync_mapping_error'
+            : ($rawFieldStates->contains('field_not_retrieved') ? 'field_not_retrieved' : 'salesforce_null');
+
+        return [
+            'status' => $status,
+            'source' => 'salesforce_opportunity_replica',
+            'salesforce_field' => $salesforceField,
+            'rows' => $rows->count(),
+            'null_rows' => $nullRows->count(),
+            'raw_field_present_rows' => $rawFieldStates->reject(fn (string $state): bool => $state === 'field_not_retrieved')->count(),
+        ];
     }
 
     private function employmentExceedsThreeNaturalMonths(mixed $employmentDate, CarbonImmutable $month): bool
@@ -1760,7 +1961,11 @@ class CommercialCommissionDashboardService
             return false;
         }
 
-        if (($member['operational_source'] ?? null) === 'current_salesforce_assignment') {
+        if (in_array($member['operational_source'] ?? null, [
+            'current_salesforce_assignment',
+            'current_salesforce_assignment_compatible_historical_gap',
+        ], true)
+            || ($member['operational_coverage_fallback'] ?? false) === true) {
             return true;
         }
 

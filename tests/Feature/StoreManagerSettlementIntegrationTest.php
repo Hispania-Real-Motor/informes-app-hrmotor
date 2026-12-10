@@ -16,6 +16,7 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardServ
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDelegationReviewsService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\CommercialCommissions\StoreManagerCommissionTargetService;
+use App\Services\Reports\CommercialCommissions\StoreManagerTeamRosterService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -132,6 +133,137 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('pending_future', data_get($row, 'team_components.TEAM-1.employment_status'));
         $this->assertNull(data_get($row, 'team_components.TEAM-1.penalty'));
         $this->assertNull($row['total_commission']);
+    }
+
+    public function test_november_created_date_after_close_excludes_a_current_candidate_without_period_evidence(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        $lateUser = SalesforceUser::query()->create([
+            'salesforce_id' => 'TEAM-LATE-NOVEMBER',
+            'name' => 'Comercial creado después del cierre',
+            'created_date' => '2026-12-01 09:00:00',
+            'employment_date' => '2026-12-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Norte Test',
+            'is_active' => true,
+        ]);
+
+        $result = app(StoreManagerTeamRosterService::class)->resolveOperational(
+            CarbonImmutable::parse('2026-11-01'),
+            ['Norte Test'],
+            collect([$lateUser]),
+        )['norte-test'];
+
+        $this->assertArrayNotHasKey('TEAM-LATE-NOVEMBER', $result['operational_members']);
+        $this->assertSame(1, $result['created_date_exclusion_count']);
+        $this->assertSame('created_after_period_without_period_evidence', $result['excluded_current_members'][0]['reason']);
+        $this->assertFalse($result['excluded_current_members'][0]['historical_evidence_present']);
+        $this->assertSame([], $result['operational_issues']);
+    }
+
+    public function test_november_created_date_after_close_with_period_operation_remains_a_review_incident_without_penalty(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'created_date' => '2026-12-01 09:00:00',
+            'employment_date' => '2026-12-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Norte Test',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertArrayNotHasKey('TEAM-1', $row['team_components']);
+        $this->assertSame('created_after_period_with_historical_evidence', $row['store_manager_created_date_exclusions'][0]['reason']);
+        $this->assertTrue($row['store_manager_created_date_exclusions'][0]['historical_evidence_present']);
+        $this->assertSame(0.0, data_get($row, 'team_unresolved_participants.TEAM-1.penalty_applied'));
+        $this->assertStringContainsString('CreatedDate aprobado', implode(' ', $row['store_manager_certification_issues']));
+        $this->assertStringContainsString('No se puede determinar la pertenencia económica', implode(' ', $row['store_manager_economic_issues']));
+    }
+
+    public function test_partial_history_with_compatible_current_assignment_covers_the_operational_gap_provisionally(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        CommercialCommissionRosterMember::query()->where('salesforce_user_id', 'TEAM-1')->update([
+            'coverage_to' => '2026-10-15 00:00:00',
+        ]);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Norte Test',
+            'created_date' => '2025-01-01 09:00:00',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-COMPATIBLE-GAP',
+            'name' => 'Entrega en hueco de adscripción compatible',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-20',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('current_salesforce_assignment_compatible_historical_gap', data_get($row, 'team_components.TEAM-1.operational_source'));
+        $this->assertTrue(data_get($row, 'team_components.TEAM-1.operational_coverage_fallback', false));
+        $this->assertNotNull($row['store_manager_operational_total']);
+        $this->assertStringNotContainsString('DELIVERY-COMPATIBLE-GAP', implode(' ', $row['store_manager_economic_issues']));
+        $this->assertNull($row['total_commission']);
+    }
+
+    public function test_partial_history_with_contradictory_current_assignment_does_not_cover_the_gap(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        CommercialCommissionRosterMember::query()->where('salesforce_user_id', 'TEAM-1')->update([
+            'coverage_to' => '2026-10-15 00:00:00',
+        ]);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Bilbao',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-CONTRADICTORY-GAP',
+            'name' => 'Entrega en hueco con adscripción contradictoria',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-20',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('salesforce_observation', data_get($row, 'team_components.TEAM-1.operational_source'));
+        $this->assertFalse(data_get($row, 'team_components.TEAM-1.operational_coverage_fallback', false));
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertStringContainsString('DELIVERY-CONTRADICTORY-GAP', implode(' ', $row['store_manager_economic_issues']));
     }
 
     public function test_november_applies_one_penalty_after_more_than_three_natural_months(): void
@@ -999,7 +1131,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
         StoreManagerCommissionTarget::query()->create([
-            'month' => '2026-10',
+            'month' => '2026-11',
             'zone' => 'Norte',
             'store_key' => 'a-coruna',
             'store_name' => 'A Coruña',
@@ -1037,21 +1169,21 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             'delegation_key' => 'a-coruna',
             'manager_salesforce_user_id' => 'A-CORUNA-OWNER',
             'manager_name' => 'Responsable A Coruña',
-            'effective_at' => '2026-10-01 00:00:00',
-            'coverage_from' => '2026-10-01 00:00:00',
-            'coverage_to' => '2026-11-01 00:00:00',
-            'observed_at' => '2026-10-31 23:59:00',
+            'effective_at' => '2026-11-01 00:00:00',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'observed_at' => '2026-11-30 23:59:00',
             'source' => 'fixture',
             'history_verified' => true,
         ]);
         CommercialCommissionRosterMember::query()->create([
-            'month' => '2026-10',
+            'month' => '2026-11',
             'delegation_key' => 'a-coruna',
             'delegation_name' => 'A Coruña',
             'salesforce_user_id' => 'A-CORUNA-OWNER',
             'member_name' => 'Responsable A Coruña',
-            'coverage_from' => '2026-10-01 00:00:00',
-            'coverage_to' => '2026-11-01 00:00:00',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
             'source' => 'fixture',
             'evidence_reference' => 'fixture-a-coruna-roster',
             'recorded_by' => 'integration-test',
@@ -1072,7 +1204,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
                 'garantia_total' => 350.0,
                 'financial_commission' => 900.0,
                 'cv_signed' => true,
-                'cv_signed_date' => '2026-10-29',
+                'cv_signed_date' => '2026-11-29',
             ]);
         }
         $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
@@ -1086,7 +1218,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         ]);
         $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
 
-        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
         $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'A Coruña');
 
         $this->assertSame(2, $row['deliveries_count']);
@@ -1228,7 +1360,47 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
         $this->assertSame('calculated', data_get($row, 'team_components.TEAM-1.penalty_status'));
         $this->assertNull(data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame('field_not_retrieved', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
         $this->assertStringContainsString('Garantías pendientes', implode(' ', $row['store_manager_economic_issues']));
+    }
+
+    public function test_salesforce_null_guarantee_is_a_valid_zero_for_store_manager_commissions(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'garantia_total' => null,
+            'raw_payload' => ['Garant_a_Total__c' => null],
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('salesforce_null', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
+        $this->assertSame('salesforce_null', data_get($row, 'store_manager_economic_data_diagnostics.TEAM-1.guarantee_total.status'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
+        $this->assertSame(120.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertSame(470.0, $row['total_commission']);
+        $this->assertStringNotContainsString('Garantías pendientes', implode(' ', $row['store_manager_economic_issues']));
+    }
+
+    public function test_real_zero_guarantee_has_the_same_store_manager_economic_value(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'garantia_total' => 0.0,
+            'raw_payload' => ['Garant_a_Total__c' => 0.0],
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('available_zero', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
+        $this->assertSame(120.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(470.0, $row['total_commission']);
     }
 
     public function test_roster_member_without_deliveries_remains_in_the_team_breakdown(): void
@@ -1406,6 +1578,175 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-2.penalty'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
+    }
+
+    public function test_current_assignment_without_history_is_only_a_provisional_operational_estimate(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $user = SalesforceUser::query()->create([
+            'salesforce_id' => 'TEAM-CURRENT-ONLY',
+            'name' => 'Comercial sin historial',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Sin historial',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+
+        $result = app(StoreManagerTeamRosterService::class)->resolveOperational(
+            CarbonImmutable::parse('2026-10-01'),
+            ['Sin historial'],
+            collect([$user->salesforce_id => $user]),
+        )['sin-historial'];
+
+        $this->assertSame('provisional', $result['operational_status']);
+        $this->assertSame('provisional_current_assignment', $result['operational_members']['TEAM-CURRENT-ONLY']['operational_status']);
+        $this->assertSame('current_salesforce_assignment', $result['operational_members']['TEAM-CURRENT-ONLY']['operational_source']);
+        $this->assertTrue($result['operational_members']['TEAM-CURRENT-ONLY']['operational_provisional']);
+        $this->assertSame([], $result['members']);
+        $this->assertSame([], $result['observed_members']);
+    }
+
+    public function test_consecutive_transfer_intervals_are_valid_and_not_a_roster_conflict(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $user = SalesforceUser::query()->create([
+            'salesforce_id' => 'TEAM-TRANSFER-NOVEMBER',
+            'name' => 'Comercial transferido',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Santander',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        foreach ([
+            [
+                'delegation_key' => 'bilbao',
+                'delegation_name' => 'Bilbao',
+                'coverage_from' => '2026-11-01 00:00:00',
+                'coverage_to' => '2026-11-16 00:00:00',
+                'evidence_reference' => 'fixture-transfer-bilbao',
+            ],
+            [
+                'delegation_key' => 'santander',
+                'delegation_name' => 'Santander',
+                'coverage_from' => '2026-11-16 00:00:00',
+                'coverage_to' => '2026-12-01 00:00:00',
+                'evidence_reference' => 'fixture-transfer-santander',
+            ],
+        ] as $assignment) {
+            CommercialCommissionRosterMember::query()->create([
+                'month' => '2026-11',
+                ...$assignment,
+                'salesforce_user_id' => $user->salesforce_id,
+                'member_name' => $user->name,
+                'source' => 'fixture',
+                'recorded_by' => 'integration-test',
+                'history_verified' => true,
+            ]);
+        }
+
+        $result = app(StoreManagerTeamRosterService::class)->resolveOperational(
+            CarbonImmutable::parse('2026-11-01'),
+            ['Bilbao', 'Santander'],
+            collect([$user->salesforce_id => $user]),
+        );
+
+        foreach (['bilbao', 'santander'] as $delegationKey) {
+            $member = $result[$delegationKey]['operational_members']['TEAM-TRANSFER-NOVEMBER'];
+            $this->assertFalse($member['coverage_conflict']);
+            $this->assertSame('verified', $result[$delegationKey]['status']);
+            $this->assertSame('verified_roster', $member['operational_source']);
+            $this->assertSame('period_via_temporal_transfer', $member['coverage_scope']);
+            $this->assertStringNotContainsString('solapadas', implode(' ', $result[$delegationKey]['issues']));
+        }
+    }
+
+    public function test_transferred_commercial_does_not_receive_two_independent_monthly_penalties(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->delete();
+        foreach ([
+            ['store_key' => 'bilbao-test', 'store_name' => 'Bilbao Test'],
+            ['store_key' => 'santander-test', 'store_name' => 'Santander Test'],
+        ] as $target) {
+            StoreManagerCommissionTarget::query()->create([
+                'month' => '2026-10',
+                'zone' => 'Norte',
+                'store_key' => $target['store_key'],
+                'store_name' => $target['store_name'],
+                'delivery_target' => 10,
+                'purchase_target' => 10,
+                'source_sha256' => hash('sha256', $target['store_key']),
+                'source_label' => 'fixture de transferencia',
+            ]);
+        }
+        $user = SalesforceUser::query()->create([
+            'salesforce_id' => 'TEAM-TRANSFER-ECONOMIC',
+            'name' => 'Comercial transferido económico',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Santander Test',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        HrEmploymentDate::query()->create([
+            'salesforce_user_id' => $user->salesforce_id,
+            'corporate_email' => 'transfer-economic@example.test',
+            'effective_date' => '2026-01-01',
+            'source_label' => 'fixture',
+            'source_reference' => 'fixture-transfer-economic',
+        ]);
+        foreach ([
+            ['delegation_key' => 'bilbao-test', 'delegation_name' => 'Bilbao Test', 'coverage_from' => '2026-10-01 00:00:00', 'coverage_to' => '2026-10-16 00:00:00'],
+            ['delegation_key' => 'santander-test', 'delegation_name' => 'Santander Test', 'coverage_from' => '2026-10-16 00:00:00', 'coverage_to' => '2026-11-01 00:00:00'],
+        ] as $assignment) {
+            CommercialCommissionRosterMember::query()->create([
+                'month' => '2026-10',
+                ...$assignment,
+                'salesforce_user_id' => $user->salesforce_id,
+                'member_name' => $user->name,
+                'source' => 'fixture',
+                'evidence_reference' => 'fixture-transfer-economic',
+                'recorded_by' => 'integration-test',
+                'history_verified' => true,
+            ]);
+        }
+        foreach ([
+            ['salesforce_id' => 'TRANSFER-DELIVERY-BILBAO', 'delivery_store' => 'Bilbao Test', 'cv_signed_date' => '2026-10-10'],
+            ['salesforce_id' => 'TRANSFER-DELIVERY-SANTANDER', 'delivery_store' => 'Santander Test', 'cv_signed_date' => '2026-10-20'],
+        ] as $delivery) {
+            SalesforceOpportunity::query()->create([
+                ...$delivery,
+                'name' => $delivery['salesforce_id'],
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => $user->salesforce_id,
+                'owner_name' => $user->name,
+                'owner_is_active' => true,
+                'garantia_total' => 0.0,
+                'financial_commission' => 0.0,
+                'cv_signed' => true,
+            ]);
+        }
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Norte Test' => ['reviews_count' => 1, 'average_rating' => 4.2, 'technical_status' => 'available', 'fetched_at' => now()->toIso8601String()],
+            'Bilbao Test' => ['reviews_count' => 1, 'average_rating' => 4.2, 'technical_status' => 'available', 'fetched_at' => now()->toIso8601String()],
+            'Santander Test' => ['reviews_count' => 1, 'average_rating' => 4.2, 'technical_status' => 'available', 'fetched_at' => now()->toIso8601String()],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+
+        foreach (['Bilbao Test', 'Santander Test'] as $delegationName) {
+            $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', $delegationName);
+            $this->assertNotNull($row);
+            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECONOMIC.penalty'));
+            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECONOMIC.subtotal'));
+            $this->assertStringContainsString('transferencia temporal', implode(' ', $row['store_manager_economic_issues']));
+            $this->assertNull($row['store_manager_operational_total']);
+        }
     }
 
     public function test_roster_coverage_excludes_operations_outside_the_verified_interval(): void

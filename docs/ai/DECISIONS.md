@@ -19,6 +19,58 @@
   owner/participante se recupera en lote en
   `SalesforceUsersDelegationSyncTest`.
 
+## 2026-12-10 — garantía Salesforce nula válida y transferencias temporales
+
+- Para el cálculo exclusivo de Store Manager, `Garant_a_Total__c = NULL` presente
+  explícitamente en la respuesta Salesforce representa `0,00 €` válido. No crea
+  incidencia económica y permite evaluar incentivo, mínimos/penalización, subtotal
+  y total operativo. Campo no recuperado o error de mapeo siguen siendo incidencias;
+  `financial_commission`, Financieros y reseñas conservan sus contratos anteriores.
+- Una transferencia dentro del mes es pertenencia temporal válida cuando sus
+  intervalos verificados son consecutivos y no se solapan. El comercial aparece en
+  cada equipo con su intervalo, las operaciones se atribuyen por fecha de firma y
+  la cobertura no exige mes completo por tienda. Un solapamiento o contradicción
+  sigue bloqueando; no se duplica operación ni economía.
+- La distribución mensual de umbrales, incentivos y penalización para un comercial
+  transferido queda pendiente de Dirección Comercial. Si el reparto puede alterar
+  el importe, la penalización queda pendiente y no se aplican dos cargos de 100 EUR
+  al mismo comercial/mes. Esta decisión no inventa prorrateos ni cambia cierres.
+
+## 2026-12-10 — hipótesis operativa compatible y exclusión temporal del roster
+
+- Desde noviembre de 2026, `User.CreatedDate` solo puede excluir un candidato
+  de la adscripción actual cuando la evidencia local está aprobada como
+  `salesforce.User.CreatedDate` y la fecha es posterior al cierre del mes. La
+  exclusión es diagnóstica y no borra el usuario ni ninguna fila histórica.
+  Si existe evidencia histórica anterior a esa fecha, la fila conserva una
+  incidencia de revisión. Si solo existe una operación individual sin esa
+  evidencia, el propietario queda fuera del roster bajo
+  `economic_attribution_contract`; no se calcula antigüedad ni penalización
+  sobre una pertenencia temporalmente imposible.
+- Una observación histórica parcial y válida puede combinarse con una
+  adscripción actual de la misma única delegación para cubrir provisionalmente
+  los intervalos no observados. La procedencia queda explícita como
+  `current_salesforce_assignment_compatible_historical_gap`; no se cambia
+  `history_verified` ni el roster certificable. Transferencias, conflictos e
+  identidades ambiguas excluyen esta hipótesis.
+- La evidencia histórica del periodo tiene precedencia sobre una adscripción
+  actual contradictoria al clasificar participantes compartidos. Una
+  delegación válida distinta es externa y no forma parte del equipo económico
+  de la tienda física. Un participante desconocido que solo aparece en
+  compartidas se conserva como incertidumbre no penalizable y no bloquea por
+  sí solo el resultado operativo, aunque sí impide la certificación; si además
+  tiene operaciones individuales, la incertidumbre es bloqueante.
+- La atribución individual fuera de la tienda física no se inventa. Cuando el
+  contrato económico vigente no permite resolverla, se conserva una decisión
+  pendiente y no se duplica ni se calcula un subtotal o penalización para un
+  equipo ajeno.
+- `commissions:diagnose-store-manager` sigue siendo la única herramienta
+  read-only y separa incidencias económicas, pertenencia, incertidumbre
+  operativa, certificación y globales. También expone causas concretas de
+  subtotal, exclusiones por CreatedDate y el estado de procedencia de campos
+  económicos. Un cálculo live `calculated` no equivale a `definitive`; los
+  cierres aprobados permanecen gobernados por el snapshot congelado.
+
 ## 2026-12-10 — auditoría de runtime con verificación de versiones seguras
 
 - `composer.lock` se actualiza a `laravel/framework` `v13.46.0` y
@@ -102,10 +154,12 @@ La migración adicional de esta decisión es
 - La certificación exige cobertura civil completa, sin huecos ni
   solapamientos, una única tienda objetivo y periodo cerrado. `Malga` y los
   snapshots históricos de Málaga sin valor bruto permanecen ambiguos; las
-  transferencias y contradicciones manual/automática quedan observadas y
-  pendientes. Solo intervalos `history_verified` pueden atribuir operaciones
-  remunerables. El estado local puede mostrar un total provisional; el total
-  definitivo sigue bloqueado por incidencias globales.
+  una transferencia consecutiva y no solapada puede cubrir el periodo por la
+  unión de sus intervalos verificados, mientras que los solapamientos y
+  contradicciones manual/automática quedan observados y pendientes. Solo
+  intervalos `history_verified` pueden atribuir operaciones remunerables. El
+  estado local puede mostrar un total provisional; el total definitivo sigue
+  bloqueado por incidencias de certificación o globales.
 - Las migraciones de esta decisión son aditivas y no alteran fórmulas,
   objetivos, entregas físicas ni cierres definitivos:
   `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots.php`,

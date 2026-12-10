@@ -13,6 +13,8 @@ class StoreManagerTeamRosterService
 {
     private const TABLE = 'store_manager_commission_roster_members';
 
+    private const CURRENT_ASSIGNMENT_TEMPORAL_EFFECTIVE_FROM = '2026-11-01';
+
     private const COMMERCIAL_PROFILES = [
         'Compra/Venta',
         'Comerciales Partner Community',
@@ -108,8 +110,22 @@ class StoreManagerTeamRosterService
                 $identityIssuesByUser[$userId] = $issues;
             }
         });
+        $temporalTransferUserIds = [];
+        $evidenceRows->groupBy('salesforce_user_id')->each(function ($userRows, string $userId) use ($periodStart, $monthEnd, $conflictingUserIdsByDelegation, $identityIssuesByUser, &$temporalTransferUserIds): void {
+            $delegationCount = $userRows->pluck('delegation_key')->filter()->unique()->count();
+            if ($delegationCount < 2
+                || isset($identityIssuesByUser[$userId])
+                || collect($conflictingUserIdsByDelegation)->flatten()->contains($userId)
+                || $userRows->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified)) {
+                return;
+            }
 
-        return $keys->mapWithKeys(function (string $key) use ($rows, $conflictsByDelegation, $conflictingUserIdsByDelegation, $identityIssuesByUser, $periodStart, $monthEnd): array {
+            if ($this->verifiedCoverageCoversPeriod($userRows, $periodStart, $monthEnd)) {
+                $temporalTransferUserIds[$userId] = true;
+            }
+        });
+
+        return $keys->mapWithKeys(function (string $key) use ($rows, $conflictsByDelegation, $conflictingUserIdsByDelegation, $identityIssuesByUser, $temporalTransferUserIds, $periodStart, $monthEnd): array {
             $evidence = $rows->get($key, collect());
             $issues = [
                 ...($conflictsByDelegation[$key] ?? []),
@@ -133,14 +149,16 @@ class StoreManagerTeamRosterService
             $observedMembers = $evidence
                 ->filter(fn (CommercialCommissionRosterMember $row): bool => filled($row->salesforce_user_id))
                 ->groupBy(fn (CommercialCommissionRosterMember $row): string => (string) $row->salesforce_user_id)
-                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds, $identityIssuesByUser, $periodStart, $monthEnd): array {
+                ->mapWithKeys(function ($memberRows, string $userId) use ($conflictingUserIds, $identityIssuesByUser, $temporalTransferUserIds, $periodStart, $monthEnd): array {
                     /** @var Collection<int, CommercialCommissionRosterMember> $memberRows */
                     $first = $memberRows->sortBy('coverage_from')->first();
                     $identityIssues = $identityIssuesByUser[$userId] ?? [];
                     $hasConflict = in_array($userId, $conflictingUserIds, true);
                     $hasVerified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => $row->history_verified);
                     $hasUnverified = $memberRows->contains(fn (CommercialCommissionRosterMember $row): bool => ! $row->history_verified);
-                    $verifiedCoverageComplete = $this->verifiedCoverageCoversPeriod($memberRows, $periodStart, $monthEnd);
+                    $isTemporalTransfer = ($temporalTransferUserIds[$userId] ?? false) === true;
+                    $verifiedCoverageComplete = $this->verifiedCoverageCoversPeriod($memberRows, $periodStart, $monthEnd)
+                        || ($isTemporalTransfer && ! $hasUnverified);
                     $coverageIssues = $verifiedCoverageComplete
                         ? []
                         : ['El usuario Salesforce '.$userId.' no tiene cobertura histórica verificada continua para el periodo.'];
@@ -156,6 +174,8 @@ class StoreManagerTeamRosterService
                         'identity_verified' => $identityIssues === [],
                         'coverage_conflict' => $hasConflict,
                         'coverage_verified' => $verifiedCoverageComplete,
+                        'temporal_transfer' => $isTemporalTransfer,
+                        'coverage_scope' => $isTemporalTransfer ? 'period_via_temporal_transfer' : 'delegation_interval',
                         'issues' => [...$identityIssues, ...$coverageIssues],
                         'coverage_issues' => $coverageIssues,
                         'sources' => $memberRows->pluck('source')->filter()->unique()->values()->all(),
@@ -220,12 +240,21 @@ class StoreManagerTeamRosterService
             ->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))
             ->unique()
             ->values();
-        $observedUserIds = collect($strict)
-            ->flatMap(fn (array $result): array => array_keys($result['observed_members'] ?? []))
-            ->map(fn (mixed $id): string => (string) $id)
-            ->filter()
-            ->unique()
-            ->values();
+        $observedDelegationKeysByUser = [];
+        foreach ($strict as $delegationKey => $result) {
+            foreach (array_keys($result['observed_members'] ?? []) as $userId) {
+                $userId = (string) $userId;
+                if ($userId === '') {
+                    continue;
+                }
+
+                $observedDelegationKeysByUser[$userId] ??= [];
+                $observedDelegationKeysByUser[$userId][] = (string) $delegationKey;
+            }
+        }
+        foreach ($observedDelegationKeysByUser as $userId => $delegationKeys) {
+            $observedDelegationKeysByUser[$userId] = array_values(array_unique($delegationKeys));
+        }
         $conflictingUserIds = collect($strict)
             ->flatMap(fn (array $result): array => collect($result['observed_members'] ?? [])
                 ->filter(fn (array $member): bool => in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true))
@@ -235,13 +264,45 @@ class StoreManagerTeamRosterService
             ->unique()
             ->values();
 
-        return $keys->mapWithKeys(function (string $key) use ($strict, $currentUsers, $observedUserIds, $conflictingUserIds): array {
+        return $keys->mapWithKeys(function (string $key) use ($strict, $currentUsers, $observedDelegationKeysByUser, $conflictingUserIds, $month): array {
             $base = $strict[$key] ?? $this->pendingResult('Adscripción histórica del equipo no verificada para el periodo.');
             $operationalMembers = collect();
+            $excludedCurrentMembers = [];
+            $operationalIssues = [];
+
+            $recordTemporalExclusion = function (string $userId, SalesforceUser $user, bool $hasHistoricalEvidence) use (&$excludedCurrentMembers, &$operationalIssues, $month): bool {
+                $createdDate = $this->approvedCreatedDate($user);
+                if ($createdDate === null
+                    || ! $month->greaterThanOrEqualTo(CarbonImmutable::parse(self::CURRENT_ASSIGNMENT_TEMPORAL_EFFECTIVE_FROM))
+                    || ! $createdDate->startOfDay()->greaterThan($month->endOfMonth()->startOfDay())) {
+                    return false;
+                }
+
+                $excludedCurrentMembers[$userId] = [
+                    'salesforce_user_id' => $userId,
+                    'created_date' => $createdDate->toIso8601String(),
+                    'source' => 'salesforce.User.CreatedDate',
+                    'period_end' => $month->endOfMonth()->toDateString(),
+                    'reason' => $hasHistoricalEvidence
+                        ? 'created_after_period_with_historical_evidence'
+                        : 'created_after_period_without_period_evidence',
+                    'historical_evidence_present' => $hasHistoricalEvidence,
+                ];
+                if ($hasHistoricalEvidence) {
+                    $operationalIssues[] = 'El usuario Salesforce '.$userId.' tiene evidencia del periodo anterior a su CreatedDate aprobado; se excluye del roster operativo y queda pendiente de revisión.';
+                }
+
+                return true;
+            };
 
             foreach ($base['members'] ?? [] as $userId => $member) {
                 if (($member['coverage_conflict'] ?? false) === true
                     || in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true)) {
+                    continue;
+                }
+                $user = $currentUsers->get((string) $userId);
+                if ($user instanceof SalesforceUser
+                    && $recordTemporalExclusion((string) $userId, $user, true)) {
                     continue;
                 }
                 $operationalMembers->put((string) $userId, [
@@ -261,26 +322,57 @@ class StoreManagerTeamRosterService
                     continue;
                 }
 
+                $user = $currentUsers->get($userId);
+                if ($user instanceof SalesforceUser
+                    && $recordTemporalExclusion($userId, $user, true)) {
+                    continue;
+                }
+
+                $observedDelegations = $observedDelegationKeysByUser[$userId] ?? [];
+                $currentDelegation = $user instanceof SalesforceUser
+                    ? $this->validCurrentDelegationKey($user->user_delegation)
+                    : null;
+                $compatibleCurrentAssignment = $currentDelegation === $key
+                    && $observedDelegations === [$key]
+                    && ! $conflictingUserIds->contains($userId);
+
                 $operationalMembers->put($userId, [
                     ...$member,
                     'operational_status' => 'provisional_observation',
                     'operational_source' => 'salesforce_observation',
                     'operational_provisional' => true,
                     'is_operational_member' => true,
+                    ...($compatibleCurrentAssignment ? [
+                        'operational_status' => 'provisional_compatible_assignment',
+                        'operational_source' => 'current_salesforce_assignment_compatible_historical_gap',
+                        'operational_coverage_fallback' => true,
+                        'operational_fallback_reason' => 'current_assignment_compatible_with_partial_period_evidence',
+                        'sources' => array_values(array_unique([
+                            ...($member['sources'] ?? []),
+                            'current_salesforce_assignment',
+                        ])),
+                    ] : []),
                 ]);
             }
 
             $currentCandidates = $currentUsers
-                ->filter(fn (SalesforceUser $user): bool => $this->formulaConfig->delegationKey((string) $user->user_delegation) === $key)
+                ->filter(fn (SalesforceUser $user): bool => $this->validCurrentDelegationKey($user->user_delegation) === $key)
                 ->filter(fn (SalesforceUser $user): bool => $user->is_active === true)
                 ->filter(fn (SalesforceUser $user): bool => $user->commission_appraiser === true
-                    || in_array((string) $user->profile_name, self::COMMERCIAL_PROFILES, true))
-                ->filter(fn (SalesforceUser $user): bool => ! $operationalMembers->has((string) $user->salesforce_id))
-                ->filter(fn (SalesforceUser $user): bool => ! $observedUserIds->contains((string) $user->salesforce_id))
-                ->reject(fn (SalesforceUser $user): bool => $conflictingUserIds->contains((string) $user->salesforce_id));
+                    || in_array((string) $user->profile_name, self::COMMERCIAL_PROFILES, true));
 
             foreach ($currentCandidates as $user) {
                 $userId = (string) $user->salesforce_id;
+                $observedDelegations = $observedDelegationKeysByUser[$userId] ?? [];
+                if ($recordTemporalExclusion($userId, $user, $observedDelegations !== [])) {
+                    continue;
+                }
+                if ($operationalMembers->has($userId)
+                    || $conflictingUserIds->contains($userId)
+                    || ($observedDelegations !== [] && $observedDelegations !== [$key])) {
+                    continue;
+                }
+
                 $operationalMembers->put($userId, [
                     'salesforce_user_id' => $userId,
                     'member_name' => $user->name,
@@ -313,14 +405,66 @@ class StoreManagerTeamRosterService
                 'operational_current_assignment_count' => $operationalMembers->filter(
                     fn (array $member): bool => ($member['operational_source'] ?? null) === 'current_salesforce_assignment'
                 )->count(),
+                'operational_compatible_assignment_count' => $operationalMembers->filter(
+                    fn (array $member): bool => ($member['operational_source'] ?? null) === 'current_salesforce_assignment_compatible_historical_gap'
+                )->count(),
+                'excluded_current_members' => array_values($excludedCurrentMembers),
+                'created_date_exclusion_count' => count($excludedCurrentMembers),
                 'operational_status' => $operationalMembers->isEmpty()
                     ? 'pending'
                     : ($provisionalCount > 0 ? 'provisional' : 'verified'),
-                'operational_issues' => $provisionalCount > 0
-                    ? ['La composición operativa incluye adscripciones provisionales; no es evidencia certificable.']
-                    : [],
+                'operational_issues' => array_values(array_unique([
+                    ...($provisionalCount > 0
+                        ? ['La composición operativa incluye adscripciones provisionales; no es evidencia certificable.']
+                        : []),
+                    ...$operationalIssues,
+                ])),
             ]];
         })->all();
+    }
+
+    private function validCurrentDelegationKey(mixed $value): ?string
+    {
+        $label = trim((string) $value);
+        if ($label === '') {
+            return null;
+        }
+
+        $normalized = Str::of($label)
+            ->ascii()
+            ->lower()
+            ->replaceMatches('/[^a-z0-9]+/', ' ')
+            ->trim()
+            ->value();
+        foreach (['unknown', 'desconoc', 'ambig', 'sin deleg', 'sin asign', 'no informado', 'no disponible', 'n a', 'null'] as $marker) {
+            if (str_contains($normalized, $marker)) {
+                return null;
+            }
+        }
+
+        $key = $this->formulaConfig->delegationKey($label);
+
+        return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
+            ? $key
+            : null;
+    }
+
+    private function approvedCreatedDate(?SalesforceUser $user): ?CarbonImmutable
+    {
+        if ($user === null
+            || $user->employment_date_evidence_status !== 'approved'
+            || $user->employment_date_field !== 'CreatedDate'
+            || $user->employment_date_source !== 'salesforce.User.CreatedDate') {
+            return null;
+        }
+
+        try {
+            return $user->created_date !== null
+                ? CarbonImmutable::instance($user->created_date)
+                : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function normalizeName(string $value): string

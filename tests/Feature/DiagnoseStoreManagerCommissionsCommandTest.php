@@ -57,8 +57,22 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                     'store_manager_display_status_code' => 'partial',
                     'store_manager_certification_issues' => [],
                     'store_manager_economic_issues' => ['Falta la reseña'],
+                    'store_manager_membership_issues' => ['Atribución pendiente'],
+                    'store_manager_blocking_membership_issues' => ['Atribución pendiente'],
                     'store_manager_uncertainty_issues' => [],
+                    'store_manager_blocking_uncertainty_issues' => [],
                     'store_manager_global_issues' => ['Compra pendiente'],
+                    'store_manager_created_date_exclusions' => [[
+                        'salesforce_user_id' => 'USER-LATE',
+                        'created_date' => '2026-12-01T09:00:00+00:00',
+                        'period_end' => '2026-11-30',
+                        'source' => 'salesforce.User.CreatedDate',
+                        'reason' => 'created_after_period_without_period_evidence',
+                        'historical_evidence_present' => false,
+                    ]],
+                    'store_manager_subtotal_pending_causes' => [
+                        'USER-TEAM' => ['Falta la reseña'],
+                    ],
                 ]],
             ]);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
@@ -71,6 +85,9 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutputToContain('"read_only":true')
             ->expectsOutputToContain('"external_shared":1')
             ->expectsOutputToContain('"closure_status":"provisional"')
+            ->expectsOutputToContain('"issues_by_category"')
+            ->expectsOutputToContain('"created_date_exclusion_count":1')
+            ->expectsOutputToContain('"operational_blocker_causes"')
             ->assertExitCode(0);
     }
 
