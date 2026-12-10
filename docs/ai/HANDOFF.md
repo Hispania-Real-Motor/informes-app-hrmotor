@@ -1,5 +1,41 @@
 # Handoff para agentes
 
+## 2026-12-10 — PR #180: diagnóstico de compras con ceros explícitos
+
+### Resumen y archivos modificados
+
+- El CI del commit `cd8e56708adaf9b76a56d161b5d840aa7f487302` confirmó que
+  `composer install` y `composer audit --locked --no-dev` ya pasan tras el
+  parche de Carbon. El único fallo fue una aserción del test nuevo: cuando una
+  tienda objetivo no tiene compras elegibles, el mapa
+  `eligible_unique_by_store` omitía la clave y devolvía `null` al leerla.
+- `CommercialCommissionDashboardService` inicializa ahora con cero las claves
+  de todas las tiendas objetivo y después mezcla los recuentos reales. Así el
+  dashboard y el diagnóstico exponen el mismo valor entero, incluido `0`, sin
+  atribuir grupos pendientes.
+- El agente `report_docs_maintainer` se invocó con el diff de Comisiones, pero
+  tras tres esperas acotadas no devolvió resultado y se cerró. Como fallback,
+  el agente principal contrastó el cambio con `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt` y
+  `docs/matriz-trazabilidad-kpi.md`: ya describen los recuentos por tienda y
+  la comparación con `purchases_count`, por lo que no se hizo una edición
+  cosmética de esos documentos. Este handoff registra el resultado.
+
+### Seguridad, rendimiento y validación
+
+- No hay migraciones, cambios de esquema, variables de entorno,
+  sincronizaciones Salesforce ni escrituras productivas. El cambio no altera
+  fórmulas, deduplicación, bloqueo de pendientes ni evidencia física.
+- La inicialización se hace sobre las claves de objetivos ya cargadas y no
+  añade consultas ni llamadas externas.
+- Verificado localmente: `git diff --check`, coherencia de assets y ausencia de
+  llamadas adicionales al método; la prueba PHP correspondiente quedó cubierta
+  por el fallo preciso del CI anterior y requiere el siguiente run tras este
+  parche. El CI remoto pasó 1.964 tests hasta detectar exclusivamente esta
+  aserción (`StoreManagerSettlementIntegrationTest`, línea 308).
+- Mantener PR #180 en draft y comprobar en el nuevo SHA los seis checks antes
+  de finalizar; no hacer merge, despliegue ni sincronización Salesforce.
+
 ## 2026-12-10 — PR #180: parche de dependencia bloqueado por auditoría
 
 ### Resumen y archivos modificados

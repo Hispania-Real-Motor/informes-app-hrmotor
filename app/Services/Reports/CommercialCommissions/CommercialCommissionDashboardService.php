@@ -584,6 +584,7 @@ class CommercialCommissionDashboardService
      * @param  array<string, mixed>  $resolvedPurchases
      * @param  array<string, string>  $purchaseOwners
      * @param  array<int, string>  $crossMonthAppraisals
+     * @param  array<int, string>  $targetKeys
      * @param  array<int, string>  $purchaseSourceIssues
      * @return array<string, mixed>
      */
@@ -595,11 +596,17 @@ class CommercialCommissionDashboardService
         array $purchaseOwners,
         array $crossMonthAppraisals,
         int $targetCount,
+        array $targetKeys,
         array $purchaseSourceIssues,
     ): array {
-        $purchasesByStore = collect($purchaseOwners)
-            ->countBy()
-            ->map(fn (mixed $count): int => (int) $count)
+        $purchasesByStore = collect($targetKeys)
+            ->mapWithKeys(fn (string $storeKey): array => [$storeKey => 0])
+            ->merge(
+                collect($purchaseOwners)
+                    ->countBy()
+                    ->map(fn (mixed $count): int => (int) $count)
+                    ->all(),
+            )
             ->all();
         $incompleteCount = $purchases
             ->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id)
@@ -881,6 +888,7 @@ class CommercialCommissionDashboardService
             $purchaseOwners,
             $crossMonthAppraisals,
             count($targets),
+            $targetKeys,
             $purchaseSourceIssues,
         );
         $calculator = app(StoreManagerCommissionPlanCalculator::class);
