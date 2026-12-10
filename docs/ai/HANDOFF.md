@@ -2,6 +2,9 @@
 
 ## 2026-12-10 — roster automático de Store Manager desde Salesforce local
 
+Commit local/publicado: `f4055ded4c3b12075cc7b4fa2dce684b4bfe10a3` en la rama
+`codex/store-manager-roster-salesforce`; la PR aún debe crearse en draft.
+
 ### Resumen y archivos modificados
 
 - Se añadió `SalesforceStoreManagerRosterSyncService` al flujo existente
