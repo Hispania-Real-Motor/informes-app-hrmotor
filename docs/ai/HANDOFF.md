@@ -56,7 +56,11 @@
 - En el primer CI de `43b9c74c15f222f7bf9c02a45a363ef4e4308bc7`, PHP tests pasó
   y Pint falló únicamente por formato (`braces_position`, espacios de operadores
   y separación PHPDoc). El formato se corrigió sin cambiar lógica; el nuevo
-  SHA debe volver a certificar los seis checks.
+  SHA `06430583eda36bcd205f56988d169a5d35655a51` volvió a certificar los seis
+  checks: CI run `48519921108` y `Documentation integrity` run `48519921068`
+  terminaron en `success`. CI confirmó `test`, `stock-mysql-8-0`,
+  `stock-mariadb-10-6`, `october-provisional-mysql` y
+  `october-provisional-mariadb`.
 - El mantenedor `report_docs_maintainer` fue invocado con el diff desde
   `f66943fcb75ca08d3430a14484c6051631089f77` y el alcance de Comisiones. Tras
   tres esperas de 60 segundos sin resultado ni cambios, se cerró y se aplicó
@@ -65,9 +69,9 @@
 
 ### Acciones manuales, riesgos y contrato de PR
 
-- Publicar únicamente en la rama existente de PR #180 y comprobar los seis
-  checks sobre el SHA final: `CI / test`, los cuatro jobs de base de datos o
-  provisional/Stock y `Documentation integrity`. Mantener la PR en draft.
+- La rama existente de PR #180 queda publicada en el SHA
+  `06430583eda36bcd205f56988d169a5d35655a51`; los seis checks están verdes y
+  la PR se mantiene en draft.
 - No ejecutar migraciones productivas, sincronizaciones Salesforce, aprobación
   económica, merge ni despliegue. La autorización productiva de nombres e IDs
   históricos sigue pendiente de una conciliación read-only con Salesforce; los
