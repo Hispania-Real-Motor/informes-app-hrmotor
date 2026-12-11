@@ -83,6 +83,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             ->countBy()
             ->sortDesc()
             ->all();
+        $deliveryReconciliation = $dashboard['diagnostics']['store_manager_delivery_reconciliation'] ?? [];
 
         $payload = [
             'month' => $dashboard['month'] ?? $month,
@@ -95,6 +96,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'operational_complete_rows' => $rows->where('store_manager_operational_complete', true)->count(),
                 'estimated_provisional_rows' => $rows->where('store_manager_operational_status', 'estimated_provisional')->count(),
                 'partial_rows' => $rows->where('store_manager_operational_status', 'partial')->count(),
+                'partial_estimate_rows' => $rows->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_estimate_total'] ?? null))->count(),
                 'pending_economic_rows' => $rows->where('store_manager_operational_status', 'pending_economic')->count(),
                 'cross_delegation_shared_participant_rows' => $rows->filter(
                     fn (array $row): bool => (int) ($row['team_external_participant_count'] ?? 0) > 0
@@ -104,6 +106,22 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'created_date_exclusion_count' => $rows->sum(fn (array $row): int => count($row['store_manager_created_date_exclusions'] ?? [])),
                 'operational_blocker_causes' => $operationalBlockerCauses,
                 'subtotal_pending_causes' => $subtotalPendingCauses,
+                'reviews_by_technical_status' => $rows
+                    ->map(fn (array $row): string => (string) ($row['reviews_technical_status'] ?? 'not_available'))
+                    ->countBy()
+                    ->sortDesc()
+                    ->all(),
+                'reviews_by_economic_status' => $rows
+                    ->map(fn (array $row): string => (string) ($row['reviews_economic_status'] ?? 'not_available'))
+                    ->countBy()
+                    ->sortDesc()
+                    ->all(),
+            ],
+            'delivery_reconciliation' => [
+                'target_missing_count' => (int) ($deliveryReconciliation['target_missing_count'] ?? 0),
+                'identity_error_count' => (int) ($deliveryReconciliation['identity_error_count'] ?? 0),
+                'target_missing_rows' => $deliveryReconciliation['target_missing_rows'] ?? [],
+                'identity_error_rows' => $deliveryReconciliation['identity_error_rows'] ?? [],
             ],
             'rows' => $rows->map(fn (array $row): array => [
                 'store' => $row['delegation_name'] ?? null,
@@ -125,16 +143,33 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     'unresolved' => $row['team_unresolved_participant_count'] ?? 0,
                 ],
                 'totals' => [
-                    'partial' => $row['store_manager_partial_total'] ?? null,
+                    'partial_arithmetic' => $row['store_manager_partial_total'] ?? null,
+                    'partial_estimate' => $row['store_manager_partial_estimate_total'] ?? null,
                     'operational' => $row['store_manager_operational_total'] ?? null,
                     'canonical' => $row['total_commission'] ?? null,
+                ],
+                'reviews' => [
+                    'technical_status' => $row['reviews_technical_status'] ?? 'not_available',
+                    'technical_reason' => $row['reviews_technical_reason'] ?? null,
+                    'mapping_location' => $row['reviews_mapping_location'] ?? null,
+                    'remote_status' => $row['reviews_remote_status'] ?? null,
+                    'fetched_at' => $row['reviews_fetched_at'] ?? null,
+                    'economic_status' => $row['reviews_economic_status'] ?? null,
+                    'exception_applied' => (bool) ($row['reviews_exception_applied'] ?? false),
+                    'exception_code' => $row['reviews_exception_code'] ?? null,
+                    'exception_label' => $row['reviews_exception_label'] ?? null,
+                    'reviews_count' => $row['reviews_count'] ?? null,
+                    'average_rating' => $row['reviews_average_rating'] ?? null,
                 ],
                 'external_shared_participants' => collect($row['team_external_participants'] ?? [])
                     ->map(fn (array $participant): array => [
                         'user_id' => $participant['salesforce_user_id'] ?? null,
                         'name' => $participant['member_name'] ?? null,
                         'classification' => $participant['classification'] ?? 'external_participant',
+                        'economic_role' => $participant['economic_role'] ?? 'secondary',
+                        'owner_shared_deliveries' => $participant['owner_shared_deliveries'] ?? 0,
                         'physical_deliveries' => $participant['physical_shared_deliveries'] ?? 0,
+                        'pending_decision' => $participant['pending_decision'] ?? null,
                     ])
                     ->values()
                     ->all(),

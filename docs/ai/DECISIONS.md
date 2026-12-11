@@ -1,6 +1,35 @@
 # Decisiones técnicas
 
-## 2026-12-10 — decisión de negocio confirmada: entregas compartidas entre delegaciones
+## 2026-12-11 — decisiones confirmadas: economía compartida y excepción de Badajoz
+
+- Una entrega compartida se atribuye físicamente una sola vez a la tienda de
+  entrega y queda fuera del contador individual de entregas. La financiación y
+  la garantía se atribuyen al 100 % del propietario `OwnerId`, usando
+  `financial_commission`/`Comisi_n_Financiera__c` y
+  `garantia_total`/`Garant_a_Total__c`; el participante secundario recibe 0 %.
+  Cada comercial conserva su delegación económica y no se incorpora al equipo
+  físico por participar en una entrega. El reparto económico interdelegación de
+  propietarios externos sigue pendiente de Dirección Comercial.
+- Los alias `malaga almacha`, `malaga ortega` y `malaga santa barbara` solo
+  resuelven localizaciones de la API de reseñas a Málaga Centro, Málaga y
+  Málaga Santa Barbara respectivamente. Se conservan Málaga y Málaga Centro
+  históricos y no se fusionan identidades físicas, económicas u objetivos.
+- Desde `2026-11`, los errores `remote_error` o `transport_error` de reseñas de
+  Badajoz se tratan como la excepción autorizada `closed_delegation`: ajuste
+  económico neutro 0, etiqueta «No aplicable — delegación cerrada» y estado
+  técnico auditable. Una respuesta válida conserva la fórmula normal y un error
+  de cualquier otra delegación continúa bloqueando. La regla está centralizada
+  por delegación y periodo en la configuración de fórmula; no elimina objetivos,
+  históricos ni snapshots aprobados.
+- Un parcial conserva el subtotal aritmético sin suelo para auditoría y expone
+  una estimación visible limitada a cero, siempre no aprobable. `calculated`
+  identifica el cálculo live completo y `definitive` solo un snapshot aprobado.
+
+## 2026-12-10 — decisión histórica: entregas compartidas entre delegaciones
+
+La parte económica de financiación y garantías de este bloque queda supersedida
+por la decisión confirmada del 2026-12-11; la separación física/económica y la
+regla de no adscripción del participante siguen vigentes.
 
 - La entrega física se atribuye una sola vez a la delegación de la tienda donde
   se realiza. El propietario y el participante compartido mantienen su propia

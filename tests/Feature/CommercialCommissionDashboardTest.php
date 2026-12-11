@@ -56,6 +56,12 @@ class CommercialCommissionDashboardTest extends TestCase
             'store_manager_display_status_code' => 'calculated',
             'store_manager_display_status_label' => 'Calculada',
             'total_commission' => 100.0,
+            'store_manager_partial_total' => -150.0,
+            'store_manager_partial_estimate_total' => 0.0,
+            'reviews_technical_status' => 'remote_error',
+            'reviews_technical_reason' => 'remote_http_error',
+            'reviews_mapping_location' => 'HR Motor || Badajoz',
+            'reviews_remote_status' => 404,
         ]];
 
         $liveSheet = $method->invoke(app(CommercialCommissionDashboardController::class), $row);
@@ -63,6 +69,12 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $this->assertContains('Total calculado', $liveSheet['headers']);
         $this->assertContains('Total definitivo', $approvedSheet['headers']);
+        $this->assertContains('Estimación parcial visible', $liveSheet['headers']);
+        $this->assertContains('Estado técnico reseñas', $liveSheet['headers']);
+        $this->assertSame(-150.0, $liveSheet['rows'][0][array_search('Subtotal parcial', $liveSheet['headers'], true)]);
+        $this->assertSame(0.0, $liveSheet['rows'][0][array_search('Estimación parcial visible', $liveSheet['headers'], true)]);
+        $this->assertSame('remote_error', $liveSheet['rows'][0][array_search('Estado técnico reseñas', $liveSheet['headers'], true)]);
+        $this->assertSame(404, $liveSheet['rows'][0][array_search('HTTP reseñas', $liveSheet['headers'], true)]);
     }
 
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void

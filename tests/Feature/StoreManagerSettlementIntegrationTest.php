@@ -712,12 +712,31 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             'cv_signed' => true,
             'cv_signed_date' => '2026-10-15',
         ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-SANTA-BARBARA-PENDING',
+            'name' => 'Entrega Málaga Santa Bárbara pendiente',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => 'Málaga Santa Bárbara',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-15',
+        ]);
 
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $deliveryDiagnostic = $payload['diagnostics']['store_manager_delivery_reconciliation'];
+        $pendingDelivery = collect($deliveryDiagnostic['target_missing_rows'])->firstWhere('opportunity_id', 'DELIVERY-SANTA-BARBARA-PENDING');
 
         $this->assertNull(collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Santa Bárbara'));
         $this->assertStringContainsString('Málaga Santa Bárbara', implode(' ', $payload['delegation_global_issues']));
         $this->assertStringContainsString('objetivo autorizado', implode(' ', $payload['delegation_global_issues']));
+        $this->assertSame('target_missing', $pendingDelivery['issue_category']);
+        $this->assertSame('malaga-santa-barbara', $pendingDelivery['resolved_store_key']);
+        $this->assertSame(1, $deliveryDiagnostic['target_missing_count']);
     }
 
     public function test_purchase_without_physical_delegation_id_is_not_counted(): void
@@ -998,6 +1017,37 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('calculated', $row['store_deliveries_incentive_status']);
         $this->assertSame(100.0, $row['store_purchases_incentive']);
         $this->assertSame('calculated', $row['store_purchases_incentive_status']);
+        $this->assertSame(480.0, $row['store_manager_partial_total']);
+        $this->assertSame(480.0, $row['store_manager_partial_estimate_total']);
+        $this->assertNull($row['total_commission']);
+    }
+
+    public function test_negative_partial_subtotal_is_preserved_for_audit_but_visible_estimate_is_zero(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->delete();
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Norte Test' => [
+                'reviews_count' => 0,
+                'average_rating' => null,
+                'technical_status' => 'not_configured',
+                'technical_reason' => 'integration_credentials_or_endpoint_missing',
+                'mapping_location' => 'HR Motor || Norte Test',
+                'remote_status' => null,
+                'fetched_at' => null,
+            ],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('partial', $row['store_manager_operational_status']);
+        $this->assertSame(-100.0, $row['store_manager_partial_total']);
+        $this->assertSame(0.0, $row['store_manager_partial_estimate_total']);
+        $this->assertNull($row['store_manager_operational_total']);
         $this->assertNull($row['total_commission']);
     }
 
@@ -1124,7 +1174,50 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('external_participant', data_get($row, 'team_external_participants.TEAM-2.classification'));
         $this->assertSame(0, $row['team_unresolved_participant_count']);
         $this->assertStringNotContainsString('TEAM-2', implode(' ', $row['store_manager_issues']));
-        $this->assertSame(645.0, $row['total_commission']);
+        $this->assertSame(9900.0, data_get($row, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3850.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(657.5, $row['total_commission']);
+    }
+
+    public function test_external_shared_owner_is_not_added_to_the_physical_team_and_remains_pending_for_interdelegation_distribution(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'EXTERNAL-OWNER',
+            'name' => 'Propietario externo',
+            'user_delegation' => 'Bilbao',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-SHARED-EXTERNAL-OWNER',
+            'name' => 'Compartida con propietario externo',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'EXTERNAL-OWNER',
+            'owner_name' => 'Propietario externo',
+            'owner_is_active' => true,
+            'shared_delivery_id' => 'TEAM-1',
+            'shared_delivery_name' => 'Comercial fixture',
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $participant = data_get($row, 'team_external_participants.EXTERNAL-OWNER');
+
+        $this->assertArrayNotHasKey('EXTERNAL-OWNER', $row['team_components']);
+        $this->assertSame('owner', $participant['economic_role']);
+        $this->assertSame(1, $participant['owner_shared_deliveries']);
+        $this->assertSame('shared_owner_interdelegation_distribution', $participant['pending_decision']);
+        $this->assertSame(0.0, $participant['penalty_applied']);
+        $this->assertStringContainsString('reparto interdelegación', implode(' ', $row['store_manager_economic_issues']));
+        $this->assertNull($row['total_commission']);
     }
 
     public function test_a_coruna_keeps_zero_operational_total_with_two_external_shared_participants(): void
@@ -1229,6 +1322,70 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0.0, $row['total_commission']);
         $this->assertSame(0.0, data_get($row, 'team_components.A-CORUNA-OWNER.subtotal'));
         $this->assertSame(0.0, data_get($row, 'team_components.A-CORUNA-OWNER.penalty'));
+    }
+
+    public function test_badajoz_remote_review_error_uses_the_authorized_neutral_closed_delegation_exception(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedBadajozStoreManagerFixture();
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Badajoz' => [
+                'reviews_count' => null,
+                'average_rating' => null,
+                'technical_status' => 'remote_error',
+                'technical_reason' => 'remote_http_error',
+                'mapping_location' => 'HR Motor || Badajoz',
+                'remote_status' => 404,
+                'fetched_at' => null,
+            ],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Badajoz');
+
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertSame('remote_error', $row['reviews_technical_status']);
+        $this->assertSame('remote_http_error', $row['reviews_technical_reason']);
+        $this->assertSame(404, $row['reviews_remote_status']);
+        $this->assertSame('not_applicable', $row['reviews_economic_status']);
+        $this->assertTrue($row['reviews_exception_applied']);
+        $this->assertSame('closed_delegation', $row['reviews_exception_code']);
+        $this->assertSame('No aplicable — delegación cerrada', $row['reviews_exception_label']);
+        $this->assertSame(0.0, $row['store_reviews_adjustment']);
+        $this->assertNull($row['reviews_count']);
+        $this->assertStringNotContainsString('Reseñas de tienda pendientes', implode(' ', $row['store_manager_issues']));
+        $this->assertNotNull($row['total_commission']);
+    }
+
+    public function test_badajoz_valid_reviews_keep_the_normal_economic_formula(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedBadajozStoreManagerFixture();
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Badajoz' => [
+                'reviews_count' => 0,
+                'average_rating' => null,
+                'technical_status' => 'available',
+                'technical_reason' => 'valid_zero_or_nonzero_response',
+                'mapping_location' => 'HR Motor || Badajoz',
+                'remote_status' => 200,
+                'fetched_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Badajoz');
+
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertSame('available', $row['reviews_technical_status']);
+        $this->assertSame('available', $row['reviews_economic_status']);
+        $this->assertFalse($row['reviews_exception_applied']);
+        $this->assertSame(-150.0, $row['store_reviews_adjustment']);
+        $this->assertNull($row['reviews_exception_label']);
     }
 
     #[DataProvider('unresolvedSharedParticipantDelegations')]
@@ -1441,6 +1598,10 @@ class StoreManagerSettlementIntegrationTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
         $this->seedStoreManagerFixture();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => 0.0,
+            'garantia_total' => 0.0,
+        ]);
         CommercialCommissionRosterMember::query()->create([
             'month' => '2026-10',
             'delegation_key' => 'norte-test',
@@ -1472,8 +1633,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             'shared_delivery_id' => 'TEAM-2',
             'shared_delivery_name' => 'Comercial compartido',
             'delivery_store' => 'HR Motor Norte Test',
-            'garantia_total' => 350.0,
-            'financial_commission' => 900.0,
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
             'cv_signed' => true,
             'cv_signed_date' => '2026-10-29',
         ]);
@@ -1489,6 +1650,109 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
+        $this->assertSame(1, data_get($row, 'team_components.TEAM-1.owner_shared_deliveries'));
+        $this->assertSame(9000.0, data_get($row, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3500.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.financing'));
+        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
+    }
+
+    public function test_shared_owner_salesforce_null_guarantee_is_zero_and_secondary_receives_no_economic_value(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->addSecondRosterMember();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'garantia_total' => 0.0,
+            'raw_payload' => ['Garant_a_Total__c' => 0.0, 'Comisi_n_Financiera__c' => 900.0],
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-SHARED-NULL-GUARANTEE',
+            'name' => 'Compartida con garantía Salesforce nula',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'shared_delivery_id' => 'TEAM-2',
+            'shared_delivery_name' => 'Comercial compartido',
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => null,
+            'financial_commission' => 9000.0,
+            'raw_payload' => ['Garant_a_Total__c' => null, 'Comisi_n_Financiera__c' => 9000.0],
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('salesforce_null', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee_total_base'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
+        $this->assertStringNotContainsString('Garantías pendientes', implode(' ', $row['store_manager_economic_issues']));
+    }
+
+    public function test_unknown_shared_owner_financing_is_not_converted_to_zero_and_secondary_stays_at_zero(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->addSecondRosterMember();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => 0.0,
+            'garantia_total' => 0.0,
+            'raw_payload' => ['Garant_a_Total__c' => 0.0, 'Comisi_n_Financiera__c' => 0.0],
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-SHARED-UNKNOWN-FINANCING',
+            'name' => 'Compartida con financiación desconocida',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'shared_delivery_id' => 'TEAM-2',
+            'shared_delivery_name' => 'Comercial compartido',
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 3500.0,
+            'financial_commission' => null,
+            'raw_payload' => ['Garant_a_Total__c' => 3500.0],
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame('field_not_retrieved', data_get($row, 'team_components.TEAM-1.financial_data_status'));
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3500.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.financing'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
+    }
+
+    public function test_duplicate_opportunity_id_is_counted_once_for_physical_and_owner_economic_bases(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $duplicate = SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-1')->first()->toArray();
+        unset($duplicate['id'], $duplicate['created_at'], $duplicate['updated_at']);
+        $duplicate['created_at'] = now();
+        $duplicate['updated_at'] = now();
+        SalesforceOpportunity::query()->upsert(
+            [$duplicate],
+            ['salesforce_id'],
+            ['name', 'financial_commission', 'garantia_total', 'updated_at'],
+        );
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame(10, $row['deliveries_count']);
+        $this->assertSame(10, $row['individual_deliveries_count']);
+        $this->assertSame(10, data_get($row, 'team_components.TEAM-1.economic_operations'));
+        $this->assertSame(9000.0, data_get($row, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3500.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
     }
 
     public function test_shared_delivery_is_physical_only_and_cannot_reach_the_individual_minimum(): void
@@ -1522,20 +1786,20 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(9, data_get($row, 'team_components.TEAM-1.deliveries'));
         $this->assertSame(1, data_get($row, 'team_components.TEAM-1.shared_deliveries'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.delivery_incentive'));
-        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.financing'));
-        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
+        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.financing'));
+        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(0, data_get($row, 'team_components.TEAM-2.deliveries'));
         $this->assertSame(1, data_get($row, 'team_components.TEAM-2.shared_deliveries'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-2.penalty'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
-        $this->assertSame(150.0, $row['total_commission']);
+        $this->assertSame(310.0, $row['total_commission']);
     }
 
-    public function test_ten_shared_deliveries_do_not_create_individual_economic_incentives(): void
+    public function test_ten_shared_deliveries_do_not_create_individual_delivery_incentives_but_owner_gets_economic_bases(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
         $this->seedStoreManagerFixture();
@@ -1570,14 +1834,15 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0, data_get($row, 'team_components.TEAM-2.deliveries'));
         $this->assertSame(10, data_get($row, 'team_components.TEAM-1.shared_deliveries'));
         $this->assertSame(10, data_get($row, 'team_components.TEAM-2.shared_deliveries'));
-        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.financing'));
-        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
+        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.financing'));
+        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-2.penalty'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
+        $this->assertSame(310.0, $row['total_commission']);
     }
 
     public function test_current_assignment_without_history_is_only_a_provisional_operational_estimate(): void
@@ -2129,6 +2394,44 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->invokeStoreManagerCandidateValidation($this->storeManagerCandidateDashboard($targets));
     }
 
+    public function test_november_closure_accepts_only_the_authorized_badajoz_review_exception(): void
+    {
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'badajoz',
+            'store_name' => 'Badajoz',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-badajoz-closure'),
+            'source_label' => 'fixture de cierre',
+        ]);
+        $targets = app(StoreManagerCommissionTargetService::class)->forMonth('2026-11');
+        $dashboard = $this->storeManagerCandidateDashboard($targets, null, null, 0.0);
+        $dashboard['delegation_rows'][0] = [
+            ...$dashboard['delegation_rows'][0],
+            'reviews_technical_status' => 'remote_error',
+            'reviews_technical_reason' => 'remote_http_error',
+            'reviews_mapping_location' => 'HR Motor || Badajoz',
+            'reviews_remote_status' => 404,
+            'reviews_fetched_at' => null,
+            'reviews_economic_status' => 'not_applicable',
+            'reviews_exception_applied' => true,
+            'reviews_exception_code' => 'closed_delegation',
+            'reviews_exception_label' => 'No aplicable — delegación cerrada',
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'store_reviews_adjustment' => 0.0,
+            'total_commission' => 0.0,
+        ];
+
+        $this->invokeStoreManagerCandidateValidation($dashboard, '2026-11');
+
+        $dashboard['delegation_rows'][0]['reviews_exception_code'] = 'unauthorized_exception';
+        $this->expectException(ValidationException::class);
+        $this->invokeStoreManagerCandidateValidation($dashboard, '2026-11');
+    }
+
     public function test_closure_rejects_a_snapshot_with_a_contradictory_total(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
@@ -2356,6 +2659,95 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
     }
 
+    private function seedBadajozStoreManagerFixture(): void
+    {
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'badajoz',
+            'store_name' => 'Badajoz',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-badajoz'),
+            'source_label' => 'fixture de integración',
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'BADAJOZ-OWNER',
+            'name' => 'Comercial Badajoz',
+            'created_date' => '2025-01-01 09:00:00',
+            'employment_date' => '2026-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Badajoz',
+            'is_active' => true,
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'BADAJOZ-MANAGER',
+            'name' => 'Jefe Badajoz',
+            'user_delegation' => 'Badajoz',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        SalesforceDelegationManagerHistory::query()->create([
+            'source_key' => 'fixture-badajoz-manager',
+            'delegation_salesforce_id' => 'STORE-BADAJOZ-1',
+            'delegation_name' => 'Badajoz',
+            'delegation_key' => 'badajoz',
+            'manager_salesforce_user_id' => 'BADAJOZ-MANAGER',
+            'manager_name' => 'Jefe Badajoz',
+            'effective_at' => '2026-11-01 00:00:00',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'observed_at' => '2026-11-30 23:59:00',
+            'source' => 'fixture',
+            'history_verified' => true,
+        ]);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'badajoz',
+            'delegation_name' => 'Badajoz',
+            'salesforce_user_id' => 'BADAJOZ-OWNER',
+            'member_name' => 'Comercial Badajoz',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture',
+            'evidence_reference' => 'fixture-badajoz-roster',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'BADAJOZ-DELIVERY-1',
+            'name' => 'Entrega Badajoz',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'BADAJOZ-OWNER',
+            'owner_name' => 'Comercial Badajoz',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Badajoz',
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-10',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'BADAJOZ-PURCHASE-1',
+            'name' => 'Tasación Badajoz',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'BADAJOZ-OWNER',
+            'owner_name' => 'Comercial Badajoz',
+            'owner_is_active' => true,
+            'purchase_appraisal_id' => 'BADAJOZ-APPRAISAL-1',
+            'purchase_delegation_id' => 'STORE-BADAJOZ-1',
+            'purchase_delegation_name' => 'Badajoz',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-12',
+        ]);
+    }
+
     private function moveFixtureToNovember(): void
     {
         StoreManagerCommissionTarget::query()->where('store_key', 'norte-test')->update(['month' => '2026-11']);
@@ -2463,14 +2855,14 @@ class StoreManagerSettlementIntegrationTest extends TestCase
     }
 
     /** @param array<string, mixed> $dashboard */
-    private function invokeStoreManagerCandidateValidation(array $dashboard): void
+    private function invokeStoreManagerCandidateValidation(array $dashboard, string $month = '2026-10'): void
     {
         $method = new \ReflectionMethod(CommercialCommissionClosureService::class, 'assertStoreManagerDashboardEconomicIntegrity');
         $method->setAccessible(true);
         $method->invoke(
             app(CommercialCommissionClosureService::class),
             $dashboard,
-            '2026-10',
+            $month,
             CommercialCommissionFormulaConfigService::VERSION,
         );
     }

@@ -1,6 +1,62 @@
 # Informe de Comisiones
 
+## 2026-12-11 — financiación compartida, reseñas confirmadas y excepción de Badajoz
+
+Esta adenda supersede únicamente las reglas económicas y de reseñas del plan
+de jefes de tienda desde `2026-10-01`. No modifica las otras cinco pestañas,
+las identidades físicas de las delegaciones, objetivos no autorizados ni
+snapshots aprobados.
+
+### Entregas compartidas
+
+Una oportunidad compartida cuenta una sola vez para el volumen físico de la
+tienda de entrega y nunca incrementa el contador individual ni el mínimo de
+diez entregas. Para la financiación y las garantías, la operación se incluye
+una sola vez en el conjunto económico del propietario identificado por
+`OwnerId`; `financial_commission` (`Comisi_n_Financiera__c`) y `garantia_total`
+(`Garant_a_Total__c`) se atribuyen al propietario al 100 %. El participante
+secundario recibe 0 EUR de esos conceptos y no entra en el equipo económico de
+la tienda física por participar en ella.
+
+La adscripción económica de cada comercial permanece en su delegación. Si el
+propietario válido pertenece a otra tienda, el reparto interdelegación sigue
+pendiente de Dirección Comercial y el importe afectado no se inventa ni se
+duplica. Las delegaciones nulas, desconocidas o ambiguas no se clasifican como
+externas. La garantía Salesforce explícitamente nula conserva el significado
+de cero válido; la financiación desconocida permanece pendiente.
+
+### Reseñas y Badajoz
+
+Los alias confirmados de reseñas son exclusivamente mapeos del endpoint:
+Málaga Almacha → `HR Motor || Málaga Centro`, Málaga Ortega →
+`HR Motor || Málaga` y Málaga Santa Bárbara → `HR Motor || Málaga Santa
+Barbara`. Se mantienen los alias históricos Málaga y Málaga Centro sin fusionar
+identidades físicas ni económicas. Málaga Santa Bárbara no recibe objetivos ni
+compras reasignadas por este mapeo.
+
+Desde `2026-11`, si Badajoz (`HR Motor || Badajoz`) devuelve un error remoto o
+de transporte, se aplica la excepción centralizada de delegación cerrada:
+ajuste económico `0,00 EUR`, etiqueta «No aplicable — delegación cerrada» y
+sin penalización de `-150 EUR`. El estado técnico original, localización,
+HTTP y motivo permanecen disponibles para auditoría. Una respuesta válida de
+Badajoz sigue aplicando la fórmula normal; otras delegaciones con error siguen
+bloqueando el componente. La excepción no elimina objetivos, históricos ni
+identidades de Badajoz y no altera cierres aprobados.
+
+### Parciales y cierre
+
+`store_manager_partial_total` conserva el subtotal aritmético original,
+incluidos valores negativos, para auditoría. La vista, el XLSX y el diagnóstico
+exponen además `store_manager_partial_estimate_total`, limitado a cero como
+presentación parcial y marcado como «no aprobable»; nunca sobrescribe
+`total_commission`, `total_bruto` o `total_final`. Un cálculo live completo se
+identifica como `calculated`; `definitive` se reserva al snapshot de Delegaciones
+efectivamente aprobado.
+
 ## 2026-12-10 — resultado operativo, cierre de responsable y entregas compartidas
+
+> Histórico: las reglas económicas de financiación y garantías de las entregas
+> compartidas de este bloque quedan supersedidas por la adenda del 2026-12-11.
 
 Este addendum es la regla vigente para **Comisiones → Delegaciones** del plan de
 jefes de tienda desde `2026-10-01`. La revisión no modifica las otras cinco

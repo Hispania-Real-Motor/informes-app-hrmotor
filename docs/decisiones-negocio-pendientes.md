@@ -1,6 +1,6 @@
 # Decisiones de negocio pendientes
 
-Actualizado: 2026-12-10.
+Actualizado: 2026-12-11.
 
 Este documento contiene exclusivamente decisiones que el código no puede tomar
 sin una definición funcional o una validación externa. Las decisiones ya
@@ -124,10 +124,13 @@ productiva:
   sola vez en la delegación física; cada comercial conserva su delegación
   económica; un participante de otra delegación queda fuera del equipo
   económico de la tienda física y no genera allí incentivos, penalizaciones ni
-  bloqueo, aunque ambos permanezcan en el detalle informativo. No se han
-  cambiado las reglas económicas individuales de financiación y garantías de
-  entregas compartidas. Sigue pendiente la conciliación productiva; la
-  evidencia sintética no aprueba ningún dato productivo.
+  bloqueo, aunque ambos permanezcan en el detalle informativo. Dirección
+  Comercial ha confirmado que la financiación y la garantía de una compartida
+  pertenecen íntegramente al propietario identificado por `OwnerId`, sin
+  incrementar el contador individual; el participante secundario recibe 0 %.
+  Sigue pendiente únicamente la decisión de reparto interdelegación cuando el
+  propietario externo pueda cambiar el importe. La conciliación productiva
+  sigue pendiente; la evidencia sintética no aprueba ningún dato productivo.
 - La resolución contextual de Store Manager ya está cerrada en código para los
   cuatro IDs físicos confirmados de Rivas y las tres tiendas de Málaga; Rivas,
   Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y Málaga Santa Bárbara son
@@ -142,6 +145,13 @@ productiva:
   (34/907/499) y Palma quedan protegidas. Sigue pendiente acreditar en
   producción la autorización empresarial de cualquier nueva tienda y su
   ejecución administrativa; no se deben fabricar filas cero.
+- Los alias de reseñas de Málaga Almacha, Málaga Ortega y Málaga Santa Bárbara
+  están confirmados únicamente para las localizaciones del endpoint. Málaga
+  Santa Bárbara sigue sin objetivo económico autorizado y no se incluyen sus
+  compras por este mapeo. Para Badajoz, Dirección ha confirmado el cierre de la
+  delegación: desde noviembre los errores remotos de reseñas tienen ajuste
+  neutro y no bloquean por sí solos, pero el error técnico se conserva y no se
+  extiende la excepción a otras delegaciones.
 - La decisión de fuente para la antigüedad de Comisiones queda cerrada en código
   con una excepción explícita: desde `2026-11-01`, la empresa puede configurar
   literalmente `SALESFORCE_COMMISSIONS_EMPLOYMENT_DATE_FIELD=CreatedDate`, pero

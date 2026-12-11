@@ -10,8 +10,37 @@ conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
 
 
-ADENDA VIGENTE — CORRECCIÓN DE BLOQUEOS OPERATIVOS (2026-12-10)
-==================================================================
+ADENDA VIGENTE — REGLAS ECONÓMICAS COMPARTIDAS Y EXCEPCIÓN DE BADAJOZ (2026-12-11)
+====================================================================================
+
+Desde octubre de 2026 una entrega compartida se cuenta una sola vez para la
+tienda física y queda fuera del contador individual de entregas. La financiación
+y la garantía de esa Opportunity se incluyen una sola vez, íntegramente en el
+conjunto económico del propietario (`OwnerId`), usando `financial_commission`
+(`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`). El
+participante secundario recibe cero de ambos conceptos y conserva su propia
+delegación económica; no se incorpora al equipo de la tienda física. Una
+atribución interdelegación del propietario que pueda cambiar el importe sigue
+pendiente de Dirección Comercial. Una garantía Salesforce explícitamente nula
+es cero válido; una financiación desconocida permanece nula/pendiente.
+
+Los mapeos de reseñas de Málaga Almacha, Málaga Ortega y Málaga Santa Bárbara
+son alias exclusivos del endpoint y no fusionan identidades físicas ni
+económicas. Desde noviembre de 2026, Badajoz con `remote_error` o
+`transport_error` por delegación cerrada omite únicamente el componente de
+reseñas con ajuste neutro `0,00 EUR` y etiqueta «No aplicable — delegación
+cerrada». El error técnico se conserva y otras delegaciones continúan
+bloqueando. Una respuesta válida de Badajoz usa la fórmula habitual.
+
+El subtotal `store_manager_partial_total` permanece sin suelo para auditoría.
+La presentación parcial usa `store_manager_partial_estimate_total = max(0,
+subtotal)` y no se suma como importe aprobado ni sobrescribe los totales
+canónicos. Un cálculo live completo es `calculated`; solo un snapshot aprobado
+es `definitive`. No se modifican snapshots previos.
+
+
+ADENDA HISTÓRICA — CORRECCIÓN DE BLOQUEOS OPERATIVOS (2026-12-10)
+===================================================================
 
 Desde noviembre de 2026 la adscripción actual solo puede alimentar una
 hipótesis operativa si el User local tiene perfil comercial/tasador, delegación

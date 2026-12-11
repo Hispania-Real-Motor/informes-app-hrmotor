@@ -1,5 +1,79 @@
 # Handoff para agentes
 
+## 2026-12-11 — economía de entregas compartidas y excepción de reseñas de Badajoz
+
+### Resumen
+
+Se integró en la misma PR de Comisiones la regla confirmada de Dirección para
+entregas compartidas: una única atribución física, cero incremento del contador
+individual y financiación/garantía al 100 % del propietario `OwnerId`. El
+participante secundario conserva su delegación y recibe 0 % de esos conceptos.
+También se incorporaron los alias de reseñas confirmados de Málaga, la
+excepción centralizada de Badajoz desde noviembre de 2026 y la presentación de
+parciales con suelo visual cero sin alterar el subtotal de auditoría.
+
+### Archivos modificados
+
+- Servicios de dashboard, reseñas, fórmula, readiness y cierre de Comisiones.
+- Comando read-only de diagnóstico, controlador de exportación XLSX y vista de
+  Comisiones → Delegaciones.
+- Regresiones de liquidación, reseñas, readiness, dashboard, diagnóstico y
+  seguridad de credenciales.
+- `docs/informe-comisiones.md`, `docs/Calculo_comisiones_comerciales.txt`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/decisiones-negocio-pendientes.md`,
+  `docs/ai/DECISIONS.md` y este HANDOFF.
+
+### Decisiones y límites
+
+- `financial_commission` y `garantia_total` se suman solo una vez para el
+  propietario; una garantía Salesforce explícitamente nula es cero válido y una
+  financiación desconocida sigue pendiente.
+- Badajoz solo se exceptúa desde `2026-11` y solo ante `remote_error` o
+  `transport_error`: ajuste 0, etiqueta «No aplicable — delegación cerrada» y
+  estado técnico auditable. HTTP 404 no se transforma en cero reseñas. Otras
+  delegaciones continúan bloqueando.
+- Los alias de Málaga solo resuelven localizaciones de reseñas. Málaga Santa
+  Bárbara mantiene identidad física independiente y no recibe objetivos.
+- El reparto económico interdelegación de propietarios externos sigue pendiente;
+  no se inventan adscripciones ni penalizaciones.
+- `calculated` es live completo; `definitive` solo snapshot efectivamente
+  aprobado. El subtotal parcial raw queda disponible y la estimación visible no
+  es aprobable.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de configuración, escrituras Salesforce, consultas
+productivas, sincronizaciones, despliegues ni modificaciones de snapshots
+aprobados. Los diagnósticos son read-only. Los logs de reseñas solo registran
+delegación, localización, mes, estado HTTP y motivo técnico sanitizado; nunca
+credenciales, cabeceras ni cuerpos. La consulta de usuarios compartidos sigue
+agrupada en lote y el dashboard usa la réplica local, sin N+1 ni SOQL durante
+HTTP.
+
+### Verificación
+
+Tests focales verdes en la verificación final: `CommercialCommissionDelegationReviewsServiceTest`
+(10/10, 53 aserciones), `CommercialCommissionSourceReadinessTest` (31/31, 90),
+`StoreManagerSettlementIntegrationTest` (81/81, 470),
+`StoreManagerCommissionPlanCalculatorTest` (11/11, 30), `CredentialSecurityTest`
+(5/5, 27), `DiagnoseStoreManagerCommissionsCommandTest` (2/2, 12) y
+`CommercialCommissionDashboardTest` (61/61, 517): 201/201 tests y 1.199
+aserciones. Pint focal, lint PHP y `git diff --check` pasaron sobre el estado
+final.
+
+### Documentación y acciones pendientes
+
+Se invocó `report_docs_maintainer`, pero la sesión no devolvió un resultado
+utilizable ni cambios verificables en este worktree; se aplicó el procedimiento
+fallback desde el agente principal y se registra esta circunstancia sin afirmar
+delegación completada. Falta ejecutar el validador documental y sus tests con
+el cuerpo definitivo de la PR; si Python no está disponible localmente, debe
+quedar al check remoto `Documentation integrity / docs-integrity`.
+
+No crear otra PR, no hacer merge, no desplegar, no ejecutar sincronizaciones
+productivas ni aprobar liquidaciones. Antes de integrar, comprobar el SHA final,
+los seis checks y que la PR permanezca en draft.
+
 ## 2026-12-10 — corrección de fixture MariaDB posterior a CI
 
 CI detectó que dos fixtures de la regresión de transferencia usaban

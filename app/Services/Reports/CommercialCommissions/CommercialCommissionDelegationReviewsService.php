@@ -88,15 +88,21 @@ class CommercialCommissionDelegationReviewsService
                     return $requests;
                 });
             } catch (\Throwable $exception) {
-                Log::warning('Fallo controlado al consultar reseñas internas.', [
-                    'integration' => 'internal_reviews',
-                    'status' => 'transport_error',
-                    'exception_type' => $exception::class,
-                    'month' => $month->format('Y-m'),
-                ]);
-
                 foreach ($uncachedLabels as $delegationLabel) {
-                    $results[$delegationLabel] = $this->emptyPayload('transport_error');
+                    Log::warning('Fallo controlado al consultar reseñas internas.', [
+                        'integration' => 'internal_reviews',
+                        'status' => 'transport_error',
+                        'delegation' => $delegationLabel,
+                        'location' => $this->formulaConfig->googleReviewsLocationForDelegation($delegationLabel),
+                        'http_status' => null,
+                        'technical_reason' => 'remote_transport_error',
+                        'exception_type' => $exception::class,
+                        'month' => $month->format('Y-m'),
+                    ]);
+                    $results[$delegationLabel] = $this->emptyPayload(
+                        'transport_error',
+                        $this->formulaConfig->googleReviewsLocationForDelegation($delegationLabel),
+                    );
                 }
 
                 return $results;
@@ -117,7 +123,10 @@ class CommercialCommissionDelegationReviewsService
                     Log::warning('Respuesta no satisfactoria de reseñas internas.', [
                         'integration' => 'internal_reviews',
                         'status' => 'remote_error',
+                        'delegation' => $delegationLabel,
+                        'location' => $location,
                         'http_status' => $response->status(),
+                        'technical_reason' => 'remote_http_error',
                         'month' => $month->format('Y-m'),
                     ]);
                     $results[$delegationLabel] = $this->emptyPayload('remote_error', $location, $response->status());
@@ -128,6 +137,7 @@ class CommercialCommissionDelegationReviewsService
                 $payload = $this->normalizePayload([
                     ...(array) $response->json(),
                     'mapping_location' => $location,
+                    'remote_status' => $response->status(),
                     'fetched_at' => now()->toIso8601String(),
                 ]);
                 $results[$delegationLabel] = $payload;
@@ -169,6 +179,9 @@ class CommercialCommissionDelegationReviewsService
                 ? 'valid_zero_or_nonzero_response'
                 : 'invalid_review_payload',
             'mapping_location' => filled($payload['mapping_location'] ?? null) ? (string) $payload['mapping_location'] : null,
+            'remote_status' => is_numeric($payload['remote_status'] ?? null)
+                ? (int) $payload['remote_status']
+                : null,
             'fetched_at' => filled($payload['fetched_at'] ?? null) ? (string) $payload['fetched_at'] : null,
         ];
     }
@@ -176,7 +189,9 @@ class CommercialCommissionDelegationReviewsService
     private function emptyPayload(string $technicalStatus, ?string $mappingLocation = null, ?int $remoteStatus = null): array
     {
         return [
-            'reviews_count' => 0,
+            'reviews_count' => in_array($technicalStatus, ['not_configured', 'not_mapped', 'remote_error', 'transport_error'], true)
+                ? null
+                : 0,
             'average_rating' => null,
             'technical_status' => $technicalStatus,
             'technical_reason' => match ($technicalStatus) {
