@@ -1,5 +1,117 @@
 # Handoff para agentes
 
+## 2026-12-11 — cierre económico de Store Manager y alta transitoria de Santa Bárbara
+
+### Resumen de la tarea
+
+La rama `codex/commission-economic-universe-and-penalties` parte de
+`319152c1ff86444170506bef97d0d93f8574202b`, el merge de PR #186 en `main`.
+La implementación separa el universo físico de entregas del universo económico
+agrupado por `owner_id`, incorpora las reglas finales de Dirección para
+compartidas y penalización desde octubre de 2026, conserva `calculated` para el
+resultado live y reserva `definitive` al snapshot aprobado. No se rehacen ni
+alteran snapshots definitivos.
+
+Las entregas compartidas cuentan una vez para la tienda física, no incrementan
+entregas individuales y atribuyen `financial_commission` y `garantia_total` al
+100 % del propietario. El participante secundario mantiene su delegación y
+recibe 0 %; un propietario resuelto conserva sus componentes en su equipo
+económico aunque la entrega sea en otra delegación. Las adscripciones
+desconocidas siguen como `membership_unknown` y no se inventan.
+
+Desde octubre, un KPI individual cumplido neutraliza la penalización ordinaria;
+solo tres incumplimientos acreditados con más de tres meses producen una única
+penalización de 100 EUR. Jefe seleccionado/verificado, antiguo jefe en
+transición, tasador y hasta tres meses están exentos. Los traslados que puedan
+cambiar el importe siguen requiriendo revisión manual.
+
+Málaga Santa Bárbara se mantiene independiente desde noviembre. Administración
+puede autorizar 0/0 mediante el editor existente, que lo persiste como
+`admin_not_applicable`/`not_applicable`; es neutro, permite sus operaciones
+físicas y no se hereda automáticamente a diciembre. No se ejecutó esa
+configuración en producción.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `resources/css/reports/leads-dashboard.css`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `tests/Feature/StoreManagerCommissionTargetInheritanceTest.php`
+- `tests/Feature/DiagnoseStoreManagerCommissionsCommandTest.php`
+- `public/build/assets/leads-dashboard-CGF1jyNi.css`, `public/build/manifest.json`
+- `docs/informe-comisiones.md`, `docs/Calculo_comisiones_comerciales.txt`,
+  `docs/decisiones-negocio-pendientes.md`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/ai/DECISIONS.md` y este HANDOFF.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, dependencias, variables de entorno ni configuración nueva.
+No hubo escrituras Salesforce, consultas productivas, sincronizaciones,
+despliegues ni modificaciones de cierres. El diagnóstico `--owner` es
+read-only y no imprime PII, credenciales, cabeceras ni cuerpos remotos. El
+universo económico se carga y agrupa una vez por cálculo; no se introducen
+consultas Salesforce en HTTP ni N+1.
+
+### Verificación local
+
+- Preflight: aislamiento, raíz y ausencia de `.env` correctos; PHP/Composer no
+  están en `PATH`, por lo que se usó el PHP 8.4 canónico de Herd.
+- `StoreManagerSettlementIntegrationTest`: 89 tests, 519 assertions, OK.
+- `StoreManagerCommissionTargetInheritanceTest`: 12 tests, 72 assertions, OK.
+- `CommercialCommissionDashboardTest`: 63 tests, 536 assertions, OK.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 3 tests, 15 assertions, OK.
+- `CommercialCommissionSourceReadinessTest`: 31 tests, 90 assertions, OK.
+- `CommercialCommissionFormulaSettingsTest`: 13 tests, 70 assertions, OK.
+- `CommissionMonthClosureTest`: 23 tests, 200 assertions, OK.
+- `CommissionScopeApproverTest`: 26 tests, 253 assertions, OK.
+- `CommissionVisibilitySecurityTest`: 13 tests, 99 assertions, OK.
+- Regresión focal de compartidas/Santa: 6 tests, 62 assertions, OK.
+- Pint y lint PHP afectados: OK; `git diff --check`: OK antes de la revisión
+  documental final. `npm run build` con Node 22 canónico: OK.
+- `npm run verify:assets` se ejecutará de nuevo tras versionar el CSS generado;
+  el script exige que `public/build` coincida con el commit y por eso rechaza
+  correctamente un árbol que aún tiene el artefacto recién generado.
+
+### Documentación y contrato de PR
+
+Se invocó `report_docs_maintainer`; finalizó por interrupción después de una
+actualización parcial de `docs/informe-comisiones.md` y no ejecutó el validador.
+El agente principal completó el procedimiento documental como fallback y revisó
+el diff. La descripción de la única PR debe declarar:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Financial-Impact: updated
+Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/StoreManagerCommissionTargetService.php", "tests/Feature/StoreManagerSettlementIntegrationTest.php"]
+```
+
+### Procedimiento manual de Santa Bárbara
+
+En Administración: **Comisiones → Coeficientes**, seleccionar noviembre de
+2026 y añadir **Málaga Santa Bárbara**, zona autorizada y objetivos 0/0. Verificar
+que el origen sea `admin_not_applicable`, el estado `not_applicable`, el
+incentivo de entregas/compras sea 0, sus compras físicas permanezcan en Santa
+Bárbara y que diciembre no herede la fila. Los objetivos reales de diciembre
+deben añadirse por el mismo mecanismo tras confirmación de Dirección.
+
+### Entrega y pendientes
+
+La PR debe permanecer en draft, sin merge, despliegue, sincronización
+productiva, escritura Salesforce ni aprobación de liquidaciones. Antes de
+finalizar hay que ejecutar el validador documental, versionar el build,
+confirmar el SHA final y comprobar los seis checks de GitHub: CI/test, los
+cuatro jobs de MariaDB/MySQL y Documentation integrity.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Financial-Impact: updated
+
+
 ## 2026-12-11 — economía de entregas compartidas y excepción de reseñas de Badajoz
 
 ### Resumen

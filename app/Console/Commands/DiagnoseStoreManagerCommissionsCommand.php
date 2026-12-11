@@ -10,7 +10,8 @@ use Illuminate\Console\Command;
 class DiagnoseStoreManagerCommissionsCommand extends Command
 {
     protected $signature = 'commissions:diagnose-store-manager
-        {month : Mes en formato YYYY-MM}';
+        {month : Mes en formato YYYY-MM}
+        {--owner= : Propietario Salesforce para conciliar los universos económico y físico}';
 
     protected $description = 'Emite un diagnóstico de solo lectura de las comisiones operativas de jefes de tienda.';
 
@@ -84,6 +85,10 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             ->sortDesc()
             ->all();
         $deliveryReconciliation = $dashboard['diagnostics']['store_manager_delivery_reconciliation'] ?? [];
+        $ownerId = trim((string) $this->option('owner'));
+        $ownerReconciliation = $ownerId === ''
+            ? null
+            : $this->dashboard->reconcileStoreManagerOwnerDeliveries($month, $ownerId);
 
         $payload = [
             'month' => $dashboard['month'] ?? $month,
@@ -205,6 +210,9 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 ])),
             ])->all(),
         ];
+        if ($ownerReconciliation !== null) {
+            $payload['owner_delivery_reconciliation'] = $ownerReconciliation;
+        }
 
         $this->line(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 

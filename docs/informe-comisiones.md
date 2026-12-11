@@ -1,29 +1,85 @@
 # Informe de Comisiones
 
-## 2026-12-11 — financiación compartida, reseñas confirmadas y excepción de Badajoz
+## 2026-12-11 — separación físico/económica, penalización ordinaria y alta transitoria de Santa Bárbara
 
-Esta adenda supersede únicamente las reglas económicas y de reseñas del plan
-de jefes de tienda desde `2026-10-01`. No modifica las otras cinco pestañas,
-las identidades físicas de las delegaciones, objetivos no autorizados ni
-snapshots aprobados.
+Esta adenda supersede las reglas económicas de entregas compartidas y de
+penalización ordinaria del plan de jefes de tienda desde `2026-10-01`. También
+fija la excepción administrativa de Málaga Santa Bárbara desde `2026-11`. No
+modifica las otras cinco pestañas, las identidades físicas de las delegaciones
+ni los snapshots aprobados.
 
-### Entregas compartidas
+### Universo físico y universo económico
+
+La cadena física usa `EligibleDeliveryOpportunityQuery::forPeriod()` sobre la
+réplica local de Opportunity: fecha de firma `cv_signed_date` dentro de
+`[inicio del mes, inicio del siguiente)`, contrato firmado, etapa distinta de
+`Cerrada Perdida` y tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`.
+No filtra por propietario activo, delegación, zona ni gestión de venta; la
+tienda se resuelve exclusivamente desde `delivery_store` y los objetivos
+autorizados del mes.
+
+La cadena económica de Store Manager parte de `monthlyOpportunities()` con el
+mismo periodo y contrato firmado, propietario activo, tipos `Venta`/`Cambio`/
+`Tasacion` y el filtro de `gestion_de_venta` cuando está configurado. Para el
+equipo económico de entregas se conservan las operaciones `Venta`/`Cambio`
+con `owner_id`; se agrupan por el propietario, no por la tienda donde se hizo
+la entrega. La identidad económica resuelta de un propietario puede recibir
+la financiación y la garantía de una operación aunque su tienda física sea
+otra. Si la identidad o la pertenencia económica no se pueden demostrar, la
+operación queda pendiente y no se inventa una adscripción.
 
 Una oportunidad compartida cuenta una sola vez para el volumen físico de la
 tienda de entrega y nunca incrementa el contador individual ni el mínimo de
 diez entregas. Para la financiación y las garantías, la operación se incluye
 una sola vez en el conjunto económico del propietario identificado por
 `OwnerId`; `financial_commission` (`Comisi_n_Financiera__c`) y `garantia_total`
-(`Garant_a_Total__c`) se atribuyen al propietario al 100 %. El participante
-secundario recibe 0 EUR de esos conceptos y no entra en el equipo económico de
-la tienda física por participar en ella.
+(`Garant_a_Total__c`) se atribuyen al propietario al 100 %, incluso cuando la
+tienda física es otra. El participante secundario recibe 0 EUR de esos
+conceptos y no entra en el equipo económico de la tienda física por participar
+en ella.
 
-La adscripción económica de cada comercial permanece en su delegación. Si el
-propietario válido pertenece a otra tienda, el reparto interdelegación sigue
-pendiente de Dirección Comercial y el importe afectado no se inventa ni se
-duplica. Las delegaciones nulas, desconocidas o ambiguas no se clasifican como
-externas. La garantía Salesforce explícitamente nula conserva el significado
-de cero válido; la financiación desconocida permanece pendiente.
+La atribución económica del propietario válido permanece en su equipo
+económico aunque la entrega se materialice en otra tienda. La distribución
+económica interdelegación ya no se deja pendiente para este caso conocido;
+solo la pertenencia no verificable, una identidad ambigua o un traslado que
+pueda cambiar la penalización conservan estado pendiente. Las delegaciones
+nulas, desconocidas o ambiguas no se clasifican como externas. La garantía
+Salesforce explícitamente nula conserva el significado de cero válido; la
+financiación desconocida permanece pendiente.
+
+La deduplicación de ambas cadenas usa `salesforce_id` de Opportunity. El
+diagnóstico por propietario compara los dos conjuntos sin escribir y conserva
+solo identificadores técnicos de Opportunity y la evidencia de tienda; no
+expone datos de cliente, vehículo ni contacto.
+
+### Penalización ordinaria desde octubre
+
+Desde `2026-10-01`, para una persona con más de tres meses naturales al cierre,
+los tres estados de `penalty_kpi_status` son: entregas individuales (mínimo
+10), financiación (mínimo zonal) y garantía (mínimo zonal). Si cualquiera de
+los tres está cumplido, la penalización ordinaria es `0,00 EUR`. Solo cuando
+los tres constan incumplidos y no existe una exención se aplica una única
+penalización de `100,00 EUR`. Si no hay ningún KPI cumplido pero alguno es
+`unknown`, la penalización permanece pendiente; un traslado temporal que pueda
+alterar su distribución también la deja pendiente y nunca duplica dos cargos
+para la misma persona y mes.
+
+El jefe de tienda seleccionado/verificado, el tasador (`commission_appraiser`)
+y una persona que aún no supera tres meses naturales quedan exentos (`0,00
+EUR`). Una fecha futura, ausencia o evidencia laboral no aprobada no se trata
+como exención: deja la penalización pendiente, salvo que opere una de las
+exenciones anteriores.
+
+### Alta transitoria de Málaga Santa Bárbara
+
+Desde `2026-11`, una alta administrativa autorizada de
+`malaga-santa-barbara` con objetivos `0/0` se persiste como
+`source_type=admin_not_applicable` y `target_status=not_applicable`. Permite
+representar la tienda y contar sus compras físicas resueltas, pero sus dos
+incentivos de tienda son cero y no se interpreta como una meta ordinaria.
+Ese objetivo transitorio no se hereda automáticamente a `2026-12`: diciembre
+requiere una nueva confirmación/alta administrativa explícita. Sin ella, la
+fila no se materializa y no se fabrica una fila cero.
 
 ### Reseñas y Badajoz
 
@@ -31,8 +87,9 @@ Los alias confirmados de reseñas son exclusivamente mapeos del endpoint:
 Málaga Almacha → `HR Motor || Málaga Centro`, Málaga Ortega →
 `HR Motor || Málaga` y Málaga Santa Bárbara → `HR Motor || Málaga Santa
 Barbara`. Se mantienen los alias históricos Málaga y Málaga Centro sin fusionar
-identidades físicas ni económicas. Málaga Santa Bárbara no recibe objetivos ni
-compras reasignadas por este mapeo.
+identidades físicas ni económicas. El mapeo no crea objetivos ni reasigna
+compras; la única incorporación transitoria de Santa Bárbara es la alta
+administrativa 0/0 descrita arriba.
 
 Desde `2026-11`, si Badajoz (`HR Motor || Badajoz`) devuelve un error remoto o
 de transporte, se aplica la excepción centralizada de delegación cerrada:
@@ -76,7 +133,7 @@ resolución operativa y la trazabilidad de sus pendientes:
 | Usuario actual creado después del cierre | Desde noviembre de 2026, un `CreatedDate` aprobado posterior al último día del mes excluye al candidato de la adscripción operativa. La exclusión conserva `salesforce.User.CreatedDate`, fecha, periodo y motivo en `store_manager_created_date_exclusions`; no elimina roster ni historial. Si existe evidencia histórica anterior a la creación, se conserva una incidencia de revisión; si solo hay una operación individual sin esa evidencia, el propietario queda fuera del roster bajo `economic_attribution_contract`. En ambos casos no se calcula antigüedad ni se aplica penalización. |
 | Evidencia histórica parcial compatible | Si las observaciones válidas del periodo pertenecen a la misma delegación que la adscripción actual, `resolveOperational()` usa una hipótesis provisional para los huecos no cubiertos. La procedencia es `current_salesforce_assignment_compatible_historical_gap`; no cambia `history_verified` ni el roster certificable. Transferencias, conflictos e identidades ambiguas no usan ese fallback. |
 | Participante compartido externo o desconocido | La evidencia histórica del periodo prevalece sobre la adscripción actual. Solo una delegación válida distinta produce `external_participant`; no entra en `team_components` ni penaliza la tienda física. Una adscripción nula, desconocida o ambigua queda `membership_unknown`. Si solo aparece en compartidas, la incertidumbre se diagnostica sin convertirla automáticamente en una obligación económica; la certificación sigue bloqueada hasta resolverla. |
-| Propietario individual fuera del equipo físico | Se separan tienda física, identidad, delegación económica y operación individual. Si el contrato vigente no permite atribuirla, se registra `economic_attribution_contract` como decisión pendiente, sin inventar adscripción, subtotal ni penalización. |
+| Propietario individual fuera del equipo físico | Se separan tienda física, identidad, delegación económica y operación individual. Si `OwnerId` y la pertenencia económica del propietario están resueltos, la operación y sus importes permanecen en su equipo económico aunque la entrega sea en otra tienda. Si el contrato vigente no permite resolver esa identidad o pertenencia, se registra `economic_attribution_contract` como decisión pendiente, sin inventar adscripción, subtotal ni penalización. |
 | Garantía o reseña pendiente | En Store Manager, un `NULL` explícitamente devuelto por Salesforce en `Garant_a_Total__c` es un cero económico válido: no crea incidencia ni bloquea incentivo, penalización, subtotal o total operativo. `field_not_retrieved` y `sync_mapping_error` siguen siendo incidencias; `salesforce_null`, `available_zero` y `available` quedan diferenciados. La excepción no se extiende a `financial_commission`, Financieros ni reseñas. |
 
 Una transferencia temporal acreditada es una pertenencia económica válida: un usuario
@@ -89,11 +146,13 @@ cambiar el importe de la penalización mensual, el cálculo deja esa penalizaci�
 pendiente de la decisión de distribución económica de Dirección Comercial y nunca
 aplica dos penalizaciones independientes de 100 EUR al mismo comercial y mes.
 
-El comando read-only `commissions:diagnose-store-manager YYYY-MM` expone ahora
+El comando read-only `commissions:diagnose-store-manager YYYY-MM [--owner=<UserId>]` expone ahora
 `issues_by_category` (`economic`, `membership`, `operational_uncertainty`,
 `certification` y `global`), causas agregadas que sí bloquean el resultado
 operativo, causas concretas de subtotales pendientes, exclusiones por
-`CreatedDate` y el diagnóstico de campos económicos. Las incidencias globales
+`CreatedDate` y el diagnóstico de campos económicos. Con `--owner` añade la
+conciliación read-only entre los universos económico y físico del propietario,
+con deduplicación por Opportunity ID e incidencias solo técnicas. Las incidencias globales
 siguen separadas del importe operativo; un resultado live completo se presenta
 como `calculated`/provisional y solo un snapshot aprobado puede ser
 `definitive`.
@@ -156,13 +215,14 @@ pero no certifica el mes. Conflictos de cobertura, solapamientos e identidades
 inválidas no se incorporan al roster operativo. La certificación requiere además
 subtotales conocidos, ausencia de incertidumbre e incidencias de certificación.
 
-### Regla vigente de entregas compartidas
+### Regla vigente de entregas compartidas — sustitución de la formulación histórica
 
 La oportunidad elegible sigue entrando una sola vez en el volumen físico de la
 tienda (`deliveries_count`), con `individual_deliveries_count` y
 `shared_deliveries_count` separados. Para el desglose físico la operación puede
 relacionarse con el propietario y con el participante compartido; esto no
-duplica la entrega ni cambia la delegación económica propia de cada comercial.
+duplica la entrega ni convierte la tienda física en el equipo económico del
+propietario.
 
 Cuando el participante compartido tiene una adscripción válida a otra
 delegación —por roster operativo de otra tienda o por
@@ -174,14 +234,14 @@ desconocida o ambigua no demuestra pertenencia externa: se conserva como
 `membership_unknown`, se registra incertidumbre sin aplicar penalización y no
 se inventa una adscripción.
 
-Las reglas económicas individuales de financiación y garantías de entregas
-compartidas no cambian en esta revisión: `financial_commission`
-(`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`) se suman
-solo en las operaciones individuales del componente económico. La regla de
-atribución económica propia de cada comercial queda pendiente de cualquier
-decisión posterior no incluida en este diff. La conversión de un `NULL` Salesforce
-de `Garant_a_Total__c` a cero es exclusiva de este cálculo de Store Manager y no
-modifica la regla económica de las entregas compartidas ni de Financieros.
+La regla vigente de financiación y garantías de una compartida es única por
+`OwnerId`: `financial_commission` (`Comisi_n_Financiera__c`) y `garantia_total`
+(`Garant_a_Total__c`) se suman una sola vez y al 100 % en el componente
+económico del propietario, incluso si la tienda física es otra. El participante
+secundario conserva 0 EUR de esos conceptos y solo puede aparecer como detalle
+físico/informativo. La conversión de un `NULL` Salesforce de
+`Garant_a_Total__c` a cero es exclusiva de este cálculo de Store Manager y no
+modifica la regla de Financieros.
 
 ### Estados, importes parciales y certificación
 
@@ -232,16 +292,18 @@ incidencias de certificación, económicas, incertidumbre y pertenencia; tambié
 exporta exclusiones `CreatedDate`, causas de subtotales pendientes y el
 diagnóstico económico. No se alteran las demás hojas del libro.
 
-El comando `commissions:diagnose-store-manager YYYY-MM` es read-only: construye
+El comando `commissions:diagnose-store-manager YYYY-MM [--owner=<UserId>]` es read-only: construye
 el dashboard con `materializeStoreManagerTargets=false`, consulta el estado de
 cierre local y emite JSON con filas, procedencia del responsable, miembros,
 totales, participantes externos e incidencias por categorías, además de causas
 agregadas, subtotales pendientes y exclusiones temporales. Los estados de
 procedencia de campos económicos se conservan en el payload de Delegaciones y
-en la hoja XLSX; el comando no los proyecta como una columna adicional. No
-materializa objetivos ni escribe datos. `DiagnoseStoreManagerCommissionsCommandTest`
-cubre el contrato read-only, las categorías del diagnóstico y el rechazo de
-meses que no cumplen `YYYY-MM`.
+en la hoja XLSX; el comando no los proyecta como una columna adicional. Con
+`--owner` añade la conciliación read-only entre los universos económico y físico
+del propietario, con deduplicación por Opportunity ID e incidencias técnicas.
+No materializa objetivos ni escribe datos. `DiagnoseStoreManagerCommissionsCommandTest`
+cubre el contrato read-only, las categorías del diagnóstico, la conciliación por
+propietario y el rechazo de meses que no cumplen `YYYY-MM`.
 
 ## 2026-12-10 — roster automático de Store Manager desde snapshots locales
 
@@ -1290,7 +1352,10 @@ modificación administrativa de noviembre sea la fuente de diciembre y de los
 meses siguientes. La operación se ejecuta en una transacción, bloquea las filas
 de objetivos y utiliza la clave única `(month, store_key)` junto con
 `insertOrIgnore()` para tolerar inicializaciones concurrentes sin sobrescribir
-objetivos. Una segunda lectura no vuelve a escribir un conjunto completo.
+objetivos. La excepción `admin_not_applicable` de Málaga Santa Bárbara para
+noviembre se excluye expresamente de la cadena: no se convierte en objetivo de
+diciembre sin una nueva confirmación administrativa. Una segunda lectura no
+vuelve a escribir un conjunto completo.
 
 La materialización se activa desde la lectura normal de **Coeficientes** y desde
 el cálculo de la pestaña **Delegaciones**; no requiere un comando mensual. Los
@@ -1308,6 +1373,13 @@ Los cambios modifican únicamente las filas alteradas, se marcan como
 `admin_override` y no tocan fórmulas, objetivos de Area Manager, el plan
 histórico de Delegaciones, cierres ni snapshots.
 
+La alta administrativa de Málaga Santa Bárbara desde noviembre puede usar
+`0/0` como autorización transitoria. Se conserva como
+`source_type=admin_not_applicable` y `target_status=not_applicable`, permite
+resolver y contar compras físicas de la tienda, pero no se hereda a diciembre;
+la ausencia de confirmación de diciembre deja la fila fuera, no crea una meta
+cero por defecto.
+
 La migración aditiva añade `source_type`, `source_month` y `modified_by` a
 `store_manager_commission_targets`, además de
 `store_manager_commission_target_events`. Cada importación, herencia o cambio
@@ -1317,8 +1389,9 @@ como tal y no se presenta como el CSV original de octubre.
 
 Las regresiones focalizadas están en
 `StoreManagerCommissionTargetInheritanceTest` y cubren octubre 34/907/499,
-cadena octubre→noviembre→diciembre, modificaciones hacia adelante sin alterar
-octubre, materialización parcial e idempotente, protección de meses
+cadena octubre→noviembre→diciembre, exclusión de la alta transitoria de Santa
+Bárbara, modificaciones hacia adelante sin alterar octubre, materialización
+parcial e idempotente, protección de meses
 definitivos/pending, edición administrativa, 403 para Dirección y auditoría.
 La concurrencia se protege mediante bloqueo transaccional y la clave única;
 debe confirmarse en CI/MariaDB. La suite PHP y Pint deben ejecutarse en el entorno que disponga de
@@ -1331,6 +1404,7 @@ La réplica local de `Opportunity` se alimenta mediante
 `SalesforceOpportunitySyncService::saveRecord()`: `Fecha_firma_contrato__c`
 → `cv_signed_date`, `OPO_CAS_Contrato_CV_firmado__c` → `cv_signed`,
 `RecordType.Name` → `record_type_name`, `StageName` → `stage_name`,
+`OwnerId` → `owner_id`,
 `Tienda_de_entrega__c` → `delivery_store`,
 `OPP_BUS_Tasacion__c` → `purchase_appraisal_id`,
 `OPP_BUS_Tasacion__r.TAS_BUS_Delegacion_de_compra__c` →
@@ -1343,8 +1417,9 @@ Salesforce durante el render.
 Las entregas usan `EligibleDeliveryOpportunityQuery::forPeriod()` en el
 intervalo `[inicio del mes, inicio del mes siguiente)`, por
 `cv_signed_date`, con contrato firmado, etapa distinta de `Cerrada Perdida` y
-tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`. Esta consulta compartida
-no filtra por propietario activo, delegación, zona ni gestión de venta. La
+tipo `Venta`/`Cambio` o nombre que contenga `Facilitea`. Esta consulta física
+compartida no filtra por propietario activo, delegación, zona ni gestión de
+venta. La
 atribución de la pestaña resuelve `delivery_store` con los alias contextuales
 del plan; una tienda vacía, ambigua o una tienda no vacía que no coincida con
 un objetivo genera una incidencia global de fuente en cualquier mes activo del
@@ -1353,6 +1428,16 @@ certificación del conjunto y no se duplica como incidencia local de cada fila.
 El diagnóstico `commissions:reconcile-store-manager-deliveries YYYY-MM` expone
 la evidencia disponible por Opportunity, incluidos `owner_delegation` y
 `report_owner_delegation`, pero esos campos no son fallback.
+
+El universo económico se obtiene separadamente mediante
+`monthlyOpportunities()`: contrato firmado, fecha de firma del mes, etapa no
+perdida, propietario activo, tipos `Venta`/`Cambio`/`Tasacion` y el filtro de
+gestión de venta configurado. Para el plan de entregas se conservan las
+operaciones `Venta`/`Cambio` con `owner_id`, se deduplican por `salesforce_id` y
+se agrupan en el equipo económico del propietario. Por ello una operación cuyo
+`delivery_store` resuelva otra tienda mantiene su financiación y garantía en el
+equipo económico de `OwnerId`; la entrega física solo afecta al volumen de la
+tienda.
 
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres
@@ -1390,10 +1475,11 @@ procede de otra delegación, queda fuera del `team_components` económico de la
 tienda física, no genera allí incentivo, penalización ni bloqueo, y conserva su
 propia identidad/delegación económica para las reglas que no forman parte de
 este cambio. Si la adscripción del participante no puede resolverse, se marca
-incertidumbre y tampoco se aplica penalización. Financiación y garantías de
-entregas compartidas no cambian en esta revisión: los importes individuales del
-equipo siguen acumulándose solo sobre operaciones no compartidas del miembro
-primario.
+incertidumbre y tampoco se aplica penalización. En la economía del propietario,
+una compartida se suma una sola vez: el propietario recibe el 100 % de
+`financial_commission` y `garantia_total`, el secundario recibe 0 EUR y no entra
+en el equipo económico de la tienda física, incluso cuando la tienda física y
+la delegación económica del propietario difieren.
 
 La vigencia estricta del roster se aplica a cada operación por `cv_signed_date`
 dentro del intervalo semiabierto `[coverage_from, coverage_to)`, y requiere
@@ -1458,9 +1544,15 @@ capital y no se utiliza para superar ese mínimo. Las zonas desconocidas,
 `financial_commission` nula, una garantía cuyo campo no se recuperó o cuyo
 mapeo falló y la antigüedad laboral ordinaria no verificable son incidencias
 bloqueantes. Un `Garant_a_Total__c` explícitamente nulo en el payload Salesforce
-se interpreta como `0,00 EUR` válido únicamente para Store Manager. Un responsable
-verificado en el histórico mensual
-queda exento de la penalización ordinaria incluso sin fecha RR. HH.
+se interpreta como `0,00 EUR` válido únicamente para Store Manager. Desde
+octubre, con más de tres meses naturales, cualquier KPI de penalización
+cumplido deja la penalización en cero; solo los tres KPI conocidos e incumplidos
+aplican una única penalización de 100 EUR. Si no hay KPI cumplido y algún mínimo
+es `unknown`, el importe queda pendiente. El jefe seleccionado/verificado, el
+tasador y una persona con antigüedad de hasta tres meses quedan exentos; una
+fecha futura o evidencia laboral no aprobada no se convierte en exención.
+Una transferencia manual válida que pueda cambiar el reparto deja la
+penalización pendiente y no duplica el cargo mensual.
 
 Para este plan las reseñas proceden del endpoint interno configurado en
 `services.internal_reviews`, no del sincronizador local de `Resena__c` usado

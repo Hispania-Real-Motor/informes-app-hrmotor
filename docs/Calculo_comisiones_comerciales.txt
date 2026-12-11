@@ -1,7 +1,7 @@
 ESPECIFICACIÓN FUNCIONAL Y TÉCNICA DE COMISIONES COMERCIALES
 ============================================================
 
-Fecha de revisión: 2026-08-24
+Fecha de revisión: 2026-12-11
 Proyecto: informes-app-hrmotor
 
 Este documento describe la lógica que está implementada en el proyecto. No es
@@ -19,10 +19,29 @@ y la garantía de esa Opportunity se incluyen una sola vez, íntegramente en el
 conjunto económico del propietario (`OwnerId`), usando `financial_commission`
 (`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`). El
 participante secundario recibe cero de ambos conceptos y conserva su propia
-delegación económica; no se incorpora al equipo de la tienda física. Una
-atribución interdelegación del propietario que pueda cambiar el importe sigue
-pendiente de Dirección Comercial. Una garantía Salesforce explícitamente nula
-es cero válido; una financiación desconocida permanece nula/pendiente.
+delegación económica; no se incorpora al equipo de la tienda física. Cuando
+la identidad, elegibilidad y pertenencia económica del propietario están
+resueltas, la entrega entre delegaciones no bloquea ni deja pendiente su
+atribución. Solo una identidad o pertenencia no demostrable, o un traslado que
+pueda cambiar una penalización mensual, queda pendiente. Una garantía
+Salesforce explícitamente nula es cero válido; una financiación desconocida
+permanece nula/pendiente.
+
+Desde octubre de 2026 la penalización ordinaria es cero si se acredita al menos
+uno de estos KPI: diez entregas individuales, mínimo financiero zonal o mínimo
+de garantías zonal. Solo si los tres constan incumplidos y la antigüedad supera
+tres meses naturales se aplica una única penalización de 100 EUR. Si algún KPI
+es desconocido y ninguno está cumplido, queda pendiente. El jefe de tienda,
+el antiguo jefe durante la transición, el tasador y quien tenga hasta tres
+meses están exentos, sin perder incentivos positivos.
+
+Málaga Santa Bárbara puede darse de alta administrativamente desde noviembre
+de 2026 como identidad física/económica independiente. Su autorización
+transitoria `0/0` se guarda como `admin_not_applicable`/`not_applicable`, aporta
+incentivo neutro y permite sus operaciones físicas, pero no se hereda a
+diciembre sin una nueva alta confirmada. El mapeo de reseñas usa exactamente
+`HR Motor || Málaga Santa Barbara`; el alias no crea objetivos ni fusiona
+delegaciones.
 
 Los mapeos de reseñas de Málaga Almacha, Málaga Ortega y Málaga Santa Bárbara
 son alias exclusivos del endpoint y no fusionan identidades físicas ni

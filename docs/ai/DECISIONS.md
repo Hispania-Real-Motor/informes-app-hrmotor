@@ -1,6 +1,6 @@
 # Decisiones técnicas
 
-## 2026-12-11 — decisiones confirmadas: economía compartida y excepción de Badajoz
+## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 
 - Una entrega compartida se atribuye físicamente una sola vez a la tienda de
   entrega y queda fuera del contador individual de entregas. La financiación y
@@ -8,8 +8,24 @@
   `financial_commission`/`Comisi_n_Financiera__c` y
   `garantia_total`/`Garant_a_Total__c`; el participante secundario recibe 0 %.
   Cada comercial conserva su delegación económica y no se incorpora al equipo
-  físico por participar en una entrega. El reparto económico interdelegación de
-  propietarios externos sigue pendiente de Dirección Comercial.
+  físico por participar en una entrega. Cuando OwnerId, elegibilidad y
+  pertenencia económica están resueltos, los componentes del propietario
+  permanecen en su equipo aunque la entrega física sea otra delegación; no hay
+  bloqueo interdelegación. Solo identidad/pertenencia no demostrable o un
+  traslado que pueda cambiar el importe mantiene estado pendiente.
+- Desde `2026-10-01`, si al menos uno de los KPI individuales (10 entregas,
+  financiación zonal o garantías zonales) está cumplido, la penalización
+  ordinaria es 0. Solo tres incumplimientos acreditados con más de tres meses
+  aplican una única penalización de 100 EUR. KPI desconocido sin ningún KPI
+  cumplido deja el componente pendiente. El jefe seleccionado/verificado,
+  antiguo jefe en transición, tasador y comercial con hasta tres meses quedan
+  exentos y conservan sus incentivos positivos.
+- La regla se aplica desde octubre de 2026 a cálculos no definitivos; los
+  snapshots aprobados permanecen intactos y no se reabren automáticamente.
+- Desde noviembre, Málaga Santa Bárbara es una identidad física/económica
+  independiente. Administración puede autorizar 0/0 como alta transitoria,
+  persistida como `admin_not_applicable`/`not_applicable`, neutra y no heredable
+  a diciembre. Los objetivos reales posteriores requieren una nueva alta.
 - Los alias `malaga almacha`, `malaga ortega` y `malaga santa barbara` solo
   resuelven localizaciones de la API de reseñas a Málaga Centro, Málaga y
   Málaga Santa Barbara respectivamente. Se conservan Málaga y Málaga Centro

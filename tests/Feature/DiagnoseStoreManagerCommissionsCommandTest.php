@@ -119,4 +119,42 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutput('El mes debe tener formato YYYY-MM.')
             ->assertExitCode(2);
     }
+
+    public function test_command_can_add_a_read_only_owner_universe_reconciliation(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => true,
+                'delegation_global_issues' => [],
+                'delegation_rows' => [],
+                'diagnostics' => [],
+            ]);
+        $dashboard->shouldReceive('reconcileStoreManagerOwnerDeliveries')
+            ->once()
+            ->with('2026-11', 'USER-TEAM')
+            ->andReturn([
+                'read_only' => true,
+                'month' => '2026-11',
+                'owner_id' => 'USER-TEAM',
+                'counts' => ['commercial_individual_deliveries' => 12, 'physical_deliveries' => 12],
+                'discrepancies' => [],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--owner' => 'USER-TEAM',
+        ])
+            ->expectsOutputToContain('"owner_delivery_reconciliation"')
+            ->expectsOutputToContain('"commercial_individual_deliveries":12')
+            ->assertExitCode(0);
+    }
 }

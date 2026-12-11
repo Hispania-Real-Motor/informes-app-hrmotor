@@ -19,6 +19,8 @@ class CommercialCommissionDashboardService
 
     private const SALESFORCE_EMPLOYMENT_DATE_EFFECTIVE_FROM = '2026-11-01';
 
+    private const STORE_MANAGER_PENALTY_RULE_EFFECTIVE_FROM = '2026-10-01';
+
     private const PURCHASE_DATE_CUTOFF = '2026-05-01';
 
     private const ALLOWED_PURCHASE_SOURCES = [
@@ -418,6 +420,223 @@ class CommercialCommissionDashboardService
             ->all();
 
         return $this->summarizeStoreManagerDeliveryDiagnostics($selectedMonth, $rows, count($targets));
+    }
+
+    /**
+     * Compare the owner/economic delivery universe with the physical delivery
+     * universe for one owner and month. This method is deliberately read-only
+     * and returns technical Opportunity identifiers only; it never exposes
+     * customer, vehicle or contact data.
+     *
+     * @return array<string, mixed>
+     */
+    public function reconcileStoreManagerOwnerDeliveries(?string $month, string $ownerId): array
+    {
+        $selectedMonth = $this->monthResolver->resolve($month);
+        $periodStart = $selectedMonth->startOfMonth();
+        $periodEnd = $periodStart->addMonth();
+        $ownerId = trim($ownerId);
+
+        if ($ownerId === '') {
+            return [
+                'read_only' => true,
+                'month' => $selectedMonth->format('Y-m'),
+                'owner_id' => null,
+                'issues' => ['Debe indicarse un propietario Salesforce para ejecutar la conciliación.'],
+                'commercial_operations' => [],
+                'physical_operations' => [],
+                'discrepancies' => [],
+            ];
+        }
+
+        $owner = SalesforceUser::query()
+            ->where('salesforce_id', $ownerId)
+            ->first(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser', 'user_delegation']);
+        $ownerEligibility = $owner === null
+            ? 'identity_unknown'
+            : ($owner->is_active === true && $this->isEligibleCommercialUser($ownerId, $owner->name, $owner)
+                ? 'eligible'
+                : 'not_eligible');
+        $ownerDelegationKey = $this->validCurrentDelegationKey($owner?->user_delegation);
+        $targets = $this->storeManagerTargets->forMonth($selectedMonth);
+
+        $uniqueRows = static fn (Collection $rows): Collection => $rows
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
+            ->values();
+        $commercialRows = $uniqueRows($this->monthlyOpportunities($periodStart, $periodEnd)
+            ->where('owner_id', $ownerId)
+            ->get());
+        $physicalRows = $uniqueRows($this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
+            ->where('owner_id', $ownerId)
+            ->get()
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row)));
+        $physicalById = $physicalRows
+            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->salesforce_id))
+            ->keyBy(fn (SalesforceOpportunity $row): string => (string) $row->salesforce_id);
+        $commercialById = $commercialRows
+            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->salesforce_id))
+            ->keyBy(fn (SalesforceOpportunity $row): string => (string) $row->salesforce_id);
+
+        $commercialOperations = $commercialRows->map(function (SalesforceOpportunity $row) use ($physicalById, $targets, $ownerId, $ownerDelegationKey, $ownerEligibility): array {
+            $opportunityId = (string) ($row->salesforce_id ?: '');
+            $isDelivery = $this->isDelivery($row);
+            $isShared = filled($row->shared_delivery_id);
+            $physicalRow = $physicalById->get($opportunityId);
+            $resolution = $physicalRow === null
+                ? null
+                : $this->storeManagerDeliveryResolution($physicalRow, $targets);
+            $physicalStoreKey = $resolution['store_key'] ?? null;
+            $ownerPhysicalMatch = $ownerDelegationKey !== null
+                && $physicalStoreKey !== null
+                && $ownerDelegationKey === $physicalStoreKey;
+
+            return [
+                'opportunity_id' => $opportunityId,
+                'record_type_name' => (string) ($row->record_type_name ?: ''),
+                'signed_date' => $row->cv_signed_date?->toDateString(),
+                'owner_id' => $ownerId,
+                'owner_eligibility' => $ownerEligibility,
+                'owner_delegation_key' => $ownerDelegationKey,
+                'shared' => $isShared,
+                'shared_participant_id' => filled($row->shared_delivery_id) ? (string) $row->shared_delivery_id : null,
+                'commercial_classification' => ! $isDelivery
+                    ? 'not_delivery_operation'
+                    : ($isShared ? 'shared_delivery_excluded_from_individual_counter' : 'commercial_individual_delivery'),
+                'commercial_included' => true,
+                'physical_included' => $physicalRow !== null,
+                'delivery_store' => filled($row->delivery_store) ? (string) $row->delivery_store : null,
+                'physical_resolution_status' => $resolution['status'] ?? 'not_in_physical_universe',
+                'physical_store_key' => $physicalStoreKey,
+                'owner_physical_store_match' => $ownerPhysicalMatch,
+            ];
+        })->values();
+
+        $physicalOperations = $physicalRows->map(function (SalesforceOpportunity $row) use ($commercialById, $targets, $ownerId, $ownerDelegationKey, $ownerEligibility): array {
+            $opportunityId = (string) ($row->salesforce_id ?: '');
+            $isDelivery = $this->isDelivery($row);
+            $isShared = filled($row->shared_delivery_id);
+            $resolution = $this->storeManagerDeliveryResolution($row, $targets);
+            $physicalStoreKey = $resolution['store_key'] ?? null;
+
+            return [
+                'opportunity_id' => $opportunityId,
+                'record_type_name' => (string) ($row->record_type_name ?: ''),
+                'signed_date' => $row->cv_signed_date?->toDateString(),
+                'owner_id' => $ownerId,
+                'owner_eligibility' => $ownerEligibility,
+                'owner_delegation_key' => $ownerDelegationKey,
+                'shared' => $isShared,
+                'shared_participant_id' => filled($row->shared_delivery_id) ? (string) $row->shared_delivery_id : null,
+                'physical_classification' => $commercialById->has($opportunityId)
+                    ? 'physical_delivery_candidate'
+                    : ($this->isFaciliteaOpportunity($row) && ! $isDelivery
+                        ? 'physical_facilitea_only'
+                        : 'physical_delivery_excluded_from_commercial_universe'),
+                'commercial_included' => $commercialById->has($opportunityId),
+                'physical_included' => true,
+                'delivery_store' => filled($row->delivery_store) ? (string) $row->delivery_store : null,
+                'physical_resolution_status' => $resolution['status'],
+                'physical_resolution_reason' => $resolution['reason'],
+                'physical_store_key' => $physicalStoreKey,
+                'owner_physical_store_match' => $ownerDelegationKey !== null
+                    && $physicalStoreKey !== null
+                    && $ownerDelegationKey === $physicalStoreKey,
+            ];
+        })->values();
+
+        $commercialIndividualIds = $commercialRows
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->isDelivery($row) && blank($row->shared_delivery_id))
+            ->pluck('salesforce_id')
+            ->filter()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+        $physicalDeliveryIds = $physicalRows
+            ->pluck('salesforce_id')
+            ->filter()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+        $physicalIndividualIds = $physicalRows
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->isDelivery($row) && blank($row->shared_delivery_id))
+            ->pluck('salesforce_id')
+            ->filter()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+
+        $discrepancies = [];
+        foreach ($commercialOperations as $operation) {
+            if ($operation['commercial_classification'] === 'commercial_individual_delivery'
+                && $operation['physical_included'] === false) {
+                $discrepancies[] = [
+                    'opportunity_id' => $operation['opportunity_id'],
+                    'type' => 'commercial_only_individual_delivery',
+                    'reason' => 'La entrega individual pertenece al universo económico del propietario, pero no aparece en el universo físico de entregas de la réplica.',
+                ];
+            }
+            if ($operation['commercial_classification'] === 'commercial_individual_delivery'
+                && $operation['physical_included'] === true
+                && $operation['physical_resolution_status'] !== 'matched') {
+                $discrepancies[] = [
+                    'opportunity_id' => $operation['opportunity_id'],
+                    'type' => 'physical_attribution_pending',
+                    'reason' => 'La operación sigue computando para el propietario elegible, pero su tienda física requiere conciliación.',
+                ];
+            }
+            if ($operation['commercial_classification'] === 'commercial_individual_delivery'
+                && $operation['owner_physical_store_match'] === false
+                && $operation['physical_resolution_status'] === 'matched'
+                && $operation['owner_delegation_key'] !== null) {
+                $discrepancies[] = [
+                    'opportunity_id' => $operation['opportunity_id'],
+                    'type' => 'economic_owner_delivery_attributed_to_another_physical_store',
+                    'reason' => 'La operación permanece en el equipo económico del propietario y cuenta físicamente en la tienda de entrega.',
+                    'owner_delegation_key' => $operation['owner_delegation_key'],
+                    'physical_store_key' => $operation['physical_store_key'],
+                ];
+            }
+        }
+        foreach ($physicalOperations as $operation) {
+            if ($operation['commercial_included'] === false) {
+                $discrepancies[] = [
+                    'opportunity_id' => $operation['opportunity_id'],
+                    'type' => 'physical_only_delivery',
+                    'reason' => $operation['physical_classification'] === 'physical_facilitea_only'
+                        ? 'La operación se conserva en el universo físico por la regla Facilitea y no es una entrega individual del universo económico.'
+                        : 'La operación física no está presente en el universo económico del propietario; revisar actividad, gestión de venta y filtros de elegibilidad.',
+                ];
+            }
+        }
+
+        return [
+            'read_only' => true,
+            'month' => $selectedMonth->format('Y-m'),
+            'owner_id' => $ownerId,
+            'owner_eligibility' => $ownerEligibility,
+            'owner_delegation_key' => $ownerDelegationKey,
+            'filters' => [
+                'commercial_universe' => 'monthlyOpportunities + isDelivery + owner_id',
+                'physical_universe' => 'monthlyDelegationDeliveryOpportunities + countsAsDelegationDelivery + owner_id',
+                'shared_individual_counter' => 'excluded',
+            ],
+            'counts' => [
+                'commercial_operations' => $commercialRows->count(),
+                'commercial_individual_deliveries' => $commercialIndividualIds->count(),
+                'physical_deliveries' => $physicalDeliveryIds->count(),
+                'physical_individual_deliveries' => $physicalIndividualIds->count(),
+                'commercial_only_individual_deliveries' => $commercialIndividualIds->diff($physicalDeliveryIds)->count(),
+                'physical_only_deliveries' => $physicalDeliveryIds->diff($commercialRows->pluck('salesforce_id'))->filter()->unique()->count(),
+            ],
+            'commercial_individual_delivery_ids' => $commercialIndividualIds->all(),
+            'physical_delivery_ids' => $physicalDeliveryIds->all(),
+            'physical_individual_delivery_ids' => $physicalIndividualIds->all(),
+            'commercial_operations' => $commercialOperations->all(),
+            'physical_operations' => $physicalOperations->all(),
+            'discrepancies' => $discrepancies,
+        ];
     }
 
     /**
@@ -825,6 +1044,14 @@ class CommercialCommissionDashboardService
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
+        $economicOperations = $this->monthlyOpportunities($periodStart, $periodStart->addMonth())
+            ->get()
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->isDelivery($row))
+            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->owner_id))
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
+            ->values();
         $deliverySourceIssues = [];
         $purchases = $this->monthlyStoreManagerPurchaseOpportunities($periodStart, $periodStart->addMonth())
             ->get()
@@ -955,6 +1182,7 @@ class CommercialCommissionDashboardService
                 $row->owner_id,
                 $row->shared_delivery_id,
             ]))))
+            ->merge($economicOperations->pluck('owner_id'))
             ->map(fn (mixed $id): string => (string) $id)
             ->filter()
             ->unique()
@@ -975,6 +1203,9 @@ class CommercialCommissionDashboardService
                 ->get($employmentUserColumns)
                 ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id)
             : collect();
+        $economicOperationsByOwner = $economicOperations
+            ->groupBy(fn (SalesforceOpportunity $row): string => (string) $row->owner_id)
+            ->map(fn (Collection $rows): Collection => $rows->values());
         $teamRoster = $this->storeManagerRoster->resolveOperational(
             $month,
             collect($targets)->pluck('store_name')->all(),
@@ -1020,7 +1251,7 @@ class CommercialCommissionDashboardService
             ->groupBy('user_id')
             ->all();
 
-        return array_map(function (array $target) use ($deliveriesByStore, $purchasesByStore, $purchaseConflicts, $purchaseConflictEvidence, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues, $operationalMemberships): array {
+        return array_map(function (array $target) use ($deliveriesByStore, $economicOperationsByOwner, $purchasesByStore, $purchaseConflicts, $purchaseConflictEvidence, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues, $operationalMemberships): array {
             $storeKey = $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
             $storeOperations = $deliveriesByStore->get($storeKey, collect())->values();
             $deliveries = $storeOperations->count();
@@ -1031,6 +1262,8 @@ class CommercialCommissionDashboardService
             $purchases = (int) $purchasesByStore->get($storeKey, 0);
             $deliveryKpi = $calculator->storeKpiIncentive($deliveries, (int) $target['target_deliveries']);
             $purchaseKpi = $calculator->storeKpiIncentive($purchases, (int) $target['target_purchases']);
+            $deliveryKpiResolved = $this->storeKpiStatusAllowsCompletion($deliveryKpi['status'] ?? null);
+            $purchaseKpiResolved = $this->storeKpiStatusAllowsCompletion($purchaseKpi['status'] ?? null);
             $issues = [];
             foreach ($purchaseConflicts as $appraisal => $stores) {
                 if (in_array($storeKey, $stores, true)) {
@@ -1041,6 +1274,7 @@ class CommercialCommissionDashboardService
             $manager = $managerHistory[$this->formulaConfig->delegationKey($target['store_name'])] ?? [];
             $team = $this->storeManagerTeamComponents(
                 $storeOperations,
+                $economicOperationsByOwner,
                 $target,
                 $month,
                 $calculator,
@@ -1095,19 +1329,19 @@ class CommercialCommissionDashboardService
             ]));
             $localComplete = $economicIssues === []
                 && $certificationIssues === []
-                && $deliveryKpi['status'] === 'calculated'
-                && $purchaseKpi['status'] === 'calculated'
+                && $deliveryKpiResolved
+                && $purchaseKpiResolved
                 && $reviewAmount !== null
                 && ($team['certifiable_complete'] ?? $team['complete']);
             $operationalComplete = ($team['operational_complete'] ?? false)
-                && $deliveryKpi['status'] === 'calculated'
-                && $purchaseKpi['status'] === 'calculated'
+                && $deliveryKpiResolved
+                && $purchaseKpiResolved
                 && $reviewAmount !== null;
             $knownComponents = [];
-            if ($deliveryKpi['status'] === 'calculated' && is_numeric($deliveryKpi['incentive'])) {
+            if ($deliveryKpiResolved && is_numeric($deliveryKpi['incentive'])) {
                 $knownComponents[] = (float) $deliveryKpi['incentive'];
             }
-            if ($purchaseKpi['status'] === 'calculated' && is_numeric($purchaseKpi['incentive'])) {
+            if ($purchaseKpiResolved && is_numeric($purchaseKpi['incentive'])) {
                 $knownComponents[] = (float) $purchaseKpi['incentive'];
             }
             if ($reviewAmount !== null) {
@@ -1154,7 +1388,7 @@ class CommercialCommissionDashboardService
                 'individual_deliveries_count' => $individualDeliveries,
                 'shared_deliveries_count' => $sharedDeliveries,
                 'purchases_count' => $purchases,
-                'objective_reached' => $deliveryKpi['status'] === 'calculated' && $purchaseKpi['status'] === 'calculated'
+                'objective_reached' => $deliveryKpiResolved && $purchaseKpiResolved
                     && $deliveries >= (int) $target['target_deliveries'] && $purchases >= (int) $target['target_purchases'],
                 'objective_percentage' => $deliveryKpi['ratio'] === null ? null : round((float) $deliveryKpi['ratio'] * 100, 2),
                 'objective_commission_percent' => null,
@@ -1217,10 +1451,13 @@ class CommercialCommissionDashboardService
                 // Each store KPI has its own source contract. Do not hide a
                 // verified delivery/purchase incentive merely because another
                 // component (reviews, roster or the other KPI) is pending.
-                'store_deliveries_incentive' => $deliveryKpi['status'] === 'calculated' ? $deliveryKpi['incentive'] : null,
+                'store_deliveries_incentive' => $deliveryKpiResolved ? $deliveryKpi['incentive'] : null,
                 'store_deliveries_incentive_status' => $deliveryKpi['status'],
-                'store_purchases_incentive' => $purchaseKpi['status'] === 'calculated' ? $purchaseKpi['incentive'] : null,
+                'store_purchases_incentive' => $purchaseKpiResolved ? $purchaseKpi['incentive'] : null,
                 'store_purchases_incentive_status' => $purchaseKpi['status'],
+                'store_manager_target_status' => ($target['target_source']['type'] ?? null) === StoreManagerCommissionTargetService::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE
+                    ? 'not_applicable'
+                    : 'configured',
                 'store_reviews_adjustment' => $reviewAmount,
                 'reviews_count' => is_array($review) ? ($review['reviews_count'] ?? null) : null,
                 'reviews_average_rating' => is_array($review) ? ($review['average_rating'] ?? null) : null,
@@ -1310,6 +1547,7 @@ class CommercialCommissionDashboardService
     /** @return array<string, mixed> */
     private function storeManagerTeamComponents(
         Collection $operations,
+        Collection $economicOperationsByOwner,
         array $target,
         CarbonImmutable $month,
         StoreManagerCommissionPlanCalculator $calculator,
@@ -1339,10 +1577,10 @@ class CommercialCommissionDashboardService
         $economicDataDiagnostics = [];
         $subtotalPendingCauses = [];
         $createdDateExclusions = $roster['excluded_current_members'] ?? [];
-        $individualOperations = $operations
-            ->filter(fn (SalesforceOpportunity $row): bool => blank($row->shared_delivery_id))
-            ->filter(fn (SalesforceOpportunity $row): bool => filled($row->owner_id))
-            ->groupBy(fn (SalesforceOpportunity $row): string => (string) $row->owner_id);
+        $individualOperations = $economicOperationsByOwner
+            ->map(fn (Collection $rows): Collection => $rows
+                ->filter(fn (SalesforceOpportunity $row): bool => blank($row->shared_delivery_id))
+                ->values());
         $sharedOperations = collect();
         foreach ($operations->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)) as $row) {
             foreach (collect([(string) $row->owner_id, (string) $row->shared_delivery_id])->filter()->unique() as $userId) {
@@ -1372,43 +1610,10 @@ class CommercialCommissionDashboardService
             str_contains($zone, 'catal') => [11500.0, 3700.0],
             default => null,
         };
+        $usesConfirmedOrdinaryPenaltyRule = $month->greaterThanOrEqualTo(
+            CarbonImmutable::parse(self::STORE_MANAGER_PENALTY_RULE_EFFECTIVE_FROM)
+        );
 
-        foreach ($individualOperations as $ownerId => $rows) {
-            $ownerId = (string) $ownerId;
-            if ($operationalMembers->has($ownerId)) {
-                continue;
-            }
-
-            $operationIds = $rows->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))->values()->all();
-            $historicalDelegations = collect($operationalMemberships[$ownerId] ?? [])
-                ->pluck('delegation_key')
-                ->map(fn (mixed $key): string => trim((string) $key))
-                ->filter()
-                ->unique()
-                ->values();
-            $currentDelegation = $this->validCurrentDelegationKey($employmentUsers->get($ownerId)?->user_delegation);
-            $ownerDelegation = $historicalDelegations->count() === 1
-                ? (string) $historicalDelegations->first()
-                : $currentDelegation;
-            $ownerClassification = $ownerDelegation !== null && $ownerDelegation !== $physicalDelegationKey
-                ? 'individual_owner_other_delegation'
-                : 'individual_owner_membership_unresolved';
-            $unresolvedParticipants[$ownerId] = [
-                'salesforce_user_id' => $ownerId,
-                'member_name' => $rows->first()?->owner_name,
-                'operation_ids' => $operationIds,
-                'classification' => $ownerClassification,
-                'provenance' => $historicalDelegations->isNotEmpty()
-                    ? 'operational_roster_other_delegation'
-                    : ($currentDelegation !== null ? 'current_salesforce_assignment' : 'no_operational_roster_or_current_assignment'),
-                'economic_member' => false,
-                'pending_decision' => 'economic_attribution_contract',
-                'penalty_applied' => 0.0,
-            ];
-            $membershipIssues[] = 'La atribución económica de '.$ownerId.' para sus operaciones individuales queda pendiente del contrato económico vigente; la entrega física no determina su equipo.';
-            $blockingMembershipIssues[] = 'La atribución económica de '.$ownerId.' para sus operaciones individuales queda pendiente del contrato económico vigente; la entrega física no determina su equipo.';
-            $economicIssues[] = 'No se puede determinar la pertenencia económica de '.$ownerId.' para sus operaciones individuales; la decisión de atribución queda pendiente y no se ha aplicado penalización.';
-        }
         foreach ($operations->filter(fn (SalesforceOpportunity $row): bool => blank($row->owner_id)) as $operation) {
             $economicIssues[] = 'La operación '.(string) ($operation->salesforce_id ?: 'sin Salesforce ID').' carece de propietario Salesforce verificable.';
         }
@@ -1445,20 +1650,8 @@ class CommercialCommissionDashboardService
                 'provenance' => $provenance,
                 'economic_member' => false,
                 'penalty_applied' => 0.0,
-                'pending_decision' => $rows->contains(
-                    fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId
-                ) ? 'shared_owner_interdelegation_distribution' : null,
+                'pending_decision' => $classification === 'membership_unknown' ? 'membership_unknown' : null,
             ];
-            if ($participant['owner_shared_deliveries'] > 0) {
-                foreach ($rows->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId) as $operation) {
-                    $economicIssues[] = sprintf(
-                        'La financiación y las garantías de la entrega compartida %s no se incorporan al equipo físico de %s: la adscripción económica del propietario %s es externa o no verificable y el reparto interdelegación queda pendiente de Dirección Comercial.',
-                        (string) ($operation->salesforce_id ?: 'sin Salesforce ID'),
-                        (string) $target['store_name'],
-                        $userId,
-                    );
-                }
-            }
             if ($classification === 'external_participant') {
                 $externalParticipants[$userId] = $participant;
             } else {
@@ -1466,9 +1659,6 @@ class CommercialCommissionDashboardService
                 $uncertaintyIssue = 'No se puede determinar si el participante compartido '.$userId.' pertenece al equipo o es externo; no se le ha aplicado penalización.';
                 $uncertaintyIssues[] = $uncertaintyIssue;
                 $membershipIssues[] = $uncertaintyIssue;
-                if ($individualOperations->has($userId)) {
-                    $blockingUncertaintyIssues[] = $uncertaintyIssue;
-                }
             }
         }
 
@@ -1476,13 +1666,14 @@ class CommercialCommissionDashboardService
             $ownerId = (string) $ownerId;
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
-            $ownerSharedRows = $sharedRows
+            $economicOwnerSharedRows = $economicOperationsByOwner->get($ownerId, collect())
                 ->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $ownerId)
+                ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id))
                 ->values();
             $member = $operationalMembers->get($ownerId, []);
             $memberIssues = [];
             $economicRows = $rawIndividualRows
-                ->concat($ownerSharedRows)
+                ->concat($economicOwnerSharedRows)
                 ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
                     ? 'salesforce:'.(string) $row->salesforce_id
                     : 'row:'.spl_object_id($row))
@@ -1496,7 +1687,8 @@ class CommercialCommissionDashboardService
                     return false;
                 })->values();
             $primaryRows = $economicRows
-                ->filter(fn (SalesforceOpportunity $row): bool => blank($row->shared_delivery_id))
+                ->filter(fn (SalesforceOpportunity $row): bool => $this->isDelivery($row)
+                    && blank($row->shared_delivery_id))
                 ->values();
             $ownerSharedRows = $economicRows
                 ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)
@@ -1555,9 +1747,25 @@ class CommercialCommissionDashboardService
                 ->filter()
                 ->unique()
                 ->count() > 1;
+            $penaltyKpiStatus = [
+                'individual_deliveries' => $primaryRows->count() >= 10 ? 'fulfilled' : 'failed',
+                'financing' => $minimums === null || $financing === null
+                    ? 'unknown'
+                    : ($financing >= $minimums[0] ? 'fulfilled' : 'failed'),
+                'guarantee' => $minimums === null || $guarantee === null
+                    ? 'unknown'
+                    : ($guarantee >= $minimums[1] ? 'fulfilled' : 'failed'),
+            ];
+            $minimumsIssue = $minimums === null
+                ? 'Zona de tienda ausente o no reconocida; no se pueden validar los mínimos económicos de '.$ownerId.'.'
+                : null;
+            if ($minimumsIssue !== null) {
+                $economicIssues[] = $minimumsIssue;
+            }
             $penalty = null;
             $employmentPending = false;
             $employmentFuture = false;
+            $penaltyPendingReason = null;
             if ($isSelectedManager || $isVerifiedManager || $isAppraiser) {
                 $penalty = 0.0;
             } elseif ($employmentDate !== null
@@ -1572,15 +1780,31 @@ class CommercialCommissionDashboardService
                 // A valid seniority date within the first three natural months
                 // is enough to establish a zero ordinary penalty.
                 $penalty = 0.0;
+            } elseif ($usesConfirmedOrdinaryPenaltyRule) {
+                if (in_array('fulfilled', $penaltyKpiStatus, true)) {
+                    $penalty = 0.0;
+                } elseif (in_array('unknown', $penaltyKpiStatus, true)) {
+                    $employmentPending = true;
+                    $penaltyPendingReason = 'La penalización ordinaria de '.$ownerId.' queda pendiente: no hay un KPI cumplido y falta evidencia de '.implode(', ', array_keys(array_filter($penaltyKpiStatus, fn (string $status): bool => $status === 'unknown'))).'.';
+                    $economicIssues[] = $penaltyPendingReason;
+                } elseif ($transferredAcrossDelegations) {
+                    $employmentPending = true;
+                    $penaltyPendingReason = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                    $economicIssues[] = $penaltyPendingReason;
+                } else {
+                    $penalty = 100.0;
+                }
             } elseif ($primaryRows->count() < 10) {
                 if ($transferredAcrossDelegations) {
                     $employmentPending = true;
-                    $economicIssues[] = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                    $penaltyPendingReason = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                    $economicIssues[] = $penaltyPendingReason;
                 } else {
                     $penalty = 100.0;
                 }
             } elseif ($minimums === null) {
                 $employmentPending = true;
+                $penaltyPendingReason = 'Zona de tienda ausente o no reconocida; no se puede validar la penalización individual de '.$ownerId.'.';
                 $economicIssues[] = 'Zona de tienda ausente o no reconocida; no se puede validar la penalización individual de '.$ownerId.'.';
             } else {
                 $knownFinancialFailure = $financing !== null && $financing < $minimums[0];
@@ -1588,13 +1812,15 @@ class CommercialCommissionDashboardService
                 if ($knownFinancialFailure || $knownGuaranteeFailure) {
                     if ($transferredAcrossDelegations) {
                         $employmentPending = true;
-                        $economicIssues[] = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                        $penaltyPendingReason = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
+                        $economicIssues[] = $penaltyPendingReason;
                     } else {
                         $penalty = 100.0;
                     }
                 } elseif ($hasMissingFinancial || $hasMissingGuarantee) {
                     $employmentPending = true;
-                    $economicIssues[] = 'No se puede determinar todavía la penalización individual de '.$ownerId.'; faltan mínimos económicos.';
+                    $penaltyPendingReason = 'No se puede determinar todavía la penalización individual de '.$ownerId.'; faltan mínimos económicos.';
+                    $economicIssues[] = $penaltyPendingReason;
                 } else {
                     $penalty = 0.0;
                 }
@@ -1610,9 +1836,11 @@ class CommercialCommissionDashboardService
             }
             $memberSubtotalPendingCauses = [
                 ...$memberIssues,
+                ...($minimumsIssue !== null ? [$minimumsIssue] : []),
                 ...($hasMissingFinancial ? ['Comisión financiera pendiente para '.$ownerId.'.'] : []),
                 ...($hasMissingGuarantee ? ['Garantías pendientes para '.$ownerId.'.'] : []),
                 ...($employmentPending ? ['Antigüedad laboral pendiente para '.$ownerId.'.'] : []),
+                ...($penaltyPendingReason !== null ? [$penaltyPendingReason] : []),
             ];
             $subtotal = $memberIssues === []
                 ? $calculator->individualSubtotal($delivery, $financingIncentive, $guaranteeIncentive, $penalty)
@@ -1644,6 +1872,10 @@ class CommercialCommissionDashboardService
                 'shared_deliveries' => $sharedRows->count(),
                 'owner_shared_deliveries' => $ownerSharedRows->count(),
                 'economic_operations' => $economicRows->count(),
+                'economic_operation_ids' => $economicRows
+                    ->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))
+                    ->values()
+                    ->all(),
                 'financial_commission_base' => $financing,
                 'guarantee_total_base' => $guarantee,
                 'delivery_incentive' => $delivery,
@@ -1651,6 +1883,9 @@ class CommercialCommissionDashboardService
                 'guarantee' => $guaranteeIncentive,
                 'penalty' => $penalty,
                 'penalty_status' => $penalty === null ? 'pending' : 'calculated',
+                'penalty_kpi_status' => $penaltyKpiStatus,
+                'penalty_rule' => $usesConfirmedOrdinaryPenaltyRule ? 'all_three_kpis' : 'legacy_any_failed',
+                'penalty_pending_reason' => $penaltyPendingReason,
                 'subtotal' => $subtotal,
                 'is_appraiser' => $isAppraiser,
                 'is_verified_manager' => $isVerifiedManager || $isSelectedManager,
@@ -1985,11 +2220,18 @@ class CommercialCommissionDashboardService
             return 'pending_employment';
         }
 
-        if ($reviewStatus !== 'available' || $deliveryStatus !== 'calculated' || $purchaseStatus !== 'calculated') {
+        if ($reviewStatus !== 'available'
+            || ! $this->storeKpiStatusAllowsCompletion($deliveryStatus)
+            || ! $this->storeKpiStatusAllowsCompletion($purchaseStatus)) {
             return 'pending_salesforce';
         }
 
         return 'pending_economic';
+    }
+
+    private function storeKpiStatusAllowsCompletion(?string $status): bool
+    {
+        return in_array($status, ['calculated', 'not_applicable'], true);
     }
 
     private function storeManagerStatusLabel(string $statusCode): string

@@ -686,32 +686,66 @@
                                                       <summary>Ver desglose</summary>
                                                        @foreach ($row['team_components'] as $memberId => $component)
                                                            @php
-                                                               $componentCondition = $component['exemption_reason'] ?? null;
                                                                $componentAgeMonths = $component['employment_age_months'] ?? null;
                                                                $componentEmploymentStatus = $component['employment_status'] ?? null;
-                                                               $componentAssignmentStatus = $component['assignment_status'] ?? 'unverified';
                                                                $componentIsVerified = ($component['is_roster_verified'] ?? false) === true;
+                                                                $componentIndividualDeliveries = $componentIsVerified
+                                                                    ? ($component['individual_deliveries'] ?? $component['deliveries'] ?? 0)
+                                                                    : ($component['observed_individual_deliveries'] ?? 0);
+                                                                $componentSharedDeliveries = $componentIsVerified
+                                                                    ? ($component['shared_deliveries'] ?? 0)
+                                                                    : ($component['observed_shared_deliveries'] ?? 0);
                                                            @endphp
-                                                           <div>
-                                                                <strong>{{ $component['member_name'] ?? $memberId }}</strong>
-                                                                · {{ $componentIsVerified ? 'adscripción verificada' : 'adscripción provisional operativa' }}
-                                                               · individuales {{ $componentIsVerified ? ($component['individual_deliveries'] ?? $component['deliveries'] ?? 0) : ($component['observed_individual_deliveries'] ?? 0) }}
-                                                               · compartidas {{ $componentIsVerified ? ($component['shared_deliveries'] ?? 0) : ($component['observed_shared_deliveries'] ?? 0) }}
-                                                               · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
-                                                               · financiación {{ $formatPending($component['financing'] ?? null) }} €
-                                                               · garantías {{ $formatPending($component['guarantee'] ?? null) }} €
-                                                               @if (($component['owner_shared_deliveries'] ?? 0) > 0)
-                                                                   · base económica compartidas propias {{ $component['owner_shared_deliveries'] }} · financiación {{ $formatPending($component['financial_commission_base'] ?? null) }} € · garantías {{ $formatPending($component['guarantee_total_base'] ?? null) }} €
-                                                               @endif
-                                                               · penalización ordinaria {{ $formatPending($component['penalty'] ?? null) }} €
-                                                               · subtotal {{ $formatPending($component['subtotal'] ?? null) }} €
-                                                               @if ($componentAssignmentStatus !== 'verified') · estado {{ $componentAssignmentStatus }}@endif
-                                                               @if (filled($componentCondition)) · {{ $componentCondition }}@endif
-                                                               @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
-                                                                   · fecha laboral {{ $component['employment_date'] }} · {{ $componentAgeMonths === null ? 'antigüedad no disponible' : $componentAgeMonths.' meses naturales al cierre' }} · fuente {{ $component['employment_date_source'] ?? 'Salesforce' }}
-                                                               @elseif (is_string($componentEmploymentStatus) && str_starts_with($componentEmploymentStatus, 'pending'))
-                                                                   · antigüedad pendiente
-                                                               @endif
+                                                            <div class="commission-team-component">
+                                                                <div class="commission-team-component-heading">
+                                                                    <strong>{{ $component['member_name'] ?? 'Miembro sin nombre' }}</strong>
+                                                                    <strong>Subtotal: {{ $formatPending($component['subtotal'] ?? null) }} €</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Número entregas individuales</span>
+                                                                    <strong>{{ $componentIndividualDeliveries }}</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Entregas</span>
+                                                                    <strong>{{ $formatPending($component['delivery_incentive'] ?? null) }} €</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Financiación</span>
+                                                                    <strong>{{ $formatPending($component['financing'] ?? null) }} €</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Garantías</span>
+                                                                    <strong>{{ $formatPending($component['guarantee'] ?? null) }} €</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Penalización ordinaria</span>
+                                                                    <strong>{{ $formatPending($component['penalty'] ?? null) }} €</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line commission-team-component-secondary">
+                                                                    <span>Compartidas informativas</span>
+                                                                    <strong>{{ $componentSharedDeliveries }}</strong>
+                                                                </div>
+                                                                @if (($component['owner_shared_deliveries'] ?? 0) > 0)
+                                                                    <div class="commission-team-component-line commission-team-component-secondary">
+                                                                        <span>Compartidas propias informativas</span>
+                                                                        <strong>{{ $component['owner_shared_deliveries'] }}</strong>
+                                                                    </div>
+                                                                @endif
+                                                                @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
+                                                                    <div class="commission-team-component-line">
+                                                                        <span>Fecha laboral</span>
+                                                                        <strong>{{ $component['employment_date'] }}</strong>
+                                                                    </div>
+                                                                    <div class="commission-team-component-line">
+                                                                        <span>Antigüedad</span>
+                                                                        <strong>{{ $componentAgeMonths === null ? 'No disponible' : $componentAgeMonths.' meses' }}</strong>
+                                                                    </div>
+                                                                @elseif (is_string($componentEmploymentStatus) && str_starts_with($componentEmploymentStatus, 'pending'))
+                                                                    <div class="commission-team-component-line commission-team-component-secondary">
+                                                                        <span>Antigüedad</span>
+                                                                        <strong>Pendiente</strong>
+                                                                    </div>
+                                                                @endif
                                                            </div>
                                                       @endforeach
                                                   </details>
@@ -721,10 +755,10 @@
                                                        <summary>Participantes compartidos externos</summary>
                                                        @foreach ($row['team_external_participants'] as $participant)
                                                            <div>
-                                                               <strong>{{ $participant['member_name'] ?? $participant['salesforce_user_id'] }}</strong>
+                                                                <strong>{{ $participant['member_name'] ?? 'Participante sin nombre' }}</strong>
                                                                · no pertenece al equipo económico de {{ $row['delegation_name'] }}
                                                                · {{ $participant['physical_shared_deliveries'] ?? 0 }} entrega(s) física(s)
-                                                               @if (($participant['economic_role'] ?? 'secondary') !== 'secondary') · rol económico {{ $participant['economic_role'] }}; reparto pendiente @endif
+                                                               @if (($participant['economic_role'] ?? 'secondary') !== 'secondary') · rol económico {{ $participant['economic_role'] }} @endif
                                                            </div>
                                                        @endforeach
                                                    </details>

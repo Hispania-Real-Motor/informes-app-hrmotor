@@ -6,6 +6,35 @@ Este documento contiene exclusivamente decisiones que el código no puede tomar
 sin una definición funcional o una validación externa. Las decisiones ya
 implantadas se resumen al final y no deben volver a tratarse como pendientes.
 
+## 2026-12-11 — decisiones cerradas para el plan de jefes de tienda
+
+La adenda final de Dirección Comercial cierra las decisiones económicas que
+estaban pendientes en revisiones anteriores:
+
+- La financiación y la garantía de una entrega compartida se atribuyen una sola
+  vez y al 100 % a `OwnerId`; la entrega no incrementa el contador individual y
+  el participante secundario recibe 0 %. Un propietario con identidad,
+  elegibilidad y pertenencia económica resueltas conserva esos componentes en
+  su propio equipo aunque la entrega física sea otra delegación. La diferencia
+  física/económica no bloquea por sí sola ni requiere un reparto inventado.
+- Desde octubre de 2026, cualquier KPI individual cumplido (10 entregas,
+  financiación zonal o garantías zonales) neutraliza la penalización ordinaria.
+  Solo tres incumplimientos acreditados con más de tres meses producen una
+  penalización única de 100 EUR; datos insuficientes quedan pendientes. Jefe de
+  tienda, antiguo jefe en transición, tasador y comerciales con hasta tres
+  meses están exentos.
+- Málaga Santa Bárbara se incorpora como identidad independiente desde
+  noviembre. Administración puede autorizar 0/0 como alta transitoria
+  `admin_not_applicable`/`not_applicable`; es neutra, permite sus operaciones
+  físicas y no se hereda automáticamente a diciembre. Los objetivos reales
+  posteriores requieren confirmación administrativa.
+
+Estas reglas sustituyen las referencias históricas que describían la economía
+de compartidas o el reparto interdelegación como una decisión pendiente. Siguen
+siendo pendientes operativos la acreditación de fuentes productivas, la revisión
+manual de traslados cuando pueda cambiar el importe y la aprobación de cada
+cierre; ninguna de ellas autoriza alterar snapshots definitivos.
+
 ## Pendientes reales
 
 ### Leads
@@ -128,9 +157,12 @@ productiva:
   Comercial ha confirmado que la financiación y la garantía de una compartida
   pertenecen íntegramente al propietario identificado por `OwnerId`, sin
   incrementar el contador individual; el participante secundario recibe 0 %.
-  Sigue pendiente únicamente la decisión de reparto interdelegación cuando el
-  propietario externo pueda cambiar el importe. La conciliación productiva
-  sigue pendiente; la evidencia sintética no aprueba ningún dato productivo.
+  La decisión de reparto interdelegación queda cerrada cuando OwnerId,
+  elegibilidad y pertenencia económica están resueltos: los componentes siguen
+  al equipo económico del propietario y la entrega física permanece en su
+  tienda. Solo la conciliación productiva o una identidad no demostrable puede
+  mantener el caso pendiente; la evidencia sintética no aprueba ningún dato
+  productivo.
 - La resolución contextual de Store Manager ya está cerrada en código para los
   cuatro IDs físicos confirmados de Rivas y las tres tiendas de Málaga; Rivas,
   Málaga/Málaga Ortega, Málaga Centro/Málaga Almacha y Málaga Santa Bárbara son
@@ -142,13 +174,16 @@ productiva:
 - El conjunto de objetivos posterior a octubre puede variar: la materialización
   hereda claves ausentes y las altas administrativas requieren zona, objetivos,
   permiso, comprobación del cierre y evento auditado. La referencia de octubre
-  (34/907/499) y Palma quedan protegidas. Sigue pendiente acreditar en
-  producción la autorización empresarial de cualquier nueva tienda y su
-  ejecución administrativa; no se deben fabricar filas cero.
+  (34/907/499) y Palma quedan protegidas. Málaga Santa Bárbara tiene
+  autorización específica desde noviembre para una fila administrativa
+  transitoria 0/0 (`admin_not_applicable`), que no se hereda a diciembre; los
+  objetivos reales siguen requiriendo confirmación administrativa. No se
+  fabrican otras filas cero.
 - Los alias de reseñas de Málaga Almacha, Málaga Ortega y Málaga Santa Bárbara
-  están confirmados únicamente para las localizaciones del endpoint. Málaga
-  Santa Bárbara sigue sin objetivo económico autorizado y no se incluyen sus
-  compras por este mapeo. Para Badajoz, Dirección ha confirmado el cierre de la
+  están confirmados únicamente para las localizaciones del endpoint; no fusionan
+  identidades ni crean objetivos. La autorización transitoria 0/0 de Málaga
+  Santa Bárbara desde noviembre se registra por el mecanismo administrativo
+  existente y no se hereda automáticamente a diciembre. Para Badajoz, Dirección ha confirmado el cierre de la
   delegación: desde noviembre los errores remotos de reseñas tienen ajuste
   neutro y no bloquean por sí solos, pero el error técnico se conserva y no se
   extiende la excepción a otras delegaciones.
@@ -177,14 +212,14 @@ productiva:
   octubre, una rotación parcial es alerta de auditoría y no bloquea por sí sola
   la atribución mensual. Sigue pendiente acreditar la fuente autorizada, la
   cobertura productiva y el cierre certificable en datos reales.
-- La atribución económica de un propietario individual fuera del roster de la
-  tienda física permanece pendiente bajo `economic_attribution_contract`: la
-  entrega física no incorpora al propietario al equipo económico ni permite
-  fabricar subtotal o penalización. En una transferencia temporal acreditada,
-  los intervalos consecutivos y no solapados se atribuyen por fecha, pero la
-  distribución mensual de umbrales, incentivos y penalización sigue pendiente
-  de Dirección Comercial; mientras tanto, una penalización potencial queda
-  pendiente y no se aplican dos cargos de 100 EUR al mismo comercial y mes.
+  - La atribución económica de un propietario individual fuera del roster físico
+  no permanece pendiente cuando OwnerId, elegibilidad y pertenencia económica
+  están resueltos: la operación y sus importes siguen al equipo económico del
+  propietario y la tienda física no lo incorpora. `economic_attribution_contract`
+  queda reservado para identidad/pertenencia no demostrable. En una transferencia
+  temporal acreditada, los intervalos consecutivos y no solapados se atribuyen
+  por fecha; si la distribución mensual puede cambiar el importe, Administración
+  la revisa manualmente sin duplicar cargos.
 - El diagnóstico `commissions:diagnose-store-manager YYYY-MM` queda disponible
   como lectura técnica local para conciliar esos estados; no sustituye la
   aprobación ni certifica cifras productivas.
