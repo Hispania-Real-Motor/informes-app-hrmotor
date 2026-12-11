@@ -3679,6 +3679,58 @@ th.num {
     white-space: normal;
 }
 
+.commercial-commissions-report .commission-team-component {
+    display: grid;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid rgba(31, 41, 68, .10);
+    border-radius: 12px;
+    background: rgba(248, 250, 252, .72);
+}
+
+.commercial-commissions-report .commission-team-component-heading,
+.commercial-commissions-report .commission-team-component-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.commercial-commissions-report .commission-team-component-heading {
+    padding-bottom: 3px;
+    color: #1f2944;
+}
+
+.commercial-commissions-report .commission-team-component-line {
+    min-width: 0;
+    color: rgba(31, 41, 68, .78);
+    font-size: 12px;
+}
+
+.commercial-commissions-report .commission-team-component-line strong {
+    flex: 0 0 auto;
+    color: #1f2944;
+    white-space: nowrap;
+}
+
+.commercial-commissions-report .commission-team-component-secondary {
+    color: rgba(31, 41, 68, .56);
+    font-size: 11px;
+}
+
+@media (max-width: 720px) {
+    .commercial-commissions-report .commission-team-component-heading,
+    .commercial-commissions-report .commission-team-component-line {
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    .commercial-commissions-report .commission-team-component-line span {
+        min-width: 0;
+    }
+}
+
 .commercial-commissions-report .commission-warning {
     background: #fff7ed;
     border-color: rgba(245, 158, 11, .24);

@@ -63,7 +63,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertNull(data_get($row, 'team_components.TEAM-1.employment_date_field'));
     }
 
-    public function test_november_does_not_fallback_to_hr_employment_dates(): void
+    public function test_november_unknown_seniority_does_not_block_zero_penalty_when_a_kpi_is_fulfilled(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
         $this->seedStoreManagerFixture();
@@ -78,16 +78,16 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
         $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
 
-        $this->assertSame('pending_source', $row['store_manager_status']);
-        $this->assertSame('pending_employment', $row['store_manager_status_code']);
-        $this->assertSame('Pendiente de antigüedad', $row['store_manager_status_label']);
-        $this->assertNull($row['total_commission']);
-        $this->assertNull(data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertStringContainsString('Antigüedad laboral pendiente', implode(' ', $row['store_manager_issues']));
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertSame('calculated', $row['store_manager_status_code']);
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('pending_kpi_fulfilled', data_get($row, 'team_components.TEAM-1.employment_status'));
+        $this->assertSame(630.0, $row['total_commission']);
+        $this->assertStringNotContainsString('Antigüedad laboral pendiente', implode(' ', $row['store_manager_issues']));
         $this->assertSame([], $payload['delegation_global_issues']);
     }
 
-    public function test_november_uses_authorized_created_date_for_the_existing_penalty_rule(): void
+    public function test_november_uses_authorized_created_date_for_the_three_kpi_penalty_rule(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
         $this->seedStoreManagerFixture();
@@ -109,7 +109,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('calculated', $row['store_manager_status']);
         $this->assertSame('CreatedDate', data_get($row, 'team_components.TEAM-1.employment_date_field'));
         $this->assertSame('salesforce.User.CreatedDate', data_get($row, 'team_components.TEAM-1.employment_date_source'));
-        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('fulfilled', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.individual_deliveries'));
     }
 
     public function test_future_employment_date_remains_pending_and_never_generates_a_penalty(): void
@@ -189,9 +190,9 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertArrayNotHasKey('TEAM-1', $row['team_components']);
         $this->assertSame('created_after_period_with_historical_evidence', $row['store_manager_created_date_exclusions'][0]['reason']);
         $this->assertTrue($row['store_manager_created_date_exclusions'][0]['historical_evidence_present']);
-        $this->assertSame(0.0, data_get($row, 'team_unresolved_participants.TEAM-1.penalty_applied'));
+        $this->assertArrayNotHasKey('TEAM-1', $row['team_unresolved_participants']);
         $this->assertStringContainsString('CreatedDate aprobado', implode(' ', $row['store_manager_certification_issues']));
-        $this->assertStringContainsString('No se puede determinar la pertenencia económica', implode(' ', $row['store_manager_economic_issues']));
+        $this->assertStringNotContainsString('No se puede determinar la pertenencia económica', implode(' ', $row['store_manager_economic_issues']));
     }
 
     public function test_partial_history_with_compatible_current_assignment_covers_the_operational_gap_provisionally(): void
@@ -277,6 +278,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             'employment_date_source' => 'salesforce.User.TEST_EMPLOYMENT_START__c',
             'employment_date_evidence_status' => 'approved',
         ]);
+        SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-10')->delete();
         SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
             'financial_commission' => 0.0,
             'garantia_total' => 0.0,
@@ -287,8 +289,106 @@ class StoreManagerSettlementIntegrationTest extends TestCase
 
         $this->assertSame('calculated', $row['store_manager_status']);
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertSame(20.0, data_get($row, 'team_components.TEAM-1.subtotal'));
-        $this->assertSame(370.0, $row['total_commission']);
+        $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(204.0, $row['total_commission']);
+    }
+
+    public function test_economic_owner_universe_keeps_deliveries_outside_physical_store_and_reconciles_them(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'user_delegation' => 'Norte Test',
+            'employment_date' => '2026-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Norte',
+            'store_key' => 'rivas-test',
+            'store_name' => 'Rivas Test',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-rivas'),
+            'source_label' => 'fixture de conciliación',
+        ]);
+        foreach (['OUTSIDE-1', 'OUTSIDE-2'] as $opportunityId) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $opportunityId,
+                'name' => 'Entrega fuera del equipo '.$opportunityId,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => 'TEAM-1',
+                'owner_name' => 'Comercial fixture',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Norte Test',
+                'delivery_store' => 'HR Motor Rivas Test',
+                'garantia_total' => 350.0,
+                'financial_commission' => 900.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $norte = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $rivas = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Rivas Test');
+        $diagnostic = app(CommercialCommissionDashboardService::class)
+            ->reconcileStoreManagerOwnerDeliveries('2026-11', 'TEAM-1');
+
+        $this->assertSame(10, $norte['deliveries_count']);
+        $this->assertSame(10, $norte['individual_deliveries_count']);
+        $this->assertSame(12, data_get($norte, 'team_components.TEAM-1.individual_deliveries'));
+        $this->assertSame(12, data_get($norte, 'team_components.TEAM-1.economic_operations'));
+        $this->assertSame(200.0, data_get($norte, 'team_components.TEAM-1.delivery_incentive'));
+        $this->assertSame(10800.0, data_get($norte, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(4200.0, data_get($norte, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(2, $rivas['deliveries_count']);
+        $this->assertSame(12, $diagnostic['counts']['commercial_individual_deliveries']);
+        $this->assertSame(12, $diagnostic['counts']['physical_deliveries']);
+        $this->assertContains('OUTSIDE-1', $diagnostic['physical_delivery_ids']);
+        $outside = collect($diagnostic['commercial_operations'])->firstWhere('opportunity_id', 'OUTSIDE-1');
+        $this->assertSame('rivas-test', $outside['physical_store_key']);
+        $this->assertFalse($outside['owner_physical_store_match']);
+        $this->assertTrue(collect($diagnostic['discrepancies'])->contains(
+            fn (array $discrepancy): bool => $discrepancy['opportunity_id'] === 'OUTSIDE-1'
+                && $discrepancy['type'] === 'economic_owner_delivery_attributed_to_another_physical_store'
+        ));
+    }
+
+    public function test_unresolved_economic_owner_remains_in_read_only_reconciliation_and_blocks_only_its_store(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'UNKNOWN-ECONOMIC-OWNER-1',
+            'name' => 'Entrega con propietario no resuelto',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'UNKNOWN-ECONOMIC-OWNER',
+            'owner_name' => 'Propietario no resuelto',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $diagnostic = collect($payload['diagnostics']['store_manager_economic_reconciliation']['rows'])
+            ->firstWhere('operation_id', 'UNKNOWN-ECONOMIC-OWNER-1');
+
+        $this->assertSame('identity_unknown', $diagnostic['status']);
+        $this->assertSame(['norte-test'], $diagnostic['physical_store_keys']);
+        $this->assertNull($row['total_commission']);
+        $this->assertStringContainsString('identity_unknown', implode(' ', $row['store_manager_economic_issues']));
     }
 
     public function test_november_exactly_three_natural_months_has_no_penalty_even_when_minimums_fail(): void
@@ -314,6 +414,103 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
         $this->assertSame(120.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(470.0, $row['total_commission']);
+    }
+
+    #[DataProvider('novemberSingleFulfilledPenaltyKpis')]
+    public function test_november_ordinary_penalty_is_zero_when_any_kpi_is_fulfilled(string $fulfilledKpi): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'employment_date' => '2026-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+
+        if ($fulfilledKpi !== 'individual_deliveries') {
+            SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-10')->delete();
+        }
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => $fulfilledKpi === 'financing' ? 1000.0 : 0.0,
+            'garantia_total' => $fulfilledKpi === 'guarantee' ? 400.0 : 0.0,
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('fulfilled', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.'.$fulfilledKpi));
+        $this->assertSame('calculated', data_get($row, 'team_components.TEAM-1.penalty_status'));
+    }
+
+    public static function novemberSingleFulfilledPenaltyKpis(): array
+    {
+        return [
+            'deliveries' => ['individual_deliveries'],
+            'financing' => ['financing'],
+            'guarantees' => ['guarantee'],
+        ];
+    }
+
+    public function test_november_penalty_remains_pending_when_no_kpi_is_fulfilled_and_a_minimum_is_unknown(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'employment_date' => '2026-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-10')->delete();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => 0.0,
+            'garantia_total' => null,
+            'raw_payload' => [],
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('pending', data_get($row, 'team_components.TEAM-1.penalty_status'));
+        $this->assertSame('unknown', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.guarantee'));
+        $this->assertStringContainsString('no hay un KPI cumplido', data_get($row, 'team_components.TEAM-1.penalty_pending_reason'));
+    }
+
+    public function test_november_three_failed_kpis_with_unknown_seniority_remain_pending(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->where('salesforce_id', 'TEAM-1')->update([
+            'employment_date' => null,
+            'employment_date_field' => null,
+            'employment_date_source' => null,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-10')->delete();
+        SalesforceOpportunity::query()->where('owner_id', 'TEAM-1')->update([
+            'financial_commission' => 0.0,
+            'garantia_total' => 0.0,
+            'raw_payload' => [],
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertNull(data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('pending', data_get($row, 'team_components.TEAM-1.penalty_status'));
+        $this->assertSame('failed', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.individual_deliveries'));
+        $this->assertSame('failed', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.financing'));
+        $this->assertSame('failed', data_get($row, 'team_components.TEAM-1.penalty_kpi_status.guarantee'));
+        $this->assertStringContainsString('Antigüedad laboral pendiente', implode(' ', $row['store_manager_economic_issues']));
     }
 
     public function test_november_appraiser_is_exempt_without_employment_date_and_keeps_positive_sales(): void
@@ -739,6 +936,64 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(1, $deliveryDiagnostic['target_missing_count']);
     }
 
+    public function test_malaga_santa_barbara_transient_zero_objectives_are_not_applicable_and_keep_physical_purchases(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'malaga-santa-barbara',
+            'store_name' => 'Málaga Santa Bárbara',
+            'delivery_target' => 0,
+            'purchase_target' => 0,
+            'source_sha256' => hash('sha256', 'fixture-santa-transient'),
+            'source_label' => 'Alta administrativa de objetivos Store Manager — objetivo no aplicable transitorio',
+            'source_type' => StoreManagerCommissionTargetService::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'PURCHASE-SANTA-TRANSIENT',
+            'name' => 'Compra Málaga Santa Bárbara con objetivo no aplicable',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Tasacion',
+            'owner_id' => 'PURCHASE-OWNER',
+            'purchase_appraisal_id' => 'APPRAISAL-SANTA-TRANSIENT',
+            'purchase_delegation_id' => 'a00Qx00000o8EQqIAM',
+            'purchase_delegation_name' => 'HR Motor Málaga Santa Bárbara',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Norte Test' => [
+                'reviews_count' => 1,
+                'average_rating' => 4.2,
+                'technical_status' => 'available',
+                'fetched_at' => now()->toIso8601String(),
+            ],
+            'Málaga Santa Bárbara' => [
+                'reviews_count' => 1,
+                'average_rating' => 4.2,
+                'technical_status' => 'available',
+                'mapping_location' => 'HR Motor || Málaga Santa Barbara',
+                'fetched_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Santa Bárbara');
+
+        $this->assertNotNull($row);
+        $this->assertSame('not_applicable', $row['store_manager_target_status']);
+        $this->assertSame('not_applicable', $row['store_deliveries_incentive_status']);
+        $this->assertSame('not_applicable', $row['store_purchases_incentive_status']);
+        $this->assertSame(0.0, $row['store_deliveries_incentive']);
+        $this->assertSame(0.0, $row['store_purchases_incentive']);
+        $this->assertSame(1, $row['purchases_count']);
+        $this->assertSame([], $payload['diagnostics']['store_manager_delivery_reconciliation']['target_missing_rows']);
+    }
+
     public function test_purchase_without_physical_delegation_id_is_not_counted(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
@@ -1062,8 +1317,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
 
         $this->assertNotNull($row);
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.financing'));
-        $this->assertSame(80.0, data_get($row, 'team_components.TEAM-1.subtotal'));
-        $this->assertSame(430.0, $row['total_commission']);
+        $this->assertSame(180.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(530.0, $row['total_commission']);
     }
 
     public function test_verified_manager_is_exempt_without_an_hr_date(): void
@@ -1179,7 +1434,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(657.5, $row['total_commission']);
     }
 
-    public function test_external_shared_owner_is_not_added_to_the_physical_team_and_remains_pending_for_interdelegation_distribution(): void
+    public function test_external_shared_owner_is_not_added_to_the_physical_team_or_blocked_by_interdelegation_distribution(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
         $this->seedStoreManagerFixture();
@@ -1214,10 +1469,108 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertArrayNotHasKey('EXTERNAL-OWNER', $row['team_components']);
         $this->assertSame('owner', $participant['economic_role']);
         $this->assertSame(1, $participant['owner_shared_deliveries']);
-        $this->assertSame('shared_owner_interdelegation_distribution', $participant['pending_decision']);
+        $this->assertNull($participant['pending_decision']);
         $this->assertSame(0.0, $participant['penalty_applied']);
-        $this->assertStringContainsString('reparto interdelegación', implode(' ', $row['store_manager_economic_issues']));
-        $this->assertNull($row['total_commission']);
+        $this->assertStringNotContainsString('reparto interdelegación', implode(' ', $row['store_manager_economic_issues']));
+        $this->assertNotNull($row['total_commission']);
+    }
+
+    public function test_shared_owner_financing_and_guarantee_follow_the_economic_team_when_physical_store_differs(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->addSecondRosterMember();
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-10',
+            'zone' => 'Norte',
+            'store_key' => 'bilbao-test',
+            'store_name' => 'Bilbao Test',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-bilbao-cross-store'),
+            'source_label' => 'fixture de entrega compartida interdelegación',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-SHARED-OWNER-OTHER-STORE',
+            'name' => 'Compartida propia entregada en otra tienda',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'shared_delivery_id' => 'TEAM-2',
+            'shared_delivery_name' => 'Comercial compartido',
+            'delivery_store' => 'Bilbao Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $norte = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $bilbao = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Bilbao Test');
+
+        $this->assertSame(10, $norte['individual_deliveries_count']);
+        $this->assertSame(11, data_get($norte, 'team_components.TEAM-1.economic_operations'));
+        $this->assertSame(1, data_get($norte, 'team_components.TEAM-1.owner_shared_deliveries'));
+        $this->assertSame(9900.0, data_get($norte, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3850.0, data_get($norte, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(0.0, data_get($norte, 'team_components.TEAM-1.penalty'));
+        $this->assertSame(1, $bilbao['shared_deliveries_count']);
+        $this->assertStringNotContainsString('reparto interdelegación', implode(' ', $bilbao['store_manager_economic_issues']));
+    }
+
+    public function test_owner_with_nine_individual_and_two_shared_deliveries_reaches_financial_kpis_without_individual_delivery_credit(): void
+    {
+        CarbonImmutable::setTestNow('2026-10-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->addSecondRosterMember();
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-10',
+            'zone' => 'Norte',
+            'store_key' => 'bilbao-test',
+            'store_name' => 'Bilbao Test',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-bilbao-novice-owner'),
+            'source_label' => 'fixture de nueve individuales y dos compartidas',
+        ]);
+        SalesforceOpportunity::query()->where('salesforce_id', 'DELIVERY-10')->delete();
+
+        foreach (range(1, 2) as $index) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'SHARED-OWNER-TEST-'.$index,
+                'name' => 'Compartida propia '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => 'TEAM-1',
+                'owner_name' => 'Comercial fixture',
+                'owner_is_active' => true,
+                'shared_delivery_id' => 'TEAM-2',
+                'shared_delivery_name' => 'Comercial compartido',
+                'delivery_store' => 'Bilbao Test',
+                'garantia_total' => 350.0,
+                'financial_commission' => 900.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-10-29',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $norte = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame(9, $norte['deliveries_count']);
+        $this->assertSame(9, $norte['individual_deliveries_count']);
+        $this->assertSame(9, data_get($norte, 'team_components.TEAM-1.individual_deliveries'));
+        $this->assertSame(2, data_get($norte, 'team_components.TEAM-1.owner_shared_deliveries'));
+        $this->assertSame(11, data_get($norte, 'team_components.TEAM-1.economic_operations'));
+        $this->assertSame(9900.0, data_get($norte, 'team_components.TEAM-1.financial_commission_base'));
+        $this->assertSame(3850.0, data_get($norte, 'team_components.TEAM-1.guarantee_total_base'));
+        $this->assertSame(0.0, data_get($norte, 'team_components.TEAM-1.penalty'));
+        $this->assertSame('fulfilled', data_get($norte, 'team_components.TEAM-1.penalty_kpi_status.financing'));
+        $this->assertSame('fulfilled', data_get($norte, 'team_components.TEAM-1.penalty_kpi_status.guarantee'));
+        $this->assertSame('failed', data_get($norte, 'team_components.TEAM-1.penalty_kpi_status.individual_deliveries'));
     }
 
     public function test_a_coruna_keeps_zero_operational_total_with_two_external_shared_participants(): void
@@ -1467,6 +1820,38 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertStringContainsString('cobertura histórica verificada continua', implode(' ', $row['store_manager_certification_issues']));
     }
 
+    public function test_provisional_component_keeps_observed_deliveries_diagnostic_but_displays_effective_calculated_deliveries(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        CommercialCommissionRosterMember::query()
+            ->where('salesforce_user_id', 'TEAM-1')
+            ->update(['coverage_to' => '2026-10-05 00:00:00']);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-10',
+            'delegation_key' => 'norte-test',
+            'delegation_name' => 'Norte Test',
+            'salesforce_user_id' => 'TEAM-1',
+            'member_name' => 'Comercial fixture',
+            'coverage_from' => '2026-10-15 00:00:00',
+            'coverage_to' => '2026-11-01 00:00:00',
+            'source' => 'salesforce_observation',
+            'evidence_reference' => 'fixture-roster-provisional-gap',
+            'recorded_by' => 'integration-test',
+            'history_verified' => false,
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $component = data_get(
+            collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test'),
+            'team_components.TEAM-1',
+        );
+
+        $this->assertSame(10, $component['observed_individual_deliveries']);
+        $this->assertSame(0, $component['individual_deliveries']);
+        $this->assertSame(10, $component['monthly_individual_deliveries']);
+    }
+
     public function test_first_three_natural_months_zero_penalty_does_not_require_financing_or_guarantees(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
@@ -1494,7 +1879,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertStringContainsString('Comisión financiera pendiente', implode(' ', $row['store_manager_economic_issues']));
     }
 
-    public function test_known_minimum_failure_keeps_penalty_when_another_minimum_is_missing(): void
+    public function test_known_minimum_failure_does_not_penalize_when_deliveries_are_fulfilled_and_another_minimum_is_missing(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
         $this->seedStoreManagerFixture();
@@ -1514,7 +1899,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
         $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
 
-        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
         $this->assertSame('calculated', data_get($row, 'team_components.TEAM-1.penalty_status'));
         $this->assertNull(data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame('field_not_retrieved', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
@@ -1536,9 +1921,9 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('salesforce_null', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
         $this->assertSame('salesforce_null', data_get($row, 'store_manager_economic_data_diagnostics.TEAM-1.guarantee_total.status'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
-        $this->assertSame(120.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(220.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame('calculated', $row['store_manager_status']);
-        $this->assertSame(470.0, $row['total_commission']);
+        $this->assertSame(570.0, $row['total_commission']);
         $this->assertStringNotContainsString('Garantías pendientes', implode(' ', $row['store_manager_economic_issues']));
     }
 
@@ -1556,8 +1941,8 @@ class StoreManagerSettlementIntegrationTest extends TestCase
 
         $this->assertSame('available_zero', data_get($row, 'team_components.TEAM-1.guarantee_data_status'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.guarantee'));
-        $this->assertSame(120.0, data_get($row, 'team_components.TEAM-1.subtotal'));
-        $this->assertSame(470.0, $row['total_commission']);
+        $this->assertSame(220.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(570.0, $row['total_commission']);
     }
 
     public function test_roster_member_without_deliveries_remains_in_the_team_breakdown(): void
@@ -1789,15 +2174,15 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.delivery_incentive'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.financing'));
         $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
-        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame(160.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(0, data_get($row, 'team_components.TEAM-2.deliveries'));
         $this->assertSame(1, data_get($row, 'team_components.TEAM-2.shared_deliveries'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-2.penalty'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
-        $this->assertSame(310.0, $row['total_commission']);
+        $this->assertSame(410.0, $row['total_commission']);
     }
 
     public function test_ten_shared_deliveries_do_not_create_individual_delivery_incentives_but_owner_gets_economic_bases(): void
@@ -1839,11 +2224,11 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.guarantee'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.financing'));
         $this->assertSame(0.0, data_get($row, 'team_components.TEAM-2.guarantee'));
-        $this->assertSame(100.0, data_get($row, 'team_components.TEAM-1.penalty'));
-        $this->assertSame(60.0, data_get($row, 'team_components.TEAM-1.subtotal'));
+        $this->assertSame(0.0, data_get($row, 'team_components.TEAM-1.penalty'));
+        $this->assertSame(160.0, data_get($row, 'team_components.TEAM-1.subtotal'));
         $this->assertSame(100.0, data_get($row, 'team_components.TEAM-2.penalty'));
         $this->assertSame(-100.0, data_get($row, 'team_components.TEAM-2.subtotal'));
-        $this->assertSame(310.0, $row['total_commission']);
+        $this->assertSame(410.0, $row['total_commission']);
     }
 
     public function test_current_assignment_without_history_is_only_a_provisional_operational_estimate(): void
@@ -1978,10 +2363,12 @@ class StoreManagerSettlementIntegrationTest extends TestCase
                 'history_verified' => true,
             ]);
         }
-        foreach ([
-            ['salesforce_id' => 'TRANSFER-DELIVERY-BILBAO', 'delivery_store' => 'Bilbao Test', 'cv_signed_date' => '2026-10-10'],
-            ['salesforce_id' => 'TRANSFER-DELIVERY-SANTANDER', 'delivery_store' => 'Santander Test', 'cv_signed_date' => '2026-10-20'],
-        ] as $delivery) {
+        foreach (range(1, 12) as $index) {
+            $delivery = [
+                'salesforce_id' => 'TRANSFER-DELIVERY-'.$index,
+                'delivery_store' => $index <= 6 ? 'Bilbao Test' : 'Santander Test',
+                'cv_signed_date' => $index <= 6 ? '2026-10-10' : '2026-10-20',
+            ];
             SalesforceOpportunity::query()->create([
                 ...$delivery,
                 'name' => $delivery['salesforce_id'],
@@ -2008,11 +2395,24 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         foreach (['Bilbao Test', 'Santander Test'] as $delegationName) {
             $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', $delegationName);
             $this->assertNotNull($row);
-            $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECON.penalty'));
+            $this->assertSame(12, data_get($row, 'team_components.TEAM-TRANSFER-ECON.individual_deliveries'));
+            $this->assertSame(12, data_get($row, 'team_components.TEAM-TRANSFER-ECON.monthly_individual_deliveries'));
+            $this->assertSame(200.0, data_get($row, 'team_components.TEAM-TRANSFER-ECON.theoretical_monthly_delivery_incentive'));
+            $this->assertSame('transfer_manual_review', data_get($row, 'team_components.TEAM-TRANSFER-ECON.economic_attribution_status'));
+            // The confirmed penalty order makes a fulfilled individual KPI
+            // neutral even while the transfer keeps the monthly subtotal
+            // pending for manual attribution.
+            $this->assertSame(0.0, data_get($row, 'team_components.TEAM-TRANSFER-ECON.penalty'));
             $this->assertNull(data_get($row, 'team_components.TEAM-TRANSFER-ECON.subtotal'));
             $this->assertStringContainsString('transferencia temporal', implode(' ', $row['store_manager_economic_issues']));
             $this->assertNull($row['store_manager_operational_total']);
         }
+        $unaffected = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $this->assertNotNull($unaffected);
+        $this->assertStringNotContainsString('transferencia temporal', implode(' ', $unaffected['store_manager_economic_issues']));
+        $reconciliation = $payload['diagnostics']['store_manager_economic_reconciliation'];
+        $this->assertSame(12, $reconciliation['status_counts']['transfer_manual_review']);
+        $this->assertFalse($reconciliation['ready']);
     }
 
     public function test_roster_coverage_excludes_operations_outside_the_verified_interval(): void
@@ -2133,6 +2533,42 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('pending_source', $row['store_manager_status']);
         $this->assertStringContainsString('DELIVERY-1', implode(' ', $row['store_manager_issues']));
         $this->assertStringContainsString('propietario Salesforce', implode(' ', $row['store_manager_issues']));
+    }
+
+    public function test_confirmed_noneligible_owner_counts_only_for_physical_volume_without_joining_the_team(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'NONELIGIBLE-OWNER',
+            'name' => 'Usuario administrativo',
+            'profile_name' => 'System Administrator',
+            'user_delegation' => 'Norte Test',
+            'is_active' => true,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'DELIVERY-NONELIGIBLE-OWNER',
+            'name' => 'Entrega de propietario no elegible',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'NONELIGIBLE-OWNER',
+            'owner_name' => 'Usuario administrativo',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-29',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+
+        $this->assertSame(11, $row['deliveries_count']);
+        $this->assertSame(10, data_get($row, 'team_components.TEAM-1.individual_deliveries'));
+        $this->assertArrayNotHasKey('NONELIGIBLE-OWNER', $row['team_components']);
+        $this->assertSame('calculated', $row['store_manager_status']);
+        $this->assertStringNotContainsString('NONELIGIBLE-OWNER', implode(' ', $row['store_manager_issues']));
     }
 
     public function test_unknown_delivery_store_is_blocking_and_is_not_attributed_to_the_owner_store(): void

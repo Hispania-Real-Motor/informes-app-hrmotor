@@ -1,6 +1,6 @@
 # Decisiones técnicas
 
-## 2026-12-11 — decisiones confirmadas: economía compartida y excepción de Badajoz
+## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 
 - Una entrega compartida se atribuye físicamente una sola vez a la tienda de
   entrega y queda fuera del contador individual de entregas. La financiación y
@@ -8,8 +8,28 @@
   `financial_commission`/`Comisi_n_Financiera__c` y
   `garantia_total`/`Garant_a_Total__c`; el participante secundario recibe 0 %.
   Cada comercial conserva su delegación económica y no se incorpora al equipo
-  físico por participar en una entrega. El reparto económico interdelegación de
-  propietarios externos sigue pendiente de Dirección Comercial.
+  físico por participar en una entrega. Cuando OwnerId, elegibilidad y
+  pertenencia económica están resueltos, los componentes del propietario
+  permanecen en su equipo aunque la entrega física sea otra delegación; no hay
+  bloqueo interdelegación. Solo identidad/pertenencia no demostrable o un
+  traslado real con operaciones físicas en dos tiendas mantiene estado
+  `transfer_manual_review`; se preserva el contador mensual y el incentivo
+  teórico, pero no se calculan dos subtotales independientes ni se bloquean
+  tiendas no afectadas.
+- Desde `2026-10-01`, si al menos uno de los KPI individuales (10 entregas,
+  financiación zonal o garantías zonales) está cumplido, la penalización
+  ordinaria es 0. Solo tres incumplimientos acreditados con más de tres meses
+  aplican una única penalización de 100 EUR. KPI desconocido sin ningún KPI
+  cumplido deja el componente pendiente; un KPI cumplido neutraliza la
+  penalización aunque la antigüedad sea desconocida. El jefe seleccionado/verificado,
+  antiguo jefe en transición, tasador y comercial con hasta tres meses quedan
+  exentos y conservan sus incentivos positivos.
+- La regla se aplica desde octubre de 2026 a cálculos no definitivos; los
+  snapshots aprobados permanecen intactos y no se reabren automáticamente.
+- Desde noviembre, Málaga Santa Bárbara es una identidad física/económica
+  independiente. Administración puede autorizar 0/0 como alta transitoria,
+  persistida como `admin_not_applicable`/`not_applicable`, neutra y no heredable
+  a diciembre. Los objetivos reales posteriores requieren una nueva alta.
 - Los alias `malaga almacha`, `malaga ortega` y `malaga santa barbara` solo
   resuelven localizaciones de la API de reseñas a Málaga Centro, Málaga y
   Málaga Santa Barbara respectivamente. Se conservan Málaga y Málaga Centro
@@ -24,6 +44,13 @@
 - Un parcial conserva el subtotal aritmético sin suelo para auditoría y expone
   una estimación visible limitada a cero, siempre no aprobable. `calculated`
   identifica el cálculo live completo y `definitive` solo un snapshot aprobado.
+- La conciliación económica mensual es read-only y por Opportunity. Conserva
+  `economic_team_attributed`, `owner_not_eligible`, `identity_unknown`,
+  `economic_membership_unknown`, `transfer_manual_review`,
+  `excluded_by_eligibility_rule` y `double_attribution_risk`, evitando que una
+  operación elegible desaparezca sin diagnóstico. La vista usa el contador
+  efectivo `individual_deliveries`; los contadores observados y las compartidas
+  quedan fuera del desglose principal y siguen disponibles para auditoría.
 
 ## 2026-12-10 — decisión histórica: entregas compartidas entre delegaciones
 
