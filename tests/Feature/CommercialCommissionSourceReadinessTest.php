@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ReportSyncRun;
+use App\Models\StoreManagerCommissionTarget;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionSourceReadinessService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -182,6 +183,54 @@ class CommercialCommissionSourceReadinessTest extends TestCase
         ]);
 
         $this->assertNotContains('La tienda Norte Test tiene componentes económicos pendientes.', $state['blocking']);
+    }
+
+    public function test_authorized_badajoz_review_exception_is_ready_but_other_remote_errors_still_block(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 10:00:00');
+        $this->completedRunFor('salesforce_opportunities', '2026-11-01 00:00:00', '2026-12-01 00:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Sur',
+            'store_key' => 'badajoz',
+            'store_name' => 'Badajoz',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-readiness-badajoz'),
+            'source_label' => 'fixture de readiness',
+        ]);
+        $authorizedRow = [
+            'delegation_name' => 'Badajoz',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_status' => 'calculated',
+            'reviews_technical_status' => 'remote_error',
+            'reviews_technical_reason' => 'remote_http_error',
+            'reviews_exception_applied' => true,
+            'reviews_exception_code' => 'closed_delegation',
+            'reviews_exception_label' => 'No aplicable — delegación cerrada',
+            'reviews_economic_status' => 'not_applicable',
+            'store_reviews_adjustment' => 0.0,
+            'reviews_fetched_at' => null,
+        ];
+
+        $state = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', [
+            'issues' => [],
+            'delegation_rows' => [$authorizedRow],
+        ]);
+
+        $this->assertTrue($state['ready']);
+        $this->assertSame('ready', data_get($state, 'components.reviews.status'));
+        $this->assertSame('ready', data_get($state, 'components.store_manager_targets.status'));
+
+        $unauthorizedRow = [...$authorizedRow, 'delegation_name' => 'Alicante'];
+        $blocked = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', [
+            'issues' => [],
+            'delegation_rows' => [$unauthorizedRow],
+        ]);
+
+        $this->assertFalse($blocked['ready']);
+        $this->assertSame('error', data_get($blocked, 'components.reviews.status'));
+        $this->assertTrue(data_get($blocked, 'components.reviews.blocking'));
     }
 
     public function test_global_delegation_issue_blocks_readiness_without_becoming_a_row_issue(): void

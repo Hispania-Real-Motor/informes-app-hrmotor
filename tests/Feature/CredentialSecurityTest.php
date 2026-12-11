@@ -62,7 +62,7 @@ class CredentialSecurityTest extends TestCase
             ->forMonthAndDelegations(CarbonImmutable::parse('2026-06-01'), collect(['Alicante']));
 
         Http::assertNothingSent();
-        $this->assertSame(0, $result['Alicante']['reviews_count']);
+        $this->assertNull($result['Alicante']['reviews_count']);
         $this->assertNull($result['Alicante']['average_rating']);
         $this->assertSame('not_configured', $result['Alicante']['technical_status']);
     }
@@ -85,7 +85,7 @@ class CredentialSecurityTest extends TestCase
         $result = app(CommercialCommissionDelegationReviewsService::class)
             ->forMonthAndDelegations(CarbonImmutable::parse('2026-06-01'), collect(['Alicante']));
 
-        $this->assertSame(0, $result['Alicante']['reviews_count']);
+        $this->assertNull($result['Alicante']['reviews_count']);
         $this->assertSame('remote_error', $result['Alicante']['technical_status']);
         Log::shouldHaveReceived('warning')->withArgs(function (string $message, array $context) use ($testPassword): bool {
             $serialized = json_encode([$message, $context]);

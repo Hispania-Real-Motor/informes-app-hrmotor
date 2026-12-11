@@ -78,6 +78,12 @@
     $newStorePartialTotal = $delegationRows
         ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_total'] ?? null))
         ->sum('store_manager_partial_total');
+    $partialEstimateRows = $delegationRows
+        ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_estimate_total'] ?? null))
+        ->values();
+    $newStorePartialEstimateTotal = $partialEstimateRows->isEmpty()
+        ? null
+        : round((float) $partialEstimateRows->sum('store_manager_partial_estimate_total'), 2);
     $callCenterTotalAutomatic = (float) $callCenterSummaryRows->sum('automatic_total');
     $callCenterTotalPurchases = (float) $callCenterSummaryRows->sum('purchase_commission');
     $callCenterTotalSales = (float) $callCenterSummaryRows->sum('sales_commission');
@@ -579,6 +585,7 @@
                                         <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatPending($newStoreReviewsAdjustment) }} EUR</strong></div>
                                         <div class="platform-metric-item"><span>Total operativo</span><strong>{{ $formatPending($newStoreOperationalTotal) }} EUR</strong></div>
                                         <div class="platform-metric-item"><span>Subtotal parcial conocido</span><strong>{{ number_format((float) $newStorePartialTotal, 2, ',', '.') }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Estimación parcial visible</span><strong>{{ $formatPending($newStorePartialEstimateTotal) }} EUR</strong>@if ($newStorePartialEstimateTotal !== null)<small class="commission-provisional-note">No aprobable</small>@endif</div>
                                         <div class="platform-metric-item"><span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Total definitivo' : 'Total calculado' }}</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
                                     </div>
                                 </article>
@@ -658,7 +665,12 @@
                                         </td>
                                          <td class="num">
                                              {{ $row['store_reviews_adjustment'] === null ? 'Pendiente' : number_format($row['store_reviews_adjustment'], 2, ',', '.').' €' }}
-                                             <small>{{ $row['reviews_count'] === null ? 'reseñas pendientes' : $row['reviews_count'].' reseñas · '.($row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 3, ',', '.')) }}</small>
+                                              @if (($row['reviews_exception_applied'] ?? false) === true)
+                                                  <small>{{ $row['reviews_exception_label'] ?? 'No aplicable' }}</small>
+                                                  <small>Auditoría técnica: {{ $row['reviews_technical_status'] ?? 'no disponible' }} · {{ $row['reviews_technical_reason'] ?? 'sin motivo' }}</small>
+                                              @else
+                                                  <small>{{ $row['reviews_count'] === null ? 'reseñas pendientes' : $row['reviews_count'].' reseñas · '.($row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 3, ',', '.')) }}</small>
+                                              @endif
                                          </td>
                                           <td class="num">
                                                {{ number_format((int) $teamOperationalMemberCount, 0, ',', '.') }} económicos
@@ -688,6 +700,9 @@
                                                                · entregas {{ $formatPending($component['delivery_incentive'] ?? null) }} €
                                                                · financiación {{ $formatPending($component['financing'] ?? null) }} €
                                                                · garantías {{ $formatPending($component['guarantee'] ?? null) }} €
+                                                               @if (($component['owner_shared_deliveries'] ?? 0) > 0)
+                                                                   · base económica compartidas propias {{ $component['owner_shared_deliveries'] }} · financiación {{ $formatPending($component['financial_commission_base'] ?? null) }} € · garantías {{ $formatPending($component['guarantee_total_base'] ?? null) }} €
+                                                               @endif
                                                                · penalización ordinaria {{ $formatPending($component['penalty'] ?? null) }} €
                                                                · subtotal {{ $formatPending($component['subtotal'] ?? null) }} €
                                                                @if ($componentAssignmentStatus !== 'verified') · estado {{ $componentAssignmentStatus }}@endif
@@ -709,6 +724,7 @@
                                                                <strong>{{ $participant['member_name'] ?? $participant['salesforce_user_id'] }}</strong>
                                                                · no pertenece al equipo económico de {{ $row['delegation_name'] }}
                                                                · {{ $participant['physical_shared_deliveries'] ?? 0 }} entrega(s) física(s)
+                                                               @if (($participant['economic_role'] ?? 'secondary') !== 'secondary') · rol económico {{ $participant['economic_role'] }}; reparto pendiente @endif
                                                            </div>
                                                        @endforeach
                                                    </details>
@@ -726,8 +742,9 @@
                                                  @if (! $hasDefinitiveStoreManagerSnapshot)<small class="commission-provisional-note">Calculada; pendiente de aprobación</small>@endif
                                                @elseif (($row['store_manager_operational_total'] ?? null) !== null)
                                                    {{ number_format($row['store_manager_operational_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Operativo provisional</small>
-                                               @elseif (($row['store_manager_partial_total'] ?? null) !== null)
-                                                   {{ number_format($row['store_manager_partial_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Parcial sin suelo</small>
+                                               @elseif (($row['store_manager_partial_estimate_total'] ?? null) !== null)
+                                                   {{ number_format($row['store_manager_partial_estimate_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Estimación parcial; no aprobable</small>
+                                                   <small>Subtotal aritmético: {{ number_format((float) ($row['store_manager_partial_total'] ?? 0), 2, ',', '.') }} €</small>
                                              @else
                                                  Pendiente
                                              @endif

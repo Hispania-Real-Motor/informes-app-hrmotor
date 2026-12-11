@@ -416,6 +416,22 @@ Salesforce, bases de datos ni producción.
 | Seguridad/rendimiento | Se mantienen IDs técnicos solo en el detalle autorizado; no se añaden secretos, PII ni datos productivos. El refresco de usuarios agrupa owner/participante en lotes y la lectura del dashboard usa réplica local. |
 | Estado y referencia | Ficha KPI no verificada; falta conciliación productiva, fuente externa autorizada, cobertura histórica completa y cifras reales. Base de comparación de esta revisión: `b7d9d270b9c84adda2a91015e50b47eccbe94ad8`; el worktree no tiene commit de la tarea y el SHA final queda pendiente. |
 
+#### Actualización focal — economía de compartidas, reseñas confirmadas y excepción de Badajoz (2026-12-11)
+
+Esta adenda actualiza la trazabilidad de la pestaña **Comisiones →
+Delegaciones** sin convertir fixtures en evidencia productiva ni alterar
+snapshots aprobados.
+
+| Campo del contrato | Evidencia contrastada y límite |
+| --- | --- |
+| Entregas compartidas | La entrega entra una vez en `deliveries_count`; `individual_deliveries_count` no incluye compartidas. `financial_commission` y `garantia_total` entran una sola vez en la economía del propietario `OwnerId`; el secundario recibe 0 y no se añade al equipo físico. |
+| Reseñas | `CommercialCommissionFormulaConfigService::GOOGLE_REVIEWS_LOCATION_BY_DELEGATION` conserva Málaga/Málaga Centro y añade Almacha → Málaga Centro, Ortega → Málaga y Santa Bárbara → Málaga Santa Barbara. Son alias del endpoint, no identidades físicas/económicas ni objetivos. |
+| Excepción Badajoz | `storeManagerReviewExceptionFor()` autoriza únicamente `badajoz`, desde `2026-11`, con `remote_error`/`transport_error`: ajuste 0, `not_applicable`, etiqueta «No aplicable — delegación cerrada». Readiness y cierre exigen código/etiqueta/importe coherentes; otras delegaciones siguen bloqueando. |
+| Parciales/estados | `store_manager_partial_total` conserva el subtotal aritmético; `store_manager_partial_estimate_total` aplica suelo cero solo a la presentación y no es aprobable. El live completo es `calculated`; `definitive` solo procede de snapshot aprobado. |
+| Diagnóstico/exportación | Blade, XLSX y `commissions:diagnose-store-manager` exponen estado técnico, motivo, localización, HTTP, fecha, estado económico y excepción de reseñas; también separan subtotal aritmético, estimación visible y total canónico. Los logs remotos no incluyen credenciales, cabeceras ni cuerpos. |
+| Tests | `StoreManagerSettlementIntegrationTest`, `CommercialCommissionSourceReadinessTest`, `CommercialCommissionDelegationReviewsServiceTest`, `CommercialCommissionDashboardTest`, `DiagnoseStoreManagerCommissionsCommandTest` y `CredentialSecurityTest` cubren alias, mes `11-26`, cero válido/error, Badajoz 404, excepción autorizada/no autorizada, compartidas y parciales. Son pruebas sintéticas. |
+| Pendientes | Sigue pendiente el reparto económico interdelegación de propietarios externos y la autorización de objetivos de Málaga Santa Bárbara. No se modifican objetivos, cierres ni sincronizaciones productivas. |
+
 #### Actualización focal del importador de objetivos (2026-11-26)
 
 El diff sin commit frente a `8ae9cf6998343a73d077f5f2ace02a4b18e955a2`

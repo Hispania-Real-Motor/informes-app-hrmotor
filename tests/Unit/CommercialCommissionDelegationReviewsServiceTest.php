@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDelegationReviewsService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -39,6 +40,79 @@ class CommercialCommissionDelegationReviewsServiceTest extends TestCase
         $this->assertNull($payload['average_rating']);
         $this->assertSame('available', $payload['technical_status']);
         $this->assertNotNull($payload['fetched_at']);
+        $this->assertSame(200, $payload['remote_status']);
+    }
+
+    public function test_confirmed_malaga_aliases_map_only_the_reviews_location_and_keep_distinct_physical_keys(): void
+    {
+        $formula = app(CommercialCommissionFormulaConfigService::class);
+
+        $this->assertSame('HR Motor || Málaga Centro', $formula->googleReviewsLocationForDelegation('Málaga Almacha'));
+        $this->assertSame('HR Motor || Málaga', $formula->googleReviewsLocationForDelegation('Málaga Ortega'));
+        $this->assertSame('HR Motor || Málaga Santa Barbara', $formula->googleReviewsLocationForDelegation('Málaga Santa Bárbara'));
+        $this->assertSame('HR Motor || Málaga', $formula->googleReviewsLocationForDelegation('Málaga'));
+        $this->assertSame('HR Motor || Málaga Centro', $formula->googleReviewsLocationForDelegation('Málaga Centro'));
+        $this->assertSame('malaga-almacha', $formula->delegationKey('Málaga Almacha'));
+        $this->assertSame('malaga-ortega', $formula->delegationKey('Málaga Ortega'));
+        $this->assertSame('malaga-santa-barbara', $formula->delegationKey('Málaga Santa Bárbara'));
+    }
+
+    public function test_badajoz_review_exception_is_centralized_by_delegation_period_and_technical_status(): void
+    {
+        $formula = app(CommercialCommissionFormulaConfigService::class);
+
+        $this->assertNull($formula->storeManagerReviewExceptionFor('Badajoz', '2026-10', 'remote_error'));
+
+        $exception = $formula->storeManagerReviewExceptionFor('Badajoz', '2026-11', 'remote_error');
+
+        $this->assertNotNull($exception);
+        $this->assertSame('closed_delegation', $exception['code']);
+        $this->assertSame('No aplicable — delegación cerrada', $exception['display_label']);
+        $this->assertSame(0.0, $exception['adjustment']);
+        $this->assertSame('badajoz', $exception['delegation_key']);
+        $this->assertSame('2026-11', $exception['month']);
+        $this->assertNotNull($formula->storeManagerReviewExceptionFor('Badajoz', '2026-12', 'transport_error'));
+        $this->assertNull($formula->storeManagerReviewExceptionFor('Badajoz', '2026-11', 'available'));
+        $this->assertNull($formula->storeManagerReviewExceptionFor('Alicante', '2026-11', 'remote_error'));
+    }
+
+    public function test_november_2026_uses_the_confirmed_location_for_each_malaga_alias(): void
+    {
+        Http::fake(fn ($request) => Http::response([
+            'reviews_count' => 1,
+            'average_rating' => 4.5,
+        ], 200));
+
+        $labels = ['Málaga Almacha', 'Málaga Ortega', 'Málaga Santa Bárbara'];
+        $payloads = app(CommercialCommissionDelegationReviewsService::class)
+            ->forMonthAndDelegations(CarbonImmutable::parse('2026-11-01'), collect($labels));
+        $requests = collect(Http::recorded())->map(fn (array $exchange) => $exchange[0]);
+
+        $this->assertCount(3, $requests);
+        $this->assertSame($labels, array_keys($payloads));
+        $this->assertEqualsCanonicalizing([
+            'HR Motor || Málaga Centro',
+            'HR Motor || Málaga',
+            'HR Motor || Málaga Santa Barbara',
+        ], $requests->map(fn ($request) => $request->data()['location'])->all());
+        $this->assertTrue($requests->every(fn ($request): bool => $request->data()['month'] === '11-26'));
+        $this->assertTrue($requests->every(fn ($request): bool => $request->data()['location'] !== 'Málaga Santa Bárbara'));
+        $this->assertTrue(collect($payloads)->every(fn (array $payload): bool => $payload['remote_status'] === 200));
+    }
+
+    public function test_badajoz_http_404_is_a_remote_error_and_not_zero_reviews(): void
+    {
+        Http::fake(['*' => Http::response(['message' => 'not found'], 404)]);
+
+        $payload = app(CommercialCommissionDelegationReviewsService::class)
+            ->forMonthAndDelegations(CarbonImmutable::parse('2026-11-01'), collect(['Badajoz']))['Badajoz'];
+
+        $this->assertSame('remote_error', $payload['technical_status']);
+        $this->assertSame('remote_http_error', $payload['technical_reason']);
+        $this->assertSame('HR Motor || Badajoz', $payload['mapping_location']);
+        $this->assertSame(404, $payload['remote_status']);
+        $this->assertNull($payload['reviews_count']);
+        $this->assertNull($payload['average_rating']);
     }
 
     public function test_zero_reviews_with_a_positive_average_is_invalid(): void
@@ -93,7 +167,7 @@ class CommercialCommissionDelegationReviewsServiceTest extends TestCase
         $this->assertSame('remote_http_error', $payload['technical_reason']);
         $this->assertSame(503, $payload['remote_status']);
         $this->assertSame('HR Motor || Alicante', $payload['mapping_location']);
-        $this->assertSame(0, $payload['reviews_count']);
+        $this->assertNull($payload['reviews_count']);
         $this->assertNull($payload['average_rating']);
     }
 

@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 
 class CommercialCommissionFormulaConfigService
 {
-    public const VERSION = '2026-09-01.2';
+    public const VERSION = '2026-12-11.1';
 
     private const AREA_MANAGER_DEFINITIONS = [
         'david-baeza' => 'David Baeza',
@@ -192,7 +192,10 @@ class CommercialCommissionFormulaConfigService
         'llica de vall' => 'HR Motor || Lliçà de Vall',
         'llica de valls' => 'HR Motor || Lliçà de Vall',
         'malaga' => 'HR Motor || Málaga',
+        'malaga almacha' => 'HR Motor || Málaga Centro',
         'malaga centro' => 'HR Motor || Málaga Centro',
+        'malaga ortega' => 'HR Motor || Málaga',
+        'malaga santa barbara' => 'HR Motor || Málaga Santa Barbara',
         'manresa' => 'HR Motor || Manresa',
         'murcia' => 'HR Motor || Murcia',
         'palma' => 'HR Motor || Palma de Mallorca',
@@ -213,6 +216,17 @@ class CommercialCommissionFormulaConfigService
         'valladolid' => 'HR Motor || Valladolid',
         'villareal' => 'HR Motor || Villarreal',
         'zaragoza' => 'HR Motor || Zaragoza',
+    ];
+
+    private const STORE_MANAGER_REVIEW_EXCEPTIONS = [
+        'badajoz' => [
+            'effective_from' => '2026-11',
+            'code' => 'closed_delegation',
+            'technical_statuses' => ['remote_error', 'transport_error'],
+            'technical_reason' => 'delegation_closed_review_exception',
+            'display_label' => 'No aplicable — delegación cerrada',
+            'adjustment' => 0.0,
+        ],
     ];
 
     private const TEMPORARY_UNLOCKED_MONTHS_SESSION_KEY = 'commercial_commission_temporarily_unlocked_months';
@@ -554,6 +568,30 @@ class CommercialCommissionFormulaConfigService
         );
 
         return self::GOOGLE_REVIEWS_LOCATION_BY_DELEGATION[$normalized] ?? null;
+    }
+
+    public function storeManagerReviewExceptionFor(
+        string $delegationLabel,
+        CarbonImmutable|string $month,
+        ?string $technicalStatus,
+    ): ?array {
+        $selectedMonth = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', $month)->startOfMonth();
+        $key = $this->normalizedDelegationComparable($this->normalizeDelegationLabel($delegationLabel));
+        $exception = self::STORE_MANAGER_REVIEW_EXCEPTIONS[$key] ?? null;
+
+        if ($exception === null
+            || $selectedMonth->format('Y-m') < (string) $exception['effective_from']
+            || ! in_array($technicalStatus, $exception['technical_statuses'], true)) {
+            return null;
+        }
+
+        return [
+            ...$exception,
+            'delegation_key' => $this->delegationKey($delegationLabel),
+            'month' => $selectedMonth->format('Y-m'),
+        ];
     }
 
     public function normalizeDelegationLabel(mixed $value): string

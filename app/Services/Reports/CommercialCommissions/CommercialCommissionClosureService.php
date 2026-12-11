@@ -685,10 +685,31 @@ class CommercialCommissionClosureService
             ];
             $targetKey = (string) ($row['store_manager_target_key'] ?? '');
             $targetDefinition = $targetByKey[$targetKey] ?? null;
-            $expectedReviewAdjustment = $this->storeManagerCalculator->storeReviewAdjustment(
-                $row['reviews_count'] ?? null,
-                $row['reviews_average_rating'] ?? null,
+            $reviewException = $this->formulaConfig->storeManagerReviewExceptionFor(
+                (string) ($row['delegation_name'] ?? ''),
+                $month,
+                is_string($row['reviews_technical_status'] ?? null) ? $row['reviews_technical_status'] : null,
             );
+            $reviewExceptionIsValid = $reviewException !== null
+                && ($row['reviews_exception_applied'] ?? false) === true
+                && ($row['reviews_exception_code'] ?? null) === $reviewException['code']
+                && ($row['reviews_exception_label'] ?? null) === $reviewException['display_label']
+                && ($row['reviews_economic_status'] ?? null) === 'not_applicable'
+                && is_numeric($row['store_reviews_adjustment'] ?? null)
+                && abs((float) $row['store_reviews_adjustment'] - (float) $reviewException['adjustment']) < 0.009;
+            $expectedReviewAdjustment = $reviewException !== null
+                ? (float) $reviewException['adjustment']
+                : $this->storeManagerCalculator->storeReviewAdjustment(
+                    $row['reviews_count'] ?? null,
+                    $row['reviews_average_rating'] ?? null,
+                );
+            $reviewPayloadIsValid = $reviewException !== null
+                ? $reviewExceptionIsValid
+                : ($row['reviews_technical_status'] ?? null) === 'available'
+                    && blank($row['reviews_fetched_at'] ?? null) === false
+                    && array_key_exists('reviews_count', $row)
+                    && array_key_exists('reviews_average_rating', $row)
+                    && $expectedReviewAdjustment !== null;
             $componentKeys = is_array($components) ? array_map('strval', array_keys($components)) : [];
             $subtotalKeys = is_array($subtotals) ? array_map('strval', array_keys($subtotals)) : [];
             $countsCoherent = is_numeric($row['deliveries_count'] ?? null)
@@ -704,8 +725,7 @@ class CommercialCommissionClosureService
 
             if (($row['store_manager_plan'] ?? null) !== $expectedStoreManagerPlan
                 || ($row['store_manager_status'] ?? null) !== 'calculated'
-                || ($row['reviews_technical_status'] ?? null) !== 'available'
-                || blank($row['reviews_fetched_at'] ?? null)
+                || ! $reviewPayloadIsValid
                 || ($row['store_manager_history_status'] ?? null) !== 'verified'
                 || ($row['team_roster_status'] ?? null) !== 'verified'
                 || filled($row['store_manager_issues'] ?? [])
@@ -728,9 +748,6 @@ class CommercialCommissionClosureService
                 || $expectedPurchase === null
                 || ! is_numeric($row['store_deliveries_incentive'] ?? null)
                 || ! is_numeric($row['store_purchases_incentive'] ?? null)
-                || ! array_key_exists('reviews_count', $row)
-                || ! array_key_exists('reviews_average_rating', $row)
-                || $expectedReviewAdjustment === null
                 || ! is_numeric($row['store_reviews_adjustment'] ?? null)
                 || abs((float) $expectedReviewAdjustment - (float) $row['store_reviews_adjustment']) > 0.009
                 || abs((float) $expectedDelivery - (float) $row['store_deliveries_incentive']) > 0.009

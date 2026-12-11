@@ -48,12 +48,23 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                             'salesforce_user_id' => 'USER-BILBAO',
                             'member_name' => 'Comercial Bilbao',
                             'classification' => 'external_participant',
+                            'economic_role' => 'secondary',
+                            'owner_shared_deliveries' => 0,
                             'physical_shared_deliveries' => 1,
+                            'pending_decision' => null,
                         ],
                     ],
                     'store_manager_partial_total' => 120.0,
+                    'store_manager_partial_estimate_total' => 120.0,
                     'store_manager_operational_total' => null,
                     'total_commission' => null,
+                    'reviews_technical_status' => 'remote_error',
+                    'reviews_technical_reason' => 'remote_http_error',
+                    'reviews_mapping_location' => 'HR Motor || Badajoz',
+                    'reviews_remote_status' => 404,
+                    'reviews_fetched_at' => null,
+                    'reviews_count' => null,
+                    'reviews_average_rating' => null,
                     'store_manager_display_status_code' => 'partial',
                     'store_manager_certification_issues' => [],
                     'store_manager_economic_issues' => ['Falta la reseña'],
@@ -74,6 +85,14 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                         'USER-TEAM' => ['Falta la reseña'],
                     ],
                 ]],
+                'diagnostics' => [
+                    'store_manager_delivery_reconciliation' => [
+                        'target_missing_count' => 1,
+                        'identity_error_count' => 0,
+                        'target_missing_rows' => [['opportunity_id' => 'DELIVERY-SANTA', 'issue_category' => 'target_missing']],
+                        'identity_error_rows' => [],
+                    ],
+                ],
             ]);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
 
@@ -88,6 +107,9 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutputToContain('"issues_by_category"')
             ->expectsOutputToContain('"created_date_exclusion_count":1')
             ->expectsOutputToContain('"operational_blocker_causes"')
+            ->expectsOutputToContain('"partial_estimate":120')
+            ->expectsOutputToContain('"technical_status":"remote_error"')
+            ->expectsOutputToContain('"target_missing_count":1')
             ->assertExitCode(0);
     }
 

@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\Schema;
 
 class CommercialCommissionSourceReadinessService
 {
+    public function __construct(
+        private readonly CommercialCommissionFormulaConfigService $formulaConfig,
+    ) {}
+
     /** @return array{ready: bool, components: array<string, array<string, mixed>>, blocking: array<int, string>, warnings: array<int, string>, source_state: array<string, mixed>} */
     public function inspect(string $scope, string $month, array $dashboard): array
     {
@@ -259,7 +263,8 @@ class CommercialCommissionSourceReadinessService
         }
 
         $rowsRequiringEndpoint = $rows->reject(
-            fn (array $row): bool => $this->isEconomicallyInertNotApplicableReviewRow($row)
+            fn (array $row): bool => $this->isAuthorizedStoreManagerReviewException($row, $month)
+                || $this->isEconomicallyInertNotApplicableReviewRow($row)
         );
 
         if ($rowsRequiringEndpoint->isEmpty()) {
@@ -342,6 +347,27 @@ class CommercialCommissionSourceReadinessService
             && (float) $row['prima_final_before_reviews'] === 0.0
             && (float) $row['reviews_commission_amount'] === 0.0
             && (float) $row['total_commission'] === 0.0;
+    }
+
+    private function isAuthorizedStoreManagerReviewException(array $row, CarbonImmutable $month): bool
+    {
+        if (($row['store_manager_plan'] ?? null) !== 'october_2026'
+            || ($row['reviews_exception_applied'] ?? false) !== true
+            || ($row['reviews_economic_status'] ?? null) !== 'not_applicable'
+            || ! is_numeric($row['store_reviews_adjustment'] ?? null)
+            || (float) $row['store_reviews_adjustment'] !== 0.0) {
+            return false;
+        }
+
+        $exception = $this->formulaConfig->storeManagerReviewExceptionFor(
+            (string) ($row['delegation_name'] ?? ''),
+            $month,
+            is_string($row['reviews_technical_status'] ?? null) ? $row['reviews_technical_status'] : null,
+        );
+
+        return $exception !== null
+            && ($row['reviews_exception_code'] ?? null) === $exception['code']
+            && ($row['reviews_exception_label'] ?? null) === $exception['display_label'];
     }
 
     private function state(string $label, string $status, bool $blocking, ?string $updatedAt, string $message): array

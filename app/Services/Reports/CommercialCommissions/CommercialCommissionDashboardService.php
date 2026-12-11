@@ -431,6 +431,7 @@ class CommercialCommissionDashboardService
         if ($sourceResolution['status'] === 'missing') {
             return [
                 'status' => 'missing',
+                'issue_category' => 'identity_error',
                 'store_key' => null,
                 'target' => null,
                 'target_names' => [],
@@ -440,10 +441,21 @@ class CommercialCommissionDashboardService
         if ($sourceResolution['status'] === 'ambiguous') {
             return [
                 'status' => 'ambiguous',
+                'issue_category' => 'identity_error',
                 'store_key' => null,
                 'target' => null,
                 'target_names' => [],
                 'reason' => $sourceResolution['reason'],
+            ];
+        }
+        if (($sourceResolution['status'] ?? null) !== 'matched') {
+            return [
+                'status' => (string) ($sourceResolution['status'] ?? 'unknown'),
+                'issue_category' => 'identity_error',
+                'store_key' => $sourceResolution['store_key'] ?? null,
+                'target' => null,
+                'target_names' => [],
+                'reason' => $sourceResolution['reason'] ?? 'La identidad física no se puede verificar.',
             ];
         }
 
@@ -455,6 +467,7 @@ class CommercialCommissionDashboardService
         if ($matches->count() > 1) {
             return [
                 'status' => 'ambiguous',
+                'issue_category' => 'identity_error',
                 'store_key' => $storeKey,
                 'target' => null,
                 'target_names' => $matches->pluck('store_name')->values()->all(),
@@ -464,6 +477,7 @@ class CommercialCommissionDashboardService
         if ($matches->isEmpty()) {
             return [
                 'status' => 'unknown',
+                'issue_category' => 'target_missing',
                 'store_key' => $storeKey,
                 'target' => null,
                 'target_names' => [],
@@ -475,6 +489,7 @@ class CommercialCommissionDashboardService
 
         return [
             'status' => 'matched',
+            'issue_category' => null,
             'store_key' => $storeKey,
             'target' => $matches->first(),
             'target_names' => $matches->pluck('store_name')->values()->all(),
@@ -527,6 +542,7 @@ class CommercialCommissionDashboardService
                 'report_owner_delegation' => $reportOwnerDelegation !== '' ? $reportOwnerDelegation : null,
             ],
             'resolution_status' => $resolution['status'],
+            'issue_category' => $resolution['issue_category'] ?? null,
             'resolved_store_key' => $resolution['store_key'],
             'authorized_store_name' => data_get($resolution, 'target.store_name'),
             'reason' => $resolution['reason'],
@@ -577,9 +593,13 @@ class CommercialCommissionDashboardService
             'missing_count' => $collection->where('resolution_status', 'missing')->count(),
             'ambiguous_count' => $collection->where('resolution_status', 'ambiguous')->count(),
             'unknown_count' => $collection->where('resolution_status', 'unknown')->count(),
+            'identity_error_count' => $collection->where('issue_category', 'identity_error')->count(),
+            'target_missing_count' => $collection->where('issue_category', 'target_missing')->count(),
             'pending_count' => $pending->count(),
             'rows' => $collection->all(),
             'pending_rows' => $pending->all(),
+            'identity_error_rows' => $collection->where('issue_category', 'identity_error')->values()->all(),
+            'target_missing_rows' => $collection->where('issue_category', 'target_missing')->values()->all(),
         ];
     }
 
@@ -800,10 +820,17 @@ class CommercialCommissionDashboardService
         $periodStart = $month->startOfMonth();
         $opportunities = $this->monthlyDelegationDeliveryOpportunities($periodStart, $periodStart->addMonth())
             ->get()
-            ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row));
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row))
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
+            ->values();
         $deliverySourceIssues = [];
         $purchases = $this->monthlyStoreManagerPurchaseOpportunities($periodStart, $periodStart->addMonth())
             ->get()
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
             ->values();
         $purchaseSourceIssues = $purchases
             ->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id) || blank($row->purchase_delegation_id) || blank($row->purchase_delegation_name))
@@ -1029,12 +1056,19 @@ class CommercialCommissionDashboardService
             $reviewStatus = is_array($review) ? ($review['technical_status'] ?? null) : null;
             $reviewCount = is_array($review) ? $review['reviews_count'] ?? null : null;
             $reviewAverage = is_array($review) ? $review['average_rating'] ?? null : null;
+            $reviewException = $this->formulaConfig->storeManagerReviewExceptionFor(
+                (string) $target['store_name'],
+                $month,
+                is_string($reviewStatus) ? $reviewStatus : null,
+            );
+            $reviewExceptionApplied = $reviewException !== null;
+            $reviewEffectiveStatus = $reviewExceptionApplied ? 'not_applicable' : $reviewStatus;
             $reviewCountIsInteger = is_int($reviewCount)
                 || (is_string($reviewCount) && preg_match('/^\d+$/', $reviewCount) === 1);
             $reviewCount = $reviewCountIsInteger ? (int) $reviewCount : null;
             $reviewAmount = $reviewStatus === 'available'
                 ? $calculator->storeReviewAdjustment($reviewCount, $reviewAverage)
-                : null;
+                : ($reviewExceptionApplied ? (float) $reviewException['adjustment'] : null);
             if (($manager['store_manager_history_status'] ?? 'unverified') !== 'verified'
                 && ($manager['store_manager_operational_status'] ?? 'unresolved') === 'unresolved') {
                 $team['certification_issues'][] = 'Historial del responsable de tienda no verificable.';
@@ -1051,7 +1085,7 @@ class CommercialCommissionDashboardService
             $certificationIssues = array_values(array_unique($team['certification_issues'] ?? []));
             $economicIssues = array_values(array_unique([
                 ...($team['economic_issues'] ?? []),
-                ...($reviewStatus !== 'available' || $reviewAmount === null ? ['Reseñas de tienda pendientes de verificación.'] : []),
+                ...(! $reviewExceptionApplied && ($reviewStatus !== 'available' || $reviewAmount === null) ? ['Reseñas de tienda pendientes de verificación.'] : []),
                 ...($reviewStatus === 'available' && $reviewAmount === null ? ['Payload de reseñas incoherente: recuento y media no son compatibles.'] : []),
             ]));
             $issues = array_values(array_unique([
@@ -1085,6 +1119,9 @@ class CommercialCommissionDashboardService
                 }
             }
             $partialTotal = $knownComponents === [] ? null : round(array_sum($knownComponents), 2);
+            $partialEstimateTotal = $partialTotal === null || $operationalComplete
+                ? null
+                : max(0.0, $partialTotal);
             $totalLocalProvisional = $operationalComplete && $partialTotal !== null
                 ? max(0.0, $partialTotal)
                 : null;
@@ -1097,7 +1134,7 @@ class CommercialCommissionDashboardService
                 $purchaseConflicts,
                 $storeKey,
                 $team['roster_status'],
-                $reviewStatus,
+                $reviewEffectiveStatus,
                 $deliveryKpi['status'],
                 $purchaseKpi['status'],
             );
@@ -1192,6 +1229,10 @@ class CommercialCommissionDashboardService
                 'reviews_mapping_location' => is_array($review) ? ($review['mapping_location'] ?? null) : null,
                 'reviews_remote_status' => is_array($review) ? ($review['remote_status'] ?? null) : null,
                 'reviews_fetched_at' => is_array($review) ? ($review['fetched_at'] ?? null) : null,
+                'reviews_economic_status' => $reviewEffectiveStatus,
+                'reviews_exception_applied' => $reviewExceptionApplied,
+                'reviews_exception_code' => $reviewException['code'] ?? null,
+                'reviews_exception_label' => $reviewException['display_label'] ?? null,
                 'team_components' => $team['components'],
                 'team_subtotals' => $team['subtotals'],
                 'team_roster_status' => $team['roster_status'],
@@ -1226,6 +1267,7 @@ class CommercialCommissionDashboardService
                 'store_manager_operational_issues' => $manager['store_manager_operational_issues'] ?? [],
                 'store_manager_operational_complete' => $operationalComplete,
                 'store_manager_partial_total' => $partialTotal,
+                'store_manager_partial_estimate_total' => $partialEstimateTotal,
                 'store_manager_operational_total' => $totalLocalProvisional,
                 'total_commission' => $total,
                 'total_commission_local_provisional' => $totalLocalProvisional,
@@ -1308,7 +1350,9 @@ class CommercialCommissionDashboardService
                     $userId,
                     $sharedOperations->get($userId, collect())
                         ->push($row)
-                        ->unique(fn (SalesforceOpportunity $sharedRow): string => (string) $sharedRow->salesforce_id)
+                        ->unique(fn (SalesforceOpportunity $sharedRow): string => filled($sharedRow->salesforce_id)
+                            ? 'salesforce:'.(string) $sharedRow->salesforce_id
+                            : 'row:'.spl_object_id($sharedRow))
                         ->values(),
                 );
             }
@@ -1389,11 +1433,32 @@ class CommercialCommissionDashboardService
                     : $rows->first()?->owner_name,
                 'operation_ids' => $rows->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))->values()->all(),
                 'physical_shared_deliveries' => $rows->count(),
+                'owner_shared_deliveries' => $rows
+                    ->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId)
+                    ->count(),
+                'economic_role' => $rows->every(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId)
+                    ? 'owner'
+                    : ($rows->every(fn (SalesforceOpportunity $row): bool => (string) $row->shared_delivery_id === $userId)
+                        ? 'secondary'
+                        : 'owner_and_secondary'),
                 'classification' => $classification,
                 'provenance' => $provenance,
                 'economic_member' => false,
                 'penalty_applied' => 0.0,
+                'pending_decision' => $rows->contains(
+                    fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId
+                ) ? 'shared_owner_interdelegation_distribution' : null,
             ];
+            if ($participant['owner_shared_deliveries'] > 0) {
+                foreach ($rows->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId) as $operation) {
+                    $economicIssues[] = sprintf(
+                        'La financiación y las garantías de la entrega compartida %s no se incorporan al equipo físico de %s: la adscripción económica del propietario %s es externa o no verificable y el reparto interdelegación queda pendiente de Dirección Comercial.',
+                        (string) ($operation->salesforce_id ?: 'sin Salesforce ID'),
+                        (string) $target['store_name'],
+                        $userId,
+                    );
+                }
+            }
             if ($classification === 'external_participant') {
                 $externalParticipants[$userId] = $participant;
             } else {
@@ -1411,27 +1476,42 @@ class CommercialCommissionDashboardService
             $ownerId = (string) $ownerId;
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
+            $ownerSharedRows = $sharedRows
+                ->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $ownerId)
+                ->values();
             $member = $operationalMembers->get($ownerId, []);
             $memberIssues = [];
-            $primaryRows = $rawIndividualRows->filter(function (SalesforceOpportunity $row) use ($member, &$memberIssues): bool {
-                if ($this->operationCoveredByOperationalRoster($row, $member)) {
-                    return true;
-                }
+            $economicRows = $rawIndividualRows
+                ->concat($ownerSharedRows)
+                ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                    ? 'salesforce:'.(string) $row->salesforce_id
+                    : 'row:'.spl_object_id($row))
+                ->filter(function (SalesforceOpportunity $row) use ($member, &$memberIssues): bool {
+                    if ($this->operationCoveredByOperationalRoster($row, $member)) {
+                        return true;
+                    }
 
-                $memberIssues[] = 'La operación '.(string) ($row->salesforce_id ?: 'sin Salesforce ID').' queda fuera de la vigencia operativa de la adscripción.';
+                    $memberIssues[] = 'La operación '.(string) ($row->salesforce_id ?: 'sin Salesforce ID').' queda fuera de la vigencia operativa de la adscripción.';
 
-                return false;
-            })->values();
+                    return false;
+                })->values();
+            $primaryRows = $economicRows
+                ->filter(fn (SalesforceOpportunity $row): bool => blank($row->shared_delivery_id))
+                ->values();
+            $ownerSharedRows = $economicRows
+                ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)
+                    && (string) $row->owner_id === $ownerId)
+                ->values();
             $economicIssues = [...$economicIssues, ...$memberIssues];
-            $hasMissingFinancial = $primaryRows->isNotEmpty()
-                && $primaryRows->contains(fn (SalesforceOpportunity $row): bool => $row->financial_commission === null);
+            $hasMissingFinancial = $economicRows->isNotEmpty()
+                && $economicRows->contains(fn (SalesforceOpportunity $row): bool => $row->financial_commission === null);
             $financialDataDiagnostic = $this->opportunityFieldDiagnostic(
-                $primaryRows,
+                $economicRows,
                 'financial_commission',
                 'Comisi_n_Financiera__c',
             );
             $guaranteeDataDiagnostic = $this->opportunityFieldDiagnostic(
-                $primaryRows,
+                $economicRows,
                 'garantia_total',
                 'Garant_a_Total__c',
             );
@@ -1440,12 +1520,12 @@ class CommercialCommissionDashboardService
                 'guarantee_total' => $guaranteeDataDiagnostic,
             ];
             $hasMissingGuarantee = in_array($guaranteeDataDiagnostic['status'], ['field_not_retrieved', 'sync_mapping_error'], true);
-            $financing = $primaryRows->isEmpty()
+            $financing = $economicRows->isEmpty()
                 ? 0.0
-                : ($hasMissingFinancial ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) $row->financial_commission), 2));
-            $guarantee = $primaryRows->isEmpty()
+                : ($hasMissingFinancial ? null : round((float) $economicRows->sum(fn (SalesforceOpportunity $row): float => (float) $row->financial_commission), 2));
+            $guarantee = $economicRows->isEmpty()
                 ? 0.0
-                : ($hasMissingGuarantee ? null : round((float) $primaryRows->sum(fn (SalesforceOpportunity $row): float => (float) ($row->garantia_total ?? 0)), 2));
+                : ($hasMissingGuarantee ? null : round((float) $economicRows->sum(fn (SalesforceOpportunity $row): float => (float) ($row->garantia_total ?? 0)), 2));
             $employmentUser = $employmentUsers->get($ownerId);
             $isAppraiser = $employmentUser?->commission_appraiser === true;
             $isVerifiedManager = isset($verifiedManagerIds[$ownerId])
@@ -1562,6 +1642,10 @@ class CommercialCommissionDashboardService
                 'individual_deliveries' => $primaryRows->count(),
                 'primary_deliveries' => $primaryRows->count(),
                 'shared_deliveries' => $sharedRows->count(),
+                'owner_shared_deliveries' => $ownerSharedRows->count(),
+                'economic_operations' => $economicRows->count(),
+                'financial_commission_base' => $financing,
+                'guarantee_total_base' => $guarantee,
                 'delivery_incentive' => $delivery,
                 'financing' => $financingIncentive,
                 'guarantee' => $guaranteeIncentive,
