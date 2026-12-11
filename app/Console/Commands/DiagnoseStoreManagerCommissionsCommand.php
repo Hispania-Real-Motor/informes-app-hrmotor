@@ -67,6 +67,23 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             }
         }
 
+        $operationalBlockerCauses = $rows
+            ->flatMap(fn (array $row): array => [
+                ...($row['store_manager_economic_issues'] ?? []),
+                ...($row['store_manager_blocking_membership_issues'] ?? []),
+                ...($row['store_manager_blocking_uncertainty_issues'] ?? []),
+            ])
+            ->filter(fn (mixed $issue): bool => is_string($issue) && trim($issue) !== '')
+            ->countBy()
+            ->sortDesc()
+            ->all();
+        $subtotalPendingCauses = $rows
+            ->flatMap(fn (array $row): array => collect($row['store_manager_subtotal_pending_causes'] ?? [])->flatten()->all())
+            ->filter(fn (mixed $issue): bool => is_string($issue) && trim($issue) !== '')
+            ->countBy()
+            ->sortDesc()
+            ->all();
+
         $payload = [
             'month' => $dashboard['month'] ?? $month,
             'read_only' => true,
@@ -84,6 +101,9 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 )->count(),
                 'manager_rotation_warning_rows' => $rows->filter(fn (array $row): bool => filled($row['store_manager_alert'] ?? null))->count(),
                 'global_issue_count' => collect($dashboard['delegation_global_issues'] ?? [])->unique()->count(),
+                'created_date_exclusion_count' => $rows->sum(fn (array $row): int => count($row['store_manager_created_date_exclusions'] ?? [])),
+                'operational_blocker_causes' => $operationalBlockerCauses,
+                'subtotal_pending_causes' => $subtotalPendingCauses,
             ],
             'rows' => $rows->map(fn (array $row): array => [
                 'store' => $row['delegation_name'] ?? null,
@@ -118,10 +138,33 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     ])
                     ->values()
                     ->all(),
+                'created_date_exclusions' => collect($row['store_manager_created_date_exclusions'] ?? [])
+                    ->map(fn (array $exclusion): array => [
+                        'user_id' => $exclusion['salesforce_user_id'] ?? null,
+                        'created_date' => $exclusion['created_date'] ?? null,
+                        'period_end' => $exclusion['period_end'] ?? null,
+                        'source' => $exclusion['source'] ?? null,
+                        'reason' => $exclusion['reason'] ?? null,
+                        'historical_evidence_present' => (bool) ($exclusion['historical_evidence_present'] ?? false),
+                    ])
+                    ->values()
+                    ->all(),
                 'status' => $row['store_manager_display_status_code'] ?? 'pending_economic',
+                'issues_by_category' => [
+                    'economic' => array_values(array_unique($row['store_manager_economic_issues'] ?? [])),
+                    'membership' => array_values(array_unique([
+                        ...($row['store_manager_membership_issues'] ?? []),
+                        ...($row['store_manager_blocking_membership_issues'] ?? []),
+                    ])),
+                    'operational_uncertainty' => array_values(array_unique($row['store_manager_uncertainty_issues'] ?? [])),
+                    'certification' => array_values(array_unique($row['store_manager_certification_issues'] ?? [])),
+                    'global' => array_values(array_unique($row['store_manager_global_issues'] ?? [])),
+                ],
+                'subtotal_pending_causes' => $row['store_manager_subtotal_pending_causes'] ?? [],
                 'issues' => array_values(array_unique([
                     ...($row['store_manager_certification_issues'] ?? []),
                     ...($row['store_manager_economic_issues'] ?? []),
+                    ...($row['store_manager_membership_issues'] ?? []),
                     ...($row['store_manager_uncertainty_issues'] ?? []),
                     ...($row['store_manager_global_issues'] ?? []),
                 ])),

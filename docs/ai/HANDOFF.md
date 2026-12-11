@@ -1,5 +1,217 @@
 # Handoff para agentes
 
+## 2026-12-10 — corrección de fixture MariaDB posterior a CI
+
+CI detectó que dos fixtures de la regresión de transferencia usaban
+`TEAM-TRANSFER-NOVEMBER` y `TEAM-TRANSFER-ECONOMIC` como `salesforce_user_id`.
+Superaban el `varchar(18)` definido en las tablas de roster y
+`hr_employment_dates`, aunque la ejecución local con SQLite no imponía ese
+límite. Se sustituyeron únicamente por `TEAM-TRANSFER-NOV` y
+`TEAM-TRANSFER-ECON`, con sus aserciones correspondientes; no cambia lógica
+productiva, fórmulas, esquema ni datos reales.
+
+La regresión focalizada volvió a quedar en verde: `StoreManagerSettlementIntegrationTest`,
+73/73 tests y 410 aserciones. El job remoto que falló fue
+`CI / october-provisional-mariadb`; los otros cinco checks de cada ejecución
+estaban en verde. Tras acortar ambos fixtures, el SHA `55331479` obtuvo los
+6/6 checks remotos en verde, incluidos `Documentation integrity / docs-integrity`
+y las cinco variantes de CI.
+
+## 2026-12-10 — revisión documental de bloqueos operativos de Store Manager
+
+La revisión fue realizada por `report_docs_maintainer` y revisada por el agente
+principal. En el momento de esa revisión se contrastó el diff completo del
+worktree frente a `b7d9d270b9c84adda2a91015e50b47eccbe94ad8`; todavía no había
+commit. El diff original contenía 13 rutas
+modificadas: cinco de aplicación, tres de tests y cinco documentales. Tras esta
+revisión el worktree contiene 14 rutas, con la actualización adicional de
+`docs/decisiones-negocio-pendientes.md`. El agente documental solo modificó
+documentación; no se modificaron PHP, Blade, JavaScript, configuración
+funcional, migraciones, tests ni datos durante esa revisión.
+
+### Evidencia contrastada y correcciones documentales
+
+- `CommercialCommissionDashboardService::opportunityFieldDiagnostic()` lee
+  `salesforce_opportunities.raw_payload` para distinguir
+  `salesforce_null`, `available_zero`, `available`, `field_not_retrieved` y
+  `sync_mapping_error`. La nulidad explícita de `Garant_a_Total__c` se mantiene
+  como `0,00 EUR` solo en Store Manager; `financial_commission` nula y los
+  campos no recuperados/error de mapeo siguen pendientes. La prueba
+  `StoreManagerSettlementIntegrationTest` cubre nulidad explícita y cero real.
+- `StoreManagerTeamRosterService` reconoce transferencias solo con intervalos
+  `history_verified` consecutivos y sin solapamiento; el dashboard atribuye la
+  operación por `cv_signed_date` a la vigencia correspondiente. La distribución
+  económica de la penalización queda pendiente y el test de transferencia
+  verifica que no se carguen dos penalizaciones independientes.
+- `resolveOperational()` conserva como provisional la asignación actual y el
+  fallback `current_salesforce_assignment_compatible_historical_gap`; un
+  `CreatedDate` aprobado posterior al cierre se registra como exclusión. Un
+  propietario individual fuera del equipo queda como
+  `economic_attribution_contract`, con `penalty_applied=0.0`.
+- Discrepancia pendiente: cuando un usuario con `CreatedDate` posterior al
+  cierre solo tiene una operación individual y ninguna evidencia de roster, el
+  código registra la exclusión y deja la operación como propietario fuera del
+  equipo bajo `economic_attribution_contract`, pero no añade una incidencia
+  específica de CreatedDate. El test existente cubre la variante con evidencia
+  histórica; no se documenta una incidencia específica para la variante sin
+  historial hasta que exista contrato o regresión que la confirme.
+- `CommercialCommissionDelegationReviewsService` conserva motivos técnicos de
+  `not_mapped`, `remote_error`, `transport_error` y `not_configured`; la
+  respuesta de cero reseñas válida permanece separada de esos errores.
+- La guarda del dashboard conserva `calculated` para un cálculo live completo;
+  `definitive` solo se añade desde el snapshot de Delegaciones aprobado. La
+  exportación XLSX y el comando read-only reflejan las nuevas categorías,
+  exclusiones y causas de subtotal.
+
+### Documentación actualizada
+
+- `docs/informe-comisiones.md`: se corrigieron las frases históricas que
+  trataban toda garantía nula como bloqueante y se detallaron el diagnóstico y
+  la exportación vigente.
+- `docs/Calculo_comisiones_comerciales.txt`: se acotó la regla general de
+  nulidad económica a financiación/campo ausente/error y se conservó la
+  excepción de `Garant_a_Total__c` explícitamente nulo para Store Manager.
+- `docs/matriz-trazabilidad-kpi.md`: se añadieron columnas de evidencia laboral,
+  el adaptador de reseñas, métodos responsables, tests focales, pertenencia
+  individual y la referencia correcta de la base de comparación.
+- `docs/decisiones-negocio-pendientes.md`: se registró como pendiente la
+  atribución económica de propietarios fuera del roster y la distribución de
+  penalización en transferencias.
+- `docs/ai/DECISIONS.md`: revisado; ya conserva las decisiones vigentes sobre
+  nulidad Salesforce, transferencias, fallback provisional y estados de cierre,
+  por lo que no se duplicó una entrada.
+
+### Verificación
+
+- `git diff --check -- docs`: correcto.
+- `git diff --check`: correcto.
+- Se intentó ejecutar `python --version` y
+  `python scripts/check_documentation_integrity.py --help`; ambos fallaron
+  porque `python.exe` solo apunta al alias de Microsoft Store y el entorno no
+  tiene un intérprete utilizable. El validador documental y sus pruebas no se
+  ejecutaron; debe correr `docs-integrity` con base, HEAD y cuerpo real de la
+  PR. No se ejecutaron PHP, tests, Pint, sincronizaciones, consultas externas,
+  migraciones ni comandos productivos desde esta revisión.
+
+### Pendientes de entrega
+
+El cuerpo final de la PR debe declarar `Docs-Impact: updated`,
+`Docs-Scope: commissions`, `Docs-Matrix-Impact: updated` y citar las rutas
+funcionales modificadas como evidencia. La revisión productiva del roster,
+las fuentes autorizadas y la decisión económica de transferencias siguen
+pendientes; los fixtures no se consideran datos productivos.
+
+## 2026-12-10 — corrección de bloqueos operativos restantes de Store Manager
+
+### Resumen y resultado actual
+
+Se corrigió la resolución operativa posterior a PR #183 sin rehacer fórmulas ni
+ampliar el cierre económico. Desde noviembre, un candidato de adscripción
+actual con `CreatedDate` aprobado posterior al cierre queda excluido solo del
+mes afectado y conserva una exclusión auditable. Un histórico parcial compatible
+con la delegación actual puede cubrir provisionalmente los huecos operativos,
+sin promover `history_verified`. Una transferencia consecutiva y no solapada se
+valida por la unión de sus intervalos verificados; los solapamientos, conflictos
+e identidades ambiguas siguen pendientes.
+
+Las entregas compartidas conservan la delegación económica propia de cada
+comercial. Un externo acreditado no entra en el equipo económico ni penaliza la
+tienda física; un participante desconocido que solo aparece en compartidas se
+diagnostica sin crear automáticamente una obligación económica, aunque impide
+la certificación. Los propietarios individuales fuera del roster se mantienen
+como decisión pendiente del contrato económico, sin atribución inventada ni
+penalización.
+
+La adenda vigente trata `Garant_a_Total__c = NULL` explícito de Salesforce como
+`0,00 €` válido únicamente para Store Manager: no bloquea mínimos, penalización,
+subtotal ni total operativo. Campo no recuperado o error de mapeo sigue pendiente;
+`financial_commission`, Financieros y reseñas no cambian. Las transferencias
+temporales con intervalos verificados consecutivos y no solapados son válidas en
+ambos equipos y se atribuyen por fecha de firma. La cobertura no exige mes completo
+por tienda; si la distribución de penalización puede alterar el importe, queda
+pendiente y no se aplican dos penalizaciones de 100 EUR.
+
+El diagnóstico read-only separa incidencias económicas, pertenencia,
+incertidumbre operativa, certificación y globales; agrega causas bloqueantes,
+subtotales pendientes y exclusiones `CreatedDate`. La réplica de Opportunity
+identifica la procedencia de nulos de garantía/financiación y el adaptador de
+reseñas conserva motivos concretos para `not_mapped` y `remote_error`.
+
+### Archivos modificados
+
+- Código: `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterService.php`,
+  `CommercialCommissionDashboardService.php`,
+  `CommercialCommissionDelegationReviewsService.php` y
+  `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`.
+- Consumidor/exportación: `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`.
+- Pruebas: `tests/Feature/StoreManagerSettlementIntegrationTest.php`,
+  `DiagnoseStoreManagerCommissionsCommandTest.php` y
+  `tests/Unit/CommercialCommissionDelegationReviewsServiceTest.php`.
+- Documentación: `docs/informe-comisiones.md`,
+  `docs/Calculo_comisiones_comerciales.txt`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y este archivo.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- No hay migraciones, cambios de dependencias, cambios de fórmula ni cambios
+  de cierre. No se ejecutaron sincronizaciones Salesforce, escrituras
+  productivas, aprobaciones ni despliegues.
+- La evidencia histórica no se muta y el roster certificable permanece
+  separado del operativo. Las exclusiones temporales son metadatos de salida,
+  no borrados ni correcciones retroactivas.
+- El cálculo sigue leyendo la réplica local y las precargas existentes. No se
+  añaden llamadas remotas al dashboard ni consultas por usuario; el servicio de
+  reseñas conserva su contrato/cache y no convierte un cero válido en error.
+- No se exponen datos de clientes en el diagnóstico; los campos técnicos de
+  usuario y Opportunity permanecen restringidos a las salidas autorizadas.
+
+### Pruebas ejecutadas hasta ahora
+
+- `StoreManagerSettlementIntegrationTest`: 73/73, 410 aserciones; incluye
+  A Coruña en noviembre con dos participantes externos, `0,00 €` operativo,
+  CreatedDate posterior, histórico parcial compatible/contradictorio, candidato
+  actual sin historia, transferencias consecutivas sin conflicto, no duplicación
+  de penalización y garantía nula válida/cero.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 2/2, 9 aserciones.
+- `CommercialCommissionDelegationReviewsServiceTest`: 6/6, 22 aserciones.
+- `CommercialCommissionSourceReadinessTest`: 30/30, 84 aserciones.
+- `CommissionMonthClosureTest`: 23/23, 200 aserciones.
+- `CommissionScopeApproverTest`: 26/26, 253 aserciones.
+- `CommissionVisibilitySecurityTest`: 13/13, 99 aserciones.
+- `CommercialCommissionApiTest`: 23/23, 160 aserciones.
+- `CommercialCommissionDashboardTest`: 61/61, 511 aserciones.
+- `CommercialCommissionEvidenceSyncServiceTest`: 6/6, 24 aserciones.
+- `SalesforceUsersDelegationSyncTest`: 14/14, 98 aserciones.
+- `StoreManagerCommissionPlanCalculatorTest`: 11/11, 30 aserciones.
+- Suite completa serial: 2010 tests, 1943 pasaron, 17 fallaron, 49 errores,
+  1 omitido, 22 riesgos y 17143 aserciones. Los fallos quedaron concentrados
+  en `CampaignCurrentStatusTest`, `OperationalMonitorSchedulerTest`,
+  `OperationalTaskReviewTest`, `OperationalTasksTest` y
+  `SeoExecutiveDailyEmailTest`; la reproducción aislada confirmó que el
+  entorno local no tiene habilitada la tarea del scheduler y no dispone del
+  transporte de correo usado por ese test. Ninguna de las pruebas de
+  comisiones focalizadas falló; no se modifica código ajeno para ocultar esta
+  limitación del entorno.
+- Pint sobre los ocho PHP modificados: correcto; `php -l` sobre los servicios y la
+  integración: correcto; `git diff --check`: correcto.
+- Documentation Integrity local no pudo iniciarse porque Windows solo expone el
+  alias `python.exe` de Microsoft Store sin intérprete ejecutable. El contrato de
+  la PR queda preparado para CI; `report_docs_maintainer` completó el contraste
+  documental y el agente principal revisó sus cambios.
+
+### Acciones manuales, riesgos y elementos pendientes
+
+No ejecutar migraciones productivas, sincronizaciones, aprobaciones, cierres,
+despliegues ni merge. La ausencia de evidencia productiva puede mantener
+delegaciones parciales deliberadamente. No se afirma que las 29 parciales estén
+resueltas; el diagnóstico debe respaldar cada mejora con evidencia.
+
+El preflight local conserva el hallazgo de entorno: `php` y `composer` no
+están en `PATH`; las pruebas se ejecutaron con el PHP canónico de Herd a través
+del wrapper seguro. La revisión de `report_docs_maintainer` está completada;
+falta ejecutar Documentation Integrity y confirmar los seis checks sobre el SHA
+final de esta rama.
+
 ## 2026-12-10 — revisión final de aceptación de PR #183
 
 ### Resumen y resultado
@@ -429,10 +641,12 @@ Commit local/publicado: `f4055ded4c3b12075cc7b4fa2dce684b4bfe10a3` en la rama
 
 ### Decisiones, base de datos, seguridad y rendimiento
 
-- La verificación histórica exige cobertura completa civil, una tienda objetivo
-  autorizada, identidad local única y periodo cerrado. `Malga`, Málaga sin
-  valor bruto distinguible, huecos, solapamientos, transferencias,
-  contradicciones manual/automática e identidades ausentes quedan pendientes.
+- La verificación histórica exige cobertura civil, una tienda objetivo
+  autorizada, identidad local única y periodo cerrado. Una transferencia
+  consecutiva y no solapada puede cubrir el periodo por la unión de sus
+  intervalos `history_verified`; `Malga`, Málaga sin valor bruto distinguible,
+  huecos fuera de esa regla, solapamientos, contradicciones manual/automática e
+  identidades ausentes quedan pendientes.
   Un usuario inactivo no se descarta si su snapshot cubre el periodo, pero el
   propietario actual no certifica noviembre.
 - Las migraciones son aditivas: una columna raw para preservar evidencia y un

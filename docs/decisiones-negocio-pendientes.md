@@ -167,6 +167,14 @@ productiva:
   octubre, una rotación parcial es alerta de auditoría y no bloquea por sí sola
   la atribución mensual. Sigue pendiente acreditar la fuente autorizada, la
   cobertura productiva y el cierre certificable en datos reales.
+- La atribución económica de un propietario individual fuera del roster de la
+  tienda física permanece pendiente bajo `economic_attribution_contract`: la
+  entrega física no incorpora al propietario al equipo económico ni permite
+  fabricar subtotal o penalización. En una transferencia temporal acreditada,
+  los intervalos consecutivos y no solapados se atribuyen por fecha, pero la
+  distribución mensual de umbrales, incentivos y penalización sigue pendiente
+  de Dirección Comercial; mientras tanto, una penalización potencial queda
+  pendiente y no se aplican dos cargos de 100 EUR al mismo comercial y mes.
 - El diagnóstico `commissions:diagnose-store-manager YYYY-MM` queda disponible
   como lectura técnica local para conciliar esos estados; no sustituye la
   aprobación ni certifica cifras productivas.

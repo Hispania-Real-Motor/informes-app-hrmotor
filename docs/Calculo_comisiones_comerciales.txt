@@ -9,6 +9,70 @@ una propuesta de negocio. Ante una diferencia con una hoja manual debe
 conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
 
+
+ADENDA VIGENTE — CORRECCIÓN DE BLOQUEOS OPERATIVOS (2026-12-10)
+==================================================================
+
+Desde noviembre de 2026 la adscripción actual solo puede alimentar una
+hipótesis operativa si el User local tiene perfil comercial/tasador, delegación
+normalizada y, cuando se evalúa el corte temporal, un CreatedDate aprobado que
+no sea posterior al último día del mes. Un CreatedDate posterior excluye al
+usuario de ese mes sin borrar usuarios ni evidencias. Si existe evidencia de
+roster histórica anterior a la creación, la exclusión queda como incidencia de
+revisión; si solo existe una operación individual sin esa evidencia, el
+propietario queda fuera del roster bajo `economic_attribution_contract`. En
+ambos casos no se calcula antigüedad ni se aplica una penalización inventada.
+
+Una evidencia histórica parcial puede cubrir provisionalmente sus intervalos no
+cubiertos cuando la adscripción actual coincide con la única delegación
+observada y no hay transferencia, conflicto o identidad ambigua. La fuente se
+marca `current_salesforce_assignment_compatible_historical_gap`; no se cambia
+`history_verified` y esta hipótesis nunca hace certificable el roster. Una
+transferencia acreditada es válida cuando sus intervalos verificados son
+consecutivos y no se solapan: el comercial aparece en ambos equipos con su
+vigencia temporal, las operaciones se atribuyen por fecha de firma y no se exige
+cobertura de mes completo dentro de cada tienda. Una observación contradictoria
+o intervalos solapados conservan el conflicto pendiente.
+
+La entrega compartida sigue siendo una sola entrega física. Cada comercial
+conserva su delegación económica. Solo una delegación válida distinta permite
+clasificar al participante como externo; este no entra en el equipo económico
+de la tienda física ni recibe allí incentivo o penalización. Una delegación
+vacía, desconocida o ambigua permanece `membership_unknown`. Si el usuario
+solo aparece en compartidas, la incertidumbre se registra sin convertirlo
+automáticamente en miembro económico; si afecta a la completitud, mantiene el
+resultado parcial. No se modifican las reglas de financiación ni garantías de
+las compartidas.
+
+El propietario individual de una operación no se incorpora al equipo de una
+tienda por el hecho de entregar allí. Cuando la pertenencia económica o el
+contrato de atribución no se puede demostrar, se registra la decisión pendiente
+`economic_attribution_contract`, sin duplicar operaciones, importes o
+penalizaciones.
+
+En el cálculo de Store Manager, un `NULL` explícitamente devuelto por Salesforce
+en `Garant_a_Total__c` es un cero económico válido: no bloquea el incentivo de
+garantía, la evaluación de mínimos/penalización, el subtotal ni el total
+operativo. El payload de Delegaciones y la hoja XLSX distinguen campo no
+recuperado, nulidad devuelta por Salesforce, error de mapeo, cero acreditado y
+valor disponible; solo el campo no recuperado o el error de mapeo mantienen la
+garantía pendiente. `financial_commission`
+conserva su contrato de nulidad, y esta excepción no se extiende a Financieros ni
+a reseñas. El adaptador de reseñas distingue cero válido de `not_mapped`,
+`remote_error`, `transport_error` y `not_configured`.
+
+La transferencia puede afectar a la distribución de la penalización mensual. Esa
+decisión de umbrales/incentivos/penalización queda pendiente de Dirección
+Comercial; mientras tanto no se duplica la economía ni se aplican dos penalizaciones
+de 100 EUR al mismo comercial y mes cuando el importe pueda verse afectado.
+
+`commissions:diagnose-store-manager YYYY-MM` es solo lectura y devuelve las
+categorías económicas, pertenencia, incertidumbre operativa, certificación y
+globales por separado, además de causas agregadas de bloqueo, subtotales
+pendientes y exclusiones temporales. Las incidencias globales no ocultan un
+importe operativo local. Un cálculo live completo es `calculated`; únicamente
+un snapshot aprobado es `definitive`.
+
 La documentación transversal, las queries completas del resto de informes y el
 mapa de fuentes están en:
 
@@ -1201,10 +1265,13 @@ Pruebas:
 
   La cobertura se evalúa como `[coverage_from, coverage_to)` y un mes cerrado
   exige intervalo completo, sin huecos ni solapamientos, una sola tienda
-  autorizada e identidad local única y nombrada. Un histórico abierto o
-  incompleto, una transferencia, una fuente no soportada, una identidad
-  ausente, `Malga`/Málaga ambiguo o una discrepancia físico-manual/automática
-  queda provisional o pendiente. El usuario actual solo puede completar un
+  autorizada e identidad local única y nombrada. Una transferencia acreditada
+  es la excepción temporal: intervalos verificados consecutivos y no solapados
+  pueden cubrir el mes por su unión, sin exigir mes completo en cada tienda, y
+  cada operación se atribuye por fecha. Un histórico abierto o incompleto fuera
+  de esa regla, una fuente no soportada, una identidad ausente, `Malga`/Málaga
+  ambiguo o una discrepancia físico-manual/automática queda provisional o
+  pendiente. El usuario actual solo puede completar un
   snapshot abierto sin valor bruto; no certifica el histórico cerrado y el
   responsable de diciembre no certifica noviembre. Las variantes de esquema se
   registran en `2026_12_10_090000_add_source_value_to_commercial_delegation_snapshots`
@@ -1217,7 +1284,8 @@ Pruebas:
   componentes numéricos conocidos y se redondea a dos decimales; el total
   operativo solo aparece cuando el equipo operativo, los KPI de tienda y las
   reseñas están calculados. El gate `certifiable_complete` exige además roster
-  estricto verificado y ausencia de incertidumbre; un cálculo live completo se
+  estricto verificado, ausencia de incertidumbre e incidencias de certificación;
+  un cálculo live completo se
   muestra como `calculated`/«Calculada» y solo el snapshot de Delegaciones cuyo
   cierre está aprobado se muestra como `definitive`/«Definitiva». No hay
   evidencia de una ejecución productiva o de la fuente externa autorizada en
@@ -1257,8 +1325,11 @@ Pruebas:
   penalización. Con más de tres meses, cualquier mínimo individual de entregas,
   `financial_commission` o garantía incumplido produce una sola penalización de
   100 EUR. Jefes verificados y tasadores acreditados están exentos incluso sin
-  fecha válida. La falta de evidencia económica mantiene el componente
-  nulo/pendiente y no fabrica un cero.
+  fecha válida. La ausencia de `financial_commission`, un
+  `Garant_a_Total__c` no recuperado o un error de mapeo mantiene el componente
+  nulo/pendiente. Solo un `Garant_a_Total__c` explícitamente nulo en el payload
+  Salesforce se trata como `0,00 EUR`, y únicamente en Store Manager; una
+  comisión financiera nula no adquiere esa equivalencia.
 - Las reseñas del plan nuevo proceden del endpoint interno configurado en
   `services.internal_reviews`, con `reviews_count`, `average_rating`, estado
   técnico y fecha de consulta cacheada. Cero reseñas con media nula es válido;

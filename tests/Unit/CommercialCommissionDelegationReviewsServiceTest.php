@@ -75,8 +75,26 @@ class CommercialCommissionDelegationReviewsServiceTest extends TestCase
             ->forMonthAndDelegations(CarbonImmutable::parse('2026-10-01'), collect(['Delegación no mapeada']))['Delegación no mapeada'];
 
         $this->assertSame('not_mapped', $payload['technical_status']);
+        $this->assertSame('delegation_without_configured_location', $payload['technical_reason']);
         $this->assertNull($payload['fetched_at']);
         Http::assertNothingSent();
+    }
+
+    public function test_remote_error_keeps_the_http_failure_separate_from_a_valid_zero_review_response(): void
+    {
+        Http::fake([
+            '*' => Http::response(['message' => 'upstream unavailable'], 503),
+        ]);
+
+        $payload = app(CommercialCommissionDelegationReviewsService::class)
+            ->forMonthAndDelegations(CarbonImmutable::parse('2026-11-01'), collect(['Alicante']))['Alicante'];
+
+        $this->assertSame('remote_error', $payload['technical_status']);
+        $this->assertSame('remote_http_error', $payload['technical_reason']);
+        $this->assertSame(503, $payload['remote_status']);
+        $this->assertSame('HR Motor || Alicante', $payload['mapping_location']);
+        $this->assertSame(0, $payload['reviews_count']);
+        $this->assertNull($payload['average_rating']);
     }
 
     public function test_explicit_refresh_bypasses_the_short_term_cache_without_changing_the_contract(): void
