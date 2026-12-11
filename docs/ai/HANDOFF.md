@@ -13489,3 +13489,70 @@ Docs-Impact: updated
 Docs-Matrix-Impact: unchanged
 Docs-Matrix-Reason: Fase 04.3 corrige únicamente controles de testing, cachés y runners; la integración de main conserva los contratos funcionales y la matriz KPI.
 Docs-Matrix-Evidence: ["scripts/testing-env.ps1", "scripts/run-testing-tests.ps1"]
+
+## 2026-12-11 — visibilidad server-side de avisos de Comisiones para Dirección
+
+### Resumen y alcance
+
+La rama `codex/commission-director-technical-notices` parte de
+`449b339ea6fa9e5242511df2bd0c7d30b3c130b7` (`origin/main`). La vista de
+Comisiones Comerciales reutiliza `isDirectorApprovalView` para no renderizar
+para Dirección únicamente el aviso de `dashboard.ready=false` y el cuadro
+`Incidencias globales de Delegaciones`. Administración y los demás roles
+autorizados mantienen ambos avisos. El payload, readiness, incidencias,
+totales, tabla de aprobación y permisos no cambian.
+
+### Archivos modificados
+
+- `resources/views/reports/commercial-commissions/index.blade.php`: condiciones
+  Blade server-side para los dos bloques.
+- `tests/Feature/CommercialCommissionDashboardTest.php`: regresiones HTTP para
+  Dirección, Administración y Area Manager, incluyendo aprobación y pestañas.
+- `docs/informe-comisiones.md`: contrato de presentación por rol.
+- Este `docs/ai/HANDOFF.md`.
+
+### Decisiones, seguridad y rendimiento
+
+- No se añadieron roles, permisos, consultas, llamadas remotas, migraciones,
+  dependencias ni cambios de caché.
+- Ocultar avisos no cambia `dashboard.ready`, el contrato interno ni las
+  validaciones backend; Dirección no obtiene capacidad adicional de aprobación.
+- El cambio es una condición de renderizado en servidor: los dos bloques no
+  llegan al HTML de Dirección y no se usan CSS ni JavaScript para ocultarlos.
+- No se modificaron fórmulas, totales, exportaciones, conciliación, readiness,
+  cierres, Salesforce, bases de datos productivas, despliegues ni sincronizaciones.
+
+### Validación
+
+- Regresión focalizada: 2 tests, 19 assertions, correcta.
+- `tests/Feature/CommercialCommissionDashboardTest.php`: 63 tests, 536
+  assertions, correcta.
+- `tests/Feature/CommissionScopeApproverTest.php`: 26 tests, 253 assertions,
+  correcta.
+- `tests/Feature/CommissionVisibilitySecurityTest.php`: 13 tests, 99
+  assertions, correcta.
+- Pint sobre `tests/Feature/CommercialCommissionDashboardTest.php`, lint PHP y
+  `git diff --check`: correctos.
+- El preflight confirmó límites del repositorio, ausencia de `.env` y
+  aislamiento; su comprobación de herramientas no encontró `php`/`composer` en
+  `PATH`, por lo que las pruebas se ejecutaron con el PHP 8.4 canónico de Herd.
+- El agente `report_docs_maintainer` fue invocado pero no devolvió resultado y se
+  cerró tras dos esperas; revisión documental aplicada como fallback manual.
+  El validador documental local queda pendiente de un intérprete Python real;
+  debe confirmarse mediante Documentation Integrity remoto.
+
+### Entrega y pendientes
+
+No hay migraciones ni configuración manual. La PR debe permanecer en draft, sin
+merge, despliegue ni sincronización productiva. La descripción de PR debe usar:
+
+```text
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Matrix-Reason: El cambio modifica únicamente la presentación HTML por rol; no cambia KPI, fuentes, universo, filtros, fórmulas ni trazabilidad.
+Docs-Matrix-Evidence: ["resources/views/reports/commercial-commissions/index.blade.php"]
+```
+
+Riesgo residual: el HTML de Dirección deja de mostrar contexto técnico global,
+por decisión explícita de producto; las incidencias siguen disponibles en el
+diagnóstico y para Administración. No hay acciones manuales de producción.

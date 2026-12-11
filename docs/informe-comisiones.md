@@ -581,6 +581,15 @@ implicadas (`salesforce_id`, nombre, tasación, ID/nombre físico, clave
 normalizada y fecha de firma). Así dashboard y diagnóstico no pueden aplicar
 resoluciones distintas; el diagnóstico solo contabiliza el conflicto dentro
 de la tienda solicitada, aunque la detección se haga sobre el conjunto mensual.
+En la vista HTML, Dirección conserva la tabla de aprobación, los indicadores
+económicos y las pestañas de Comerciales y Delegaciones, pero omite únicamente
+los dos avisos técnicos globales superiores: el aviso derivado de
+`dashboard.ready=false` y el cuadro `Incidencias globales de Delegaciones`.
+Esta presentación se controla en servidor mediante `isDirectorApprovalView`;
+no altera el payload, readiness, incidencias, totales, permisos ni condiciones
+de aprobación. Administración y los demás roles autorizados siguen recibiendo
+ambos avisos para resolver las incidencias.
+
 Conflictos de una tasación se mantienen en las filas afectadas y en la
 incidencia global, no se silencian como duplicados. La identidad física de una
 compra es la tupla `purchase_appraisal_id` + `purchase_delegation_id` + clave

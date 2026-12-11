@@ -255,7 +255,7 @@
                 </div>
             @endif
 
-            @if (! $dashboard['ready'])
+            @if (! ($isDirectorApprovalView ?? false) && ! $dashboard['ready'])
                 <div class="notice">
                     El informe no esta listo para calculo final. Hay bloqueos de configuracion o logica que impiden sacar comisiones definitivas.
                 </div>
@@ -267,7 +267,7 @@
                 @endif
             @endforeach
 
-            @if ($globalStoreManagerIssues !== [])
+            @if (! ($isDirectorApprovalView ?? false) && $globalStoreManagerIssues !== [])
                 <section class="notice commission-warning" aria-labelledby="delegation-global-issues-title">
                     <strong id="delegation-global-issues-title">Incidencias globales de Delegaciones</strong>
                     <ul>

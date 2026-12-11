@@ -137,6 +137,42 @@ class CommercialCommissionDashboardTest extends TestCase
             ->assertDontSee('Diagnostico de datos base');
     }
 
+    public function test_director_no_recibe_avisos_tecnicos_globales_pero_conserva_aprobacion_y_datos(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        $this->bindDashboardForTechnicalNoticeVisibilityTest();
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_DIRECTOR))
+            ->get('/informes/comisiones-comerciales?month=2026-06');
+
+        $response->assertOk()
+            ->assertDontSee('El informe no esta listo para calculo final.')
+            ->assertDontSee('Incidencias globales de Delegaciones')
+            ->assertDontSee('GLOBAL-TECHNICAL-ISSUE')
+            ->assertDontSee('Estas incidencias bloquean la certificación del periodo')
+            ->assertSee('Aprobación de comisiones')
+            ->assertSee('Comerciales')
+            ->assertSee('Delegaciones')
+            ->assertSee('data-commission-tab-panel="delegations"', false);
+    }
+
+    public function test_administracion_y_los_roles_no_director_conservan_avisos_globales(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        $this->bindDashboardForTechnicalNoticeVisibilityTest();
+
+        foreach ([ReportUser::ROLE_ADMIN, ReportUser::ROLE_AREA_MANAGER] as $role) {
+            $response = $this->withSession($this->authenticatedSession($role))
+                ->get('/informes/comisiones-comerciales?month=2026-06');
+
+            $response->assertOk()
+                ->assertSee('El informe no esta listo para calculo final.')
+                ->assertSee('Incidencias globales de Delegaciones')
+                ->assertSee('GLOBAL-TECHNICAL-ISSUE')
+                ->assertSee('Estas incidencias bloquean la certificación del periodo');
+        }
+    }
+
     public function test_dashboard_renderiza_el_detalle_mensual_de_junio_sin_tablas_historicas(): void
     {
         config()->set('services.informes_auth.enabled', true);
@@ -3265,6 +3301,47 @@ class CommercialCommissionDashboardTest extends TestCase
             'report_user_role' => $user->role,
             'report_user_email' => $user->email,
         ];
+    }
+
+    private function bindDashboardForTechnicalNoticeVisibilityTest(): void
+    {
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-06',
+            includeSummaryRows: true,
+            includeDelegationRows: true,
+            includeDetails: true,
+        );
+        $payload['ready'] = false;
+        $payload['delegation_global_issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
+
+        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')->withAnyArgs()->andReturn($payload);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn(['commercials']);
+        $closure->shouldReceive('status')->withAnyArgs()->andReturn([
+            'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            'is_prepared' => true,
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+        $closure->shouldReceive('candidateOrDefinitiveSnapshot')->withAnyArgs()->andReturn(null);
+        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([[
+            'scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            'label' => 'Comerciales',
+            'month' => '2026-06',
+            'final_total' => 123.45,
+            'status' => [
+                'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                'is_prepared' => true,
+                'approved_by' => null,
+                'approved_at' => null,
+            ],
+            'alerts' => [],
+        ]]);
+        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
     }
 
     private function createCommercialUser(string $id, string $name, bool $isActive = true, string $profile = 'Compra/Venta'): void
