@@ -688,13 +688,9 @@
                                                            @php
                                                                $componentAgeMonths = $component['employment_age_months'] ?? null;
                                                                $componentEmploymentStatus = $component['employment_status'] ?? null;
-                                                               $componentIsVerified = ($component['is_roster_verified'] ?? false) === true;
-                                                                $componentIndividualDeliveries = $componentIsVerified
-                                                                    ? ($component['individual_deliveries'] ?? $component['deliveries'] ?? 0)
-                                                                    : ($component['observed_individual_deliveries'] ?? 0);
-                                                                $componentSharedDeliveries = $componentIsVerified
-                                                                    ? ($component['shared_deliveries'] ?? 0)
-                                                                    : ($component['observed_shared_deliveries'] ?? 0);
+                                                                $componentIndividualDeliveries = $component['individual_deliveries']
+                                                                    ?? $component['deliveries']
+                                                                    ?? 0;
                                                            @endphp
                                                             <div class="commission-team-component">
                                                                 <div class="commission-team-component-heading">
@@ -721,16 +717,6 @@
                                                                     <span>Penalización ordinaria</span>
                                                                     <strong>{{ $formatPending($component['penalty'] ?? null) }} €</strong>
                                                                 </div>
-                                                                <div class="commission-team-component-line commission-team-component-secondary">
-                                                                    <span>Compartidas informativas</span>
-                                                                    <strong>{{ $componentSharedDeliveries }}</strong>
-                                                                </div>
-                                                                @if (($component['owner_shared_deliveries'] ?? 0) > 0)
-                                                                    <div class="commission-team-component-line commission-team-component-secondary">
-                                                                        <span>Compartidas propias informativas</span>
-                                                                        <strong>{{ $component['owner_shared_deliveries'] }}</strong>
-                                                                    </div>
-                                                                @endif
                                                                 @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
                                                                     <div class="commission-team-component-line">
                                                                         <span>Fecha laboral</span>

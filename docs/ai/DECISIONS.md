@@ -12,12 +12,16 @@
   pertenencia económica están resueltos, los componentes del propietario
   permanecen en su equipo aunque la entrega física sea otra delegación; no hay
   bloqueo interdelegación. Solo identidad/pertenencia no demostrable o un
-  traslado que pueda cambiar el importe mantiene estado pendiente.
+  traslado real con operaciones físicas en dos tiendas mantiene estado
+  `transfer_manual_review`; se preserva el contador mensual y el incentivo
+  teórico, pero no se calculan dos subtotales independientes ni se bloquean
+  tiendas no afectadas.
 - Desde `2026-10-01`, si al menos uno de los KPI individuales (10 entregas,
   financiación zonal o garantías zonales) está cumplido, la penalización
   ordinaria es 0. Solo tres incumplimientos acreditados con más de tres meses
   aplican una única penalización de 100 EUR. KPI desconocido sin ningún KPI
-  cumplido deja el componente pendiente. El jefe seleccionado/verificado,
+  cumplido deja el componente pendiente; un KPI cumplido neutraliza la
+  penalización aunque la antigüedad sea desconocida. El jefe seleccionado/verificado,
   antiguo jefe en transición, tasador y comercial con hasta tres meses quedan
   exentos y conservan sus incentivos positivos.
 - La regla se aplica desde octubre de 2026 a cálculos no definitivos; los
@@ -40,6 +44,13 @@
 - Un parcial conserva el subtotal aritmético sin suelo para auditoría y expone
   una estimación visible limitada a cero, siempre no aprobable. `calculated`
   identifica el cálculo live completo y `definitive` solo un snapshot aprobado.
+- La conciliación económica mensual es read-only y por Opportunity. Conserva
+  `economic_team_attributed`, `owner_not_eligible`, `identity_unknown`,
+  `economic_membership_unknown`, `transfer_manual_review`,
+  `excluded_by_eligibility_rule` y `double_attribution_risk`, evitando que una
+  operación elegible desaparezca sin diagnóstico. La vista usa el contador
+  efectivo `individual_deliveries`; los contadores observados y las compartidas
+  quedan fuera del desglose principal y siguen disponibles para auditoría.
 
 ## 2026-12-10 — decisión histórica: entregas compartidas entre delegaciones
 

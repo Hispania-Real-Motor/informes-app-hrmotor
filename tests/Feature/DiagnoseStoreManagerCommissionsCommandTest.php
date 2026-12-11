@@ -92,6 +92,11 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                         'target_missing_rows' => [['opportunity_id' => 'DELIVERY-SANTA', 'issue_category' => 'target_missing']],
                         'identity_error_rows' => [],
                     ],
+                    'store_manager_economic_reconciliation' => [
+                        'ready' => false,
+                        'status_counts' => ['identity_unknown' => 1],
+                        'pending_rows' => [['operation_id' => 'DELIVERY-UNKNOWN', 'status' => 'identity_unknown']],
+                    ],
                 ],
             ]);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
@@ -110,6 +115,8 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutputToContain('"partial_estimate":120')
             ->expectsOutputToContain('"technical_status":"remote_error"')
             ->expectsOutputToContain('"target_missing_count":1')
+            ->expectsOutputToContain('"economic_reconciliation"')
+            ->expectsOutputToContain('"identity_unknown":1')
             ->assertExitCode(0);
     }
 

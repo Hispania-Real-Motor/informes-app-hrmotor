@@ -128,6 +128,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'target_missing_rows' => $deliveryReconciliation['target_missing_rows'] ?? [],
                 'identity_error_rows' => $deliveryReconciliation['identity_error_rows'] ?? [],
             ],
+            'economic_reconciliation' => $dashboard['diagnostics']['store_manager_economic_reconciliation'] ?? [],
             'rows' => $rows->map(fn (array $row): array => [
                 'store' => $row['delegation_name'] ?? null,
                 'manager' => [

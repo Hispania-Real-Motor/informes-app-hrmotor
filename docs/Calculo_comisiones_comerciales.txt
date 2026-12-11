@@ -22,8 +22,11 @@ participante secundario recibe cero de ambos conceptos y conserva su propia
 delegación económica; no se incorpora al equipo de la tienda física. Cuando
 la identidad, elegibilidad y pertenencia económica del propietario están
 resueltas, la entrega entre delegaciones no bloquea ni deja pendiente su
-atribución. Solo una identidad o pertenencia no demostrable, o un traslado que
-pueda cambiar una penalización mensual, queda pendiente. Una garantía
+atribución. Solo una identidad o pertenencia no demostrable, o un traslado real
+con operaciones físicas en más de una tienda que pueda cambiar una atribución
+mensual, queda pendiente de revisión manual. En ese caso se conserva el
+contador mensual completo y el incentivo teórico conocido, pero no se calculan
+dos subtotales independientes ni se presenta un importe completo. Una garantía
 Salesforce explícitamente nula es cero válido; una financiación desconocida
 permanece nula/pendiente.
 
@@ -31,7 +34,8 @@ Desde octubre de 2026 la penalización ordinaria es cero si se acredita al menos
 uno de estos KPI: diez entregas individuales, mínimo financiero zonal o mínimo
 de garantías zonal. Solo si los tres constan incumplidos y la antigüedad supera
 tres meses naturales se aplica una única penalización de 100 EUR. Si algún KPI
-es desconocido y ninguno está cumplido, queda pendiente. El jefe de tienda,
+es desconocido y ninguno está cumplido, queda pendiente; un KPI cumplido
+neutraliza la penalización aunque la antigüedad siga desconocida. El jefe de tienda,
 el antiguo jefe durante la transición, el tasador y quien tenga hasta tres
 meses están exentos, sin perder incentivos positivos.
 
@@ -109,17 +113,21 @@ conserva su contrato de nulidad, y esta excepción no se extiende a Financieros 
 a reseñas. El adaptador de reseñas distingue cero válido de `not_mapped`,
 `remote_error`, `transport_error` y `not_configured`.
 
-La transferencia puede afectar a la distribución de la penalización mensual. Esa
-decisión de umbrales/incentivos/penalización queda pendiente de Dirección
-Comercial; mientras tanto no se duplica la economía ni se aplican dos penalizaciones
-de 100 EUR al mismo comercial y mes cuando el importe pueda verse afectado.
+Una transferencia acreditada que cruza dos tiendas físicas se marca
+`transfer_manual_review`: las operaciones y bases conocidas permanecen en el
+diagnóstico mensual, pero no se convierten en dos liquidaciones independientes
+ni se aplican dos penalizaciones de 100 EUR al mismo comercial y mes. Las tiendas
+no afectadas conservan su cálculo independiente.
 
 `commissions:diagnose-store-manager YYYY-MM` es solo lectura y devuelve las
 categorías económicas, pertenencia, incertidumbre operativa, certificación y
 globales por separado, además de causas agregadas de bloqueo, subtotales
-pendientes y exclusiones temporales. Las incidencias globales no ocultan un
-importe operativo local. Un cálculo live completo es `calculated`; únicamente
-un snapshot aprobado es `definitive`.
+pendientes, exclusiones temporales y la conciliación económica por Opportunity.
+Sus estados incluyen `economic_team_attributed`, `owner_not_eligible`,
+`identity_unknown`, `economic_membership_unknown`, `transfer_manual_review`,
+`excluded_by_eligibility_rule` y `double_attribution_risk`. Las incidencias
+globales no ocultan un importe operativo local. Un cálculo live completo es
+`calculated`; únicamente un snapshot aprobado es `definitive`.
 
 La documentación transversal, las queries completas del resto de informes y el
 mapa de fuentes están en:
@@ -1280,8 +1288,10 @@ Pruebas:
   detalle. Una adscripción nula, vacía, desconocida o ambigua queda como
   `membership_unknown`, sin penalización ni adscripción inventada. Los
   componentes económicos individuales solo usan operaciones no compartidas
-  dentro de la vigencia operativa; las reglas individuales de financiación y
-  garantías de entregas compartidas no cambian.
+  dentro de la vigencia operativa; en una transferencia acreditada que cruza
+  tiendas se conserva la unión mensual para diagnóstico, sin repartir ni
+  certificar subtotales automáticamente. Las reglas individuales de
+  financiación y garantías de entregas compartidas no cambian.
   Una operación fuera de `coverage_from`/`coverage_to` deja el subtotal de ese
   usuario pendiente. Coberturas solapadas o contradictorias e identidades
   inválidas bloquean el componente. Sin roster estricto verificado el resultado
@@ -1340,6 +1350,15 @@ Pruebas:
   esta revisión. El sincronizador toma los User ID locales y una identidad
   ausente de `salesforce_users` queda pendiente, no se elimina ni se sustituye
   por el propietario de la Opportunity.
+
+  El número mostrado en el desglose usa siempre `individual_deliveries`, es
+  decir, el conjunto efectivo y calculado para el componente. Los contadores
+  `observed_individual_deliveries` y `observed_shared_deliveries` quedan para
+  diagnóstico/auditoría y no sustituyen al valor económico visible. El detalle
+  principal se limita a número de entregas, entregas, financiación, garantías,
+  penalización ordinaria, subtotal, fecha laboral y antigüedad; las compartidas
+  propias e informativas permanecen fuera de ese bloque y siguen disponibles en
+  el contrato técnico/exportación.
 - En el plan de octubre, el responsable de cierre verificado conserva la
   atribución económica mensual aunque la cobertura de rotaciones sea parcial;
   la alerta permanece para auditoría y no bloquea por sí sola. Sin cierre
@@ -1373,7 +1392,9 @@ Pruebas:
   penalización. Con más de tres meses, cualquier mínimo individual de entregas,
   `financial_commission` o garantía incumplido produce una sola penalización de
   100 EUR. Jefes verificados y tasadores acreditados están exentos incluso sin
-  fecha válida. La ausencia de `financial_commission`, un
+  fecha válida. Si la antigüedad es desconocida pero existe un KPI cumplido, la
+  penalización es cero y la evidencia laboral sigue identificada como pendiente
+  sin bloquear ese cero. La ausencia de `financial_commission`, un
   `Garant_a_Total__c` no recuperado o un error de mapeo mantiene el componente
   nulo/pendiente. Solo un `Garant_a_Total__c` explícitamente nulo en el payload
   Salesforce se trata como `0,00 EUR`, y únicamente en Store Manager; una

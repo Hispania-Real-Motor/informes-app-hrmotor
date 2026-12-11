@@ -1,5 +1,72 @@
 # Handoff para agentes
 
+## 2026-12-11 — revisión final de aceptación de PR #187
+
+La revisión se aplicó sobre la rama vigente de PR #187 sin rehacer la
+arquitectura ni modificar fórmulas, dependencias, cierres aprobados o datos
+productivos. El cambio mantiene separado el universo físico de entregas y el
+universo económico por `OwnerId`.
+
+### Cambios de esta revisión
+
+- `CommercialCommissionDashboardService` conserva operaciones históricas aun
+  cuando el propietario ya no esté activo en Salesforce y añade una
+  conciliación mensual read-only por Opportunity. Cada operación queda
+  clasificada como `economic_team_attributed`, `owner_not_eligible`,
+  `identity_unknown`, `economic_membership_unknown`,
+  `transfer_manual_review`, `excluded_by_eligibility_rule` o
+  `double_attribution_risk`, según la evidencia disponible.
+- Las transferencias temporales reales que abarcan operaciones físicas de más
+  de una tienda conservan el contador mensual y los componentes teóricos, pero
+  dejan subtotales y atribución económica en revisión manual; las tiendas no
+  afectadas no reciben ese bloqueo.
+- La penalización respeta la prioridad confirmada y permite `0,00 EUR` cuando
+  existe un KPI cumplido aunque la antigüedad sea desconocida. Las fechas
+  posteriores al cierre siguen siendo `pending_future`.
+- La vista usa siempre `individual_deliveries` como contador efectivo y elimina
+  del bloque principal las líneas informativas de compartidas. Los contadores
+  observados y los detalles compartidos permanecen disponibles para auditoría.
+- `commissions:diagnose-store-manager` expone la conciliación económica
+  completa sin escribir en la base de datos.
+
+### Archivos añadidos o modificados en esta revisión
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `tests/Feature/DiagnoseStoreManagerCommissionsCommandTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/decisiones-negocio-pendientes.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, configuración, dependencias ni variables nuevas. No se
+realizaron escrituras Salesforce, sincronizaciones, despliegues ni cambios en
+snapshots. La conciliación usa las consultas locales ya batcheadas y memoria
+en proceso; no introduce N+1 ni consultas Salesforce durante HTTP. El JSON
+read-only conserva únicamente identificadores técnicos y estados necesarios,
+sin credenciales, cabeceras, cuerpos remotos ni datos de clientes.
+
+### Verificación de esta revisión
+
+El preflight local confirmó el aislamiento, la ausencia de `.env` y la
+configuración segura del worktree. El entorno de esta sesión no expone
+PHP/Composer ni el daemon Docker, por lo que las pruebas PHP, Pint y el lint no
+pudieron ejecutarse localmente; `npm run build` tampoco estuvo disponible en
+el shell actual. Sí pasaron `git diff HEAD^ HEAD --check` y
+`node scripts/verify-built-assets.mjs`.
+
+La validación canónica remota sobre el SHA `47ef7265628b3b35bbfcd8375a23f6385eed5ef2`
+quedó verde en los seis checks: `october-provisional-mysql`,
+`stock-mariadb-10-6`, `october-provisional-mariadb`, `test`,
+`stock-mysql-8-0` y `docs-integrity`. La documentación se revisó con fallback
+manual porque esta sesión no dispone del agente `report_docs_maintainer`.
+
 ## 2026-12-11 — cierre económico de Store Manager y alta transitoria de Santa Bárbara
 
 ### Resumen de la tarea

@@ -19,14 +19,16 @@ tienda se resuelve exclusivamente desde `delivery_store` y los objetivos
 autorizados del mes.
 
 La cadena económica de Store Manager parte de `monthlyOpportunities()` con el
-mismo periodo y contrato firmado, propietario activo, tipos `Venta`/`Cambio`/
-`Tasacion` y el filtro de `gestion_de_venta` cuando está configurado. Para el
-equipo económico de entregas se conservan las operaciones `Venta`/`Cambio`
-con `owner_id`; se agrupan por el propietario, no por la tienda donde se hizo
-la entrega. La identidad económica resuelta de un propietario puede recibir
-la financiación y la garantía de una operación aunque su tienda física sea
-otra. Si la identidad o la pertenencia económica no se pueden demostrar, la
-operación queda pendiente y no se inventa una adscripción.
+mismo periodo y contrato firmado, tipos `Venta`/`Cambio`/`Tasacion` y el filtro
+de `gestion_de_venta` cuando está configurado. Para este cálculo se conserva
+el universo de propietarios históricos aunque `owner_is_active` ya no esté
+activo: ese indicador se reconcilia después y no hace desaparecer una
+operación del diagnóstico. Las operaciones `Venta`/`Cambio` con `owner_id` se
+agrupan por propietario, no por la tienda donde se hizo la entrega. La
+identidad económica resuelta de un propietario puede recibir la financiación y
+la garantía de una operación aunque su tienda física sea otra. Si la identidad
+o la pertenencia económica no se pueden demostrar, la operación queda
+pendiente y no se inventa una adscripción.
 
 Una oportunidad compartida cuenta una sola vez para el volumen físico de la
 tienda de entrega y nunca incrementa el contador individual ni el mínimo de
@@ -41,11 +43,15 @@ en ella.
 La atribución económica del propietario válido permanece en su equipo
 económico aunque la entrega se materialice en otra tienda. La distribución
 económica interdelegación ya no se deja pendiente para este caso conocido;
-solo la pertenencia no verificable, una identidad ambigua o un traslado que
-pueda cambiar la penalización conservan estado pendiente. Las delegaciones
-nulas, desconocidas o ambiguas no se clasifican como externas. La garantía
-Salesforce explícitamente nula conserva el significado de cero válido; la
-financiación desconocida permanece pendiente.
+solo la pertenencia no verificable, una identidad ambigua o un traslado real
+que afecte a operaciones físicas de más de una tienda conservan estado
+`transfer_manual_review`. En este último caso se conserva el contador mensual
+completo y el incentivo teórico conocido, pero no se calculan dos subtotales
+independientes ni se presenta un importe completo: Administración debe revisar
+la distribución. Las delegaciones nulas, desconocidas o ambiguas no se
+clasifican como externas. La garantía Salesforce explícitamente nula conserva
+el significado de cero válido; la financiación desconocida permanece
+pendiente.
 
 La deduplicación de ambas cadenas usa `salesforce_id` de Opportunity. El
 diagnóstico por propietario compara los dos conjuntos sin escribir y conserva
@@ -66,9 +72,11 @@ para la misma persona y mes.
 
 El jefe de tienda seleccionado/verificado, el tasador (`commission_appraiser`)
 y una persona que aún no supera tres meses naturales quedan exentos (`0,00
-EUR`). Una fecha futura, ausencia o evidencia laboral no aprobada no se trata
-como exención: deja la penalización pendiente, salvo que opere una de las
-exenciones anteriores.
+EUR`). Una fecha futura mantiene la protección `pending_future`. La ausencia o
+evidencia laboral no aprobada deja la penalización pendiente cuando no hay un
+KPI cumplido; si existe un KPI individual cumplido, la penalización es
+`0,00 EUR` aunque la antigüedad siga desconocida. Las contradicciones de
+identidad y las fechas posteriores al cierre continúan protegidas.
 
 ### Alta transitoria de Málaga Santa Bárbara
 
@@ -109,6 +117,17 @@ presentación parcial y marcado como «no aprobable»; nunca sobrescribe
 `total_commission`, `total_bruto` o `total_final`. Un cálculo live completo se
 identifica como `calculated`; `definitive` se reserva al snapshot de Delegaciones
 efectivamente aprobado.
+
+El desglose principal del equipo presenta solo número efectivo de entregas,
+entregas, financiación, garantías, penalización ordinaria, subtotal, fecha
+laboral y antigüedad. Las entregas observadas, compartidas y compartidas
+propias permanecen en los campos de diagnóstico/auditoría; el número visible
+usa siempre `individual_deliveries`, no el contador observado provisional.
+`diagnostics.store_manager_economic_reconciliation` y el JSON de
+`commissions:diagnose-store-manager` conservan por operación los estados
+`economic_team_attributed`, `owner_not_eligible`, `identity_unknown`,
+`economic_membership_unknown`, `transfer_manual_review`,
+`excluded_by_eligibility_rule` o `double_attribution_risk`, según corresponda.
 
 ## 2026-12-10 — resultado operativo, cierre de responsable y entregas compartidas
 
@@ -1431,13 +1450,18 @@ la evidencia disponible por Opportunity, incluidos `owner_delegation` y
 
 El universo económico se obtiene separadamente mediante
 `monthlyOpportunities()`: contrato firmado, fecha de firma del mes, etapa no
-perdida, propietario activo, tipos `Venta`/`Cambio`/`Tasacion` y el filtro de
-gestión de venta configurado. Para el plan de entregas se conservan las
-operaciones `Venta`/`Cambio` con `owner_id`, se deduplican por `salesforce_id` y
-se agrupan en el equipo económico del propietario. Por ello una operación cuyo
-`delivery_store` resuelva otra tienda mantiene su financiación y garantía en el
-equipo económico de `OwnerId`; la entrega física solo afecta al volumen de la
-tienda.
+perdida, tipos `Venta`/`Cambio`/`Tasacion` y el filtro de gestión de venta
+configurado. En el plan de jefes de tienda no se descarta de entrada al
+propietario por su estado activo actual: las operaciones con `owner_id` se
+deduplican por `salesforce_id`, se conservan para conciliación histórica y se
+clasifican después como equipo atribuido, propietario no elegible, identidad
+desconocida, pertenencia económica desconocida o revisión manual de traslado,
+según la evidencia disponible. Por ello una operación cuyo `delivery_store`
+resuelva otra tienda mantiene su financiación y garantía en el equipo económico
+de `OwnerId`; la entrega física solo afecta al volumen de la tienda. Una
+operación materialmente pendiente no puede completar ni certificar el resultado
+afectado, pero un propietario confirmado como no elegible no se inventa como
+miembro económico ni bloquea por sí solo la tienda física.
 
 Las compras de Tasación/Cambio usan `cv_signed_date` en el mismo intervalo,
 contrato firmado y etapa distinta de `Cerrada Perdida`. Requieren los tres

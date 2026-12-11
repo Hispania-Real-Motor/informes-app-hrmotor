@@ -219,7 +219,20 @@ productiva:
   queda reservado para identidad/pertenencia no demostrable. En una transferencia
   temporal acreditada, los intervalos consecutivos y no solapados se atribuyen
   por fecha; si la distribución mensual puede cambiar el importe, Administración
-  la revisa manualmente sin duplicar cargos.
+  la revisa manualmente sin duplicar cargos. Cuando el propietario tiene
+  operaciones físicas en dos tiendas, el contador mensual y los componentes
+  teóricos se conservan, pero los subtotales no se presentan como completos y
+  el estado es `transfer_manual_review`; las tiendas no afectadas no se bloquean.
+- La penalización ordinaria respeta este orden: exención válida, KPI cumplido
+  (incluido el caso de antigüedad desconocida), antigüedad de hasta tres meses,
+  tres KPI acreditados fallidos con más de tres meses, o pendiente por falta de
+  datos. Una fecha laboral posterior al cierre y las contradicciones de
+  identidad mantienen su protección.
+- La conciliación mensual read-only de operaciones económicas conserva por
+  Opportunity los estados `economic_team_attributed`, `owner_not_eligible`,
+  `identity_unknown`, `economic_membership_unknown`, `transfer_manual_review`,
+  `excluded_by_eligibility_rule` y `double_attribution_risk`; una operación
+  elegible no puede desaparecer de todos los equipos sin diagnóstico.
 - El diagnóstico `commissions:diagnose-store-manager YYYY-MM` queda disponible
   como lectura técnica local para conciliar esos estados; no sustituye la
   aprobación ni certifica cifras productivas.
