@@ -1739,6 +1739,7 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         unset($duplicate['id'], $duplicate['created_at'], $duplicate['updated_at']);
         $duplicate['created_at'] = now();
         $duplicate['updated_at'] = now();
+        $duplicate['cv_signed_date'] = CarbonImmutable::parse($duplicate['cv_signed_date'])->format('Y-m-d H:i:s');
         SalesforceOpportunity::query()->upsert(
             [$duplicate],
             ['salesforce_id'],

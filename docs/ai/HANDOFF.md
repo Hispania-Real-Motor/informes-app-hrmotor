@@ -59,16 +59,21 @@ Tests focales verdes en la verificación final: `CommercialCommissionDelegationR
 (5/5, 27), `DiagnoseStoreManagerCommissionsCommandTest` (2/2, 12) y
 `CommercialCommissionDashboardTest` (61/61, 517): 201/201 tests y 1.199
 aserciones. Pint focal, lint PHP y `git diff --check` pasaron sobre el estado
-final.
+final. CI MariaDB detectó una incompatibilidad de fixture: `toArray()` serializa
+`cv_signed_date` con formato ISO y zona UTC, que SQLite tolera pero MariaDB no
+acepta para una columna DATE/DATETIME. La fixture de deduplicación normaliza
+esa fecha antes del `upsert`; la prueba aislada pasó (1/1, 5) y la suite de
+liquidación volvió a pasar (81/81, 470) con el PHP canónico.
 
 ### Documentación y acciones pendientes
 
 Se invocó `report_docs_maintainer`, pero la sesión no devolvió un resultado
 utilizable ni cambios verificables en este worktree; se aplicó el procedimiento
 fallback desde el agente principal y se registra esta circunstancia sin afirmar
-delegación completada. Falta ejecutar el validador documental y sus tests con
-el cuerpo definitivo de la PR; si Python no está disponible localmente, debe
-quedar al check remoto `Documentation integrity / docs-integrity`.
+delegación completada. El validador documental local no pudo ejecutarse porque
+el entorno solo expone el alias de Python de Microsoft Store. El primer job
+remoto detectó que faltaba `Docs-Financial-Impact`; la descripción de la PR ya
+incluye `Docs-Financial-Impact: unchanged` y se ha encolado una nueva ejecución.
 
 No crear otra PR, no hacer merge, no desplegar, no ejecutar sincronizaciones
 productivas ni aprobar liquidaciones. Antes de integrar, comprobar el SHA final,
