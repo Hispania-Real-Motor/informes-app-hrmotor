@@ -3643,6 +3643,11 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         string $managerId,
         string $managerName = 'Jefe de tienda fixture',
     ): void {
+        // Salesforce user IDs are stored in 18-character fields in production;
+        // keep synthetic identities within that same schema contract for strict
+        // MySQL/MariaDB runs.
+        $managerId = substr($managerId, 0, 18);
+
         StoreManagerCommissionTarget::query()->create([
             'month' => '2026-11',
             'zone' => in_array($storeKey, ['castellon', 'villareal'], true) ? 'Levante' : 'Madrid',
@@ -3662,10 +3667,6 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         ]);
         SalesforceDelegationManagerHistory::query()->create([
             'source_key' => 'identity-manager-'.$storeKey,
-            // The production column stores Salesforce IDs in an 18-character
-            // field. Keep this synthetic identity within the same contract so
-            // strict MySQL/MariaDB runs exercise the test rather than truncate
-            // its fixture data.
             'delegation_salesforce_id' => substr('STORE-'.$storeKey, 0, 18),
             'delegation_name' => $storeName,
             'delegation_key' => $storeKey,

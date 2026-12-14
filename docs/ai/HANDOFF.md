@@ -10,6 +10,12 @@ de inputs frontend en esta PR; se regeneró el build con las dependencias fijada
 del repositorio y se versionó únicamente el reemplazo del artefacto y del
 manifest. No se modifican fórmulas, permisos, datos ni cierres.
 
+En la ejecución posterior, `october-provisional-mariadb` identificó la misma
+restricción de 18 caracteres en `manager_salesforce_user_id` del helper de
+fixtures. El helper normaliza ahora ambos IDs sintéticos antes de crear el
+usuario y su historial, manteniendo la prueba equivalente y sin tocar el
+esquema ni el código productivo.
+
 ## 2026-12-14 — publicación y corrección remota de PR #190
 
 La implementación se publicó en la PR draft
