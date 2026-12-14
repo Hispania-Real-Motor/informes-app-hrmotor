@@ -13891,6 +13891,8 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
 - `tests/Unit/LeadDelegationNormalizerTest.php`
 - `tests/Feature/StockDelegationIdentityRepairTest.php` (regresión de
   normalización canónica de Málaga Santa Bárbara)
+- `docs/reglas-negocio-leads.md` (contrato compartido de alias e identidad
+  canónica de las tres delegaciones de Málaga)
 - `docs/informe-comisiones.md`
 - `docs/Calculo_comisiones_comerciales.txt`
 - `docs/decisiones-negocio-pendientes.md`
@@ -13934,6 +13936,10 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
   herramientas de esta sesión; la actualización documental se realizó como
   fallback manual y debe revisarse con Documentation Integrity remoto.
 - `composer audit --locked --no-dev`: sin avisos de seguridad.
+- El primer Documentation Integrity del SHA `77d9bd71` señaló correctamente
+  que faltaba reflejar la normalización transversal en
+  `docs/reglas-negocio-leads.md`; la sección funcional quedó añadida y debe
+  confirmarse en el relanzamiento remoto.
 
 ### Sincronización posterior autorizada (no ejecutada)
 
