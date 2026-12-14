@@ -1701,3 +1701,44 @@ El resumen mensual no cambia fórmulas, importes, cierres, snapshots,
 autorización ni exportaciones de Comisiones. La resolución operativa de
 Call/Contact Center en Intereses se limita a lectura del informe de Intereses y
 no altera la evidencia económica de estas pestañas.
+
+### Adenda PR #189 — conciliación económica y normalización de delegaciones
+
+Las excepciones económicas se validan contra el roster operativo efectivo: la
+configuración por Salesforce User ID no basta. Una atribución autorizada exige
+identidad resuelta, destino existente, incorporación efectiva al equipo y
+ausencia de doble adscripción económica; si falla cualquiera de estas
+condiciones, la operación queda pendiente con incidencia explícita. El cierre
+rechaza payloads omitidos, destinos incorrectos, usuarios excluidos presentes
+en componentes o excepciones fuera de vigencia.
+
+Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) está excluido del
+universo económico desde `2026-10`; sus entregas físicas permanecen en el
+universo de tienda y su evidencia histórica no se modifica. El segundo usuario
+`005Qx00000IRQQfIAP` no se agrupa ni se excluye. Las dos identidades de Omar
+Pitarch están preparadas como candidatos pendientes de periodo: no se activan
+ni se aplican penalizaciones retroactivamente hasta confirmación expresa.
+
+El desglose económico muestra por propietario el total de entregas propias,
+las entregas individuales computables y las compartidas propias. Se deriva del
+mismo universo de entregas económicas elegibles, excluye tasaciones y
+participaciones secundarias y conserva financiación, garantías, penalización,
+subtotal, fecha laboral y antigüedad. Las compartidas propias pueden aportar
+financiación y garantías del propietario, pero no incrementan el contador de
+entregas individuales ni su incentivo.
+
+La identidad física de Málaga se mantiene separada: `malaga-ortega`
+(`a00Qx00000L8Pv7IAN`), `malaga-almacha` (`a00Qx00000L8GpIIAR`) y
+`malaga-santa-barbara` (`a00Qx00000O8EqQIAM`). Los alias de reseñas son una
+correspondencia de localización, no una fusión económica. `Malga` permanece
+ambiguo y no se remapea automáticamente. Leads incorpora los nuevos nombres
+explícitos, pero conserva su contrato de agrupación regional; cada consumidor
+debe distinguir identidad física, adscripción económica, propietario y
+procedencia del lead.
+
+La ausencia de responsable de Rivas no se resuelve por nombre ni por Area
+Manager: únicamente una identidad Salesforce y evidencia histórica o
+administrativa verificable pueden cerrar el diagnóstico. La sincronización
+posterior debe ejecutarse, previa autorización, con
+`salesforce:sync-monthly-commercial` y
+`salesforce:sync-delegation-managers`; esta PR no ejecuta ninguno de los dos.

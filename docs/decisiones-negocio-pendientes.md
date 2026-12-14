@@ -303,3 +303,28 @@ La primera publicación requiere conciliación independiente y aprobación
 operativa explícita; el backup posterior al incidente no la sustituye.
 Estas decisiones son distintas de las reglas históricas de clasificación Lead.
 Véase [procedimiento y limitaciones](salesforce-interest-generations.md).
+
+## Adenda PR #189 — nuevas evidencias y pendientes
+
+- Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) queda excluido del
+  cálculo económico de Comerciales y Store Manager desde octubre de 2026; sus
+  operaciones físicas y evidencias no se eliminan. El segundo usuario Marian
+  (`005Qx00000IRQQfIAP`) no queda incluido en la excepción.
+- Las dos identidades de Omar Pitarch se han preparado como candidatos de
+  exclusión, pero no tienen periodo efectivo y no se aplican hasta confirmación
+  del operador. No se agrupan por nombre ni se fabrican fechas.
+- La conciliación de entregas mantiene separadas las entregas del propietario,
+  las individuales computables y las compartidas propias. Las cifras de
+  Salesforce de Alicante (29 contratos) no sustituyen la conciliación de
+  entregas del universo económico y no se fuerzan a coincidir.
+- Rivas continúa pendiente de User ID y evidencia verificable del responsable
+  de cierre. El nombre comunicado por el operador no se convierte en una
+  asignación automática ni en sustitución por Area Manager.
+- La normalización de Málaga conserva tres identidades físicas independientes
+  y mantiene `Malga` ambiguo. Los nuevos alias de Leads son explícitos, pero no
+  alteran objetivos, cierres ni datos históricos de otros informes.
+
+La validación futura de datos autorizados debe usar, sin ejecutar en esta PR,
+`salesforce:sync-monthly-commercial` y
+`salesforce:sync-delegation-managers`, seguida de diagnóstico read-only de
+Rivas, Alicante y Málaga antes de cualquier aprobación.

@@ -870,3 +870,14 @@ corresponde a `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`,
 `app/Services/Operations/OperationalTaskCatalog.php`,
 `config/campaign_operational.php` y
 `tests/Feature/CampaignDailyOperationalAutomationTest.php`.
+
+### PR #189 — conciliación económica, entregas compartidas e identidad física
+
+| Contrato/KPI | Fuente y transformación | Estado y límites |
+|---|---|---|
+| Store Manager: entregas propias | `salesforce_opportunities` elegibles → `monthlyOpportunities(..., false)` + `isDelivery` + `OwnerId` → componente económico | `owner_total_deliveries`, `computable_individual_deliveries` y `own_shared_deliveries` se derivan sin tasaciones ni participantes secundarios; las compartidas no incrementan el mínimo individual. |
+| Store Manager: financiación/garantías compartidas | `financial_commission` (`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`) de operaciones cuyo `OwnerId` es el propietario | La operación compartida pertenece económicamente al propietario; el secundario recibe 0 %. `NULL` de garantía Salesforce equivale a cero; financiación desconocida no se convierte en cero. |
+| Excepciones económicas | `COMMERCIAL_ECONOMIC_EXCEPTIONS` → roster operativo efectivo → reconciliación por Opportunity → cierre | La excepción exige identidad, destino, incorporación efectiva y ausencia de doble atribución. Marian está excluido desde 2026-10; Omar permanece pendiente de periodo. |
+| Identidad física de Málaga | `Delegacion` ID/nombre → `StoreManagerCommissionTargetService::resolvePhysicalStore` | Ortega, Almacha y Santa Bárbara mantienen claves/IDs independientes; `Malga` es ambiguo y no se remapea automáticamente. |
+| Normalización de leads | `LeadDelegationNormalizer` → alias de nombre visible/grupo/zona | Reconoce los tres nombres nuevos sin cambiar el contrato regional ni fusionar su identidad física con los alias históricos. |
+| Rivas: responsable de cierre | `salesforce_delegation_manager_history` → `DelegationManagerHistoryResolver` | El nombre informado no basta: sin User ID/evidencia el estado es `unresolved`; no se usa Area Manager como sustituto. |

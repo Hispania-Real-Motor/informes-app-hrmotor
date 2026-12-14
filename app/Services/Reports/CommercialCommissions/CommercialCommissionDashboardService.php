@@ -187,6 +187,7 @@ class CommercialCommissionDashboardService
             }
         }
         if ($storeManagerPlanActive) {
+            $diagnostics['store_manager_pending_economic_exception_candidates'] = $this->formulaConfig->pendingCommercialEconomicExceptionCandidates();
             $diagnostics['store_manager_delivery_reconciliation'] = $this->summarizeStoreManagerDeliveryDiagnostics(
                 $selectedMonth,
                 $this->storeManagerDeliveryDiagnostics,
@@ -838,6 +839,7 @@ class CommercialCommissionDashboardService
      * @param  Collection<int, SalesforceOpportunity>  $economicOperations
      * @param  Collection<string, SalesforceUser>  $employmentUsers
      * @param  array<string, array<int, array<string, mixed>>>  $economicMemberships
+     * @param  array<string, array<int, array<string, mixed>>>  $operationalMemberships
      * @param  array<string, array<int, string>>  $deliveryStoreKeysByOperation
      * @return array<string, mixed>
      */
@@ -846,8 +848,17 @@ class CommercialCommissionDashboardService
         Collection $economicOperations,
         Collection $employmentUsers,
         array $economicMemberships,
+        array $operationalMemberships,
         array $deliveryStoreKeysByOperation,
     ): array {
+        $operationalDelegationKeys = collect($operationalMemberships)
+            ->flatMap(fn (mixed $memberships): array => collect($memberships)
+                ->pluck('delegation_key')
+                ->map(fn (mixed $delegationKey): string => trim((string) $delegationKey))
+                ->filter()
+                ->all())
+            ->unique()
+            ->values();
         $transferClassificationByOwner = $economicOperations
             ->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->owner_id))
             ->mapWithKeys(fn (Collection $ownerRows, string $ownerId): array => [
@@ -862,7 +873,7 @@ class CommercialCommissionDashboardService
             ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
-            ->map(function (SalesforceOpportunity $row) use ($month, $employmentUsers, $economicMemberships, $deliveryStoreKeysByOperation, $transferClassificationByOwner): array {
+            ->map(function (SalesforceOpportunity $row) use ($month, $employmentUsers, $economicMemberships, $operationalMemberships, $operationalDelegationKeys, $deliveryStoreKeysByOperation, $transferClassificationByOwner): array {
                 $operationKey = filled($row->salesforce_id)
                     ? 'salesforce:'.(string) $row->salesforce_id
                     : 'row:'.spl_object_id($row);
@@ -898,6 +909,9 @@ class CommercialCommissionDashboardService
                     && ($owner?->is_active === true || $teamDelegationKeys->isNotEmpty());
                 $status = 'economic_team_attributed';
                 $reason = null;
+                $exceptionAuthorization = null;
+                $destinationExists = null;
+                $ownerOperationalDelegationKeys = collect();
 
                 if ($ownerId === '') {
                     $status = 'identity_unknown';
@@ -909,8 +923,47 @@ class CommercialCommissionDashboardService
                     $status = 'owner_not_eligible';
                     $reason = (string) ($economicException['reason'] ?? 'El propietario está excluido por decisión de negocio.');
                 } elseif (($economicException['type'] ?? null) === 'economic_attribution') {
-                    $status = 'economic_attribution_exception';
-                    $reason = (string) ($economicException['reason'] ?? 'Atribución económica mensual autorizada.');
+                    $configuredDelegationKey = trim((string) ($economicException['delegation_key'] ?? ''));
+                    $ownerOperationalMemberships = collect($operationalMemberships[$ownerId] ?? [])
+                        ->filter(fn (mixed $membership): bool => is_array($membership))
+                        ->values();
+                    $ownerOperationalDelegationKeys = $ownerOperationalMemberships
+                        ->pluck('delegation_key')
+                        ->map(fn (mixed $delegationKey): string => trim((string) $delegationKey))
+                        ->filter()
+                        ->unique()
+                        ->values();
+                    $ownerEffectivelyIncorporated = $ownerOperationalMemberships->contains(
+                        function (array $membership) use ($configuredDelegationKey): bool {
+                            $member = $membership['member'] ?? [];
+
+                            return (string) ($membership['delegation_key'] ?? '') === $configuredDelegationKey
+                                && ($member['is_operational_member'] ?? false) === true
+                                && ($member['coverage_conflict'] ?? false) === false
+                                && ! in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true);
+                        }
+                    );
+                    $destinationExists = $configuredDelegationKey !== ''
+                        && $operationalDelegationKeys->contains($configuredDelegationKey);
+                    $hasNoDoubleEconomicAttribution = $ownerOperationalDelegationKeys->count() === 1
+                        && $ownerOperationalDelegationKeys->contains($configuredDelegationKey);
+
+                    if ($owner !== null
+                        && $destinationExists
+                        && $ownerEffectivelyIncorporated
+                        && $hasNoDoubleEconomicAttribution) {
+                        $status = 'economic_attribution_exception';
+                        $reason = (string) ($economicException['reason'] ?? 'Atribución económica mensual autorizada.');
+                        $exceptionAuthorization = true;
+                    } else {
+                        $status = 'economic_exception_not_applied';
+                        $reason = match (true) {
+                            $owner === null => 'La excepción económica no se puede aplicar: la identidad del propietario no está resuelta.',
+                            ! $destinationExists => 'La excepción económica no se puede aplicar: la delegación destino no existe en el roster operativo autorizado.',
+                            ! $ownerEffectivelyIncorporated => 'La excepción económica no se puede aplicar: el propietario no está incorporado efectivamente al equipo destino.',
+                            default => 'La excepción económica no se puede aplicar: existe riesgo de doble atribución económica.',
+                        };
+                    }
                 } elseif (! $isEligible) {
                     $status = $isTechnicalOwner ? 'excluded_by_eligibility_rule' : 'owner_not_eligible';
                     $reason = $isTechnicalOwner
@@ -935,6 +988,13 @@ class CommercialCommissionDashboardService
                     'status' => $status,
                     'reason' => $reason,
                     'economic_exception' => $economicException,
+                    'economic_exception_authorized' => $exceptionAuthorization === true,
+                    'economic_exception_destination_exists' => $economicException === null
+                        ? null
+                        : $destinationExists,
+                    'economic_operational_delegation_keys' => $economicException === null
+                        ? []
+                        : $ownerOperationalDelegationKeys->all(),
                     'physical_store_keys' => $physicalStoreKeys->all(),
                     'economic_team_delegation_keys' => $teamDelegationKeys->all(),
                     'financial_commission_available' => $row->financial_commission !== null,
@@ -944,6 +1004,7 @@ class CommercialCommissionDashboardService
                         'economic_membership_unknown',
                         'transfer_manual_review',
                         'double_attribution_risk',
+                        'economic_exception_not_applied',
                     ], true),
                 ];
             })
@@ -953,6 +1014,7 @@ class CommercialCommissionDashboardService
             'economic_membership_unknown',
             'transfer_manual_review',
             'double_attribution_risk',
+            'economic_exception_not_applied',
         ];
         $issuesByStore = [];
         foreach ($rows->filter(fn (array $row): bool => in_array($row['status'], $blockingStatuses, true)) as $row) {
@@ -1000,6 +1062,14 @@ class CommercialCommissionDashboardService
                 ->values()
                 ->all(),
             'issues_by_store' => $issuesByStore,
+            'authorized_exception_owner_ids' => $rows
+                ->filter(fn (array $row): bool => ($row['economic_exception_authorized'] ?? false) === true)
+                ->pluck('owner_id')
+                ->filter()
+                ->map(fn (mixed $ownerId): string => (string) $ownerId)
+                ->unique()
+                ->values()
+                ->all(),
         ];
     }
 
@@ -1486,6 +1556,7 @@ class CommercialCommissionDashboardService
             $economicOperations,
             $employmentUsers,
             $economicMemberships,
+            $operationalMemberships,
             $deliveryStoreKeysByOperation,
         );
         foreach ($this->storeManagerEconomicReconciliation['unassigned_pending_rows'] ?? [] as $pendingRow) {
@@ -1498,7 +1569,12 @@ class CommercialCommissionDashboardService
         $globalIssues = $this->storeManagerGlobalIssues;
         $economicIssuesByStore = $this->storeManagerEconomicReconciliation['issues_by_store'] ?? [];
 
-        return array_map(function (array $target) use ($deliveriesByStore, $economicOperationsByOwner, $deliveryStoreKeysByOwner, $economicIssuesByStore, $purchasesByStore, $purchaseConflicts, $purchaseConflictEvidence, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues, $operationalMemberships, $economicMemberships): array {
+        $authorizedEconomicExceptionOwnerIds = array_fill_keys(
+            $this->storeManagerEconomicReconciliation['authorized_exception_owner_ids'] ?? [],
+            true,
+        );
+
+        return array_map(function (array $target) use ($deliveriesByStore, $economicOperationsByOwner, $deliveryStoreKeysByOwner, $economicIssuesByStore, $purchasesByStore, $purchaseConflicts, $purchaseConflictEvidence, $calculator, $reviewPayloads, $managerHistory, $verifiedManagerIds, $teamRoster, $employmentUsers, $legacyEmploymentDates, $month, $globalIssues, $operationalMemberships, $economicMemberships, $authorizedEconomicExceptionOwnerIds): array {
             $storeKey = $this->storeManagerTargets->normalizeKey((string) $target['store_key']);
             $storeOperations = $deliveriesByStore->get($storeKey, collect())->values();
             $deliveries = $storeOperations->count();
@@ -1547,6 +1623,7 @@ class CommercialCommissionDashboardService
                 $operationalMemberships,
                 $economicMemberships,
                 $deliveryStoreKeysByOwner,
+                $authorizedEconomicExceptionOwnerIds,
             );
             $review = $reviewPayloads[$target['store_name']] ?? null;
             $reviewAmount = null;
@@ -1829,6 +1906,7 @@ class CommercialCommissionDashboardService
         array $operationalMemberships,
         array $economicMemberships,
         array $deliveryStoreKeysByOwner,
+        array $authorizedEconomicExceptionOwnerIds,
     ): array {
         $roster ??= [];
         $certificationIssues = [
@@ -1941,7 +2019,8 @@ class CommercialCommissionDashboardService
             $ownerId = (string) $ownerId;
             $economicException = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
             $isAuthorizedEconomicAttribution = ($economicException['type'] ?? null) === 'economic_attribution'
-                && (string) ($economicException['delegation_key'] ?? '') === $physicalDelegationKey;
+                && (string) ($economicException['delegation_key'] ?? '') === $physicalDelegationKey
+                && isset($authorizedEconomicExceptionOwnerIds[$ownerId]);
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
             $economicOwnerSharedRows = $economicOperationsByOwner->get($ownerId, collect())
@@ -2181,6 +2260,9 @@ class CommercialCommissionDashboardService
                 'observed_shared_deliveries' => $isProvisional ? $sharedRows->count() : 0,
                 'deliveries' => $primaryRows->count(),
                 'individual_deliveries' => $primaryRows->count(),
+                'owner_total_deliveries' => $primaryRows->count() + $ownerSharedRows->count(),
+                'computable_individual_deliveries' => $primaryRows->count(),
+                'own_shared_deliveries' => $ownerSharedRows->count(),
                 'monthly_individual_deliveries' => $rawIndividualRows->count(),
                 'theoretical_monthly_delivery_incentive' => $calculator->individualDeliveryIncentive($rawIndividualRows->count()),
                 'primary_deliveries' => $primaryRows->count(),
@@ -2198,6 +2280,7 @@ class CommercialCommissionDashboardService
                     : ($transferClassification === 'none' ? 'economic_team_attributed' : $transferClassification),
                 'economic_attribution_pending' => ! $isAuthorizedEconomicAttribution && $transferClassification !== 'none',
                 'economic_attribution_issue' => $isAuthorizedEconomicAttribution ? null : $transferReviewReason,
+                'economic_exception_authorized' => $isAuthorizedEconomicAttribution,
                 'economic_exception' => $economicException,
                 'physical_delivery_store_keys' => $ownerPhysicalStoreKeys->all(),
                 'delivery_incentive' => $delivery,
@@ -2326,9 +2409,6 @@ class CommercialCommissionDashboardService
             ? $this->validCurrentDelegationKey($currentUser?->user_delegation)
             : null;
         $candidateDelegations = collect($currentDelegation !== null ? [$currentDelegation] : []);
-        $otherDelegations = $candidateDelegations
-            ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
-            ->values();
         $otherDelegations = $candidateDelegations
             ->filter(fn (string $key): bool => $key !== $physicalDelegationKey)
             ->values();

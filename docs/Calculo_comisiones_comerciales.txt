@@ -1456,3 +1456,32 @@ Pruebas:
   datos productivos ni se aprobó octubre. La ausencia de evidencia real mantiene
   la liquidación pendiente, pero no constituye por sí sola una prohibición
   permanente del flujo de aprobación.
+
+  Adenda PR #189: las excepciones económicas por Salesforce User ID se
+  contrastan con el roster operativo efectivo antes de atribuir una operación.
+  Una excepción de atribución solo se aplica con propietario resuelto, destino
+  autorizado existente, incorporación efectiva y una única adscripción
+  económica; de lo contrario queda `economic_exception_not_applied` y bloquea
+  la certificación con incidencia auditable. El cierre valida además vigencia,
+  destino, presencia obligatoria y ausencia de usuarios excluidos en los
+  componentes.
+
+  `005Qx00000HnPLGIA3` (Marian.comunidad Andrei Turdean) queda excluido del
+  universo económico desde octubre de 2026, sin borrar operaciones físicas ni
+  evidencia. `005Qx00000IRQQfIAP` permanece sin excluir. Las dos cuentas de
+  Omar Pitarch se registran como candidatos pendientes sin periodo activo; no
+  se agrupan por nombre ni se activa su exclusión hasta confirmación.
+
+  El desglose de Store Manager expone `owner_total_deliveries`,
+  `computable_individual_deliveries` y `own_shared_deliveries`, calculados sobre
+  el mismo universo económico elegible. Tasaciones y participaciones
+  secundarias no cuentan; la compartida propia conserva financiación y
+  garantía del propietario, pero no suma al contador individual.
+
+  La identidad física de Málaga mantiene las claves y los IDs confirmados:
+  `malaga-ortega`/`a00Qx00000L8Pv7IAN`, `malaga-almacha`/
+  `a00Qx00000L8GpIIAR` y `malaga-santa-barbara`/
+  `a00Qx00000O8EqQIAM`. Los alias de reseñas no fusionan equipos, objetivos,
+  compras ni responsables; `Malga` sigue siendo ambiguo. Rivas tampoco recibe
+  un responsable inventado: el diagnóstico queda pendiente hasta disponer de
+  User ID y evidencia verificable.

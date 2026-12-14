@@ -772,6 +772,9 @@ class CommercialCommissionDashboardController extends Controller
                             'is_roster_verified' => ($component['is_roster_verified'] ?? false) === true,
                             'condition' => $component['exemption_reason'] ?? null,
                             'employment_status' => $component['employment_status'] ?? null,
+                            'owner_total_deliveries' => $component['owner_total_deliveries'] ?? 0,
+                            'computable_individual_deliveries' => $component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0),
+                            'own_shared_deliveries' => $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0),
                             'individual_deliveries' => $component['individual_deliveries'] ?? 0,
                             'shared_deliveries' => $component['shared_deliveries'] ?? 0,
                             'owner_shared_deliveries' => $component['owner_shared_deliveries'] ?? 0,
@@ -791,6 +794,7 @@ class CommercialCommissionDashboardController extends Controller
                             'economic_attribution_status' => $component['economic_attribution_status'] ?? null,
                             'economic_attribution_pending' => ($component['economic_attribution_pending'] ?? false) === true,
                             'economic_attribution_issue' => $component['economic_attribution_issue'] ?? null,
+                            'economic_exception_authorized' => ($component['economic_exception_authorized'] ?? false) === true,
                             'economic_exception' => $component['economic_exception'] ?? null,
                             'subtotal' => $money($component['subtotal'] ?? null),
                         ];

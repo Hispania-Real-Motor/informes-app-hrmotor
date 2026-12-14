@@ -1506,6 +1506,123 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame([], $payload['delegation_global_issues']);
     }
 
+    public function test_marian_is_excluded_from_economic_outputs_from_october_while_physical_operations_remain_visible(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-19 12:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-10',
+            'zone' => 'Levante',
+            'store_key' => 'paterna',
+            'store_name' => 'Paterna',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-marian-paterna'),
+            'source_label' => 'fixture de baja laboral',
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => '005Qx00000HnPLGIA3',
+            'name' => 'Marian.comunidad Andrei Turdean',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Paterna',
+            'is_active' => false,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-10',
+            'delegation_key' => 'paterna',
+            'delegation_name' => 'Paterna',
+            'salesforce_user_id' => '005Qx00000HnPLGIA3',
+            'member_name' => 'Marian.comunidad Andrei Turdean',
+            'coverage_from' => '2026-10-01 00:00:00',
+            'coverage_to' => '2026-11-10 00:00:00',
+            'source' => 'fixture-unverified-roster',
+            'evidence_reference' => 'fixture-marian-unverified',
+            'recorded_by' => 'integration-test',
+            'history_verified' => false,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'MARIAN-PHYSICAL-OCTOBER',
+            'name' => 'Operación física Marian octubre',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => '005Qx00000HnPLGIA3',
+            'owner_name' => 'Marian.comunidad Andrei Turdean',
+            'owner_is_active' => false,
+            'delivery_store' => 'Paterna',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-10',
+        ]);
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn([
+            'Paterna' => [
+                'reviews_count' => 1,
+                'average_rating' => 4.2,
+                'technical_status' => 'available',
+                'fetched_at' => now()->toIso8601String(),
+            ],
+        ]);
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-10', true, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Paterna');
+        $reconciliation = collect(data_get($payload, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->firstWhere('owner_id', '005Qx00000HnPLGIA3');
+
+        $this->assertSame(1, $row['deliveries_count']);
+        $this->assertArrayNotHasKey('005Qx00000HnPLGIA3', $row['team_components']);
+        $this->assertNull(collect($payload['summary_rows'])->firstWhere('commercial_id', '005Qx00000HnPLGIA3'));
+        $this->assertSame('owner_not_eligible', $reconciliation['status']);
+        $this->assertSame('eligibility_exclusion', data_get($reconciliation, 'economic_exception.type'));
+        $this->assertFalse($reconciliation['material_pending']);
+    }
+
+    public function test_economic_attribution_exception_without_authorized_destination_remains_pending(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        SalesforceUser::query()->create([
+            'salesforce_id' => '005Qx00000FZT3JIAX',
+            'name' => 'Juan Pablo Vasquez',
+            'profile_name' => 'Comerciales Partner Community',
+            'user_delegation' => 'HR MOTOR MALAGA SANTA BARBARA',
+            'is_active' => true,
+            'created_date' => '2026-02-20 09:00:00',
+            'employment_date' => '2026-02-20',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'JUAN-NO-DESTINATION',
+            'name' => 'Operación con destino no autorizado',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => '005Qx00000FZT3JIAX',
+            'owner_name' => 'Juan Pablo Vasquez',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 350.0,
+            'financial_commission' => 900.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $reconciliation = collect(data_get($payload, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->firstWhere('operation_id', 'JUAN-NO-DESTINATION');
+
+        $this->assertSame('economic_exception_not_applied', $reconciliation['status']);
+        $this->assertTrue($reconciliation['material_pending']);
+        $this->assertFalse($reconciliation['economic_exception_authorized']);
+        $this->assertStringContainsString('destino', $reconciliation['reason']);
+        $this->assertStringContainsString('economic_exception_not_applied', implode(' ', $row['store_manager_economic_issues']));
+    }
+
     public function test_antonio_luis_formador_is_excluded_from_economic_outputs_without_losing_physical_or_october_history(): void
     {
         CarbonImmutable::setTestNow('2026-12-19 12:00:00');
@@ -1824,6 +1941,9 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(9, $norte['deliveries_count']);
         $this->assertSame(9, $norte['individual_deliveries_count']);
         $this->assertSame(9, data_get($norte, 'team_components.TEAM-1.individual_deliveries'));
+        $this->assertSame(11, data_get($norte, 'team_components.TEAM-1.owner_total_deliveries'));
+        $this->assertSame(9, data_get($norte, 'team_components.TEAM-1.computable_individual_deliveries'));
+        $this->assertSame(2, data_get($norte, 'team_components.TEAM-1.own_shared_deliveries'));
         $this->assertSame(2, data_get($norte, 'team_components.TEAM-1.owner_shared_deliveries'));
         $this->assertSame(11, data_get($norte, 'team_components.TEAM-1.economic_operations'));
         $this->assertSame(9900.0, data_get($norte, 'team_components.TEAM-1.financial_commission_base'));

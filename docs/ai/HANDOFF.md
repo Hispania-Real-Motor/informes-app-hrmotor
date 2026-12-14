@@ -13856,3 +13856,92 @@ Docs-Matrix-Evidence: ["resources/views/reports/commercial-commissions/index.bla
 Riesgo residual: el HTML de Dirección deja de mostrar contexto técnico global,
 por decisión explícita de producto; las incidencias siguen disponibles en el
 diagnóstico y para Administración. No hay acciones manuales de producción.
+
+## 2026-12-14 — adenda PR #189: integridad económica y normalización de delegaciones
+
+### Resumen
+
+Se mantiene la rama `codex/commission-authorized-economic-exceptions` y la PR
+#189 en draft. La reconciliación de excepciones económicas ahora exige roster
+operativo efectivo, destino autorizado, identidad resuelta y ausencia de doble
+atribución. Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) queda
+excluido económicamente desde `2026-10`, sin borrar operaciones físicas ni
+evidencias. Las dos identidades de Omar Pitarch se registran como candidatos
+pendientes sin activar una exclusión hasta recibir periodo confirmado.
+
+El desglose de Store Manager incorpora total de entregas como propietario,
+individuales computables y compartidas propias, con exportación y diagnóstico.
+Las compartidas no incrementan el contador individual, pero sus bases
+financieras y de garantía siguen al propietario. Las identidades de Málaga
+Ortega, Almacha y Santa Bárbara permanecen independientes; `Malga` sigue
+ambiguo. Leads reconoce los nombres nuevos sin fusionar finalidades de
+identidad. Rivas continúa sin responsable inventado y requiere User ID/evidencia.
+
+### Archivos modificados en esta adenda
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/Leads/LeadDelegationNormalizer.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/CommercialCommissionFormulaSettingsTest.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `tests/Unit/LeadDelegationNormalizerTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/decisiones-negocio-pendientes.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+
+### Validación y estado
+
+- `scripts/test-preflight.ps1`: ejecutado; aislamiento y ausencia de `.env`
+  confirmados. PHP/Composer no están disponibles en `PATH` del sandbox.
+- Prueba de excepciones de configuración: 1 test, 16 assertions, correcta.
+- Normalización de Málaga en Leads: 4 tests, 20 assertions, correcta.
+- Marian: 1 test, 6 assertions, correcta.
+- Juan Pablo: 1 test, 23 assertions, correcta.
+- Contador de nueve individuales y dos compartidas: 1 test, 14 assertions,
+  correcto.
+- Destino de excepción no autorizado: 1 test, 5 assertions, correcto.
+- Suite completa `tests/Feature/StoreManagerSettlementIntegrationTest.php`:
+  98 tests, 618 assertions, correcta.
+- `CommercialCommissionDashboardTest`: 63 tests, 538 assertions; readiness:
+  31 tests, 90 assertions; cierres: 23 tests, 200 assertions; todos correctos.
+- Diagnóstico Store Manager: 3 tests, 18 assertions; resolución de gobierno:
+  19 tests, 76 assertions; roster sync: 13 tests, 79 assertions; responsables:
+  2 tests, 11 assertions; todos correctos.
+- Normalización de Leads completa: 40 tests, 196 assertions; reseñas y alias:
+  10 tests, 53 assertions; ambos correctos.
+- Pint focalizado y `node scripts/verify-built-assets.mjs` correctos; el
+  verificador informó `Compiled asset consistency check passed`.
+- La primera ejecución de Marian detectó un acceso prematuro a una variable de
+  validación; se corrigió inicializando el estado y se relanzó con resultado
+  correcto.
+- La suite completa del módulo, Pint y assets ya están validados localmente;
+  los seis checks remotos deben ejecutarse sobre el SHA final antes de
+  entregar.
+- El agente personalizado `report_docs_maintainer` no está expuesto en las
+  herramientas de esta sesión; la actualización documental se realizó como
+  fallback manual y debe revisarse con Documentation Integrity remoto.
+
+### Sincronización posterior autorizada (no ejecutada)
+
+1. Confirmar autorización operativa y backup conforme al runbook.
+2. Ejecutar `php artisan salesforce:sync-monthly-commercial` para usuarios,
+   snapshots y roster del periodo autorizado.
+3. Ejecutar `php artisan salesforce:sync-delegation-managers` para responsables
+   y su historial.
+4. Ejecutar `php artisan commissions:diagnose-store-manager 2026-11` y revisar
+   Rivas, Alicante y las tres claves de Málaga.
+5. Reconciliar valores antiguos/ambiguos (`Malga`) y la operación física
+   `006Qx00000dWdSnIAK` de Alicante antes de aprobar.
+6. No ejecutar sincronizaciones ni modificar Salesforce durante esta PR; no
+   cambiar objetivos, snapshots aprobados ni cierres definitivos.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La adenda cambia la trazabilidad del desglose económico, la validación de excepciones y el contrato de identidad física de Comisiones.
+Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php", "docs/matriz-trazabilidad-kpi.md"]
