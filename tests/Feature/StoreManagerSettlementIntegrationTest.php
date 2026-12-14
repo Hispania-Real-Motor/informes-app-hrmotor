@@ -3662,7 +3662,11 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         ]);
         SalesforceDelegationManagerHistory::query()->create([
             'source_key' => 'identity-manager-'.$storeKey,
-            'delegation_salesforce_id' => 'STORE-'.$storeKey,
+            // The production column stores Salesforce IDs in an 18-character
+            // field. Keep this synthetic identity within the same contract so
+            // strict MySQL/MariaDB runs exercise the test rather than truncate
+            // its fixture data.
+            'delegation_salesforce_id' => substr('STORE-'.$storeKey, 0, 18),
             'delegation_name' => $storeName,
             'delegation_key' => $storeKey,
             'manager_salesforce_user_id' => $managerId,
