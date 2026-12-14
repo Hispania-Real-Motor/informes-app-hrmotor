@@ -35,6 +35,17 @@ vigencia, y nunca se infieren por nombre, perfil o delegación. Los IDs de orige
 se conservan en componentes, conciliación y diagnóstico. No se modifican
 cierres definitivos ni se extienden automáticamente los efectos a otros meses.
 
+El universo mensual de Comerciales conserva el filtro histórico de
+`owner_is_active=true`. La única entrada adicional de una cuenta inactiva es
+un `owner_id` incluido en una equivalencia económica explícita y vigente, cuya
+identidad representante debe seguir siendo elegible. El universo histórico de
+Store Manager mantiene su consulta propia de propietarios y no se modifica.
+Las consultas por Salesforce ID resuelven la fila representativa usando la
+identidad económica almacenada en el resultado; el ID solicitado se conserva
+en la respuesta y los IDs contribuyentes permanecen auditables. Un snapshot
+aprobado se consulta con sus propios metadatos de identidad y no se reinterpreta
+por una equivalencia posterior.
+
 El diagnóstico read-only conserva su salida por defecto y admite filtros
 repetibles `--delegation`, `--manager`, `--identity` y `--team-member`, además
 de `--pending-economic`, `--identity-conflicts` y `--global-incidents`. La

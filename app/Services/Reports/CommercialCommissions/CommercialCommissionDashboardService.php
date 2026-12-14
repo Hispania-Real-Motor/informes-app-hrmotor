@@ -3164,6 +3164,8 @@ class CommercialCommissionDashboardService
         $selectedMonth = $month instanceof CarbonImmutable
             ? $month->startOfMonth()
             : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $requestedCommercialId = trim($commercialId);
+        $economicRepresentativeId = $this->economicIdentityId($requestedCommercialId, $selectedMonth);
         $periodStart = $selectedMonth->startOfMonth();
         $periodEnd = $periodStart->addMonth();
         $blockingIssues = $this->blockingIssues($selectedMonth);
@@ -3179,15 +3181,17 @@ class CommercialCommissionDashboardService
             $formulaSettings,
             $this->financingPenalties->forMonth($selectedMonth),
         ))
-            ->firstWhere('commercial_id', $commercialId);
+            ->first(fn (mixed $candidate): bool => is_array($candidate)
+                && (($candidate['commercial_id'] ?? null) === $economicRepresentativeId
+                    || ($candidate['commercial_id'] ?? null) === $requestedCommercialId));
 
         if (! is_array($row)) {
             return null;
         }
 
         return [
-            'commercial_id' => $commercialId,
-            'commercial_name' => (string) ($row['commercial_name'] ?? $commercialId),
+            'commercial_id' => $requestedCommercialId,
+            'commercial_name' => (string) ($row['commercial_name'] ?? $requestedCommercialId),
             'month' => $selectedMonth->format('Y-m'),
             'month_label' => $selectedMonth->translatedFormat('F Y'),
             'final_commission' => round((float) ($row['final_commission'] ?? 0), 2),
@@ -3245,7 +3249,7 @@ class CommercialCommissionDashboardService
         array $financingPenaltyLedger,
         bool $includeDetails = true,
     ): array {
-        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyOpportunities($periodStart, $periodEnd, false)->get());
+        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyCommercialOperations($periodStart, $periodEnd)->get());
         $deliveries = $monthlyOperations->filter(fn (SalesforceOpportunity $row) => $this->isDelivery($row));
         $operationsByOwner = $monthlyOperations->groupBy(
             fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart)
@@ -3556,7 +3560,7 @@ class CommercialCommissionDashboardService
         array $financingPenaltyLedger,
         bool $includeDetails,
     ): array {
-        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyOpportunities($periodStart, $periodEnd, false)->get());
+        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyCommercialOperations($periodStart, $periodEnd)->get());
         $operationsByOwner = $monthlyOperations->groupBy(
             fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart)
         );
@@ -3646,6 +3650,7 @@ class CommercialCommissionDashboardService
             $financingPenaltyDetails,
             $includeDetails,
             $storeManagerIds,
+            $periodStart,
         ): array {
             /** @var Collection<int, SalesforceOpportunity> $ownerOperations */
             $ownerOperations = $operationsByOwner->get($userId, collect())->values();
@@ -3660,6 +3665,7 @@ class CommercialCommissionDashboardService
                     (float) ($financingPenaltyAmounts[$userId] ?? 0),
                     $financingPenaltyDetails[$userId] ?? [],
                     $includeDetails,
+                    $periodStart,
                 );
 
                 return $this->storeManagerExemption->apply($row, in_array($userId, $storeManagerIds, true));
@@ -3676,6 +3682,7 @@ class CommercialCommissionDashboardService
                 (float) ($financingPenaltyAmounts[$userId] ?? 0),
                 $financingPenaltyDetails[$userId] ?? [],
                 $includeDetails,
+                $periodStart,
             );
 
             return $this->storeManagerExemption->apply($row, in_array($userId, $storeManagerIds, true));
@@ -3693,6 +3700,7 @@ class CommercialCommissionDashboardService
         float $financingCancellationPenaltyAmount,
         array $financingCancellationDetails,
         bool $includeDetails,
+        CarbonImmutable $periodStart,
     ): array {
         $operationDetails = $ownerOperations
             ->map(fn (SalesforceOpportunity $operation) => $this->commercialOperationDetail($operation, $formulaSettings))
@@ -3761,7 +3769,7 @@ class CommercialCommissionDashboardService
         $guaranteeProductAmount = round($guaranteeTotal * $guaranteeProductPercent, 2);
 
         return [
-            ...$this->emptyCommissionRow($userId, $userName, false),
+            ...$this->emptyCommissionRow($userId, $userName, false, $periodStart),
             'deliveries_count' => $ownerDeliveries->count(),
             'operations_count' => $ownerOperations->count(),
             'sales_count' => $salesDetails->count(),
@@ -3823,6 +3831,7 @@ class CommercialCommissionDashboardService
         float $financingCancellationPenaltyAmount,
         array $financingCancellationDetails,
         bool $includeDetails,
+        CarbonImmutable $periodStart,
     ): array {
         $purchases = $ownerOperations->filter(fn (SalesforceOpportunity $row) => $this->isPurchaseOperation($row))->values();
         $appraisals = $purchases->filter(fn (SalesforceOpportunity $row) => $this->isAppraisal($row))->values();
@@ -3841,7 +3850,7 @@ class CommercialCommissionDashboardService
         $tierLabel = $this->appraiserPurchaseTierLabel($purchases->count());
 
         return [
-            ...$this->emptyCommissionRow($userId, $userName, true),
+            ...$this->emptyCommissionRow($userId, $userName, true, $periodStart),
             'deliveries_count' => $sales->count(),
             'operations_count' => $ownerOperations->count(),
             'sales_count' => $sales->count(),
@@ -3879,11 +3888,17 @@ class CommercialCommissionDashboardService
         ];
     }
 
-    private function emptyCommissionRow(string $userId, string $userName, bool $isAppraiser): array
-    {
+    private function emptyCommissionRow(
+        string $userId,
+        string $userName,
+        bool $isAppraiser,
+        CarbonImmutable $month,
+    ): array {
         return [
             'commercial_id' => $userId,
             'commercial_name' => $userName,
+            'economic_identity_representative_id' => $this->economicIdentityId($userId, $month),
+            'economic_identity_account_ids' => $this->formulaConfig->commercialEconomicIdentityAccountIds($userId, $month),
             'is_appraiser' => $isAppraiser,
             'commission_mode' => $isAppraiser ? 'Tasador' : 'Comercial',
             'deliveries_count' => 0,
@@ -4488,6 +4503,22 @@ class CommercialCommissionDashboardService
         return $query;
     }
 
+    private function monthlyCommercialOperations(
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+    ): Builder {
+        $authorizedEconomicAccountIds = $this->formulaConfig->commercialEconomicIdentityAccountIdsForMonth($periodStart);
+
+        return $this->monthlyOpportunities($periodStart, $periodEnd, false)
+            ->where(function (Builder $query) use ($authorizedEconomicAccountIds): void {
+                $query->where('owner_is_active', true);
+
+                if ($authorizedEconomicAccountIds !== []) {
+                    $query->orWhereIn('owner_id', $authorizedEconomicAccountIds);
+                }
+            });
+    }
+
     private function monthlyDelegationDeliveryOpportunities(
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd
@@ -4668,11 +4699,10 @@ class CommercialCommissionDashboardService
             return $base;
         }
 
-        // Historical-period operations must remain available for an explicit
-        // economic identity equivalence even when one source Salesforce
-        // account is currently inactive. Ordinary inactive users are still
-        // filtered by isEligibleCommercialUser below.
-        $baseQuery = $this->monthlyOpportunities($periodStart, $periodEnd, false);
+        // Commercial operations retain the original active-owner universe.
+        // Only explicitly configured economic-equivalence accounts can enter
+        // through an inactive source account for their authorised period.
+        $baseQuery = $this->monthlyCommercialOperations($periodStart, $periodEnd);
 
         if ($this->usesMonthlyPurchaseCommission($periodStart)) {
             $monthlyOperations = (clone $baseQuery)->get();

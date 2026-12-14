@@ -151,8 +151,7 @@ class CommercialCommissionApiController extends Controller
         }
 
         $row = collect($payload['summary_rows'] ?? [])
-            ->first(static fn (mixed $candidate): bool => is_array($candidate)
-                && ($candidate['commercial_id'] ?? null) === $commercialId);
+            ->first(fn (mixed $candidate): bool => $this->rowMatchesRequestedCommercialIdentity($candidate, $commercialId));
 
         return [
             'month' => (string) ($payload['month'] ?? $monthKey),
@@ -161,6 +160,23 @@ class CommercialCommissionApiController extends Controller
             'available' => true,
             'row' => is_array($row) ? $row : null,
         ];
+    }
+
+    private function rowMatchesRequestedCommercialIdentity(mixed $candidate, string $requestedCommercialId): bool
+    {
+        if (! is_array($candidate)) {
+            return false;
+        }
+
+        $requestedCommercialId = trim($requestedCommercialId);
+        $representativeId = trim((string) ($candidate['economic_identity_representative_id'] ?? ''));
+        $accountIds = is_array($candidate['economic_identity_account_ids'] ?? null)
+            ? array_map('strval', $candidate['economic_identity_account_ids'])
+            : [];
+
+        return ($candidate['commercial_id'] ?? null) === $requestedCommercialId
+            || ($representativeId !== '' && $representativeId === $requestedCommercialId)
+            || in_array($requestedCommercialId, $accountIds, true);
     }
 
     private function unavailableResponse(): JsonResponse

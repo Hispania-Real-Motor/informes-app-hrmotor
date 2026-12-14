@@ -36,6 +36,16 @@ diagnóstico admite filtros repetibles de delegación, responsable, identidad y
 miembro, además de pendientes, conflictos e incidencias globales. Las opciones
 no escriben datos ni convierten una estimación en una comisión aprobable.
 
+El universo mensual individual de Comerciales conserva `owner_is_active=true`.
+Solo se permite atravesar ese filtro cuando el `owner_id` pertenece a una
+equivalencia económica explícita y vigente, y la identidad representante es
+elegible. Esta excepción está acotada al periodo configurado y no se aplica a
+cuentas inactivas ordinarias. Store Manager mantiene su universo histórico
+independiente. La API y las consultas individuales aceptan cualquiera de los
+IDs de una identidad consolidada, devuelven la fila representante y conservan
+el ID solicitado y los IDs originales en la trazabilidad; los snapshots
+aprobados solo utilizan los metadatos de identidad que contienen.
+
 
 ADENDA VIGENTE — EXCEPCIONES ECONÓMICAS AUTORIZADAS (2026-12-14)
 ==================================================================

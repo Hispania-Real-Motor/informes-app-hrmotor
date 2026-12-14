@@ -1,5 +1,38 @@
 # Handoff para agentes
 
+## 2026-12-14 — revisión final de elegibilidad e identidad económica de PR #190
+
+La corrección mantiene la rama `codex/delegation-identity-unification` y la
+PR #190 en draft. El universo mensual de Comerciales vuelve a conservar
+`owner_is_active=true` y solo admite una cuenta inactiva cuando su `owner_id`
+pertenece a una equivalencia económica explícita y vigente, con representante
+elegible. La consulta histórica de Store Manager no se modifica.
+
+La API, `finalCommissionForCommercial()`, `hasEligibleCommercial()` y el
+alcance de usuario resuelven las cuentas equivalentes contra la fila
+representativa y mantienen separados ID solicitado, representante e IDs
+contribuyentes. Los snapshots aprobados usan únicamente su propia identidad
+almacenada. La validación de cierre rechaza en modo fail-closed una fila
+representante/secundaria duplicada o una cuenta atribuida a representantes
+contradictorios. No hay migraciones, dependencias, escrituras Salesforce,
+sincronizaciones productivas ni cambios de fórmulas.
+
+Pruebas focalizadas añadidas: universo ordinario activo/inactivo, equivalencia
+de Ernesto en noviembre y fuera de periodo, consultas API por ambas cuentas,
+`finalCommissionForCommercial()`, elegibilidad, alcance de usuario, snapshots
+definitivos y rechazo de duplicidad en el cierre. Validación local final:
+`CommercialCommissionApiTest` (26/26, 191 assertions),
+`AreaRestrictedCommissionScopeTest` (3/3, 9), `CommissionMonthClosureTest`
+(24/24, 202), `CommercialCommissionDashboardTest` (63/63, 538),
+`StoreManagerSettlementIntegrationTest` (102/102, 651),
+`CommercialCommissionSourceReadinessTest` (31/31, 90),
+`CommercialCommissionFormulaSettingsTest` (14/14, 89),
+`CommercialCommissionFormulaConfigServiceTest` (4/4, 28) y
+`CommercialCommissionAuditProjectionServiceTest` (7/7, 56). Pint y
+`git diff --check` pasan. El validador documental local no pudo ejecutarse
+porque Python no está disponible; la revisión documental se hizo manualmente
+como fallback y queda para el check remoto `docs-integrity`.
+
 ## 2026-12-14 — corrección del build de assets de PR #190
 
 El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`

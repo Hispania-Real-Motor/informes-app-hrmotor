@@ -1043,6 +1043,18 @@ class CommercialCommissionFormulaConfigService
         )));
     }
 
+    /** @return array<int, string> */
+    public function commercialEconomicIdentityAccountIdsForMonth(CarbonImmutable|string $month): array
+    {
+        return collect(array_keys(self::COMMERCIAL_ECONOMIC_IDENTITY_EQUIVALENCES))
+            ->flatMap(fn (string $salesforceUserId): array => $this->commercialEconomicIdentityFor($salesforceUserId, $month)['account_ids'] ?? [])
+            ->map(fn (mixed $salesforceUserId): string => trim((string) $salesforceUserId))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function canonicalEconomicDelegationKey(?string $value): ?string
     {
         $value = trim((string) $value);

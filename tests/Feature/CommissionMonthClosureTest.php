@@ -132,6 +132,51 @@ class CommissionMonthClosureTest extends TestCase
         $this->assertSame(['prepared', 'approved'], CommercialCommissionClosureEvent::query()->orderBy('id')->pluck('action')->all());
     }
 
+    public function test_cierre_comercial_rechaza_representante_y_cuenta_secundaria_simultaneos(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $components = array_fill_keys(CommercialCommissionClosureService::REQUIRED_COMPONENTS, true);
+        $closure = $this->closureWithSnapshot(
+            '2026-06',
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            [
+                'commercials' => [
+                    'summary_rows' => [
+                        [
+                            'commercial_id' => '005-REPRESENTATIVE',
+                            'economic_identity_representative_id' => '005-REPRESENTATIVE',
+                            'economic_identity_account_ids' => ['005-REPRESENTATIVE', '005-SECONDARY'],
+                        ],
+                        [
+                            'commercial_id' => '005-SECONDARY',
+                            'economic_identity_representative_id' => '005-SECONDARY',
+                            'economic_identity_account_ids' => ['005-SECONDARY'],
+                        ],
+                    ],
+                ],
+            ],
+        );
+        $closure->update(['component_statuses' => $components]);
+
+        try {
+            app(CommercialCommissionClosureService::class)->approve(
+                '2026-06',
+                CommercialCommissionClosure::SCOPE_COMMERCIALS,
+                $admin,
+            );
+            $this->fail('Se esperaba rechazar la duplicidad de identidad económica.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('cuenta económica atribuida a más de un representante', $exception->getMessage());
+        }
+
+        $this->assertSame(
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            $closure->fresh()->status,
+        );
+    }
+
     public function test_solo_direccion_o_administrador_pueden_aprobar_y_reabrir(): void
     {
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');

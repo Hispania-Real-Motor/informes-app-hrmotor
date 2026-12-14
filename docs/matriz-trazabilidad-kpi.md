@@ -1,5 +1,13 @@
 # Matriz de trazabilidad de KPIs
 
+## Corrección de universo comercial y consulta por identidad económica — 2026-12-14
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Universo mensual de Comerciales | `CommercialCommissionDashboardService::monthlyCommercialOperations()` conserva `owner_is_active=true` y abre únicamente los `owner_id` incluidos en `commercialEconomicIdentityAccountIdsForMonth()` para el periodo autorizado. `buildLegacySummaryRows()`, `buildMonthlyOperationSummaryRows()` y `diagnostics()` reutilizan esta consulta. | Una cuenta inactiva ordinaria no entra por el mero hecho de existir una Opportunity histórica. Store Manager mantiene su consulta histórica separada y no cambia. |
+| Consulta por identidad económica | `CommercialCommissionApiController::monthlyResult()`, `CommercialCommissionDashboardService::{finalCommissionForCommercial,hasEligibleCommercial}` y `AreaRestrictedCommissionScope::commercialDashboardByUser()` resuelven la fila representativa mediante los IDs de identidad económica almacenados. | El ID solicitado se conserva como entrada pública; la fila muestra el representante y los IDs contribuyentes. Un snapshot aprobado no se reinterpreta con una equivalencia posterior. |
+| Integridad del candidato | `CommercialCommissionClosureService::assertCommercialDashboardEconomicIntegrity()` rechaza filas con representante/secundaria duplicados, metadatos inconsistentes o una cuenta compartida por dos representantes. | La aprobación falla cerrada y no muta cierres ni snapshots definitivos. |
+
 ## Actualización de excepciones económicas autorizadas — 2026-12-14
 
 | Contrato | Implementación y evidencia | Límite vigente |

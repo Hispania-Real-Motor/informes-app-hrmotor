@@ -1,5 +1,22 @@
 # Decisiones técnicas
 
+## 2026-12-14 — universo comercial acotado y resolución por identidad almacenada
+
+- El resumen y el diagnóstico mensual de Comerciales conservan el filtro
+  histórico `owner_is_active=true`. La única excepción es una cuenta incluida
+  en una equivalencia económica explícita y vigente, cuya identidad
+  representante debe seguir siendo elegible. El universo histórico de Store
+  Manager permanece separado.
+- Las consultas por Salesforce ID buscan la fila representativa usando los
+  metadatos de identidad que acompañan al resultado. El ID solicitado, el
+  representante y los IDs contribuyentes quedan diferenciados sin duplicar
+  importes. Para un snapshot aprobado no se aplica una equivalencia nueva que
+  no esté contenida en el snapshot.
+- La aprobación de un candidato de Comerciales falla cerrada si una identidad
+  consolidada aparece como representante y cuenta secundaria a la vez, si hay
+  dos filas para el mismo representante o si una cuenta se atribuye a más de
+  un representante. No se modifican snapshots definitivos.
+
 ## 2026-12-14 — catálogo canónico de delegaciones y equivalencias económicas por ID
 
 - Store Manager utiliza un único catálogo de identidades físicas acreditadas
