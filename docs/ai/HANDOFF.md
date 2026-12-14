@@ -13929,13 +13929,17 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
 - La primera ejecución de Marian detectó un acceso prematuro a una variable de
   validación; se corrigió inicializando el estado y se relanzó con resultado
   correcto.
-- La suite completa del módulo, Pint y assets ya están validados localmente;
-  los seis checks remotos deben ejecutarse sobre el SHA final antes de
-  entregar.
+- La suite completa del módulo, Pint y assets ya están validados localmente.
+- En el SHA funcional `37239c6e`, los cinco jobs de `CI / test` y el job de
+  `Documentation integrity / docs-integrity` terminaron correctamente. El
+  único aviso remoto es la advertencia de deprecación de Node.js emitida por
+  GitHub Actions, sin fallo del proyecto.
 - El agente personalizado `report_docs_maintainer` no está expuesto en las
   herramientas de esta sesión; la actualización documental se realizó como
   fallback manual y debe revisarse con Documentation Integrity remoto.
 - `composer audit --locked --no-dev`: sin avisos de seguridad.
+- El último push documental debe volver a pasar los mismos seis checks sobre su
+  SHA final antes de cerrar la entrega.
 - El primer Documentation Integrity del SHA `77d9bd71` señaló correctamente
   que faltaba reflejar la normalización transversal en
   `docs/reglas-negocio-leads.md`; la sección funcional quedó añadida y debe
