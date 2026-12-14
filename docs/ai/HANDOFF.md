@@ -33,6 +33,14 @@ definitivos y rechazo de duplicidad en el cierre. Validación local final:
 porque Python no está disponible; la revisión documental se hizo manualmente
 como fallback y queda para el check remoto `docs-integrity`.
 
+La validación remota final de esta revisión quedó verde sobre el SHA
+`a187993b24009b3d55ebf12743c813494e783b67`: `test`,
+`october-provisional-mysql`, `october-provisional-mariadb`,
+`stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity` terminaron en
+`success` y correspondieron al mismo SHA. La descripción de la PR se actualizó
+con este resultado; cualquier cambio posterior en este HANDOFF requiere
+repetir los seis checks sobre el nuevo SHA.
+
 ## 2026-12-14 — corrección del build de assets de PR #190
 
 El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`
