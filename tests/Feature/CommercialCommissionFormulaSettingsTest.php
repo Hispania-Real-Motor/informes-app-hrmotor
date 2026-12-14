@@ -39,6 +39,38 @@ class CommercialCommissionFormulaSettingsTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_excepciones_economicas_autorizadas_se_resuelven_por_id_y_periodo(): void
+    {
+        $config = app(CommercialCommissionFormulaConfigService::class);
+
+        $juan = $config->commercialEconomicExceptionFor('005Qx00000FZT3JIAX', '2026-11');
+        $this->assertSame('economic_attribution', $juan['type']);
+        $this->assertSame('2026-11', $juan['month']);
+        $this->assertSame('malaga-santa-barbara', $juan['delegation_key']);
+        $this->assertSame('005Qx00000FZT3JIAX', $juan['salesforce_user_id']);
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000FZT3JIAX', '2026-10'));
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000FZT3JIAX', '2026-12'));
+
+        $antonio = $config->commercialEconomicExceptionFor('005Qx00000CXrufIAD', '2026-12');
+        $this->assertSame('eligibility_exclusion', $antonio['type']);
+        $this->assertSame('business_function_exclusion', $antonio['code']);
+        $this->assertStringContainsString('Formador', $antonio['reason']);
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000CXrufIAD', '2026-10'));
+        $this->assertNull($config->commercialEconomicExceptionFor('UNRELATED-USER', '2026-11'));
+
+        $marian = $config->commercialEconomicExceptionFor('005Qx00000HnPLGIA3', '2026-10');
+        $this->assertSame('eligibility_exclusion', $marian['type']);
+        $this->assertSame('employment_departure_exclusion', $marian['code']);
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000IRQQfIAP', '2026-11'));
+
+        $pendingOmar = $config->pendingCommercialEconomicExceptionCandidates();
+        $this->assertEqualsCanonicalizing([
+            '005Qx00000CWerRIAT',
+            '005Qx00000Ia0K5IAJ',
+        ], array_keys($pendingOmar));
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000CWerRIAT', '2026-11'));
+    }
+
     public function test_admin_puede_guardar_coeficientes_del_mes_abierto_y_el_calculo_aplica_stock_sin_alterar_operacion_fija(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-06-26 12:00:00'));

@@ -68,16 +68,16 @@ class StockDelegationIdentityRepairTest extends TestCase
 
         $this->assertSame(1, StockDelegation::query()->operational()->where('normalized_key', 'rivas')->count());
         $this->assertSame(1, StockDelegation::query()->operational()->where('normalized_key', 'villarreal almassora')->count());
-        $this->assertSame(1, StockDelegation::query()->operational()->where('normalized_key', 'hr motor malaga santa barbara')->count());
+        $this->assertSame(1, StockDelegation::query()->operational()->where('normalized_key', 'malaga santa barbara')->count());
         $this->assertSame(3, SalesforceVehicle::query()->count());
         $this->assertSame($rivas->id, SalesforceVehicle::query()->where('salesforce_id', 'vehicle-rivas')->value('stock_delegation_id'));
         $this->assertSame($villarreal->id, SalesforceVehicle::query()->where('salesforce_id', 'vehicle-villarreal')->value('stock_delegation_id'));
         $this->assertDatabaseHas('stock_delegations', [
             'salesforce_id' => 'a00Qx00000o8EQqIAM',
-            'canonical_name' => 'HR Motor Málaga Santa Bárbara',
+            'canonical_name' => 'Málaga Santa Bárbara',
             'capacity_total' => null,
-            'commercial_group' => null,
-            'zone' => null,
+            'commercial_group' => 'Grupo Málaga',
+            'zone' => 'Zona Sur y Centro',
         ]);
     }
 

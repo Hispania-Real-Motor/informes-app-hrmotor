@@ -166,6 +166,16 @@ class LeadDelegationNormalizer
 
         $this->add($map, 'Málaga', ['HR MOTOR MALAGA', 'Málaga', 'Malaga', 'Malga', 'leadsmalaga@hrmotor.com']);
         $this->add($map, 'Málaga Centro', ['HR MOTOR MALAGA CENTRO', 'Málaga Centro', 'Malaga Centro']);
+        // These newer Salesforce values are explicit physical identities. The
+        // historical "Malga" alias remains unchanged and is not remapped to
+        // any of the three stores without source-side evidence.
+        $this->add($map, 'Málaga Ortega', ['HR MOTOR MALAGA ORTEGA', 'Málaga Ortega', 'Malaga Ortega']);
+        $this->add($map, 'Málaga Almacha', ['HR MOTOR MALAGA ALMACHA', 'Málaga Almacha', 'Malaga Almacha']);
+        $this->add($map, 'Málaga Santa Bárbara', [
+            'HR MOTOR MALAGA SANTA BARBARA',
+            'Málaga Santa Bárbara',
+            'Malaga Santa Barbara',
+        ]);
         $this->add($map, 'Málaga General', [
             'Málaga general', 'Malaga general', 'Zona Málaga', 'Zona Malaga', 'leads.gasset@hrmotor.com',
             'leadsalmachar@hrmotor.com',
@@ -202,7 +212,14 @@ class LeadDelegationNormalizer
         $meta = [];
         $this->addMeta($meta, 'Grupo Madrid', 'Zona Sur y Centro', ['Torrejón', 'Villalba', 'Rivas', 'Alcobendas', 'Madrid General']);
         $this->addMeta($meta, 'Grupo Barcelona', 'Zona Cataluña', ['Sant Boi', 'Badalona', 'Lliçà de Vall', 'Manresa', 'Lleida', 'Girona', 'Barcelona General']);
-        $this->addMeta($meta, 'Grupo Málaga', 'Zona Sur y Centro', ['Málaga', 'Málaga Centro', 'Málaga General']);
+        $this->addMeta($meta, 'Grupo Málaga', 'Zona Sur y Centro', [
+            'Málaga',
+            'Málaga Centro',
+            'Málaga Ortega',
+            'Málaga Almacha',
+            'Málaga Santa Bárbara',
+            'Málaga General',
+        ]);
         $this->addMeta($meta, 'Grupo Sevilla', 'Zona Sur y Centro', ['Sevilla', 'Alcalá de Guadaira', 'Dos Hermanas', 'Sevilla General']);
         $this->addMeta($meta, 'Grupo Valencia', 'Zona Mediterraneo', ['Valencia', 'Paterna', 'Sedaví', 'Valencia General']);
         $this->addMeta($meta, 'Grupo Castellón', 'Zona Mediterraneo', ['Castellón', 'Villarreal/Almassora', 'Castellón General']);

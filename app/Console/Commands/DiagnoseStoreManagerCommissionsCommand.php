@@ -141,6 +141,18 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 ],
                 'physical_deliveries' => $row['deliveries_count'] ?? null,
                 'shared_deliveries' => $row['shared_deliveries_count'] ?? null,
+                'economic_delivery_breakdown' => [
+                    'owner_total_deliveries' => collect($row['team_components'] ?? [])
+                        ->sum(fn (mixed $component): int => is_array($component) ? (int) ($component['owner_total_deliveries'] ?? 0) : 0),
+                    'computable_individual_deliveries' => collect($row['team_components'] ?? [])
+                        ->sum(fn (mixed $component): int => is_array($component)
+                            ? (int) ($component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0))
+                            : 0),
+                    'own_shared_deliveries' => collect($row['team_components'] ?? [])
+                        ->sum(fn (mixed $component): int => is_array($component)
+                            ? (int) ($component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0))
+                            : 0),
+                ],
                 'objective' => [
                     'status' => $row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
                         ? 'not_applicable'
@@ -162,6 +174,50 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     'external_shared' => $row['team_external_participant_count'] ?? 0,
                     'unresolved' => $row['team_unresolved_participant_count'] ?? 0,
                 ],
+                'economic_exceptions' => collect($row['team_components'] ?? [])
+                    ->filter(fn (mixed $component): bool => is_array($component) && is_array($component['economic_exception'] ?? null))
+                    ->map(function (array $component, string|int $userId): array {
+                        $exception = $component['economic_exception'];
+
+                        return [
+                            'user_id' => (string) $userId,
+                            'name' => $component['member_name'] ?? null,
+                            'type' => $exception['type'] ?? null,
+                            'code' => $exception['code'] ?? null,
+                            'month' => $exception['month'] ?? null,
+                            'delegation_key' => $exception['delegation_key'] ?? null,
+                            'delegation_name' => $exception['delegation_name'] ?? null,
+                            'reason' => $exception['reason'] ?? null,
+                            'decision_reference' => $exception['decision_reference'] ?? null,
+                        ];
+                    })
+                    ->values()
+                    ->all(),
+                'economic_breakdown' => collect($row['team_components'] ?? [])
+                    ->map(function (mixed $component, string|int $userId): array {
+                        $component = is_array($component) ? $component : [];
+
+                        return [
+                            'user_id' => (string) $userId,
+                            'name' => $component['member_name'] ?? null,
+                            'owner_total_deliveries' => $component['owner_total_deliveries'] ?? 0,
+                            'computable_individual_deliveries' => $component['computable_individual_deliveries']
+                                ?? ($component['individual_deliveries'] ?? 0),
+                            'own_shared_deliveries' => $component['own_shared_deliveries']
+                                ?? ($component['owner_shared_deliveries'] ?? 0),
+                            'economic_operations' => $component['economic_operations'] ?? 0,
+                            'delivery_incentive' => $component['delivery_incentive'] ?? null,
+                            'financial_commission_base' => $component['financial_commission_base'] ?? null,
+                            'guarantee_total_base' => $component['guarantee_total_base'] ?? null,
+                            'penalty' => $component['penalty'] ?? null,
+                            'subtotal' => $component['subtotal'] ?? null,
+                            'employment_date' => $component['employment_date'] ?? null,
+                            'employment_age_months' => $component['employment_age_months'] ?? null,
+                            'shared_deliveries_excluded_from_individual_counter' => true,
+                        ];
+                    })
+                    ->values()
+                    ->all(),
                 'totals' => [
                     'partial_arithmetic' => $row['store_manager_partial_total'] ?? null,
                     'partial_estimate' => $row['store_manager_partial_estimate_total'] ?? null,

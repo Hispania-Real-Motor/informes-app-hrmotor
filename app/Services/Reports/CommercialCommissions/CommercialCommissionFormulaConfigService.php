@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 
 class CommercialCommissionFormulaConfigService
 {
-    public const VERSION = '2026-12-11.1';
+    public const VERSION = '2026-12-14.1';
 
     private const AREA_MANAGER_DEFINITIONS = [
         'david-baeza' => 'David Baeza',
@@ -226,6 +226,58 @@ class CommercialCommissionFormulaConfigService
             'technical_reason' => 'delegation_closed_review_exception',
             'display_label' => 'No aplicable — delegación cerrada',
             'adjustment' => 0.0,
+        ],
+    ];
+
+    /**
+     * Explicit commercial decisions that affect the economic universe for a
+     * bounded period. These are keyed by Salesforce ID deliberately: names
+     * and live delegation labels are not stable identifiers for a person.
+     */
+    private const COMMERCIAL_ECONOMIC_EXCEPTIONS = [
+        '005Qx00000FZT3JIAX' => [
+            'type' => 'economic_attribution',
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_monthly_economic_attribution',
+            'delegation_key' => 'malaga-santa-barbara',
+            'delegation_name' => 'Málaga Santa Bárbara',
+            'reason' => 'Atribución económica mensual autorizada por decisión comercial.',
+            'decision_reference' => 'commercial-decision-2026-11-economic-attribution',
+        ],
+        '005Qx00000CXrufIAD' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => '2026-11',
+            'effective_until' => null,
+            'code' => 'business_function_exclusion',
+            'reason' => 'Formador; no elegible para comisiones comerciales.',
+            'decision_reference' => 'commercial-decision-2026-11-trainer-exclusion',
+        ],
+        '005Qx00000HnPLGIA3' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => '2026-10',
+            'effective_until' => null,
+            'code' => 'employment_departure_exclusion',
+            'reason' => 'Baja laboral confirmada; no elegible para incentivos ni penalizaciones ordinarias.',
+            'decision_reference' => 'commercial-decision-2026-10-marian-andrei-turdean-departure',
+        ],
+        '005Qx00000CWerRIAT' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => null,
+            'effective_until' => null,
+            'activation_status' => 'pending_period_confirmation',
+            'code' => 'employment_departure_exclusion',
+            'reason' => 'Baja laboral comunicada; pendiente de confirmar el periodo efectivo antes de excluir económicamente.',
+            'decision_reference' => 'commercial-decision-pending-omar-pitarch-period',
+        ],
+        '005Qx00000Ia0K5IAJ' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => null,
+            'effective_until' => null,
+            'activation_status' => 'pending_period_confirmation',
+            'code' => 'employment_departure_exclusion',
+            'reason' => 'Baja laboral comunicada; pendiente de confirmar el periodo efectivo antes de excluir económicamente.',
+            'decision_reference' => 'commercial-decision-pending-omar-pitarch-period',
         ],
     ];
 
@@ -592,6 +644,85 @@ class CommercialCommissionFormulaConfigService
             'delegation_key' => $this->delegationKey($delegationLabel),
             'month' => $selectedMonth->format('Y-m'),
         ];
+    }
+
+    /**
+     * Return a centrally configured, ID-based economic exception for a month.
+     * The returned payload is diagnostic-safe and contains no credentials or
+     * mutable evidence. A null result means the normal economic rules apply.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function commercialEconomicExceptionFor(
+        string $salesforceUserId,
+        CarbonImmutable|string $month,
+    ): ?array {
+        $selectedMonth = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $userId = trim($salesforceUserId);
+        $exception = self::COMMERCIAL_ECONOMIC_EXCEPTIONS[$userId] ?? null;
+
+        if ($exception === null) {
+            return null;
+        }
+
+        // A pending operator decision is configuration metadata only. It must
+        // never become an active economic exclusion without a confirmed
+        // effective period.
+        if (blank($exception['effective_from'] ?? null)
+            || ($exception['activation_status'] ?? null) === 'pending_period_confirmation') {
+            return null;
+        }
+
+        $monthKey = $selectedMonth->format('Y-m');
+        $effectiveFrom = (string) ($exception['effective_from'] ?? '0000-00');
+        $effectiveUntil = $exception['effective_until'] ?? null;
+        if ($monthKey < $effectiveFrom
+            || ($effectiveUntil !== null && $monthKey > (string) $effectiveUntil)) {
+            return null;
+        }
+
+        return [
+            ...$exception,
+            'salesforce_user_id' => $userId,
+            'month' => $monthKey,
+        ];
+    }
+
+    /**
+     * Return every active, ID-based economic exception for a period. Keeping
+     * this catalogue in the formula service lets closure validation enforce
+     * the same fail-closed contract as the dashboard.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function commercialEconomicExceptionsForMonth(CarbonImmutable|string $month): array
+    {
+        return collect(array_keys(self::COMMERCIAL_ECONOMIC_EXCEPTIONS))
+            ->mapWithKeys(function (string $userId) use ($month): array {
+                $exception = $this->commercialEconomicExceptionFor($userId, $month);
+
+                return $exception === null ? [] : [$userId => $exception];
+            })
+            ->all();
+    }
+
+    /**
+     * Pending candidates are exposed for read-only diagnostics and operator
+     * follow-up, but are deliberately excluded from the active method above.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function pendingCommercialEconomicExceptionCandidates(): array
+    {
+        return collect(self::COMMERCIAL_ECONOMIC_EXCEPTIONS)
+            ->filter(fn (array $exception): bool => ($exception['activation_status'] ?? null) === 'pending_period_confirmation')
+            ->map(fn (array $exception, string $userId): array => [
+                ...$exception,
+                'salesforce_user_id' => $userId,
+            ])
+            ->all();
     }
 
     public function normalizeDelegationLabel(mixed $value): string

@@ -727,6 +727,17 @@ universo de Interests, no habilita una fuente ni completa procedencia desde
 owner/Lead, y no cambia fórmulas, estados, actividad, elegibilidad comercial o
 reglas de publicación.
 
+La normalización compartida reconoce también las identidades físicas
+independientes `Málaga Ortega`, `Málaga Almacha` y `Málaga Santa Bárbara`,
+incluidos sus valores `HR MOTOR MALAGA ORTEGA`, `HR MOTOR MALAGA ALMACHA` y
+`HR MOTOR MALAGA SANTA BARBARA`. Estas correspondencias proporcionan una clave
+canónica estable para los consumidores de Leads y Stock, junto con el grupo
+`Grupo Málaga` y la zona `Zona Sur y Centro`; no fusionan delegaciones físicas,
+económicas o de procedencia. El alias histórico `Malga` continúa resolviendo a
+`Málaga` y no se reasigna automáticamente a ninguna de las tres identidades.
+Los nombres visibles y las reglas de atribución siguen siendo responsabilidad
+del consumidor correspondiente.
+
 No se usa persona que trabajó el Lead, propietario al descarte ni fallback de
 delegación Lead.
 

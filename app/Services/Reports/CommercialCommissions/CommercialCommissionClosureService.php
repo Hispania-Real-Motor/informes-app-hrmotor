@@ -11,6 +11,7 @@ use App\Services\Reports\CallCenterCommissions\CallCenterCommissionDashboardServ
 use App\Services\Reports\ContactCenterCommissions\ContactCenterCommissionDashboardService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -753,6 +754,8 @@ class CommercialCommissionClosureService
                 || abs((float) $expectedDelivery - (float) $row['store_deliveries_incentive']) > 0.009
                 || abs((float) $expectedPurchase - (float) $row['store_purchases_incentive']) > 0.009
                 || collect($required)->contains(fn (mixed $value): bool => ! is_numeric($value))
+                || collect($components)->contains(fn (mixed $component, string|int $userId): bool => is_array($component)
+                    && ! $this->economicExceptionPayloadIsValid($component, (string) $userId, $month, $targetKey))
                 || collect($components)->contains(fn (mixed $component, string|int $userId): bool => ! is_array($component)
                     || ! array_key_exists((string) $userId, $subtotals)
                     || (! $isOctober && ! $this->componentEmploymentEvidenceIsValid($component, $month))
@@ -781,13 +784,93 @@ class CommercialCommissionClosureService
             return abs($expected - (float) $row['total_commission']) > 0.009;
         });
 
+        $economicReconciliationRows = collect(data_get($dashboard, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->values();
+        $activeEconomicExceptions = $this->formulaConfig->commercialEconomicExceptionsForMonth($month);
+        $economicExceptionsAreComplete = collect($activeEconomicExceptions)
+            ->every(function (array $exception, string $userId) use ($rows, $economicReconciliationRows, $month): bool {
+                $components = collect($rows)
+                    ->filter(fn (mixed $row): bool => is_array($row))
+                    ->flatMap(fn (array $row): Collection => collect($row['team_components'] ?? [])
+                        ->map(fn (mixed $component, string|int $componentUserId): array => [
+                            'user_id' => (string) $componentUserId,
+                            'component' => $component,
+                            'target_key' => (string) ($row['store_manager_target_key'] ?? ''),
+                        ]))
+                    ->filter(fn (array $entry): bool => $entry['user_id'] === $userId)
+                    ->values();
+
+                if (($exception['type'] ?? null) === 'eligibility_exclusion') {
+                    return $components->isEmpty();
+                }
+
+                if (($exception['type'] ?? null) !== 'economic_attribution') {
+                    return true;
+                }
+
+                $hasEconomicOperation = $economicReconciliationRows->contains(
+                    fn (array $row): bool => (string) ($row['owner_id'] ?? '') === $userId
+                );
+                if (! $hasEconomicOperation) {
+                    return true;
+                }
+
+                return $components->contains(function (array $entry) use ($userId, $month): bool {
+                    $component = $entry['component'];
+
+                    return is_array($component)
+                        && $this->economicExceptionPayloadIsValid(
+                            $component,
+                            $userId,
+                            $month,
+                            (string) $entry['target_key'],
+                        );
+                });
+            });
+
         if ($invalidRow !== null
+            || ! $economicExceptionsAreComplete
             || collect($rows)->pluck('delegation_name')->filter()->unique()->count() !== $expectedTargetCount
             || collect($rows)->pluck('store_manager_target_key')->filter()->unique()->count() !== $expectedTargetCount) {
             throw ValidationException::withMessages([
                 'snapshot' => 'El candidato de jefes de tienda no contiene liquidaciones íntegras y conciliables para todas las tiendas objetivo congeladas.',
             ]);
         }
+    }
+
+    /** @param array<string, mixed> $component */
+    private function economicExceptionPayloadIsValid(array $component, string $userId, string $month, string $targetKey): bool
+    {
+        $payload = $component['economic_exception'] ?? null;
+        $configured = $this->formulaConfig->commercialEconomicExceptionFor($userId, $month);
+        if ($configured === null) {
+            return $payload === null;
+        }
+
+        if (($configured['type'] ?? null) === 'eligibility_exclusion') {
+            // An excluded user must not be represented as an economic team
+            // component, even if a forged or stale payload is attached.
+            return false;
+        }
+
+        if (! is_array($payload)
+            || ($payload['salesforce_user_id'] ?? null) !== $userId
+            || ($payload['type'] ?? null) !== ($configured['type'] ?? null)
+            || ($payload['code'] ?? null) !== ($configured['code'] ?? null)
+            || ($payload['month'] ?? null) !== ($configured['month'] ?? null)) {
+            return false;
+        }
+
+        if (($configured['type'] ?? null) === 'economic_attribution') {
+            return ($component['economic_attribution_status'] ?? null) === 'economic_attribution_exception'
+                && ($component['economic_attribution_pending'] ?? null) === false
+                && ($payload['delegation_key'] ?? null) === ($configured['delegation_key'] ?? null)
+                && ($targetKey === (string) ($configured['delegation_key'] ?? ''))
+                && ($component['economic_exception_authorized'] ?? false) === true;
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $component */
