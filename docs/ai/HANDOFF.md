@@ -44,9 +44,21 @@ colecciones ya precargadas; no introduce N+1 ni modifica snapshots definitivos.
 
 ### Validación
 
-Pendiente de ejecutar la regresión focal, Pint/lint, CI y Documentation
-Integrity sobre el SHA resultante. El preflight local mantiene el aislamiento,
-pero esta sesión no dispone de PHP/Composer ni del daemon Docker.
+El preflight local confirmó el aislamiento, la ausencia de `.env` y la ausencia
+de credenciales heredadas. También pasaron `git diff --check` y
+`node scripts/verify-built-assets.mjs`; no fue necesario ejecutar un build de
+Vite porque el cambio de presentación solo afecta a Blade y no a sus inputs.
+La regresión focal mediante `scripts/run-testing-tests.ps1`, Pint/lint y el
+validador documental local no pudieron ejecutarse porque este entorno no
+dispone de PHP, Composer ni Python.
+
+La validación canónica remota sobre el commit de código
+`e40100b7bb8b2704d5da02d9d4d87b31e1ffcdca` quedó verde en los seis checks:
+`october-provisional-mysql`, `stock-mariadb-10-6`,
+`october-provisional-mariadb`, `test`, `stock-mysql-8-0` y `docs-integrity`.
+La documentación se contrastó manualmente porque esta sesión no dispone del
+agente `report_docs_maintainer`; el check remoto `docs-integrity` valida el
+resultado publicado.
 
 ## 2026-12-11 — revisión final de aceptación de PR #187
 
