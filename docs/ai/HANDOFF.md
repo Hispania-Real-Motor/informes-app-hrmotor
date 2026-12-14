@@ -13889,6 +13889,8 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
 - `tests/Feature/CommercialCommissionFormulaSettingsTest.php`
 - `tests/Feature/StoreManagerSettlementIntegrationTest.php`
 - `tests/Unit/LeadDelegationNormalizerTest.php`
+- `tests/Feature/StockDelegationIdentityRepairTest.php` (regresión de
+  normalización canónica de Málaga Santa Bárbara)
 - `docs/informe-comisiones.md`
 - `docs/Calculo_comisiones_comerciales.txt`
 - `docs/decisiones-negocio-pendientes.md`
@@ -13915,6 +13917,11 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
   2 tests, 11 assertions; todos correctos.
 - Normalización de Leads completa: 40 tests, 196 assertions; reseñas y alias:
   10 tests, 53 assertions; ambos correctos.
+- Tras el primer CI, `StockDelegationIdentityRepairTest` se ajustó para el
+  contrato canónico explícito de Santa Bárbara (`malaga santa barbara`, nombre
+  `Málaga Santa Bárbara`, grupo y zona de Málaga). La suite pasa con 13 tests y
+  58 assertions; las regresiones combinadas de Leads/Stock pasan con 63 tests y
+  394 assertions.
 - Pint focalizado y `node scripts/verify-built-assets.mjs` correctos; el
   verificador informó `Compiled asset consistency check passed`.
 - La primera ejecución de Marian detectó un acceso prematuro a una variable de
@@ -13926,6 +13933,7 @@ identidad. Rivas continúa sin responsable inventado y requiere User ID/evidenci
 - El agente personalizado `report_docs_maintainer` no está expuesto en las
   herramientas de esta sesión; la actualización documental se realizó como
   fallback manual y debe revisarse con Documentation Integrity remoto.
+- `composer audit --locked --no-dev`: sin avisos de seguridad.
 
 ### Sincronización posterior autorizada (no ejecutada)
 
