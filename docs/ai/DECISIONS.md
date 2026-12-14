@@ -1,5 +1,28 @@
 # Decisiones técnicas
 
+## 2026-12-14 — catálogo canónico de delegaciones y equivalencias económicas por ID
+
+- Store Manager utiliza un único catálogo de identidades físicas acreditadas
+  por Salesforce Delegacion ID para objetivos, responsables, roster, entregas,
+  compras y conciliación. La resolución histórica consulta alias/IDs en lote,
+  agrupa en memoria y nunca reescribe evidencia; `Malga` permanece ambiguo.
+- Las equivalencias personales son una relación explícita por Salesforce User
+  ID, con motivo, referencia y periodo. Para noviembre de 2026, Ernesto
+  Sánchez (`005Qx00000L0XPhIAN` + `005Qx00000IjVTaIAN`) tiene una única
+  identidad económica representada por la cuenta activa; no se agrupan nombres
+  parecidos ni se inventan fechas laborales.
+- Jimmy Alvarado (`005Qx00000IwzFHIAZ`) tiene atribución económica autorizada a
+  Villarreal únicamente en noviembre. Omar tiene dos exclusiones activas desde
+  noviembre y las dos cuentas de Marian desde octubre. Las operaciones físicas,
+  evidencias y cierres aprobados permanecen intactos.
+- La identidad física de una entrega y la pertenencia económica del propietario
+  son dimensiones separadas. La conciliación conserva el `Opportunity.Id`, el
+  `source_owner_id` y los IDs de la identidad económica representativa.
+- El diagnóstico es read-only. Su contrato por defecto se conserva y los
+  filtros opcionales permiten reducir por delegación, responsable, identidad,
+  miembro económico, pendientes, conflictos o incidencias globales sin emitir
+  datos de clientes.
+
 ## 2026-12-14 — excepciones económicas identificadas por Salesforce ID
 
 - Las excepciones de adscripción económica y elegibilidad comercial se
@@ -2310,10 +2333,12 @@ no pueden aparecer en componentes.
 Se incorpora la baja confirmada de Marian.comunidad Andrei Turdean
 (`005Qx00000HnPLGIA3`) desde octubre de 2026. La exclusión afecta a
 Comerciales y equipos económicos de Store Manager, no al universo físico ni a
-la evidencia. El segundo usuario Marian (`005Qx00000IRQQfIAP`) no se agrupa.
-Las cuentas de Omar Pitarch se dejan como candidatos pendientes sin periodo
-activo hasta confirmación del operador; no se inventa una fecha ni se
-consolidan nombres.
+la evidencia. La cuenta equivalente de Marian
+(`005Qx00000IRQQfIAP`) también queda excluida desde octubre por la
+confirmación posterior de identidad; no se agrupan nombres.
+Las cuentas de Omar Pitarch se registraron inicialmente como candidatos
+pendientes sin periodo activo. La confirmación posterior las activa como
+exclusiones desde noviembre; no se inventa una fecha ni se consolidan nombres.
 
 La identidad física de Málaga se conserva en las claves independientes
 `malaga-ortega`, `malaga-almacha` y `malaga-santa-barbara`, con sus tres IDs
@@ -2324,7 +2349,8 @@ referencia sin confundir finalidad física, económica, propietario, lead o
 agrupación regional. La normalización amplia de los demás informes queda para
 una migración por fases y no se ejecuta una sincronización paralela.
 
-Rivas no recibe un jefe por nombre confirmado solamente: la resolución requiere
-User ID y evidencia histórica/administrativa. Los comandos de sincronización
-mensual y de responsables son el procedimiento futuro, pero no se ejecutan en
-esta PR ni sobrescriben históricos cerrados.
+Rivas no recibió un jefe por nombre confirmado solamente en el corte inicial:
+la confirmación posterior acredita el ID de la delegación y a Ernesto como
+responsable económico. Los controles de cobertura temporal siguen requiriendo
+evidencia histórica/administrativa; los comandos de sincronización mensual y
+de responsables no se ejecutan en esta PR ni sobrescriben históricos cerrados.

@@ -1,5 +1,46 @@
 # Informe de Comisiones
 
+## 2026-12-14 — identidad canónica de delegaciones y equivalencias económicas confirmadas
+
+La identidad física de Store Manager se resuelve mediante el catálogo estable
+de `CommercialCommissionFormulaConfigService` y se reutiliza en objetivos,
+responsables, roster, adscripción actual, entregas, compras y conciliación. Las
+identidades acreditadas son `rivas` (`a007R000010UF74QAG`), `malaga-ortega`
+(`a00Qx00000L8Pv7IAN`), `malaga-almacha` (`a00Qx00000L8GpIIAR`) y
+`malaga-santa-barbara` (`a00Qx00000O8EqQIAM`). La lectura histórica consulta
+IDs y alias autorizados en lote, agrupa en memoria y no reescribe evidencias;
+`Malga` sigue siendo ambiguo. La responsabilidad de una tienda no cambia por sí
+sola la adscripción económica del responsable.
+
+Para noviembre de 2026 quedan vigentes estas decisiones por Salesforce ID:
+
+- `005Qx00000IwzFHIAZ` (Jimmy Alvarado) tiene atribución económica íntegra a
+  Villarreal (`villarreal`, resuelta internamente a `villareal`) solo en
+  noviembre. Sus operaciones físicas conservan su tienda real; las compartidas
+  siguen fuera del contador individual y sus bases financieras/garantías solo
+  pertenecen al propietario.
+- `005Qx00000L0XPhIAN` y `005Qx00000IjVTaIAN` son una única identidad económica
+  acreditada de Ernesto Sánchez solo para noviembre. La cuenta activa es la
+  representante; se consolidan operaciones, KPI e IDs de ambas cuentas y se
+  deduplican por `Opportunity.Id`. El jefe de tienda queda exento sin inventar
+  una fecha laboral ni crear una penalización para la cuenta secundaria.
+- `005Qx00000CWerRIAT` y `005Qx00000Ia0K5IAJ` quedan excluidos del universo
+  económico desde noviembre, manteniendo sus operaciones físicas e histórico.
+  Las dos cuentas de Marian (`005Qx00000HnPLGIA3` y
+  `005Qx00000IRQQfIAP`) quedan excluidas desde octubre, también sin borrar
+  evidencia física.
+
+Las equivalencias personales son explícitas, tienen motivo, referencia y
+vigencia, y nunca se infieren por nombre, perfil o delegación. Los IDs de origen
+se conservan en componentes, conciliación y diagnóstico. No se modifican
+cierres definitivos ni se extienden automáticamente los efectos a otros meses.
+
+El diagnóstico read-only conserva su salida por defecto y admite filtros
+repetibles `--delegation`, `--manager`, `--identity` y `--team-member`, además
+de `--pending-economic`, `--identity-conflicts` y `--global-incidents`. La
+conciliación expone `operation_id` y `opportunity_id` por fila; las incidencias
+globales se pueden emitir una sola vez. No se muestran datos de clientes.
+
 ## 2026-12-14 — excepciones económicas autorizadas por adscripción y elegibilidad
 
 La configuración central `CommercialCommissionFormulaConfigService::commercialEconomicExceptionFor()` contiene dos decisiones identificadas por Salesforce ID y limitadas por periodo. No se resuelven por nombre, delegación viva ni coincidencia aproximada.
@@ -1712,12 +1753,14 @@ condiciones, la operación queda pendiente con incidencia explícita. El cierre
 rechaza payloads omitidos, destinos incorrectos, usuarios excluidos presentes
 en componentes o excepciones fuera de vigencia.
 
-Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) está excluido del
-universo económico desde `2026-10`; sus entregas físicas permanecen en el
-universo de tienda y su evidencia histórica no se modifica. El segundo usuario
-`005Qx00000IRQQfIAP` no se agrupa ni se excluye. Las dos identidades de Omar
-Pitarch están preparadas como candidatos pendientes de periodo: no se activan
-ni se aplican penalizaciones retroactivamente hasta confirmación expresa.
+Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) y la cuenta equivalente
+`005Qx00000IRQQfIAP` están excluidas del universo económico desde `2026-10`; sus
+entregas físicas permanecen en el universo de tienda y su evidencia histórica
+no se modifica. Las dos identidades de Omar Pitarch
+(`005Qx00000CWerRIAT` y `005Qx00000Ia0K5IAJ`) están excluidas desde `2026-11`.
+Estas reglas fueron confirmadas el 2026-12-14 y superseden la preparación
+pendiente descrita en este bloque histórico; no se aplican retroactivamente a
+octubre de Omar ni a septiembre de Marian.
 
 El desglose económico muestra por propietario el total de entregas propias,
 las entregas individuales computables y las compartidas propias. Se deriva del

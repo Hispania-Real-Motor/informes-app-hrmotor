@@ -1,6 +1,29 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-10.
+Actualizado: 2026-12-14.
+
+## Identidad canónica económica y física de Comisiones (2026-12-14)
+
+`CommercialCommissionFormulaConfigService` es la fuente central del catálogo
+de identidades acreditadas de delegaciones y de las equivalencias económicas
+explícitas. Rivas, Málaga Ortega, Málaga Almacha y Málaga Santa Bárbara
+mantienen claves físicas independientes; `Malga` continúa siendo ambiguo.
+La identidad física se resuelve por ID de Salesforce o por alias acreditado,
+sin sobrescribir la evidencia bruta ni fusionar objetivos o cierres.
+
+Las excepciones económicas y equivalencias de usuario se aplican por ID y
+periodo, nunca por nombre. Desde noviembre de 2026 Jimmy tiene atribución
+económica autorizada a Villarreal; Omar queda excluido con ambas cuentas;
+Marian queda excluida con ambas cuentas desde octubre; y las dos cuentas de
+Ernesto se consolidan en la identidad económica representada por la cuenta
+primaria. La consolidación deduplica por `Opportunity.Id`, conserva los IDs
+fuente y no altera la atribución física ni los históricos aprobados.
+
+Los diagnósticos de Comisiones son read-only y permiten filtrar por
+delegación, responsable, identidad, miembro, pendientes económicos,
+conflictos de identidad e incidencias globales. La reconciliación expone
+`Opportunity.Id` y la identidad económica representada para que las
+incidencias sean auditables sin consultar Salesforce durante HTTP.
 
 ## Resultado operativo de Store Manager y entregas compartidas (2026-12-10)
 

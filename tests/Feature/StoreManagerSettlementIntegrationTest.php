@@ -3422,6 +3422,291 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         app(CommercialCommissionClosureService::class)->approve('2026-10', 'delegations', $admin);
     }
 
+    public function test_santiago_current_malaga_assignment_resolves_to_malaga_ortega_without_a_nominative_exception(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        $santiagoId = '005Qx00000CtyMPIAZ';
+        $this->seedIdentityTarget('malaga-ortega', 'Málaga Ortega', 'MANAGER-MALAGA-ORTEGA');
+        SalesforceUser::query()->create([
+            'salesforce_id' => $santiagoId,
+            'name' => 'Santiago Menendez Braford',
+            'profile_name' => 'Comerciales Partner Community',
+            'user_delegation' => 'HR MOTOR MALAGA',
+            'is_active' => true,
+            'created_date' => '2024-01-01 09:00:00',
+            'employment_date' => '2024-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'SANTIAGO-MALAGA-1',
+            'name' => 'Entrega Santiago',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => $santiagoId,
+            'owner_name' => 'Santiago Menendez Braford',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Málaga',
+            'garantia_total' => 5000.0,
+            'financial_commission' => 12000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-10',
+        ]);
+        $this->mockIdentityReviews(['Málaga Ortega']);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Ortega');
+
+        $this->assertArrayHasKey($santiagoId, $row['team_components']);
+        $this->assertSame(1, data_get($row, 'team_components.'.$santiagoId.'.economic_operations'));
+        $this->assertNotContains('economic_membership_unknown', collect(data_get($payload, 'diagnostics.store_manager_economic_reconciliation.status_counts', []))->keys()->all());
+        $this->assertSame('malaga-ortega', $row['store_manager_target_key']);
+    }
+
+    public function test_jimmy_authorized_attribution_keeps_physical_stores_separate_and_moves_economics_to_villareal(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        $jimmyId = '005Qx00000IwzFHIAZ';
+        $this->seedIdentityTarget('castellon', 'Castellón', 'MANAGER-CASTELLON');
+        $this->seedIdentityTarget('villareal', 'Villarreal', 'MANAGER-VILLAREAL');
+        SalesforceUser::query()->create([
+            'salesforce_id' => $jimmyId,
+            'name' => 'Jimmy Alvarado',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Castellón',
+            'is_active' => true,
+            'created_date' => '2024-01-01 09:00:00',
+            'employment_date' => '2024-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        foreach ([['JIMMY-PHYSICAL-CAST', 'Castellón'], ['JIMMY-PHYSICAL-VILL', 'Villarreal']] as [$id, $store]) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $id,
+                'name' => 'Entrega Jimmy '.$store,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => $jimmyId,
+                'owner_name' => 'Jimmy Alvarado',
+                'owner_is_active' => true,
+                'delivery_store' => 'HR Motor '.$store,
+                'garantia_total' => 5000.0,
+                'financial_commission' => 12000.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+            ]);
+        }
+        $this->mockIdentityReviews(['Castellón', 'Villarreal']);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false, false);
+        $castellon = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Castellón');
+        $villareal = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Villarreal');
+        $component = data_get($villareal, 'team_components.'.$jimmyId);
+        $reconciliation = collect(data_get($payload, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->where('economic_identity_representative_id', $jimmyId)
+            ->values();
+
+        $this->assertSame(1, $castellon['deliveries_count']);
+        $this->assertSame(1, $villareal['deliveries_count']);
+        $this->assertNotNull($component);
+        $this->assertSame('economic_attribution_exception', $component['economic_attribution_status']);
+        $this->assertSame(2, $component['economic_operations']);
+        $this->assertSame(['castellon', 'villareal'], $component['physical_delivery_store_keys']);
+        $this->assertCount(2, $reconciliation);
+        $this->assertTrue($reconciliation->every(fn (array $row): bool => $row['status'] === 'economic_attribution_exception'));
+        $this->assertTrue($reconciliation->every(fn (array $row): bool => $row['physical_store_keys'] !== []));
+        $this->assertArrayNotHasKey($jimmyId, $castellon['team_components']);
+    }
+
+    public function test_ernesto_equivalent_accounts_are_one_manager_exempt_economic_identity_and_are_deduplicated_by_opportunity(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+        $primaryId = '005Qx00000L0XPhIAN';
+        $secondaryId = '005Qx00000IjVTaIAN';
+        $this->seedIdentityTarget('rivas', 'Rivas', $primaryId, 'Ernesto Sánchez');
+        foreach ([
+            [$primaryId, 'Ernesto Sánchez', true, 'Compra/Venta'],
+            [$secondaryId, 'Ernesto Sanchez Comunidad', false, 'Comerciales Partner Community'],
+        ] as [$id, $name, $active, $profile]) {
+            $attributes = [
+                'name' => $name,
+                'profile_name' => $profile,
+                'user_delegation' => 'Rivas',
+                'is_active' => $active,
+                'created_date' => '2024-01-01 09:00:00',
+                'employment_date' => '2024-01-01',
+                'employment_date_field' => 'CreatedDate',
+                'employment_date_source' => 'salesforce.User.CreatedDate',
+                'employment_date_evidence_status' => 'approved',
+            ];
+            if ($id === $primaryId) {
+                SalesforceUser::query()->where('salesforce_id', $id)->update($attributes);
+            } else {
+                SalesforceUser::query()->create(['salesforce_id' => $id, ...$attributes]);
+            }
+            $this->seedIdentityRosterMember($id, $name);
+        }
+        foreach ([
+            ['ERNESTO-PRIMARY', $primaryId],
+            ['ERNESTO-SECONDARY', $secondaryId],
+        ] as [$id, $ownerId]) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $id,
+                'name' => 'Entrega Ernesto '.$id.' '.$ownerId,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => $ownerId,
+                'owner_name' => $ownerId === $primaryId ? 'Ernesto Sánchez' : 'Ernesto Sanchez Comunidad',
+                'owner_is_active' => $ownerId === $primaryId,
+                'delivery_store' => 'HR Motor Rivas',
+                'garantia_total' => 5000.0,
+                'financial_commission' => 12000.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+            ]);
+        }
+        $this->mockIdentityReviews(['Rivas']);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', true, true, false, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Rivas');
+        $component = data_get($row, 'team_components.'.$primaryId);
+        $summaryRows = collect($payload['summary_rows'] ?? []);
+
+        $this->assertNotNull($component);
+        $this->assertArrayNotHasKey($secondaryId, $row['team_components']);
+        $this->assertSame([$primaryId, $secondaryId], $component['economic_identity_account_ids']);
+        $this->assertSame(2, $component['economic_operations']);
+        $this->assertCount(2, array_unique($component['economic_operation_ids']));
+        $this->assertSame(2, $component['deliveries']);
+        $this->assertSame(0.0, $component['penalty']);
+        $this->assertSame('exempt', $component['employment_status']);
+        $this->assertCount(1, $summaryRows->where('commercial_id', $primaryId));
+        $this->assertCount(0, $summaryRows->where('commercial_id', $secondaryId));
+        $this->assertSame(2, $summaryRows->firstWhere('commercial_id', $primaryId)['deliveries_count']);
+    }
+
+    public function test_confirmed_omar_and_marian_exclusions_do_not_enter_the_economic_roster(): void
+    {
+        $users = collect([
+            SalesforceUser::query()->create([
+                'salesforce_id' => '005Qx00000CWerRIAT',
+                'name' => 'Omar Pitarch',
+                'profile_name' => 'Compra/Venta',
+                'user_delegation' => 'Rivas',
+                'is_active' => true,
+            ]),
+            SalesforceUser::query()->create([
+                'salesforce_id' => '005Qx00000Ia0K5IAJ',
+                'name' => 'Omar Pitarch',
+                'profile_name' => 'Comerciales Partner Community',
+                'user_delegation' => 'Rivas',
+                'is_active' => true,
+            ]),
+            SalesforceUser::query()->create([
+                'salesforce_id' => '005Qx00000HnPLGIA3',
+                'name' => 'Marian Andrei Turdean',
+                'profile_name' => 'Compra/Venta',
+                'user_delegation' => 'Fontellas',
+                'is_active' => true,
+            ]),
+            SalesforceUser::query()->create([
+                'salesforce_id' => '005Qx00000IRQQfIAP',
+                'name' => 'Marian Andrei',
+                'profile_name' => 'Comerciales Partner Community',
+                'user_delegation' => 'Fontellas',
+                'is_active' => true,
+            ]),
+        ]);
+
+        $result = app(StoreManagerTeamRosterService::class)->resolveOperational(
+            CarbonImmutable::parse('2026-11-01'),
+            ['Rivas', 'Fontellas'],
+            $users,
+        );
+
+        foreach (['rivas', 'fontellas'] as $delegationKey) {
+            $this->assertArrayNotHasKey('005Qx00000CWerRIAT', $result[$delegationKey]['operational_members']);
+            $this->assertArrayNotHasKey('005Qx00000Ia0K5IAJ', $result[$delegationKey]['operational_members']);
+            $this->assertArrayNotHasKey('005Qx00000HnPLGIA3', $result[$delegationKey]['operational_members']);
+            $this->assertArrayNotHasKey('005Qx00000IRQQfIAP', $result[$delegationKey]['operational_members']);
+        }
+    }
+
+    private function seedIdentityTarget(
+        string $storeKey,
+        string $storeName,
+        string $managerId,
+        string $managerName = 'Jefe de tienda fixture',
+    ): void {
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => in_array($storeKey, ['castellon', 'villareal'], true) ? 'Levante' : 'Madrid',
+            'store_key' => $storeKey,
+            'store_name' => $storeName,
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'identity-'.$storeKey),
+            'source_label' => 'fixture de identidad económica',
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => $managerId,
+            'name' => $managerName,
+            'profile_name' => 'Jefe de tienda',
+            'user_delegation' => $storeName,
+            'is_active' => true,
+        ]);
+        SalesforceDelegationManagerHistory::query()->create([
+            'source_key' => 'identity-manager-'.$storeKey,
+            'delegation_salesforce_id' => 'STORE-'.$storeKey,
+            'delegation_name' => $storeName,
+            'delegation_key' => $storeKey,
+            'manager_salesforce_user_id' => $managerId,
+            'manager_name' => $managerName,
+            'effective_at' => '2026-11-01 00:00:00',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'observed_at' => '2026-11-30 23:59:00',
+            'source' => 'fixture',
+            'history_verified' => true,
+        ]);
+    }
+
+    private function seedIdentityRosterMember(string $userId, string $name): void
+    {
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'rivas',
+            'delegation_name' => 'Rivas',
+            'salesforce_user_id' => $userId,
+            'member_name' => $name,
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture',
+            'evidence_reference' => 'fixture-identity-roster-'.$userId,
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+    }
+
+    private function mockIdentityReviews(array $storeNames): void
+    {
+        $reviews = Mockery::mock(CommercialCommissionDelegationReviewsService::class);
+        $reviews->shouldReceive('forMonthAndDelegations')->zeroOrMoreTimes()->andReturn(
+            collect($storeNames)->mapWithKeys(fn (string $storeName): array => [$storeName => [
+                'reviews_count' => 0,
+                'average_rating' => null,
+                'technical_status' => 'available',
+                'fetched_at' => now()->toIso8601String(),
+            ]])->all(),
+        );
+        $this->app->instance(CommercialCommissionDelegationReviewsService::class, $reviews);
+    }
+
     private function seedStoreManagerFixture(): void
     {
         SalesforceUser::query()->create([

@@ -863,10 +863,13 @@ class CommercialCommissionClosureService
         }
 
         if (($configured['type'] ?? null) === 'economic_attribution') {
+            $configuredDelegationKey = $this->formulaConfig->canonicalEconomicDelegationKey($configured['delegation_key'] ?? null);
+            $payloadDelegationKey = $this->formulaConfig->canonicalEconomicDelegationKey($payload['delegation_key'] ?? null);
+
             return ($component['economic_attribution_status'] ?? null) === 'economic_attribution_exception'
                 && ($component['economic_attribution_pending'] ?? null) === false
-                && ($payload['delegation_key'] ?? null) === ($configured['delegation_key'] ?? null)
-                && ($targetKey === (string) ($configured['delegation_key'] ?? ''))
+                && $payloadDelegationKey === $configuredDelegationKey
+                && $this->formulaConfig->canonicalEconomicDelegationKey($targetKey) === $configuredDelegationKey
                 && ($component['economic_exception_authorized'] ?? false) === true;
         }
 

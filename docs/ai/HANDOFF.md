@@ -1,5 +1,82 @@
 # Handoff para agentes
 
+## 2026-12-14 — unificación de identidades y confirmaciones económicas de noviembre
+
+La rama `codex/delegation-identity-unification` parte de `main` en
+`497cef79299826eee842883e9c18683750f132a1`. Se mantiene una única línea de
+trabajo, sin merge, despliegue, sincronización Salesforce ni escrituras
+productivas. La PR prevista permanece en draft.
+
+### Resumen y archivos
+
+- `CommercialCommissionFormulaConfigService` centraliza las cuatro
+  identidades físicas acreditadas, alias históricos, excepciones económicas de
+  Jimmy/Omar/Marian y la equivalencia ID-based de las dos cuentas de Ernesto.
+- `StoreManagerCommissionTargetService`, `DelegationManagerHistoryResolver`,
+  `SalesforceDelegationManagerSyncService` y
+  `StoreManagerTeamRosterService` consultan la identidad canónica sin
+  reescribir evidencia ni fusionar tiendas físicas.
+- `CommercialCommissionDashboardService` consolida operaciones, KPI,
+  financiación, garantías, penalizaciones, roster y conciliación por la
+  identidad económica representativa; mantiene los IDs de origen y deduplica
+  por Opportunity. Las compartidas siguen fuera del contador individual y las
+  bases del propietario no se trasladan al participante secundario.
+- `DiagnoseStoreManagerCommissionsCommand` conserva el JSON por defecto,
+  añade filtros read-only por delegación/responsable/identidad/equipo,
+  pendientes, conflictos e incidencias globales, y normaliza
+  `operation_id`/`opportunity_id`.
+- Se añadieron regresiones de configuración, Jimmy, Ernesto, Omar, Marian,
+  Santiago y el diagnóstico compacto.
+
+### Decisiones, seguridad y rendimiento
+
+No hay migraciones, variables de entorno, dependencias, assets ni cambios en
+los seis informes fuera de Comisiones → Delegaciones. No se modifican
+snapshots/cierres aprobados, objetivos productivos, Salesforce ni datos físicos.
+Las equivalencias solo se activan en sus periodos autorizados y no se infieren
+por nombre. Las consultas históricas de responsables y las colecciones
+mensuales se resuelven por lotes; el diagnóstico no escribe ni hace llamadas
+remotas y solo expone identificadores técnicos, estados y motivos sanitizados.
+
+### Validación ejecutada
+
+Pasaron las pruebas focalizadas: `StoreManagerSettlementIntegrationTest`
+(102 tests, 651 assertions), `CommercialCommissionFormulaConfigServiceTest`
+(4 tests, 28 assertions), `CommercialCommissionFormulaSettingsTest` (14 tests,
+89 assertions), `CommercialCommissionDashboardTest` (63 tests, 538
+assertions), `CommercialCommissionApiTest` (23 tests, 160 assertions),
+`DiagnoseStoreManagerCommissionsCommandTest` (5 tests, 25 assertions),
+`SalesforceStoreManagerRosterSyncTest` (13 tests, 79 assertions),
+`SalesforceDelegationManagerSyncTest` (2 tests, 11 assertions),
+`CommercialCommissionDelegationReviewsServiceTest` (10 tests, 53 assertions),
+`CommercialCommissionSourceReadinessTest` (31 tests, 90 assertions),
+`CommissionMonthClosureTest` (23 tests, 200 assertions),
+`CommissionGovernanceEvolutionTest` (19 tests, 76 assertions),
+`CommissionScopeApproverTest` (26 tests, 253 assertions),
+`CommissionVisibilitySecurityTest` (13 tests, 99 assertions),
+`StoreManagerCommissionTargetInheritanceTest` (12 tests, 72 assertions) y
+`StoreManagerCommissionTargetImportTest` (6 tests, 29 assertions). También
+pasaron Pint sobre todos los PHP afectados y `git diff --check`. CI remoto no se
+certifica desde este entorno sin el SHA y la ejecución de GitHub
+correspondientes. El validador documental no pudo ejecutarse porque Python no
+está disponible localmente; la revisión documental se hizo manualmente como
+fallback y queda para el check de Documentation Integrity.
+
+El preflight confirmó aislamiento y ausencia de `.env`/credenciales; el PATH
+local no contiene PHP/Composer y las pruebas se ejecutaron con el runtime PHP
+local autorizado. El agente personalizado `report_docs_maintainer` no está
+expuesto en esta sesión: se aplica el fallback manual, revisando el diff y
+actualizando este handoff, decisiones, informe y matriz.
+
+### Acciones manuales posteriores
+
+Tras autorización independiente, sincronizar el roster/responsables con los
+comandos operativos habituales y volver a ejecutar el diagnóstico read-only de
+noviembre. No ejecutar esas sincronizaciones en esta rama. Antes de aprobar un
+cierre, comprobar que el estado live calculado no se etiqueta como definitivo,
+que la excepción de Jimmy solo opera en noviembre y que los snapshots
+históricos siguen intactos.
+
 ## 2026-12-14 — excepciones autorizadas de adscripción económica y elegibilidad
 
 La rama parte de `main` en `e638f772dbc1b7c0b43c22a086fb4365e623a251` y mantiene

@@ -173,6 +173,40 @@ class CommercialCommissionFormulaConfigService
         'malaga' => 'Malaga',
     ];
 
+    /**
+     * Stable Store Manager delegation identities shared by targets, manager
+     * history and the economic roster. The raw names and keys remain audit
+     * evidence; this catalogue only provides a canonical lookup identity.
+     *
+     * @var array<string, array{key: string, label: string, aliases: array<int, string>}>
+     */
+    private const STORE_MANAGER_DELEGATION_IDENTITIES = [
+        'a007r000010uf74qag' => [
+            'key' => 'rivas',
+            'label' => 'Rivas',
+            'aliases' => ['rivas', 'rivas vaciamadrid'],
+        ],
+        'a00qx00000l8pv7ian' => [
+            'key' => 'malaga-ortega',
+            'label' => 'Málaga Ortega',
+            'aliases' => ['malaga', 'malaga ortega'],
+        ],
+        'a00qx00000l8gpiiar' => [
+            'key' => 'malaga-almacha',
+            'label' => 'Málaga Almacha',
+            'aliases' => ['malaga centro', 'malaga almacha'],
+        ],
+        'a00qx00000o8eqqiam' => [
+            'key' => 'malaga-santa-barbara',
+            'label' => 'Málaga Santa Bárbara',
+            'aliases' => ['malaga santa barbara'],
+        ],
+    ];
+
+    private const AMBIGUOUS_STORE_MANAGER_DELEGATION_NAMES = [
+        'malga',
+    ];
+
     private const GOOGLE_REVIEWS_LOCATION_BY_DELEGATION = [
         'a coruna' => 'HR Motor || A Coruña',
         'alcala de guadaira' => 'HR Motor || Alcalá de Guadaíra',
@@ -261,23 +295,66 @@ class CommercialCommissionFormulaConfigService
             'reason' => 'Baja laboral confirmada; no elegible para incentivos ni penalizaciones ordinarias.',
             'decision_reference' => 'commercial-decision-2026-10-marian-andrei-turdean-departure',
         ],
+        '005Qx00000IRQQfIAP' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => '2026-10',
+            'effective_until' => null,
+            'code' => 'employment_departure_exclusion',
+            'reason' => 'Baja laboral confirmada; cuenta equivalente acreditada de Marian Andrei Turdean.',
+            'decision_reference' => 'commercial-decision-2026-10-marian-andrei-turdean-identity-confirmation',
+        ],
         '005Qx00000CWerRIAT' => [
             'type' => 'eligibility_exclusion',
-            'effective_from' => null,
+            'effective_from' => '2026-11',
             'effective_until' => null,
-            'activation_status' => 'pending_period_confirmation',
             'code' => 'employment_departure_exclusion',
-            'reason' => 'Baja laboral comunicada; pendiente de confirmar el periodo efectivo antes de excluir económicamente.',
-            'decision_reference' => 'commercial-decision-pending-omar-pitarch-period',
+            'reason' => 'Baja laboral confirmada; cuenta equivalente acreditada de Omar Pitarch.',
+            'decision_reference' => 'commercial-decision-2026-11-omar-pitarch-identity-confirmation',
         ],
         '005Qx00000Ia0K5IAJ' => [
             'type' => 'eligibility_exclusion',
-            'effective_from' => null,
+            'effective_from' => '2026-11',
             'effective_until' => null,
-            'activation_status' => 'pending_period_confirmation',
             'code' => 'employment_departure_exclusion',
-            'reason' => 'Baja laboral comunicada; pendiente de confirmar el periodo efectivo antes de excluir económicamente.',
-            'decision_reference' => 'commercial-decision-pending-omar-pitarch-period',
+            'reason' => 'Baja laboral confirmada; cuenta equivalente acreditada de Omar Pitarch.',
+            'decision_reference' => 'commercial-decision-2026-11-omar-pitarch-identity-confirmation',
+        ],
+        '005Qx00000IwzFHIAZ' => [
+            'type' => 'economic_attribution',
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_monthly_economic_attribution',
+            'delegation_key' => 'villarreal',
+            'delegation_name' => 'Villarreal',
+            'reason' => 'Atribución económica íntegra autorizada a Villarreal para noviembre de 2026.',
+            'decision_reference' => 'commercial-decision-2026-11-jimmy-alvarado-villarreal',
+        ],
+    ];
+
+    /**
+     * Explicit, ID-based Salesforce account equivalences. These relations are
+     * not inferred from names, profiles or live delegation labels.
+     *
+     * @var array<string, array{representative_user_id: string, account_ids: array<int, string>, effective_from: string, effective_until: string|null, code: string, reason: string, decision_reference: string}>
+     */
+    private const COMMERCIAL_ECONOMIC_IDENTITY_EQUIVALENCES = [
+        '005Qx00000L0XPhIAN' => [
+            'representative_user_id' => '005Qx00000L0XPhIAN',
+            'account_ids' => ['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'],
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_salesforce_account_equivalence',
+            'reason' => 'Cuenta activa y cuenta Comunidad acreditadas como una única identidad económica de Ernesto Sánchez.',
+            'decision_reference' => 'commercial-decision-2026-11-ernesto-sanchez-account-equivalence',
+        ],
+        '005Qx00000IjVTaIAN' => [
+            'representative_user_id' => '005Qx00000L0XPhIAN',
+            'account_ids' => ['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'],
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_salesforce_account_equivalence',
+            'reason' => 'Cuenta activa y cuenta Comunidad acreditadas como una única identidad económica de Ernesto Sánchez.',
+            'decision_reference' => 'commercial-decision-2026-11-ernesto-sanchez-account-equivalence',
         ],
     ];
 
@@ -580,6 +657,208 @@ class CommercialCommissionFormulaConfigService
             ->toString();
     }
 
+    /**
+     * Resolve a Store Manager delegation without changing the physical or
+     * economic meaning of the source field consumed by another report.
+     *
+     * Salesforce Delegacion__c IDs are authoritative for the four accredited
+     * identities. A known name is useful for legacy rows, while an unknown or
+     * contradictory identity remains visible to the caller instead of being
+     * silently merged.
+     *
+     * @return array<string, mixed>
+     */
+    public function storeManagerDelegationIdentity(?string $salesforceId, ?string $delegationName): array
+    {
+        $originalId = trim((string) $salesforceId);
+        $originalName = trim((string) $delegationName);
+        $idKey = self::STORE_MANAGER_DELEGATION_IDENTITIES[strtolower($originalId)]['key'] ?? null;
+        $nameComparable = $this->storeManagerDelegationComparable($originalName);
+        $knownNameKey = $this->storeManagerKnownNameKey($nameComparable);
+
+        if ($nameComparable !== '' && in_array($nameComparable, self::AMBIGUOUS_STORE_MANAGER_DELEGATION_NAMES, true)) {
+            if ($idKey !== null) {
+                return [
+                    'status' => 'matched',
+                    'canonical_key' => $idKey,
+                    'canonical_label' => $this->storeManagerLabelForKey($idKey),
+                    'id_store_key' => $idKey,
+                    'name_store_key' => null,
+                    'matched_by' => 'salesforce_delegation_id',
+                    'reason' => null,
+                ];
+            }
+
+            return [
+                'status' => 'ambiguous',
+                'canonical_key' => null,
+                'canonical_label' => null,
+                'id_store_key' => null,
+                'name_store_key' => null,
+                'matched_by' => null,
+                'reason' => 'La denominación física "'.$originalName.'" es ambigua y no acredita una delegación Store Manager.',
+            ];
+        }
+
+        if ($idKey !== null && $knownNameKey !== null && $idKey !== $knownNameKey) {
+            return [
+                'status' => 'contradiction',
+                'canonical_key' => null,
+                'canonical_label' => null,
+                'id_store_key' => $idKey,
+                'name_store_key' => $knownNameKey,
+                'matched_by' => null,
+                'reason' => sprintf(
+                    'El ID de delegación "%s" corresponde a "%s", pero el nombre "%s" corresponde a "%s".',
+                    $originalId,
+                    $idKey,
+                    $originalName,
+                    $knownNameKey,
+                ),
+            ];
+        }
+
+        if ($idKey !== null) {
+            return [
+                'status' => 'matched',
+                'canonical_key' => $idKey,
+                'canonical_label' => $this->storeManagerLabelForKey($idKey),
+                'id_store_key' => $idKey,
+                'name_store_key' => $knownNameKey,
+                'matched_by' => 'salesforce_delegation_id',
+                'reason' => null,
+            ];
+        }
+
+        if ($knownNameKey !== null) {
+            return [
+                'status' => 'matched',
+                'canonical_key' => $knownNameKey,
+                'canonical_label' => $this->storeManagerLabelForKey($knownNameKey),
+                'id_store_key' => null,
+                'name_store_key' => $knownNameKey,
+                'matched_by' => 'delegation_name',
+                'reason' => null,
+            ];
+        }
+
+        if ($nameComparable === '') {
+            return [
+                'status' => 'missing',
+                'canonical_key' => null,
+                'canonical_label' => null,
+                'id_store_key' => null,
+                'name_store_key' => null,
+                'matched_by' => null,
+                'reason' => 'No hay una denominación de delegación verificable.',
+            ];
+        }
+
+        $fallbackKey = $this->delegationKey($originalName);
+
+        return [
+            'status' => $fallbackKey === '' ? 'unknown' : 'matched',
+            'canonical_key' => $fallbackKey !== '' ? $fallbackKey : null,
+            'canonical_label' => $fallbackKey !== '' ? $this->normalizeDelegationLabel($originalName) : null,
+            'id_store_key' => null,
+            // Keep this null: the physical resolver distinguishes an
+            // accredited alias from an arbitrary historical name and may
+            // require the caller's authorized target list for the latter.
+            'name_store_key' => null,
+            'matched_by' => $fallbackKey !== '' ? 'delegation_name_fallback' : null,
+            'reason' => $fallbackKey === '' ? 'No se pudo normalizar la denominación de delegación.' : null,
+        ];
+    }
+
+    /**
+     * Return the canonical key for the Store Manager context. The optional
+     * fallback is used only for old local rows whose display name is absent;
+     * it never rewrites the stored evidence.
+     */
+    public function canonicalStoreManagerDelegationKey(
+        ?string $salesforceId,
+        ?string $delegationName,
+        ?string $fallbackKey = null,
+    ): ?string {
+        $identity = $this->storeManagerDelegationIdentity($salesforceId, $delegationName);
+        if (($identity['status'] ?? null) === 'matched') {
+            return filled($identity['canonical_key'] ?? null) ? (string) $identity['canonical_key'] : null;
+        }
+
+        $fallback = trim((string) $fallbackKey);
+        if ($fallback === '') {
+            return null;
+        }
+
+        $fallbackIdentity = $this->storeManagerDelegationIdentity(null, $fallback);
+
+        return ($fallbackIdentity['status'] ?? null) === 'matched'
+            ? (string) ($fallbackIdentity['canonical_key'] ?? '') ?: null
+            : null;
+    }
+
+    /**
+     * Provide the batch query values needed to read historical aliases for a
+     * canonical Store Manager identity.
+     *
+     * @return array{keys: array<int, string>, salesforce_ids: array<int, string>}
+     */
+    public function storeManagerDelegationLookup(string $canonicalKey): array
+    {
+        $key = trim($canonicalKey);
+        $keys = [$key];
+        $salesforceIds = [];
+
+        foreach (self::STORE_MANAGER_DELEGATION_IDENTITIES as $salesforceId => $identity) {
+            if ($identity['key'] !== $key) {
+                continue;
+            }
+
+            $salesforceIds[] = $salesforceId;
+            $keys = [
+                ...$keys,
+                ...array_map(fn (string $alias): string => $this->delegationKey($alias), $identity['aliases']),
+            ];
+        }
+
+        return [
+            'keys' => array_values(array_unique(array_filter($keys))),
+            'salesforce_ids' => array_values(array_unique($salesforceIds)),
+        ];
+    }
+
+    private function storeManagerDelegationComparable(string $value): string
+    {
+        $value = preg_replace('/[_\/\\-]+/u', ' ', trim($value)) ?? trim($value);
+        $value = preg_replace('/^hr\s*motor\s+/iu', '', $value) ?? $value;
+
+        return $this->normalizedDelegationComparable($value);
+    }
+
+    private function storeManagerKnownNameKey(string $comparable): ?string
+    {
+        foreach (self::STORE_MANAGER_DELEGATION_IDENTITIES as $identity) {
+            foreach ($identity['aliases'] as $alias) {
+                if ($this->storeManagerDelegationComparable($alias) === $comparable) {
+                    return $identity['key'];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function storeManagerLabelForKey(string $key): ?string
+    {
+        foreach (self::STORE_MANAGER_DELEGATION_IDENTITIES as $identity) {
+            if ($identity['key'] === $key) {
+                return $identity['label'];
+            }
+        }
+
+        return $key !== '' ? $key : null;
+    }
+
     public function shouldIncludeDelegationLabel(?string $value): bool
     {
         $label = $this->normalizeDelegationLabel($value);
@@ -706,6 +985,73 @@ class CommercialCommissionFormulaConfigService
                 return $exception === null ? [] : [$userId => $exception];
             })
             ->all();
+    }
+
+    /**
+     * Resolve an explicitly authorised Salesforce account equivalence for a
+     * bounded period. The representative ID is used as the sole economic key;
+     * raw account IDs remain available in the returned audit payload.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function commercialEconomicIdentityFor(
+        string $salesforceUserId,
+        CarbonImmutable|string $month,
+    ): ?array {
+        $selectedMonth = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $userId = trim($salesforceUserId);
+        $identity = self::COMMERCIAL_ECONOMIC_IDENTITY_EQUIVALENCES[$userId] ?? null;
+
+        if ($identity === null) {
+            return null;
+        }
+
+        $monthKey = $selectedMonth->format('Y-m');
+        if ($monthKey < (string) $identity['effective_from']
+            || ($identity['effective_until'] !== null && $monthKey > (string) $identity['effective_until'])) {
+            return null;
+        }
+
+        return [
+            ...$identity,
+            'salesforce_user_id' => $userId,
+            'month' => $monthKey,
+        ];
+    }
+
+    /**
+     * Return the representative economic ID for a period. No name-based
+     * fallback is allowed here.
+     */
+    public function commercialEconomicIdentityId(string $salesforceUserId, CarbonImmutable|string $month): string
+    {
+        $identity = $this->commercialEconomicIdentityFor($salesforceUserId, $month);
+
+        return (string) ($identity['representative_user_id'] ?? trim($salesforceUserId));
+    }
+
+    /** @return array<int, string> */
+    public function commercialEconomicIdentityAccountIds(string $salesforceUserId, CarbonImmutable|string $month): array
+    {
+        $identity = $this->commercialEconomicIdentityFor($salesforceUserId, $month);
+
+        return array_values(array_unique(array_map(
+            'strval',
+            $identity['account_ids'] ?? [trim($salesforceUserId)],
+        )));
+    }
+
+    public function canonicalEconomicDelegationKey(?string $value): ?string
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        return $this->canonicalStoreManagerDelegationKey(null, $value)
+            ?? $this->delegationKey($value);
     }
 
     /**
