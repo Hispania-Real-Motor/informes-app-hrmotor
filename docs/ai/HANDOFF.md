@@ -38,6 +38,12 @@ de Salesforce, la identidad canónica ni las generaciones certificadas.
   `report_docs_maintainer` no está disponible en esta sesión, por lo que la
   actualización de documentos y su validación se realizó manualmente como
   fallback explícito.
+- El job `test` del primer SHA publicado falló únicamente en
+  `ExecutiveSummaryPageTest`: sus datos sintéticos usaban cuentas no
+  registradas en HR Motor y el backend, correctamente, las excluía al aplicar
+  el ámbito por defecto. Se actualizaron solo esas fixtures a las cuentas
+  canónicas de HR Motor; no se modificó código productivo ni la lógica del
+  scheduler.
 
 ### Archivos modificados
 
@@ -51,6 +57,7 @@ de Salesforce, la identidad canónica ni las generaciones certificadas.
 - `tests/Feature/CampaignCurrentStatusTest.php`
 - `tests/Feature/OperationalTasksTest.php`
 - `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
 - `tests/js/campaign-presentation.test.mjs`
 - `tests/documentation/test_check_documentation_integrity.py`
 - `docs/informe-campanas.md`
@@ -84,15 +91,24 @@ canónica.
 - `CampaignOperationalAttributionTest.php`: 13 tests, 115 assertions, PASS.
 - `CampaignAttributionFieldMigrationTest.php`: 14 tests, 45 assertions, PASS.
 - `CampaignLeadSyncCharacterizationTest.php`: 7 tests, 126 assertions, PASS.
+- `ExecutiveSummaryPageTest.php`: 5 tests, 63 assertions, PASS tras ajustar
+  únicamente las cuentas sintéticas al ámbito HR Motor.
 - JavaScript `campaign-presentation.test.mjs`: 70 tests, PASS.
 - Pint sobre todos los PHP modificados: PASS.
 
+El run inicial de CI (`49311480950`) mostró 2.047 tests correctos, 1 omitido
+y un único fallo en `ExecutiveSummaryPageTest` por la aserción de `487,46 €`.
+La reproducción local falló con la misma salida y pasó después del ajuste
+mínimo de fixture. `docs-integrity` del mismo run solo rechazó los metadatos
+antiguos de la descripción; la descripción ya fue actualizada para usar
+`Docs-Impact`/`Docs-Scope` y clasificar `config/campaigns.php`.
+
 El validador documental Python y sus tests no pudieron ejecutarse localmente:
 el host solo expone Python 2.7.16, incompatible con las anotaciones Python 3
-del validador. Deben ejecutarse en CI. También quedan pendientes localmente
-`git diff --check`, verificación de assets y build Vite antes del commit.
+del validador. Deben ejecutarse en CI. El build, la verificación de assets y
+`git diff --check` se repetirán para el commit correctivo.
 CI debe ejecutar de nuevo `test`, `october-provisional-mariadb` y
-`docs-integrity` para el SHA publicado; no se considera verde un resultado de
+`docs-integrity` para el SHA correctivo; no se considera verde un resultado de
 otro commit.
 
 ### Acciones manuales y pendientes
