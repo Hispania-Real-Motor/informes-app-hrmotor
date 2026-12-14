@@ -1,10 +1,31 @@
 # Decisiones de negocio pendientes
 
-Actualizado: 2026-12-11.
+Actualizado: 2026-12-14.
 
 Este documento contiene exclusivamente decisiones que el código no puede tomar
 sin una definición funcional o una validación externa. Las decisiones ya
 implantadas se resumen al final y no deben volver a tratarse como pendientes.
+
+## 2026-12-14 — excepciones cerradas por Dirección Comercial
+
+- `005Qx00000FZT3JIAX` tiene una excepción económica autorizada únicamente para
+  `2026-11`, con destino Málaga Santa Bárbara. La observación de noviembre en
+  Málaga Almacha sigue siendo histórica no verificada y no se modifica. La
+  excepción cubre su atribución económica mensual, incluidas sus entregas
+  individuales, sus entregas compartidas como propietario y sus bases de
+  financiación/garantía, pero nunca mueve la tienda física ni crea una segunda
+  componente en Almacha.
+- `005Qx00000CXrufIAD` queda fuera de las comisiones comerciales desde
+  `2026-11` por función `Formador`. La decisión se identifica por ID y se
+  refleja como `owner_not_eligible`; no es una exclusión técnica, no borra
+  operaciones físicas y no afecta a otros usuarios con nombres o funciones
+  similares. El inicio histórico de esta decisión no está evidenciado antes
+  de noviembre; octubre conserva la regla anterior.
+
+Ambas decisiones están centralizadas en la configuración de fórmula y se
+exponen en la conciliación, el diagnóstico, el desglose y la exportación. No
+autorizan objetivos nuevos, reasignaciones físicas/económicas generales,
+escrituras en Salesforce ni modificación de cierres o snapshots definitivos.
 
 ## 2026-12-11 — decisiones cerradas para el plan de jefes de tienda
 

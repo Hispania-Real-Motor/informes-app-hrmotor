@@ -10,6 +10,28 @@ conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
 
 
+ADENDA VIGENTE — EXCEPCIONES ECONÓMICAS AUTORIZADAS (2026-12-14)
+==================================================================
+
+Las excepciones económicas se centralizan por Salesforce ID y periodo en
+`CommercialCommissionFormulaConfigService`; no se aplican por nombre. Para
+noviembre de 2026, `005Qx00000FZT3JIAX` mantiene intacta su observación
+histórica en Málaga Almacha, pero toda su atribución económica elegible se
+evalúa en Málaga Santa Bárbara. La operación física no cambia de tienda y las
+entregas compartidas siguen fuera del contador individual; solo las compartidas
+propiedad del usuario aportan sus bases financieras y de garantía. El estado de
+auditoría es `economic_attribution_exception` y la excepción se expone en
+componentes, exportación, diagnóstico y conciliación sin fabricar evidencia de
+roster.
+
+Desde noviembre de 2026, `005Qx00000CXrufIAD` se excluye por la función de
+negocio `Formador`: no aparece como comercial con resultado cero, no entra en
+equipos económicos y no recibe incentivos ni penalización. Sus entregas siguen
+en el universo físico y sus operaciones económicas se diagnostican como
+`owner_not_eligible`. La regla es por ID, no por nombre, no altera octubre y no
+modifica usuarios, Salesforce, objetivos, compras ni cierres.
+
+
 ADENDA VIGENTE — REGLAS ECONÓMICAS COMPARTIDAS Y EXCEPCIÓN DE BADAJOZ (2026-12-11)
 ====================================================================================
 

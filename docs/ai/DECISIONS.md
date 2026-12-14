@@ -1,5 +1,27 @@
 # Decisiones técnicas
 
+## 2026-12-14 — excepciones económicas identificadas por Salesforce ID
+
+- Las excepciones de adscripción económica y elegibilidad comercial se
+  centralizan en `CommercialCommissionFormulaConfigService` con `effective_from`,
+  `effective_until`, código, destino y referencia de decisión. No se usa el
+  nombre de la persona ni la delegación actual como identificador.
+- Juan Pablo Vasquez (`005Qx00000FZT3JIAX`) se atribuye económicamente a Málaga
+  Santa Bárbara solo en noviembre de 2026. La evidencia de roster observada en
+  Málaga Almacha permanece intacta y no verificada; la atribución física sigue
+  usando `delivery_store`, y solo se crea un componente económico en el destino
+  autorizado. El estado especial no es una prueba histórica de roster ni
+  permite aprobar un cierre sin el resto de controles.
+- Antonio Luis Domínguez (`005Qx00000CXrufIAD`) se excluye por función de negocio
+  `Formador` desde noviembre de 2026. La exclusión se aplica a resumen, roster
+  operativo, incentivos y penalización; la conciliación conserva las operaciones
+  con `owner_not_eligible` y las entregas físicas no se eliminan.
+- La configuración no incrementa la versión de fórmula: cambiarla invalidaría
+  snapshots existentes. No hay migraciones, escrituras Salesforce,
+  sincronizaciones ni cambios de objetivos. El agente `report_docs_maintainer`
+  no está disponible en esta sesión; la revisión documental se realiza como
+  fallback manual y se valida con el procedimiento del repositorio.
+
 ## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 
 - Una entrega compartida se atribuye físicamente una sola vez a la tienda de

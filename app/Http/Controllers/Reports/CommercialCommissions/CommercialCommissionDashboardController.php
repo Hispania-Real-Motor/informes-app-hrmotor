@@ -788,6 +788,10 @@ class CommercialCommissionDashboardController extends Controller
                             'penalty_pending_reason' => $component['penalty_pending_reason'] ?? null,
                             'financial_data_status' => $component['financial_data_status'] ?? null,
                             'guarantee_data_status' => $component['guarantee_data_status'] ?? null,
+                            'economic_attribution_status' => $component['economic_attribution_status'] ?? null,
+                            'economic_attribution_pending' => ($component['economic_attribution_pending'] ?? false) === true,
+                            'economic_attribution_issue' => $component['economic_attribution_issue'] ?? null,
+                            'economic_exception' => $component['economic_exception'] ?? null,
                             'subtotal' => $money($component['subtotal'] ?? null),
                         ];
                         if ($includeEmploymentDates) {

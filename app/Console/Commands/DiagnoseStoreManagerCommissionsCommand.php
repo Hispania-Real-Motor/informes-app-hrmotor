@@ -162,6 +162,25 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     'external_shared' => $row['team_external_participant_count'] ?? 0,
                     'unresolved' => $row['team_unresolved_participant_count'] ?? 0,
                 ],
+                'economic_exceptions' => collect($row['team_components'] ?? [])
+                    ->filter(fn (mixed $component): bool => is_array($component) && is_array($component['economic_exception'] ?? null))
+                    ->map(function (array $component, string|int $userId): array {
+                        $exception = $component['economic_exception'];
+
+                        return [
+                            'user_id' => (string) $userId,
+                            'name' => $component['member_name'] ?? null,
+                            'type' => $exception['type'] ?? null,
+                            'code' => $exception['code'] ?? null,
+                            'month' => $exception['month'] ?? null,
+                            'delegation_key' => $exception['delegation_key'] ?? null,
+                            'delegation_name' => $exception['delegation_name'] ?? null,
+                            'reason' => $exception['reason'] ?? null,
+                            'decision_reference' => $exception['decision_reference'] ?? null,
+                        ];
+                    })
+                    ->values()
+                    ->all(),
                 'totals' => [
                     'partial_arithmetic' => $row['store_manager_partial_total'] ?? null,
                     'partial_estimate' => $row['store_manager_partial_estimate_total'] ?? null,

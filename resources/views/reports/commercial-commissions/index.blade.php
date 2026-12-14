@@ -697,6 +697,12 @@
                                                                     <strong>{{ $component['member_name'] ?? 'Miembro sin nombre' }}</strong>
                                                                     <strong>Subtotal: {{ $formatPending($component['subtotal'] ?? null) }} €</strong>
                                                                 </div>
+                                                                @if (is_array($component['economic_exception'] ?? null))
+                                                                    <div class="commission-team-component-line commission-team-component-secondary">
+                                                                        <span>Atribución económica</span>
+                                                                        <strong>Excepción autorizada · {{ $component['economic_exception']['delegation_name'] ?? 'periodo configurado' }}</strong>
+                                                                    </div>
+                                                                @endif
                                                                 <div class="commission-team-component-line">
                                                                     <span>Número entregas individuales</span>
                                                                     <strong>{{ $componentIndividualDeliveries }}</strong>

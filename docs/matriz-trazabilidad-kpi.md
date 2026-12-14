@@ -1,5 +1,13 @@
 # Matriz de trazabilidad de KPIs
 
+## Actualización de excepciones económicas autorizadas — 2026-12-14
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Atribución económica mensual excepcional | `CommercialCommissionFormulaConfigService::commercialEconomicExceptionFor()` resuelve por Salesforce ID y mes. `005Qx00000FZT3JIAX` se atribuye económicamente a `malaga-santa-barbara` solo en `2026-11`; el roster observado en Almacha no se modifica ni se verifica. | La excepción no cambia `delivery_store`, no mueve entregas físicas, no crea una segunda componente en Almacha y no se hereda a octubre/diciembre. La falta de roster histórico estricto puede mantener el resultado no certificable. |
+| Exclusión por función comercial | El mismo contrato identifica `005Qx00000CXrufIAD` como `eligibility_exclusion` desde `2026-11`. Resumen, roster operativo, incentivos y penalización lo excluyen; conciliación y diagnóstico conservan `owner_not_eligible` y el motivo `Formador`. | Es una excepción por ID, no por nombre ni perfil genérico. Las operaciones físicas permanecen y octubre no cambia; usuarios formadores no incluidos en la allowlist no se excluyen. |
+| Auditoría y cierre | `economic_attribution_exception`, `economic_exception`, `owner_not_eligible` y sus razones viajan en dashboard, desglose XLSX y `commissions:diagnose-store-manager`. | La excepción no marca `history_verified`, no cambia fórmulas, objetivos, Sevilla, readiness general ni snapshots definitivos. |
+
 ## Actualización final de Comisiones → Delegaciones — 2026-12-11
 
 Esta ficha prevalece sobre las filas históricas de la revisión del 2026-12-10.

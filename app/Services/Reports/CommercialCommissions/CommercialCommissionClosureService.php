@@ -753,6 +753,8 @@ class CommercialCommissionClosureService
                 || abs((float) $expectedDelivery - (float) $row['store_deliveries_incentive']) > 0.009
                 || abs((float) $expectedPurchase - (float) $row['store_purchases_incentive']) > 0.009
                 || collect($required)->contains(fn (mixed $value): bool => ! is_numeric($value))
+                || collect($components)->contains(fn (mixed $component, string|int $userId): bool => is_array($component)
+                    && ! $this->economicExceptionPayloadIsValid($component, (string) $userId, $month))
                 || collect($components)->contains(fn (mixed $component, string|int $userId): bool => ! is_array($component)
                     || ! array_key_exists((string) $userId, $subtotals)
                     || (! $isOctober && ! $this->componentEmploymentEvidenceIsValid($component, $month))
@@ -788,6 +790,35 @@ class CommercialCommissionClosureService
                 'snapshot' => 'El candidato de jefes de tienda no contiene liquidaciones íntegras y conciliables para todas las tiendas objetivo congeladas.',
             ]);
         }
+    }
+
+    /** @param array<string, mixed> $component */
+    private function economicExceptionPayloadIsValid(array $component, string $userId, string $month): bool
+    {
+        $payload = $component['economic_exception'] ?? null;
+        if ($payload === null) {
+            return true;
+        }
+        if (! is_array($payload)) {
+            return false;
+        }
+
+        $configured = $this->formulaConfig->commercialEconomicExceptionFor($userId, $month);
+        if ($configured === null
+            || ($payload['salesforce_user_id'] ?? null) !== $userId
+            || ($payload['type'] ?? null) !== ($configured['type'] ?? null)
+            || ($payload['code'] ?? null) !== ($configured['code'] ?? null)
+            || ($payload['month'] ?? null) !== ($configured['month'] ?? null)) {
+            return false;
+        }
+
+        if (($configured['type'] ?? null) === 'economic_attribution') {
+            return ($component['economic_attribution_status'] ?? null) === 'economic_attribution_exception'
+                && ($component['economic_attribution_pending'] ?? null) === false
+                && ($payload['delegation_key'] ?? null) === ($configured['delegation_key'] ?? null);
+        }
+
+        return true;
     }
 
     /** @param array<string, mixed> $component */

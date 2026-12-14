@@ -229,6 +229,32 @@ class CommercialCommissionFormulaConfigService
         ],
     ];
 
+    /**
+     * Explicit commercial decisions that affect the economic universe for a
+     * bounded period. These are keyed by Salesforce ID deliberately: names
+     * and live delegation labels are not stable identifiers for a person.
+     */
+    private const COMMERCIAL_ECONOMIC_EXCEPTIONS = [
+        '005Qx00000FZT3JIAX' => [
+            'type' => 'economic_attribution',
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_monthly_economic_attribution',
+            'delegation_key' => 'malaga-santa-barbara',
+            'delegation_name' => 'Málaga Santa Bárbara',
+            'reason' => 'Atribución económica mensual autorizada por decisión comercial.',
+            'decision_reference' => 'commercial-decision-2026-11-economic-attribution',
+        ],
+        '005Qx00000CXrufIAD' => [
+            'type' => 'eligibility_exclusion',
+            'effective_from' => '2026-11',
+            'effective_until' => null,
+            'code' => 'business_function_exclusion',
+            'reason' => 'Formador; no elegible para comisiones comerciales.',
+            'decision_reference' => 'commercial-decision-2026-11-trainer-exclusion',
+        ],
+    ];
+
     private const TEMPORARY_UNLOCKED_MONTHS_SESSION_KEY = 'commercial_commission_temporarily_unlocked_months';
 
     private const SHARED_DELEGATION_DELIVERY_GOAL_START = '2026-07-01';
@@ -591,6 +617,42 @@ class CommercialCommissionFormulaConfigService
             ...$exception,
             'delegation_key' => $this->delegationKey($delegationLabel),
             'month' => $selectedMonth->format('Y-m'),
+        ];
+    }
+
+    /**
+     * Return a centrally configured, ID-based economic exception for a month.
+     * The returned payload is diagnostic-safe and contains no credentials or
+     * mutable evidence. A null result means the normal economic rules apply.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function commercialEconomicExceptionFor(
+        string $salesforceUserId,
+        CarbonImmutable|string $month,
+    ): ?array {
+        $selectedMonth = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $userId = trim($salesforceUserId);
+        $exception = self::COMMERCIAL_ECONOMIC_EXCEPTIONS[$userId] ?? null;
+
+        if ($exception === null) {
+            return null;
+        }
+
+        $monthKey = $selectedMonth->format('Y-m');
+        $effectiveFrom = (string) ($exception['effective_from'] ?? '0000-00');
+        $effectiveUntil = $exception['effective_until'] ?? null;
+        if ($monthKey < $effectiveFrom
+            || ($effectiveUntil !== null && $monthKey > (string) $effectiveUntil)) {
+            return null;
+        }
+
+        return [
+            ...$exception,
+            'salesforce_user_id' => $userId,
+            'month' => $monthKey,
         ];
     }
 

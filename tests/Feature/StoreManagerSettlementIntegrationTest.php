@@ -1395,6 +1395,262 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(630.0, $row['total_commission']);
     }
 
+    public function test_juan_pablo_uses_the_authorized_november_economic_destination_without_moving_physical_deliveries(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+
+        foreach ([
+            ['key' => 'malaga-almacha', 'name' => 'Málaga Almacha'],
+            ['key' => 'malaga-santa-barbara', 'name' => 'Málaga Santa Bárbara'],
+        ] as $target) {
+            StoreManagerCommissionTarget::query()->create([
+                'month' => '2026-11',
+                'zone' => 'Sur',
+                'store_key' => $target['key'],
+                'store_name' => $target['name'],
+                'delivery_target' => 0,
+                'purchase_target' => 0,
+                'source_sha256' => hash('sha256', 'fixture-'.$target['key']),
+                'source_label' => 'fixture de excepción económica autorizada',
+            ]);
+        }
+
+        SalesforceUser::query()->create([
+            'salesforce_id' => '005Qx00000FZT3JIAX',
+            'name' => 'Juan Pablo Vasquez',
+            'profile_name' => 'Comerciales Partner Community',
+            'user_delegation' => 'HR MOTOR MALAGA SANTA BARBARA',
+            'is_active' => true,
+            'created_date' => '2026-02-20 09:00:00',
+            'employment_date' => '2026-02-20',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'malaga-almacha',
+            'delegation_name' => 'Málaga Almacha',
+            'salesforce_user_id' => '005Qx00000FZT3JIAX',
+            'member_name' => 'Juan Pablo Vasquez',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'salesforce_user_observation',
+            'evidence_reference' => 'fixture-juan-observation',
+            'recorded_by' => 'integration-test',
+            'history_verified' => false,
+        ]);
+
+        foreach ([
+            ['id' => 'JUAN-IND-NORTE', 'store' => 'HR Motor Norte Test', 'date' => '2026-11-10', 'shared' => null],
+            ['id' => 'JUAN-IND-ALMACHA', 'store' => 'HR Motor Málaga Almacha', 'date' => '2026-11-25', 'shared' => null],
+            ['id' => 'JUAN-SHARED-OWNER', 'store' => 'HR Motor Málaga Santa Bárbara', 'date' => '2026-11-26', 'shared' => 'TEAM-1'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => '005Qx00000FZT3JIAX',
+                'owner_name' => 'Juan Pablo Vasquez',
+                'owner_is_active' => true,
+                'shared_delivery_id' => $operation['shared'],
+                'shared_delivery_name' => $operation['shared'] === null ? null : 'Comercial fixture',
+                'delivery_store' => $operation['store'],
+                'garantia_total' => 3500.0,
+                'financial_commission' => 9000.0,
+                'cv_signed' => true,
+                'cv_signed_date' => $operation['date'],
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $santa = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Santa Bárbara');
+        $almacha = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Málaga Almacha');
+        $norte = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $juanComponent = data_get($santa, 'team_components.005Qx00000FZT3JIAX');
+        $reconciliation = collect(data_get($payload, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->where('owner_id', '005Qx00000FZT3JIAX');
+
+        $this->assertNotNull($juanComponent);
+        $this->assertSame(3, $juanComponent['economic_operations']);
+        $this->assertSame(2, $juanComponent['individual_deliveries']);
+        $this->assertSame(1, $juanComponent['owner_shared_deliveries']);
+        $this->assertSame(27000.0, $juanComponent['financial_commission_base']);
+        $this->assertSame(10500.0, $juanComponent['guarantee_total_base']);
+        $this->assertSame('economic_attribution_exception', $juanComponent['economic_attribution_status']);
+        $this->assertFalse($juanComponent['economic_attribution_pending']);
+        $this->assertSame('malaga-santa-barbara', data_get($juanComponent, 'economic_exception.delegation_key'));
+        $this->assertFalse($juanComponent['is_roster_verified']);
+        $this->assertContains('norte-test', $juanComponent['physical_delivery_store_keys']);
+        $this->assertContains('malaga-almacha', $juanComponent['physical_delivery_store_keys']);
+        $this->assertContains('malaga-santa-barbara', $juanComponent['physical_delivery_store_keys']);
+        $this->assertArrayNotHasKey('005Qx00000FZT3JIAX', $almacha['team_components']);
+        $this->assertArrayNotHasKey('005Qx00000FZT3JIAX', $norte['team_components']);
+        $this->assertSame(11, $norte['deliveries_count']);
+        $this->assertSame(1, $almacha['deliveries_count']);
+        $this->assertSame(1, $santa['deliveries_count']);
+        $this->assertSame(3, $reconciliation->count());
+        $this->assertTrue($reconciliation->every(fn (array $row): bool => $row['status'] === 'economic_attribution_exception'
+            && $row['material_pending'] === false
+            && data_get($row, 'economic_exception.delegation_key') === 'malaga-santa-barbara'));
+        $this->assertSame('salesforce_user_observation', CommercialCommissionRosterMember::query()
+            ->where('salesforce_user_id', '005Qx00000FZT3JIAX')
+            ->value('source'));
+        $this->assertFalse((bool) CommercialCommissionRosterMember::query()
+            ->where('salesforce_user_id', '005Qx00000FZT3JIAX')
+            ->value('history_verified'));
+        $this->assertSame([], $payload['delegation_global_issues']);
+    }
+
+    public function test_antonio_luis_formador_is_excluded_from_economic_outputs_without_losing_physical_or_october_history(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        config(['commercial_commissions.salesforce_employment_date_field' => 'CreatedDate']);
+
+        SalesforceUser::query()->create([
+            'salesforce_id' => '005Qx00000CXrufIAD',
+            'name' => 'Antonio Luis Domínguez',
+            'profile_name' => 'Comerciales Partner Community',
+            'user_delegation' => 'Norte Test',
+            'is_active' => true,
+            'created_date' => '2025-01-01 09:00:00',
+            'employment_date' => '2025-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'norte-test',
+            'delegation_name' => 'Norte Test',
+            'salesforce_user_id' => '005Qx00000CXrufIAD',
+            'member_name' => 'Antonio Luis Domínguez',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture-verified-roster',
+            'evidence_reference' => 'fixture-antonio-roster',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'ANTONIO-NOVEMBER-1',
+            'name' => 'Operación de formador noviembre',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => '005Qx00000CXrufIAD',
+            'owner_name' => 'Antonio Luis Domínguez',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'UNRELATED-FORMADOR',
+            'name' => 'Formador no configurado',
+            'profile_name' => 'Comerciales Partner Community',
+            'user_delegation' => 'Norte Test',
+            'is_active' => true,
+            'created_date' => '2025-01-01 09:00:00',
+            'employment_date' => '2025-01-01',
+            'employment_date_field' => 'CreatedDate',
+            'employment_date_source' => 'salesforce.User.CreatedDate',
+            'employment_date_evidence_status' => 'approved',
+        ]);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'norte-test',
+            'delegation_name' => 'Norte Test',
+            'salesforce_user_id' => 'UNRELATED-FORMADOR',
+            'member_name' => 'Formador no configurado',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture-verified-roster',
+            'evidence_reference' => 'fixture-unrelated-formador-roster',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'UNRELATED-FORMADOR-NOVEMBER-1',
+            'name' => 'Operación de formador no configurado',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'UNRELATED-FORMADOR',
+            'owner_name' => 'Formador no configurado',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-16',
+        ]);
+
+        $november = app(CommercialCommissionDashboardService::class)->build('2026-11', true, true, false);
+        $novemberRow = collect($november['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $novemberReconciliation = collect(data_get($november, 'diagnostics.store_manager_economic_reconciliation.rows', []))
+            ->firstWhere('owner_id', '005Qx00000CXrufIAD');
+
+        $this->assertSame(12, $novemberRow['deliveries_count']);
+        $this->assertArrayNotHasKey('005Qx00000CXrufIAD', $novemberRow['team_components']);
+        $this->assertArrayHasKey('UNRELATED-FORMADOR', $novemberRow['team_components']);
+        $this->assertNull(collect($november['summary_rows'])->firstWhere('commercial_id', '005Qx00000CXrufIAD'));
+        $this->assertNotNull(collect($november['summary_rows'])->firstWhere('commercial_id', 'UNRELATED-FORMADOR'));
+        $this->assertSame('owner_not_eligible', $novemberReconciliation['status']);
+        $this->assertSame('eligibility_exclusion', data_get($novemberReconciliation, 'economic_exception.type'));
+        $this->assertStringContainsString('Formador', $novemberReconciliation['reason']);
+        $this->assertFalse($novemberReconciliation['material_pending']);
+        $this->assertStringNotContainsString('Formador', implode(' ', $novemberRow['store_manager_economic_issues']));
+        $this->assertSame([], $november['delegation_global_issues']);
+
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-10',
+            'delegation_key' => 'norte-test',
+            'delegation_name' => 'Norte Test',
+            'salesforce_user_id' => '005Qx00000CXrufIAD',
+            'member_name' => 'Antonio Luis Domínguez',
+            'coverage_from' => '2026-10-01 00:00:00',
+            'coverage_to' => '2026-11-01 00:00:00',
+            'source' => 'fixture-verified-roster',
+            'evidence_reference' => 'fixture-antonio-october-roster',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        HrEmploymentDate::query()->create([
+            'salesforce_user_id' => '005Qx00000CXrufIAD',
+            'corporate_email' => 'antonio@example.test',
+            'effective_date' => '2025-01-01',
+            'source_label' => 'fixture',
+            'source_reference' => 'fixture-antonio-october-hr',
+        ]);
+        StoreManagerCommissionTarget::query()->where('store_key', 'norte-test')->update(['month' => '2026-10']);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'ANTONIO-OCTOBER-1',
+            'name' => 'Operación de formador octubre',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => '005Qx00000CXrufIAD',
+            'owner_name' => 'Antonio Luis Domínguez',
+            'owner_is_active' => true,
+            'delivery_store' => 'HR Motor Norte Test',
+            'garantia_total' => 3500.0,
+            'financial_commission' => 9000.0,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-20',
+        ]);
+
+        $october = app(CommercialCommissionDashboardService::class)->build('2026-10', true, true, false);
+        $this->assertNotNull(collect($october['summary_rows'])->firstWhere('commercial_id', '005Qx00000CXrufIAD'));
+        $octoberRow = collect($october['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $this->assertArrayHasKey('005Qx00000CXrufIAD', $octoberRow['team_components']);
+    }
+
     public function test_shared_delivery_between_different_delegations_does_not_enter_the_physical_store_team(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');

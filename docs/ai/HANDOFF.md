@@ -1,5 +1,66 @@
 # Handoff para agentes
 
+## 2026-12-14 — excepciones autorizadas de adscripción económica y elegibilidad
+
+La rama parte de `main` en `e638f772dbc1b7c0b43c22a086fb4365e623a251` y mantiene
+la arquitectura de PR #187. Se centralizaron dos decisiones por Salesforce ID:
+Juan Pablo Vasquez (`005Qx00000FZT3JIAX`) se atribuye económicamente a Málaga
+Santa Bárbara solo en noviembre, sin mover sus entregas físicas ni modificar su
+observación histórica de Málaga Almacha; Antonio Luis Domínguez
+(`005Qx00000CXrufIAD`) se excluye como `Formador` desde noviembre, manteniendo
+operaciones y conteos físicos y diagnosticando sus propietarios como
+`owner_not_eligible`.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/StoreManagerTeamRosterService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Http/Controllers/Api/CommercialCommissionApiController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/CommercialCommissionFormulaSettingsTest.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/decisiones-negocio-pendientes.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Datos, seguridad y rendimiento
+
+No hay migraciones, variables de entorno, dependencias, escrituras Salesforce,
+sincronizaciones productivas, reasignaciones físicas, objetivos nuevos ni
+modificaciones de cierres/snapshots. La excepción se resuelve en memoria desde
+configuración versionada y reutiliza las colecciones ya precargadas; no añade
+consultas remotas ni N+1. Los diagnósticos exponen solo IDs técnicos, estados y
+motivos sanitizados.
+
+### Validación
+
+El preflight confirmó aislamiento, ausencia de `.env` y ausencia de
+credenciales heredadas; PHP y Composer no están disponibles en PATH, por lo
+que las pruebas se ejecutaron con el PHP local autorizado a través de los
+wrappers. Pasaron: `StoreManagerSettlementIntegrationTest` (96 tests, 604
+assertions), `CommercialCommissionFormulaSettingsTest` (14 tests, 81
+assertions), `CommercialCommissionDashboardTest` (63 tests, 538 assertions),
+`CommercialCommissionApiTest` (23 tests, 160 assertions),
+`DiagnoseStoreManagerCommissionsCommandTest` (3 tests, 18 assertions),
+`CommercialCommissionSourceReadinessTest` (31 tests, 90 assertions) y
+`CommercialCommissionMonthClosureTest` (23 tests, 200 assertions), además de
+las regresiones nuevas de Juan (23 assertions) y Antonio (13 assertions).
+Pint pasó sobre el PHP modificado; `git diff --check` y
+`node scripts/verify-built-assets.mjs` también pasan. El validador documental
+no pudo ejecutarse porque Python no está instalado en el entorno local y queda
+para CI. El agente personalizado `report_docs_maintainer` no está expuesto en
+esta sesión; se aplica el fallback manual y se conserva `Docs-Impact: updated`
+/ `Docs-Matrix-Impact: updated`.
+
+No hacer merge, despliegue, sincronización productiva ni aprobación de cierres.
+
 ## 2026-12-14 — últimos ajustes de aceptación de PR #187
 
 Se mantiene la rama y la PR #187 en draft, sobre el SHA revisado

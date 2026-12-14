@@ -1,5 +1,14 @@
 # Informe de Comisiones
 
+## 2026-12-14 — excepciones económicas autorizadas por adscripción y elegibilidad
+
+La configuración central `CommercialCommissionFormulaConfigService::commercialEconomicExceptionFor()` contiene dos decisiones identificadas por Salesforce ID y limitadas por periodo. No se resuelven por nombre, delegación viva ni coincidencia aproximada.
+
+- `005Qx00000FZT3JIAX` (Juan Pablo Vasquez) conserva la observación histórica de noviembre en Málaga Almacha, sin modificarla ni marcarla como verificada. Para `2026-11`, sus operaciones económicas elegibles —entregas individuales y entregas compartidas de las que es propietario, financiación, garantías, incentivos y penalización ordinaria— se evalúan conjuntamente en Málaga Santa Bárbara. La entrega física continúa resolviéndose únicamente desde `delivery_store`; puede seguir contabilizada en Norte, Málaga Almacha u otra tienda sin moverla. La componente económica aparece en Santa Bárbara con `economic_attribution_exception`, `economic_attribution_pending=false` y la excepción identificada en el desglose, exportación y diagnóstico. No se crea una segunda componente en Almacha. Octubre permanece bajo las reglas normales y diciembre no hereda esta excepción.
+- `005Qx00000CXrufIAD` (Antonio Luis Domínguez) queda excluido por función de negocio (`Formador`) desde `2026-11`. No aparece en el informe individual, en equipos económicos ni genera incentivos o penalización ordinaria. Sus Opportunities siguen en el universo físico y la conciliación las clasifica como `owner_not_eligible` con motivo de negocio, no como propietario técnico o identidad desconocida. Octubre conserva las reglas ordinarias y la exclusión se aplica a los meses posteriores sin alterar el usuario Salesforce ni su histórico.
+
+La excepción de Juan no convierte una decisión comercial en evidencia histórica de roster: el equipo puede seguir siendo no certificable si falta la cobertura estricta del periodo. La de Antonio tampoco borra evidencia observada o verificada. Readiness y cierre consumen los estados y metadatos de la conciliación; no se crean objetivos, no se reasignan compras, no se cambia Sevilla ni se modifican snapshots definitivos. La cuenta física de Sevilla y sus miembros permanecen en el universo físico, aunque el universo económico pueda contener operaciones de propietarios con atribución separada.
+
 ## 2026-12-11 — separación físico/económica, penalización ordinaria y alta transitoria de Santa Bárbara
 
 Esta adenda supersede las reglas económicas de entregas compartidas y de

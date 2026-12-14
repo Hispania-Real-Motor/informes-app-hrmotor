@@ -461,7 +461,7 @@ class CommercialCommissionDashboardService
             ->first(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser', 'user_delegation']);
         $ownerEligibility = $owner === null
             ? 'identity_unknown'
-            : ($owner->is_active === true && $this->isEligibleCommercialUser($ownerId, $owner->name, $owner)
+            : ($owner->is_active === true && $this->isEligibleCommercialUser($ownerId, $owner->name, $owner, $selectedMonth)
                 ? 'eligible'
                 : 'not_eligible');
         $ownerDelegationKey = $this->validCurrentDelegationKey($owner?->user_delegation);
@@ -862,7 +862,7 @@ class CommercialCommissionDashboardService
             ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
-            ->map(function (SalesforceOpportunity $row) use ($employmentUsers, $economicMemberships, $deliveryStoreKeysByOperation, $transferClassificationByOwner): array {
+            ->map(function (SalesforceOpportunity $row) use ($month, $employmentUsers, $economicMemberships, $deliveryStoreKeysByOperation, $transferClassificationByOwner): array {
                 $operationKey = filled($row->salesforce_id)
                     ? 'salesforce:'.(string) $row->salesforce_id
                     : 'row:'.spl_object_id($row);
@@ -883,15 +883,17 @@ class CommercialCommissionDashboardService
                 $isTechnicalOwner = $owner !== null
                     && (in_array($ownerId, self::TECHNICAL_OWNER_IDS, true)
                         || in_array($this->normalizeUserName($owner->name), self::TECHNICAL_OWNER_NAMES, true));
+                $economicException = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
                 $profileEligible = $owner !== null
                     && ! $isTechnicalOwner
-                    && $this->isEligibleCommercialUser($ownerId, $owner->name ?: $row->owner_name, $owner);
+                    && $this->isEligibleCommercialUser($ownerId, $owner->name ?: $row->owner_name, $owner, $month);
                 // A verified period roster is historical evidence that can
                 // keep an otherwise inactive current Salesforce user in the
                 // economic universe. Do not let a live active flag erase a
                 // valid closed-period operation.
                 $isEligible = $owner !== null
                     && ! $isTechnicalOwner
+                    && ($economicException['type'] ?? null) !== 'eligibility_exclusion'
                     && ($profileEligible || $teamDelegationKeys->isNotEmpty())
                     && ($owner?->is_active === true || $teamDelegationKeys->isNotEmpty());
                 $status = 'economic_team_attributed';
@@ -903,6 +905,12 @@ class CommercialCommissionDashboardService
                 } elseif ($owner === null) {
                     $status = 'identity_unknown';
                     $reason = 'El OwnerId no existe en la réplica local de usuarios Salesforce.';
+                } elseif (($economicException['type'] ?? null) === 'eligibility_exclusion') {
+                    $status = 'owner_not_eligible';
+                    $reason = (string) ($economicException['reason'] ?? 'El propietario está excluido por decisión de negocio.');
+                } elseif (($economicException['type'] ?? null) === 'economic_attribution') {
+                    $status = 'economic_attribution_exception';
+                    $reason = (string) ($economicException['reason'] ?? 'Atribución económica mensual autorizada.');
                 } elseif (! $isEligible) {
                     $status = $isTechnicalOwner ? 'excluded_by_eligibility_rule' : 'owner_not_eligible';
                     $reason = $isTechnicalOwner
@@ -926,6 +934,7 @@ class CommercialCommissionDashboardService
                     'owner_id' => $ownerId !== '' ? $ownerId : null,
                     'status' => $status,
                     'reason' => $reason,
+                    'economic_exception' => $economicException,
                     'physical_store_keys' => $physicalStoreKeys->all(),
                     'economic_team_delegation_keys' => $teamDelegationKeys->all(),
                     'financial_commission_available' => $row->financial_commission !== null,
@@ -1697,6 +1706,11 @@ class CommercialCommissionDashboardService
                 'store_manager_blocking_uncertainty_issues' => $team['blocking_uncertainty_issues'] ?? [],
                 'store_manager_created_date_exclusions' => $team['created_date_exclusions'] ?? [],
                 'store_manager_economic_data_diagnostics' => $team['economic_data_diagnostics'] ?? [],
+                'store_manager_economic_exceptions' => collect($team['components'] ?? [])
+                    ->filter(fn (mixed $component): bool => is_array($component) && is_array($component['economic_exception'] ?? null))
+                    ->map(fn (array $component): array => $component['economic_exception'])
+                    ->values()
+                    ->all(),
                 'store_manager_subtotal_pending_causes' => $team['subtotal_pending_causes'] ?? [],
                 'purchase_conflict_evidence' => collect($purchaseConflicts)
                     ->filter(fn (array $stores): bool => in_array($storeKey, $stores, true))
@@ -1881,6 +1895,9 @@ class CommercialCommissionDashboardService
             if ($operationalMembers->has($userId)) {
                 continue;
             }
+            if (($this->formulaConfig->commercialEconomicExceptionFor($userId, $month)['type'] ?? null) === 'eligibility_exclusion') {
+                continue;
+            }
 
             [$classification, $provenance] = $this->classifySharedParticipantMembership(
                 $userId,
@@ -1922,6 +1939,9 @@ class CommercialCommissionDashboardService
 
         foreach ($memberIds as $ownerId) {
             $ownerId = (string) $ownerId;
+            $economicException = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
+            $isAuthorizedEconomicAttribution = ($economicException['type'] ?? null) === 'economic_attribution'
+                && (string) ($economicException['delegation_key'] ?? '') === $physicalDelegationKey;
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
             $economicOwnerSharedRows = $economicOperationsByOwner->get($ownerId, collect())
@@ -1940,11 +1960,13 @@ class CommercialCommissionDashboardService
                     ? 'salesforce:'.(string) $row->salesforce_id
                     : 'row:'.spl_object_id($row))
                 ->values();
-            $transferClassification = $this->storeManagerTransferClassification(
-                $month,
-                $economicMemberships[$ownerId] ?? [],
-                $ownerEconomicCandidates,
-            );
+            $transferClassification = $isAuthorizedEconomicAttribution
+                ? 'none'
+                : $this->storeManagerTransferClassification(
+                    $month,
+                    $economicMemberships[$ownerId] ?? [],
+                    $ownerEconomicCandidates,
+                );
             $transferManualReview = $transferClassification === 'transfer_manual_review';
             $ownerCoverageMembers = collect($operationalMemberships[$ownerId] ?? [])
                 ->pluck('member')
@@ -1956,7 +1978,10 @@ class CommercialCommissionDashboardService
                 $memberIssues[] = 'La atribución económica mensual de '.$ownerId.' queda pendiente: las adscripciones múltiples no forman un traslado temporal verificable.';
             }
             $economicRows = $ownerEconomicCandidates
-                ->filter(function (SalesforceOpportunity $row) use ($member, $ownerCoverageMembers, $transferManualReview, &$memberIssues): bool {
+                ->filter(function (SalesforceOpportunity $row) use ($isAuthorizedEconomicAttribution, $member, $ownerCoverageMembers, $transferManualReview, &$memberIssues): bool {
+                    if ($isAuthorizedEconomicAttribution) {
+                        return true;
+                    }
                     $coverageMembers = $transferManualReview ? $ownerCoverageMembers : [$member];
                     foreach ($coverageMembers as $coverageMember) {
                         if ($this->operationCoveredByOperationalRoster($row, $coverageMember)) {
@@ -2151,7 +2176,7 @@ class CommercialCommissionDashboardService
                 'operational_fallback_reason' => $member['operational_fallback_reason'] ?? null,
                 'operational_provisional' => $isProvisional,
                 'is_economic_member' => true,
-                'is_roster_verified' => ! $isProvisional,
+                'is_roster_verified' => ! $isProvisional && ! $isAuthorizedEconomicAttribution,
                 'observed_individual_deliveries' => $isProvisional ? $rawIndividualRows->count() : 0,
                 'observed_shared_deliveries' => $isProvisional ? $sharedRows->count() : 0,
                 'deliveries' => $primaryRows->count(),
@@ -2168,9 +2193,12 @@ class CommercialCommissionDashboardService
                     ->all(),
                 'financial_commission_base' => $financing,
                 'guarantee_total_base' => $guarantee,
-                'economic_attribution_status' => $transferClassification === 'none' ? 'economic_team_attributed' : $transferClassification,
-                'economic_attribution_pending' => $transferClassification !== 'none',
-                'economic_attribution_issue' => $transferReviewReason,
+                'economic_attribution_status' => $isAuthorizedEconomicAttribution
+                    ? 'economic_attribution_exception'
+                    : ($transferClassification === 'none' ? 'economic_team_attributed' : $transferClassification),
+                'economic_attribution_pending' => ! $isAuthorizedEconomicAttribution && $transferClassification !== 'none',
+                'economic_attribution_issue' => $isAuthorizedEconomicAttribution ? null : $transferReviewReason,
+                'economic_exception' => $economicException,
                 'physical_delivery_store_keys' => $ownerPhysicalStoreKeys->all(),
                 'delivery_incentive' => $delivery,
                 'financing' => $financingIncentive,
@@ -2881,7 +2909,7 @@ class CommercialCommissionDashboardService
         ];
     }
 
-    public function hasEligibleCommercial(string $commercialId): bool
+    public function hasEligibleCommercial(string $commercialId, ?CarbonImmutable $month = null): bool
     {
         $salesforceUser = SalesforceUser::query()
             ->where('salesforce_id', $commercialId)
@@ -2899,6 +2927,7 @@ class CommercialCommissionDashboardService
             $commercialId,
             $salesforceUser->name,
             $salesforceUser,
+            $month,
         );
     }
 
@@ -2969,11 +2998,12 @@ class CommercialCommissionDashboardService
             ->merge(array_keys($financingPenaltyAmounts))
             ->filter()
             ->unique()
-            ->filter(function (string $userId) use ($userNames, $salesforceUsersById): bool {
+            ->filter(function (string $userId) use ($userNames, $salesforceUsersById, $periodStart): bool {
                 return $this->isEligibleCommercialUser(
                     $userId,
                     $userNames[$userId] ?? null,
-                    $salesforceUsersById->get($userId)
+                    $salesforceUsersById->get($userId),
+                    $periodStart,
                 );
             })
             ->values();
@@ -3246,11 +3276,12 @@ class CommercialCommissionDashboardService
             ->merge(array_keys($financingPenaltyAmounts))
             ->filter()
             ->unique()
-            ->filter(function (string $userId) use ($userNames, $salesforceUsersById): bool {
+            ->filter(function (string $userId) use ($userNames, $salesforceUsersById, $periodStart): bool {
                 return $this->isEligibleCommercialUser(
                     $userId,
                     $userNames[$userId] ?? null,
-                    $salesforceUsersById->get($userId)
+                    $salesforceUsersById->get($userId),
+                    $periodStart,
                 );
             })
             ->values();
@@ -4304,6 +4335,7 @@ class CommercialCommissionDashboardService
                     (string) $row->owner_id,
                     $row->owner_name,
                     $salesforceUsersById->get((string) $row->owner_id),
+                    $periodStart,
                 ))
                 ->pluck('owner_id')
                 ->unique();
@@ -4363,11 +4395,12 @@ class CommercialCommissionDashboardService
             ->merge(collect($matchedPurchaseDetails)->pluck('purchase_owner_id'))
             ->filter()
             ->unique()
-            ->filter(function (string $userId) use ($ownerNames, $salesforceUsersById): bool {
+            ->filter(function (string $userId) use ($ownerNames, $salesforceUsersById, $periodStart): bool {
                 return $this->isEligibleCommercialUser(
                     $userId,
                     $ownerNames[$userId] ?? null,
-                    $salesforceUsersById->get($userId)
+                    $salesforceUsersById->get($userId),
+                    $periodStart,
                 );
             });
 
@@ -4660,8 +4693,12 @@ class CommercialCommissionDashboardService
             ->keyBy(fn (SalesforceUser $user) => (string) $user->salesforce_id);
     }
 
-    private function isEligibleCommercialUser(string $userId, ?string $userName, ?SalesforceUser $salesforceUser): bool
-    {
+    private function isEligibleCommercialUser(
+        string $userId,
+        ?string $userName,
+        ?SalesforceUser $salesforceUser,
+        ?CarbonImmutable $month = null,
+    ): bool {
         if (in_array((string) $userId, self::TECHNICAL_OWNER_IDS, true)) {
             return false;
         }
@@ -4669,6 +4706,11 @@ class CommercialCommissionDashboardService
         $normalizedName = $this->normalizeUserName($userName);
 
         if ($normalizedName !== '' && in_array($normalizedName, self::TECHNICAL_OWNER_NAMES, true)) {
+            return false;
+        }
+
+        if ($month !== null
+            && ($this->formulaConfig->commercialEconomicExceptionFor($userId, $month)['type'] ?? null) === 'eligibility_exclusion') {
             return false;
         }
 
