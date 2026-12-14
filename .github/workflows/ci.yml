@@ -181,6 +181,14 @@ jobs:
       - name: Verify versioned frontend assets
         run: npm run verify:assets
 
+      - name: Capture generated frontend assets for diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build-diagnostic
+          path: public/build
+          if-no-files-found: error
+
       - name: JavaScript tests
         run: node --test tests/js/*.test.mjs
 
