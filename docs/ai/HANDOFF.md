@@ -11,6 +11,13 @@ tests, no un input funcional de la PR. CI limpia ahora esas vistas con
 runner oficial Node 22.12.0 es `app-nsHzapZ0.css` y queda versionado junto al
 manifest. No se modifican fórmulas, permisos, datos ni cierres.
 
+La ejecución de `CI / test` sobre `08ed34fb241f7ebc607bcae6a578a4117a89a29d`
+superó las pruebas funcionales salvo una carrera temporal preexistente en
+`OperationalTaskReviewTest`: el segundo de `released_at` podía cambiar mientras
+se ejecutaba Artisan. La prueba congela ahora el reloj únicamente durante esa
+operación y lo restaura en `finally`; no cambia código de producción ni relaja
+la aserción exacta.
+
 En la ejecución posterior, `october-provisional-mariadb` identificó la misma
 restricción de 18 caracteres en `manager_salesforce_user_id` del helper de
 fixtures. El helper normaliza ahora ambos IDs sintéticos antes de crear el

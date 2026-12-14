@@ -205,7 +205,12 @@ class OperationalTaskReviewTest extends TestCase
         $run->update(['status' => 'running', 'started_at' => now()->subHours(3)]);
         $tasks->jobFailed($run->id);
         $releasedAt = now();
-        $this->artisan('operations:release', ['run' => $run->id, '--reason' => 'worker_stopped', '--reference' => 'OPS-123', '--confirm-stopped' => true])->assertExitCode(0);
+        CarbonImmutable::setTestNow($releasedAt);
+        try {
+            $this->artisan('operations:release', ['run' => $run->id, '--reason' => 'worker_stopped', '--reference' => 'OPS-123', '--confirm-stopped' => true])->assertExitCode(0);
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
         $audit = DB::table('operational_task_releases')->sole();
         $uid = function_exists('posix_geteuid') ? posix_geteuid() : null;
         $this->assertSame($uid === null ? 'unverified_cli' : 'os_uid', $audit->actor_type);
