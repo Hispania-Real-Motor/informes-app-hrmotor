@@ -141,6 +141,20 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 ],
                 'physical_deliveries' => $row['deliveries_count'] ?? null,
                 'shared_deliveries' => $row['shared_deliveries_count'] ?? null,
+                'objective' => [
+                    'status' => $row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached')),
+                    'label' => $row['objective_status_label'] ?? match ($row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached'))) {
+                        'reached' => 'Objetivo alcanzado',
+                        'not_reached' => 'Objetivo no alcanzado',
+                        'not_applicable' => 'Objetivo no aplicable',
+                        default => 'Objetivo pendiente',
+                    },
+                    'reached' => (bool) ($row['objective_reached'] ?? false),
+                ],
                 'members' => [
                     'economic' => $row['team_operational_member_count'] ?? 0,
                     'verified' => $row['team_operational_verified_member_count'] ?? 0,

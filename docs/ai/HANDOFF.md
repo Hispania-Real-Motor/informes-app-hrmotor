@@ -1,5 +1,53 @@
 # Handoff para agentes
 
+## 2026-12-14 — últimos ajustes de aceptación de PR #187
+
+Se mantiene la rama y la PR #187 en draft, sobre el SHA revisado
+`1da3c8de6f3b49f5cc13b10ac3d122a621e7a66e`. La corrección es acotada y
+conserva la separación físico/económica, las fórmulas, los cierres aprobados y
+la configuración productiva.
+
+### Cambios
+
+- `CommercialCommissionDashboardService` decide `transfer_manual_review` por
+  intervalos reales de adscripción verificados, consecutivos, completos y no
+  solapados, sin usar el número de tiendas físicas. Las adscripciones
+  solapadas o contradictorias quedan como `double_attribution_risk`.
+- Un traslado válido conserva el contador y los componentes teóricos, pero no
+  genera dos subtotales independientes ni importes aprobables; un propietario
+  no trasladado con entregas en varias tiendas mantiene el cálculo normal.
+- Los objetivos exponen `objective_status` (`reached`, `not_reached`,
+  `not_applicable`, `pending`) y `objective_status_label`. La alta transitoria
+  0/0 de Santa Bárbara conserva el ajuste neutro y deja
+  `objective_reached=false`.
+- La interfaz, el XLSX y `commissions:diagnose-store-manager` muestran el estado
+  explícito del objetivo. Se añadieron regresiones para transferencias en una y
+  varias tiendas, no traslado con varias tiendas, conflictos de intervalos y
+  objetivo no aplicable.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/DiagnoseStoreManagerCommissionsCommandTest.php`
+- Documentación de comisiones, decisiones, matriz de trazabilidad y este HANDOFF.
+
+### Seguridad, rendimiento y datos
+
+No hay migraciones, dependencias, variables nuevas, escrituras Salesforce,
+sincronizaciones ni despliegues. La clasificación es read-only y reutiliza las
+colecciones ya precargadas; no introduce N+1 ni modifica snapshots definitivos.
+
+### Validación
+
+Pendiente de ejecutar la regresión focal, Pint/lint, CI y Documentation
+Integrity sobre el SHA resultante. El preflight local mantiene el aislamiento,
+pero esta sesión no dispone de PHP/Composer ni del daemon Docker.
+
 ## 2026-12-11 — revisión final de aceptación de PR #187
 
 La revisión se aplicó sobre la rama vigente de PR #187 sin rehacer la
@@ -16,10 +64,10 @@ universo económico por `OwnerId`.
   `identity_unknown`, `economic_membership_unknown`,
   `transfer_manual_review`, `excluded_by_eligibility_rule` o
   `double_attribution_risk`, según la evidencia disponible.
-- Las transferencias temporales reales que abarcan operaciones físicas de más
-  de una tienda conservan el contador mensual y los componentes teóricos, pero
-  dejan subtotales y atribución económica en revisión manual; las tiendas no
-  afectadas no reciben ese bloqueo.
+- Las transferencias temporales reales se determinan por intervalos verificados,
+  no por el número de tiendas físicas; conservan el contador mensual y los
+  componentes teóricos, pero dejan subtotales y atribución económica en
+  revisión manual. Las tiendas no afectadas no reciben ese bloqueo.
 - La penalización respeta la prioridad confirmada y permite `0,00 EUR` cuando
   existe un KPI cumplido aunque la antigüedad sea desconocida. Las fechas
   posteriores al cierre siguen siendo `pending_future`.

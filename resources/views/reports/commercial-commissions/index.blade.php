@@ -817,8 +817,27 @@
                                 </thead>
                                 <tbody data-sort-body="commission-delegations">
                                 @foreach ($delegationRows as $row)
+                                    @php
+                                        $objectiveStatus = $row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
+                                            ? 'not_applicable'
+                                            : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached'));
+                                        $objectiveStatusLabel = $row['objective_status_label'] ?? match ($objectiveStatus) {
+                                            'reached' => 'Objetivo alcanzado',
+                                            'not_reached' => 'Objetivo no alcanzado',
+                                            'not_applicable' => 'Objetivo no aplicable',
+                                            default => 'Objetivo pendiente',
+                                        };
+                                        $objectivePillVariant = match ($objectiveStatus) {
+                                            'reached' => 'group',
+                                            'pending' => 'pending',
+                                            default => '',
+                                        };
+                                    @endphp
                                     <tr>
-                                        <td>{{ $row['delegation_name'] }}</td>
+                                        <td>
+                                            {{ $row['delegation_name'] }}
+                                            <span class="type-pill {{ $objectivePillVariant }}" title="Estado del objetivo">{{ $objectiveStatusLabel }}</span>
+                                        </td>
                                         <td>
                                             {{ $row['store_manager_name'] ?? 'Sin datos suficientes' }}
                                             @if ((int) ($row['store_manager_distinct_count'] ?? 0) >= 2 && filled($row['store_manager_alert'] ?? null))
@@ -827,8 +846,8 @@
                                         </td>
                                         <td @class([
                                             'num',
-                                            'commission-goal-hit' => $row['objective_reached'],
-                                            'commission-goal-miss' => ! $row['objective_reached'],
+                                            'commission-goal-hit' => $objectiveStatus === 'reached',
+                                            'commission-goal-miss' => $objectiveStatus === 'not_reached',
                                         ]) data-sort-value="{{ $row['total_commission'] }}">
                                             <strong>{{ number_format($row['total_commission'], 2, ',', '.') }}</strong>
                                         </td>
@@ -836,15 +855,15 @@
                                         <td class="num" data-sort-value="{{ $row['deliveries_count'] }}">{{ number_format($row['deliveries_count'], 0, ',', '.') }}</td>
                                         <td @class([
                                             'num',
-                                            'commission-goal-hit' => $row['objective_reached'],
-                                            'commission-goal-miss' => ! $row['objective_reached'],
+                                            'commission-goal-hit' => $objectiveStatus === 'reached',
+                                            'commission-goal-miss' => $objectiveStatus === 'not_reached',
                                         ]) data-sort-value="{{ $row['objective_percentage'] ?? -1 }}">
                                             {{ $row['objective_percentage'] === null ? '-' : number_format($row['objective_percentage'], 2, ',', '.').'%' }}
                                         </td>
                                         <td @class([
                                             'num',
-                                            'commission-goal-hit' => $row['objective_reached'],
-                                            'commission-goal-miss' => ! $row['objective_reached'],
+                                            'commission-goal-hit' => $objectiveStatus === 'reached',
+                                            'commission-goal-miss' => $objectiveStatus === 'not_reached',
                                         ]) data-sort-value="{{ $row['objective_commission_percent'] }}">
                                             {{ number_format($row['objective_commission_percent'], 2, ',', '.') }}%
                                         </td>
@@ -852,8 +871,8 @@
                                         <td class="num" data-sort-value="{{ $row['average_rentability'] }}">{{ number_format($row['average_rentability'], 2, ',', '.') }}</td>
                                         <td @class([
                                             'num',
-                                            'commission-goal-hit' => $row['objective_reached'],
-                                            'commission-goal-miss' => ! $row['objective_reached'],
+                                            'commission-goal-hit' => $objectiveStatus === 'reached',
+                                            'commission-goal-miss' => $objectiveStatus === 'not_reached',
                                         ]) data-sort-value="{{ $row['prima_final'] }}">
                                             <strong>{{ number_format($row['prima_final'], 2, ',', '.') }}</strong>
                                         </td>

@@ -26,14 +26,17 @@ estaban pendientes en revisiones anteriores:
 - Málaga Santa Bárbara se incorpora como identidad independiente desde
   noviembre. Administración puede autorizar 0/0 como alta transitoria
   `admin_not_applicable`/`not_applicable`; es neutra, permite sus operaciones
-  físicas y no se hereda automáticamente a diciembre. Los objetivos reales
-  posteriores requieren confirmación administrativa.
+  físicas y no se hereda automáticamente a diciembre. Su estado de objetivo es
+  `not_applicable`, no `objective_reached`; los objetivos reales posteriores
+  requieren confirmación administrativa.
 
 Estas reglas sustituyen las referencias históricas que describían la economía
 de compartidas o el reparto interdelegación como una decisión pendiente. Siguen
 siendo pendientes operativos la acreditación de fuentes productivas, la revisión
-manual de traslados cuando pueda cambiar el importe y la aprobación de cada
-cierre; ninguna de ellas autoriza alterar snapshots definitivos.
+manual de traslados acreditados por intervalos consecutivos y no solapados cuando
+pueda cambiar el importe, y la aprobación de cada cierre; los intervalos
+solapados o contradictorios se mantienen como riesgo de doble atribución.
+Ninguna de ellas autoriza alterar snapshots definitivos.
 
 ## Pendientes reales
 
@@ -220,9 +223,10 @@ productiva:
   temporal acreditada, los intervalos consecutivos y no solapados se atribuyen
   por fecha; si la distribución mensual puede cambiar el importe, Administración
   la revisa manualmente sin duplicar cargos. Cuando el propietario tiene
-  operaciones físicas en dos tiendas, el contador mensual y los componentes
-  teóricos se conservan, pero los subtotales no se presentan como completos y
-  el estado es `transfer_manual_review`; las tiendas no afectadas no se bloquean.
+  operaciones económicas durante un traslado válido, el contador mensual y los
+  componentes teóricos se conservan, pero los subtotales no se presentan como
+  completos y el estado es `transfer_manual_review`, con independencia de que
+  haya una o varias tiendas físicas; las tiendas no afectadas no se bloquean.
 - La penalización ordinaria respeta este orden: exención válida, KPI cumplido
   (incluido el caso de antigüedad desconocida), antigüedad de hasta tres meses,
   tres KPI acreditados fallidos con más de tres meses, o pendiente por falta de

@@ -12,10 +12,12 @@
   pertenencia económica están resueltos, los componentes del propietario
   permanecen en su equipo aunque la entrega física sea otra delegación; no hay
   bloqueo interdelegación. Solo identidad/pertenencia no demostrable o un
-  traslado real con operaciones físicas en dos tiendas mantiene estado
-  `transfer_manual_review`; se preserva el contador mensual y el incentivo
-  teórico, pero no se calculan dos subtotales independientes ni se bloquean
-  tiendas no afectadas.
+  traslado real se reconoce por intervalos de adscripción verificados,
+  consecutivos, completos y no solapados, con independencia del número de
+  tiendas físicas de entrega. Mantiene estado `transfer_manual_review`, preserva
+  el contador mensual y el incentivo teórico, pero no calcula dos subtotales
+  independientes ni bloquea tiendas no afectadas. Intervalos solapados o
+  contradictorios quedan como `double_attribution_risk`.
 - Desde `2026-10-01`, si al menos uno de los KPI individuales (10 entregas,
   financiación zonal o garantías zonales) está cumplido, la penalización
   ordinaria es 0. Solo tres incumplimientos acreditados con más de tres meses
@@ -29,7 +31,9 @@
 - Desde noviembre, Málaga Santa Bárbara es una identidad física/económica
   independiente. Administración puede autorizar 0/0 como alta transitoria,
   persistida como `admin_not_applicable`/`not_applicable`, neutra y no heredable
-  a diciembre. Los objetivos reales posteriores requieren una nueva alta.
+  a diciembre. Expone `objective_status=not_applicable` y
+  `objective_reached=false`; los objetivos reales posteriores requieren una
+  nueva alta.
 - Los alias `malaga almacha`, `malaga ortega` y `malaga santa barbara` solo
   resuelven localizaciones de la API de reseñas a Málaga Centro, Málaga y
   Málaga Santa Barbara respectivamente. Se conservan Málaga y Málaga Centro

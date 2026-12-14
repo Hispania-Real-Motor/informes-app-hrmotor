@@ -38,6 +38,9 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                     'store_manager_alert' => 'Rotación auditada',
                     'deliveries_count' => 3,
                     'shared_deliveries_count' => 1,
+                    'objective_reached' => false,
+                    'objective_status' => 'not_applicable',
+                    'objective_status_label' => 'Objetivo no aplicable',
                     'team_operational_member_count' => 2,
                     'team_operational_verified_member_count' => 2,
                     'team_provisional_member_count' => 0,
@@ -113,6 +116,7 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutputToContain('"created_date_exclusion_count":1')
             ->expectsOutputToContain('"operational_blocker_causes"')
             ->expectsOutputToContain('"partial_estimate":120')
+            ->expectsOutputToContain('"objective":{"status":"not_applicable"')
             ->expectsOutputToContain('"technical_status":"remote_error"')
             ->expectsOutputToContain('"target_missing_count":1')
             ->expectsOutputToContain('"economic_reconciliation"')

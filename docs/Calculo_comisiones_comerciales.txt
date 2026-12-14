@@ -23,10 +23,12 @@ delegación económica; no se incorpora al equipo de la tienda física. Cuando
 la identidad, elegibilidad y pertenencia económica del propietario están
 resueltas, la entrega entre delegaciones no bloquea ni deja pendiente su
 atribución. Solo una identidad o pertenencia no demostrable, o un traslado real
-con operaciones físicas en más de una tienda que pueda cambiar una atribución
-mensual, queda pendiente de revisión manual. En ese caso se conserva el
-contador mensual completo y el incentivo teórico conocido, pero no se calculan
-dos subtotales independientes ni se presenta un importe completo. Una garantía
+con intervalos verificados, consecutivos y no solapados que pueda cambiar una
+atribución mensual, queda pendiente de revisión manual, aunque las entregas
+físicas estén en una sola tienda. En ese caso se conserva el contador mensual
+completo y el incentivo teórico conocido, pero no se calculan dos subtotales
+independientes ni se presenta un importe completo. Intervalos solapados o
+contradictorios son `double_attribution_risk`, no un traslado válido. Una garantía
 Salesforce explícitamente nula es cero válido; una financiación desconocida
 permanece nula/pendiente.
 
@@ -43,7 +45,10 @@ Málaga Santa Bárbara puede darse de alta administrativamente desde noviembre
 de 2026 como identidad física/económica independiente. Su autorización
 transitoria `0/0` se guarda como `admin_not_applicable`/`not_applicable`, aporta
 incentivo neutro y permite sus operaciones físicas, pero no se hereda a
-diciembre sin una nueva alta confirmada. El mapeo de reseñas usa exactamente
+diciembre sin una nueva alta confirmada. Su estado de objetivo es
+`not_applicable` (nunca `objective_reached=true`); `reached`, `not_reached`,
+`not_applicable` y `pending` se exportan y diagnostican por separado. El mapeo
+de reseñas usa exactamente
 `HR Motor || Málaga Santa Barbara`; el alias no crea objetivos ni fusiona
 delegaciones.
 
@@ -113,11 +118,12 @@ conserva su contrato de nulidad, y esta excepción no se extiende a Financieros 
 a reseñas. El adaptador de reseñas distingue cero válido de `not_mapped`,
 `remote_error`, `transport_error` y `not_configured`.
 
-Una transferencia acreditada que cruza dos tiendas físicas se marca
-`transfer_manual_review`: las operaciones y bases conocidas permanecen en el
-diagnóstico mensual, pero no se convierten en dos liquidaciones independientes
-ni se aplican dos penalizaciones de 100 EUR al mismo comercial y mes. Las tiendas
-no afectadas conservan su cálculo independiente.
+Una transferencia acreditada se marca `transfer_manual_review` por sus intervalos
+económicos verificados y la necesidad de resolver su atribución, con independencia
+de que las entregas estén en una o varias tiendas físicas. Las operaciones y bases
+conocidas permanecen en el diagnóstico mensual, pero no se convierten en dos
+liquidaciones independientes ni se aplican dos penalizaciones de 100 EUR al mismo
+comercial y mes. Las tiendas no afectadas conservan su cálculo independiente.
 
 `commissions:diagnose-store-manager YYYY-MM` es solo lectura y devuelve las
 categorías económicas, pertenencia, incertidumbre operativa, certificación y

@@ -44,11 +44,13 @@ La atribución económica del propietario válido permanece en su equipo
 económico aunque la entrega se materialice en otra tienda. La distribución
 económica interdelegación ya no se deja pendiente para este caso conocido;
 solo la pertenencia no verificable, una identidad ambigua o un traslado real
-que afecte a operaciones físicas de más de una tienda conservan estado
-`transfer_manual_review`. En este último caso se conserva el contador mensual
-completo y el incentivo teórico conocido, pero no se calculan dos subtotales
-independientes ni se presenta un importe completo: Administración debe revisar
-la distribución. Las delegaciones nulas, desconocidas o ambiguas no se
+con intervalos verificados, consecutivos y no solapados conservan estado
+`transfer_manual_review`, aunque todas las entregas físicas estén en una sola
+tienda. Se conserva el contador mensual completo y el incentivo teórico
+conocido, pero no se calculan dos subtotales independientes ni se presenta un
+importe completo: Administración debe revisar la distribución. Los intervalos
+solapados o contradictorios se clasifican como `double_attribution_risk`, no
+como traslado válido. Las delegaciones nulas, desconocidas o ambiguas no se
 clasifican como externas. La garantía Salesforce explícitamente nula conserva
 el significado de cero válido; la financiación desconocida permanece
 pendiente.
@@ -84,7 +86,12 @@ Desde `2026-11`, una alta administrativa autorizada de
 `malaga-santa-barbara` con objetivos `0/0` se persiste como
 `source_type=admin_not_applicable` y `target_status=not_applicable`. Permite
 representar la tienda y contar sus compras físicas resueltas, pero sus dos
-incentivos de tienda son cero y no se interpreta como una meta ordinaria.
+incentivos de tienda son cero y no se interpreta como una meta ordinaria. La
+fila expone `objective_status=not_applicable`,
+`objective_status_label=Objetivo no aplicable` y
+`objective_reached=false`; no se presenta como objetivo alcanzado. Los estados
+`reached`, `not_reached`, `not_applicable` y `pending` se conservan en el
+dashboard, el XLSX y el diagnóstico.
 Ese objetivo transitorio no se hereda automáticamente a `2026-12`: diciembre
 requiere una nueva confirmación/alta administrativa explícita. Sin ella, la
 fila no se materializa y no se fabrica una fila cero.
@@ -156,11 +163,13 @@ resolución operativa y la trazabilidad de sus pendientes:
 | Garantía o reseña pendiente | En Store Manager, un `NULL` explícitamente devuelto por Salesforce en `Garant_a_Total__c` es un cero económico válido: no crea incidencia ni bloquea incentivo, penalización, subtotal o total operativo. `field_not_retrieved` y `sync_mapping_error` siguen siendo incidencias; `salesforce_null`, `available_zero` y `available` quedan diferenciados. La excepción no se extiende a `financial_commission`, Financieros ni reseñas. |
 
 Una transferencia temporal acreditada es una pertenencia económica válida: un usuario
-puede aparecer en dos equipos si sus intervalos verificados son consecutivos y no
-se solapan. La resolución une esos intervalos para validar el periodo, pero conserva
-las fechas de cada delegación y atribuye cada operación por `cv_signed_date`; no
-exige cobertura de mes completo dentro de cada tienda, no duplica operaciones ni
-economía y no trata la transferencia como contradicción. Si la transferencia puede
+puede aparecer en dos equipos si sus intervalos verificados son consecutivos, no
+se solapan y cubren el periodo. La resolución une esos intervalos para validar el
+periodo, pero conserva las fechas de cada delegación y atribuye cada operación por
+`cv_signed_date`; la revisión manual se decide por esta evidencia y por la
+necesidad de resolver económicamente el traslado, no por el número de tiendas
+físicas de entrega. No se duplican operaciones ni economía y los conflictos de
+intervalos no se tratan como transferencias válidas. Si la transferencia puede
 cambiar el importe de la penalización mensual, el cálculo deja esa penalización
 pendiente de la decisión de distribución económica de Dirección Comercial y nunca
 aplica dos penalizaciones independientes de 100 EUR al mismo comercial y mes.

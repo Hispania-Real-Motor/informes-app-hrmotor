@@ -750,7 +750,7 @@ class CommercialCommissionDashboardController extends Controller
         return [
             'name' => 'Delegaciones',
             'headers' => [
-                'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Compartidas', 'Meta compras', 'Compras',
+                'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Estado objetivo', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Estado técnico reseñas', 'Motivo reseñas', 'Estado económico reseñas', 'Excepción reseñas', 'Localización reseñas', 'HTTP reseñas', 'Última obtención reseñas', 'Ajuste reseñas',
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
                 'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
@@ -817,6 +817,14 @@ class CommercialCommissionDashboardController extends Controller
                     $row['target_deliveries'] ?? 'Pendiente',
                     $row['deliveries_count'] ?? 'Pendiente',
                     $row['individual_deliveries_count'] ?? 'Pendiente',
+                    (string) ($row['objective_status_label'] ?? match ($row['objective_status'] ?? ((($row['store_manager_target_status'] ?? null) === 'not_applicable')
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached'))) {
+                        'reached' => 'Objetivo alcanzado',
+                        'not_reached' => 'Objetivo no alcanzado',
+                        'not_applicable' => 'Objetivo no aplicable',
+                        default => 'Objetivo pendiente',
+                    }),
                     $row['shared_deliveries_count'] ?? 'Pendiente',
                     $row['target_purchases'] ?? 'Pendiente',
                     $row['purchases_count'] ?? 'Pendiente',
