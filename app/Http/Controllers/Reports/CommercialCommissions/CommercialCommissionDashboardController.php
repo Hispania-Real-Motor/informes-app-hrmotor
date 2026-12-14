@@ -750,7 +750,7 @@ class CommercialCommissionDashboardController extends Controller
         return [
             'name' => 'Delegaciones',
             'headers' => [
-                'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Compartidas', 'Meta compras', 'Compras',
+                'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Estado objetivo', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Estado técnico reseñas', 'Motivo reseñas', 'Estado económico reseñas', 'Excepción reseñas', 'Localización reseñas', 'HTTP reseñas', 'Última obtención reseñas', 'Ajuste reseñas',
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
                 'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
@@ -776,12 +776,16 @@ class CommercialCommissionDashboardController extends Controller
                             'shared_deliveries' => $component['shared_deliveries'] ?? 0,
                             'owner_shared_deliveries' => $component['owner_shared_deliveries'] ?? 0,
                             'economic_operations' => $component['economic_operations'] ?? 0,
+                            'economic_operation_ids' => $component['economic_operation_ids'] ?? [],
                             'financial_commission_base' => $money($component['financial_commission_base'] ?? null),
                             'guarantee_total_base' => $money($component['guarantee_total_base'] ?? null),
                             'delivery_incentive' => $money($component['delivery_incentive'] ?? null),
                             'financing_incentive' => $money($component['financing'] ?? null),
                             'guarantee_incentive' => $money($component['guarantee'] ?? null),
                             'ordinary_penalty' => $money($component['penalty'] ?? null),
+                            'penalty_kpi_status' => $component['penalty_kpi_status'] ?? [],
+                            'penalty_rule' => $component['penalty_rule'] ?? null,
+                            'penalty_pending_reason' => $component['penalty_pending_reason'] ?? null,
                             'financial_data_status' => $component['financial_data_status'] ?? null,
                             'guarantee_data_status' => $component['guarantee_data_status'] ?? null,
                             'subtotal' => $money($component['subtotal'] ?? null),
@@ -813,6 +817,14 @@ class CommercialCommissionDashboardController extends Controller
                     $row['target_deliveries'] ?? 'Pendiente',
                     $row['deliveries_count'] ?? 'Pendiente',
                     $row['individual_deliveries_count'] ?? 'Pendiente',
+                    (string) ($row['objective_status_label'] ?? match ($row['objective_status'] ?? ((($row['store_manager_target_status'] ?? null) === 'not_applicable')
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached'))) {
+                        'reached' => 'Objetivo alcanzado',
+                        'not_reached' => 'Objetivo no alcanzado',
+                        'not_applicable' => 'Objetivo no aplicable',
+                        default => 'Objetivo pendiente',
+                    }),
                     $row['shared_deliveries_count'] ?? 'Pendiente',
                     $row['target_purchases'] ?? 'Pendiente',
                     $row['purchases_count'] ?? 'Pendiente',

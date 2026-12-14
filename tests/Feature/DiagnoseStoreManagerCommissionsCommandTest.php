@@ -38,6 +38,9 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                     'store_manager_alert' => 'Rotación auditada',
                     'deliveries_count' => 3,
                     'shared_deliveries_count' => 1,
+                    'objective_reached' => false,
+                    'objective_status' => 'not_applicable',
+                    'objective_status_label' => 'Objetivo no aplicable',
                     'team_operational_member_count' => 2,
                     'team_operational_verified_member_count' => 2,
                     'team_provisional_member_count' => 0,
@@ -92,6 +95,11 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                         'target_missing_rows' => [['opportunity_id' => 'DELIVERY-SANTA', 'issue_category' => 'target_missing']],
                         'identity_error_rows' => [],
                     ],
+                    'store_manager_economic_reconciliation' => [
+                        'ready' => false,
+                        'status_counts' => ['identity_unknown' => 1],
+                        'pending_rows' => [['operation_id' => 'DELIVERY-UNKNOWN', 'status' => 'identity_unknown']],
+                    ],
                 ],
             ]);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
@@ -108,8 +116,11 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->expectsOutputToContain('"created_date_exclusion_count":1')
             ->expectsOutputToContain('"operational_blocker_causes"')
             ->expectsOutputToContain('"partial_estimate":120')
+            ->expectsOutputToContain('"objective":{"status":"not_applicable"')
             ->expectsOutputToContain('"technical_status":"remote_error"')
             ->expectsOutputToContain('"target_missing_count":1')
+            ->expectsOutputToContain('"economic_reconciliation"')
+            ->expectsOutputToContain('"identity_unknown":1')
             ->assertExitCode(0);
     }
 
@@ -118,5 +129,43 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
         $this->artisan('commissions:diagnose-store-manager', ['month' => 'noviembre'])
             ->expectsOutput('El mes debe tener formato YYYY-MM.')
             ->assertExitCode(2);
+    }
+
+    public function test_command_can_add_a_read_only_owner_universe_reconciliation(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => true,
+                'delegation_global_issues' => [],
+                'delegation_rows' => [],
+                'diagnostics' => [],
+            ]);
+        $dashboard->shouldReceive('reconcileStoreManagerOwnerDeliveries')
+            ->once()
+            ->with('2026-11', 'USER-TEAM')
+            ->andReturn([
+                'read_only' => true,
+                'month' => '2026-11',
+                'owner_id' => 'USER-TEAM',
+                'counts' => ['commercial_individual_deliveries' => 12, 'physical_deliveries' => 12],
+                'discrepancies' => [],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--owner' => 'USER-TEAM',
+        ])
+            ->expectsOutputToContain('"owner_delivery_reconciliation"')
+            ->expectsOutputToContain('"commercial_individual_deliveries":12')
+            ->assertExitCode(0);
     }
 }

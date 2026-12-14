@@ -21,6 +21,8 @@ class StoreManagerCommissionTargetService
 
     public const SOURCE_TYPE_ADMIN = 'admin_override';
 
+    public const SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE = 'admin_not_applicable';
+
     private const OCTOBER_REFERENCE_FILE = 'database/seeders/StoreManagerCommissionTargetsOctober2026.csv';
 
     private const OCTOBER_REFERENCE_LABEL = 'Detalle por tienda — OBJETIVOS OCTUBRE ULTIMOS(1).xlsx';
@@ -193,6 +195,13 @@ class StoreManagerCommissionTargetService
                     'source_month' => $target->source_month,
                 ];
 
+                $sourceType = $this->targetSourceTypeForValues(
+                    $selected,
+                    (string) $target->store_key,
+                    $incoming['delivery_target'],
+                    $incoming['purchase_target'],
+                    self::SOURCE_TYPE_ADMIN,
+                );
                 $updates[] = [
                     'month' => $target->month,
                     'zone' => $target->zone,
@@ -202,7 +211,7 @@ class StoreManagerCommissionTargetService
                     'purchase_target' => $incoming['purchase_target'],
                     'source_sha256' => $target->source_sha256,
                     'source_label' => $target->source_label,
-                    'source_type' => self::SOURCE_TYPE_ADMIN,
+                    'source_type' => $sourceType,
                     'source_month' => null,
                     'created_at' => $target->created_at ?? $now,
                     'modified_by' => $reportUserId,
@@ -214,7 +223,7 @@ class StoreManagerCommissionTargetService
                     'month' => $target->month,
                     'store_key' => $target->store_key,
                     'operation_id' => $operationId,
-                    'event_type' => self::SOURCE_TYPE_ADMIN,
+                    'event_type' => $sourceType,
                     'source_month' => null,
                     'report_user_id' => $reportUserId,
                     'before_delivery_target' => $before['delivery_target'],
@@ -224,7 +233,7 @@ class StoreManagerCommissionTargetService
                     'metadata' => json_encode([
                         'before_source_type' => $before['source_type'],
                         'before_source_month' => $before['source_month'],
-                        'after_source_type' => self::SOURCE_TYPE_ADMIN,
+                        'after_source_type' => $sourceType,
                         'after_source_month' => null,
                     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     'created_at' => $now,
@@ -331,12 +340,20 @@ class StoreManagerCommissionTargetService
                 }
 
                 $seenKeys[$storeKey] = true;
+                $sourceType = $this->targetSourceTypeForValues(
+                    $selected,
+                    $storeKey,
+                    (int) $deliveryTarget,
+                    (int) $purchaseTarget,
+                    self::SOURCE_TYPE_ADMIN,
+                );
                 $prepared[] = [
                     'zone' => $zone,
                     'store_key' => $storeKey,
                     'store_name' => $storeName,
                     'delivery_target' => (int) $deliveryTarget,
                     'purchase_target' => (int) $purchaseTarget,
+                    'source_type' => $sourceType,
                 ];
             }
 
@@ -356,8 +373,10 @@ class StoreManagerCommissionTargetService
                 'delivery_target' => $target['delivery_target'],
                 'purchase_target' => $target['purchase_target'],
                 'source_sha256' => $sourceSha,
-                'source_label' => $sourceLabel,
-                'source_type' => self::SOURCE_TYPE_ADMIN,
+                'source_label' => $target['source_type'] === self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE
+                    ? $sourceLabel.' — objetivo no aplicable transitorio'
+                    : $sourceLabel,
+                'source_type' => $target['source_type'],
                 'source_month' => null,
                 'imported_by' => $reportUserId,
                 'modified_by' => $reportUserId,
@@ -383,7 +402,7 @@ class StoreManagerCommissionTargetService
                     'month' => $monthKey,
                     'store_key' => $target['store_key'],
                     'operation_id' => $operationId,
-                    'event_type' => self::SOURCE_TYPE_ADMIN,
+                    'event_type' => $target['source_type'],
                     'source_month' => null,
                     'report_user_id' => $reportUserId,
                     'before_delivery_target' => null,
@@ -391,8 +410,10 @@ class StoreManagerCommissionTargetService
                     'after_delivery_target' => $target['delivery_target'],
                     'after_purchase_target' => $target['purchase_target'],
                     'metadata' => json_encode([
-                        'source_type' => self::SOURCE_TYPE_ADMIN,
-                        'source_label' => $sourceLabel,
+                        'source_type' => $target['source_type'],
+                        'source_label' => $target['source_type'] === self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE
+                            ? $sourceLabel.' — objetivo no aplicable transitorio'
+                            : $sourceLabel,
                         'source_sha256' => $sourceSha,
                     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     'created_at' => $now,
@@ -417,6 +438,7 @@ class StoreManagerCommissionTargetService
         return match ($sourceType) {
             self::SOURCE_TYPE_INHERITED => 'Herencia mensual',
             self::SOURCE_TYPE_ADMIN => 'Modificación administrativa',
+            self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE => 'Administrativo — no aplicable (transitorio)',
             default => 'Importación inicial',
         };
     }
@@ -667,7 +689,9 @@ class StoreManagerCommissionTargetService
             $currentRows = $rowsByMonth->get($monthKey, collect());
             $sourceByKey = $sourceRows->keyBy('store_key');
             $currentByKey = $currentRows->keyBy('store_key');
-            $missing = $sourceByKey->reject(fn (StoreManagerCommissionTarget $target): bool => $currentByKey->has($target->store_key));
+            $missing = $sourceByKey
+                ->reject(fn (StoreManagerCommissionTarget $target): bool => $currentByKey->has($target->store_key))
+                ->reject(fn (StoreManagerCommissionTarget $target): bool => ($target->source_type ?? null) === self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE);
 
             if (! $this->hasCompleteTargetValues($sourceRows) || ! $this->hasCompleteTargetValues($currentRows)) {
                 break;
@@ -840,6 +864,9 @@ class StoreManagerCommissionTargetService
             'target_purchases' => $target->purchase_target,
             'source_type' => $sourceType,
             'source_month' => $sourceMonth,
+            'target_status' => $sourceType === self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE
+                ? 'not_applicable'
+                : 'configured',
             'origin_label' => $this->originLabel($sourceType),
             'target_source' => [
                 'sha256' => $target->source_sha256,
@@ -882,6 +909,23 @@ class StoreManagerCommissionTargetService
     private function recordEvents(array $events): void
     {
         StoreManagerCommissionTargetEvent::query()->insertOrIgnore($events);
+    }
+
+    private function targetSourceTypeForValues(
+        CarbonImmutable $month,
+        string $storeKey,
+        mixed $deliveryTarget,
+        mixed $purchaseTarget,
+        string $default,
+    ): string {
+        if ($month->format('Y-m') === '2026-11'
+            && $this->normalizeKey($storeKey) === 'malaga-santa-barbara'
+            && (int) $deliveryTarget === 0
+            && (int) $purchaseTarget === 0) {
+            return self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE;
+        }
+
+        return $default;
     }
 
     private function inheritanceOperationId(string $month): string

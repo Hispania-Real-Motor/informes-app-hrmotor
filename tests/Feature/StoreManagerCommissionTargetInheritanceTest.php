@@ -239,6 +239,44 @@ class StoreManagerCommissionTargetInheritanceTest extends TestCase
         $this->assertSame(499, (int) StoreManagerCommissionTarget::query()->where('month', '2026-10')->sum('purchase_target'));
     }
 
+    public function test_santa_barbara_transient_zero_objectives_are_not_inherited_without_december_confirmation(): void
+    {
+        $this->importOctober();
+        $service = app(StoreManagerCommissionTargetService::class);
+        $service->materializeForMonth('2026-11');
+        $admin = ReportUser::query()->create([
+            'name' => 'Targets Admin',
+            'email' => 'santa-transient-admin@example.test',
+            'password' => 'secret',
+            'role' => ReportUser::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $this->assertSame(1, $service->addForMonth('2026-11', [[
+            'zone' => 'Sur',
+            'store_name' => 'Málaga Santa Bárbara',
+            'delivery_target' => 0,
+            'purchase_target' => 0,
+        ]], $admin->id));
+        $this->assertDatabaseHas('store_manager_commission_targets', [
+            'month' => '2026-11',
+            'store_key' => 'malaga-santa-barbara',
+            'source_type' => StoreManagerCommissionTargetService::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE,
+            'delivery_target' => 0,
+            'purchase_target' => 0,
+        ]);
+        $novemberTargets = $service->forMonth('2026-11');
+        $this->assertCount(35, $novemberTargets);
+        $november = collect($novemberTargets)->firstWhere('store_key', 'malaga-santa-barbara');
+        $this->assertSame('not_applicable', $november['target_status']);
+
+        $december = $service->materializeForMonth('2026-12');
+
+        $this->assertNull(collect($december)->firstWhere('store_key', 'malaga-santa-barbara'));
+        $this->assertCount(34, $december);
+        $this->assertSame(34, StoreManagerCommissionTarget::query()->where('month', '2026-12')->count());
+    }
+
     public function test_new_store_addition_is_rejected_when_the_later_month_candidate_is_pending(): void
     {
         $this->importOctober();

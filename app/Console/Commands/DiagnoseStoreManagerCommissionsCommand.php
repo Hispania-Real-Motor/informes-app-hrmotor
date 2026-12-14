@@ -10,7 +10,8 @@ use Illuminate\Console\Command;
 class DiagnoseStoreManagerCommissionsCommand extends Command
 {
     protected $signature = 'commissions:diagnose-store-manager
-        {month : Mes en formato YYYY-MM}';
+        {month : Mes en formato YYYY-MM}
+        {--owner= : Propietario Salesforce para conciliar los universos económico y físico}';
 
     protected $description = 'Emite un diagnóstico de solo lectura de las comisiones operativas de jefes de tienda.';
 
@@ -84,6 +85,10 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             ->sortDesc()
             ->all();
         $deliveryReconciliation = $dashboard['diagnostics']['store_manager_delivery_reconciliation'] ?? [];
+        $ownerId = trim((string) $this->option('owner'));
+        $ownerReconciliation = $ownerId === ''
+            ? null
+            : $this->dashboard->reconcileStoreManagerOwnerDeliveries($month, $ownerId);
 
         $payload = [
             'month' => $dashboard['month'] ?? $month,
@@ -123,6 +128,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'target_missing_rows' => $deliveryReconciliation['target_missing_rows'] ?? [],
                 'identity_error_rows' => $deliveryReconciliation['identity_error_rows'] ?? [],
             ],
+            'economic_reconciliation' => $dashboard['diagnostics']['store_manager_economic_reconciliation'] ?? [],
             'rows' => $rows->map(fn (array $row): array => [
                 'store' => $row['delegation_name'] ?? null,
                 'manager' => [
@@ -135,6 +141,20 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 ],
                 'physical_deliveries' => $row['deliveries_count'] ?? null,
                 'shared_deliveries' => $row['shared_deliveries_count'] ?? null,
+                'objective' => [
+                    'status' => $row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached')),
+                    'label' => $row['objective_status_label'] ?? match ($row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
+                        ? 'not_applicable'
+                        : (($row['objective_reached'] ?? false) ? 'reached' : 'not_reached'))) {
+                        'reached' => 'Objetivo alcanzado',
+                        'not_reached' => 'Objetivo no alcanzado',
+                        'not_applicable' => 'Objetivo no aplicable',
+                        default => 'Objetivo pendiente',
+                    },
+                    'reached' => (bool) ($row['objective_reached'] ?? false),
+                ],
                 'members' => [
                     'economic' => $row['team_operational_member_count'] ?? 0,
                     'verified' => $row['team_operational_verified_member_count'] ?? 0,
@@ -205,6 +225,9 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 ])),
             ])->all(),
         ];
+        if ($ownerReconciliation !== null) {
+            $payload['owner_delivery_reconciliation'] = $ownerReconciliation;
+        }
 
         $this->line(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
