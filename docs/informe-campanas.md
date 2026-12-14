@@ -1462,3 +1462,40 @@ límite de ancho disponible. Meta Ads y ChatGPT conservan sus atributos HTML
 `126px × 34px`, estilos y recursos actuales. El cambio queda acotado a la
 presentación del informe de Campañas y no altera ningún contrato KPI, fuente,
 universo o cálculo; por ello `Docs-Matrix-Impact: unchanged`.
+
+## Informe multinegocio y selector de ámbito — 2026-12-14
+
+Campañas incorpora un selector explícito business_scope con cuatro valores:
+hr_motor, hr_new_cars, hr_renting y consolidated. La resolución se basa
+únicamente en la identidad exacta (platform, account_id) registrada en
+config/campaigns.php; no se asigna un negocio por el nombre de una campaña.
+La configuración prepara, pero no activa, las cuentas nuevas en producción:
+
+| Ámbito | Meta | Google Ads |
+| --- | --- | --- |
+| HR Motor | 404401023373564 | 8747183148 |
+| HR New Cars | 3255621857981389 | 5150085797 |
+| HR Renting | 3623386994636303 | 4939488700 |
+
+El consolidado reúne únicamente esas seis identidades y recalcula CTR, CPC y
+coste por interés con los numeradores y denominadores agregados. HR New Cars y
+HR Renting exponen inversión, impresiones, clics, CTR, CPC, Interests y CPL;
+no publican como certificados oportunidades, reservas, ventas, compras,
+ROAS/ROI ni contratos. Los campos no aplicables permanecen en null, no en
+cero. La atribución de Interests sigue usando su evidencia certificada y no
+inventa datos históricos.
+
+La migración 2026_12_14_120000_add_campaign_business_scope_identity.php añade
+account_id de forma aditiva a las atribuciones persistidas y a la tabla
+operativa. La lectura histórica usa una unión canónica uno-a-uno con
+campaign_attributions cuando la fila antigua todavía no tiene cuenta; no
+ejecuta backfills, sincronizaciones ni reabre cierres. La identidad de fila
+incluye cuenta cuando el selector está explícito y mantiene la agrupación
+heredada para consumidores HTTP sin selector.
+
+El acceso a source=operational conserva el control existente para
+Administración y Dirección. La publicación operativa sigue certificada solo
+para HR Motor; los ámbitos nuevos muestran el fallback oficial y sus avisos
+accionables. Todos los CSV de Campañas serializan valores y neutralizan
+fórmulas de hoja de cálculo. La incorporación no modifica Comisiones,
+permisos, cálculos económicos ni variables de producción.

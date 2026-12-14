@@ -1,5 +1,21 @@
 # Decisiones técnicas
 
+## 2026-12-14 — identidad exacta y capacidades por ámbito de Campañas
+
+La selección multinegocio de Campañas se resuelve por la pareja exacta
+(platform, account_id) registrada en CampaignBusinessScope; los nombres de
+campaña no son una señal de negocio. La identidad agregada incluye esa cuenta
+cuando el scope está explícito, evitando que un Campaign ID coincidente mezcle
+inversión y atribución entre HR Motor, HR New Cars o HR Renting.
+
+Las capacidades comerciales no se infieren de la existencia de una fila:
+New Cars y Renting quedan limitados a adquisición e Interests certificados, y
+Consolidado recalcula ratios desde numeradores/denominadores agregados. Las
+métricas no certificadas se representan como null. El fallback canónico de
+atribuciones antiguas es de lectura y uno-a-uno; no se reabren cierres ni se
+ejecutan backfills. La operación publicada sigue restringida funcionalmente a
+HR Motor, mientras el control de acceso de Dirección permanece sin cambios.
+
 ## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 
 - Una entrega compartida se atribuye físicamente una sola vez a la tienda de

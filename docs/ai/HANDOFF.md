@@ -238,6 +238,64 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Financial-Impact: updated
 
+## 2026-12-14 — motor multinegocio de Campañas
+
+### Resumen
+
+Se añadió un selector y registro central de ámbitos para HR Motor, HR New
+Cars, HR Renting y Consolidado, con filtrado exacto por plataforma/cuenta,
+aislamiento de Campaign IDs coincidentes, capacidades de métricas
+acquisition-only para los negocios sin contrato comercial certificado y ratios
+recalculados desde agregados en Consolidado. HR Motor conserva su
+comportamiento y Dirección conserva el acceso operacional existente.
+
+### Archivos modificados
+
+- app/Services/Campaigns/CampaignBusinessScope.php,
+  app/Services/Campaigns/CampaignDashboardDatasetService.php, builders y
+  controladores de Campañas.
+- config/campaigns.php y
+  database/migrations/2026_12_14_120000_add_campaign_business_scope_identity.php.
+- resources/views/reports/campaigns/index.blade.php,
+  resources/js/reports/campaigns-dashboard.js y assets versionados.
+- tests/Feature/CampaignDashboardTest.php.
+- docs/informe-campanas.md, docs/operaciones-produccion.md,
+  docs/matriz-trazabilidad-kpi.md, docs/ai/PROJECT_CONTEXT.md,
+  docs/ai/DECISIONS.md y este handoff.
+
+### Decisiones, seguridad y rendimiento
+
+- Los IDs de cuenta se mantienen como strings y el backend rechaza una cuenta
+  incompatible con el ámbito seleccionado. Los CSV neutralizan fórmulas en
+  todos los modos.
+- La migración es aditiva y deja account_id nullable para no inventar
+  historia. El fallback canónico evita multiplicar agregados históricos.
+- No se activan cuentas nuevas, no se sincroniza producción, no se reabren
+  cierres y no se modifica Comisiones.
+
+### Pruebas ejecutadas
+
+- CampaignDashboardTest.php: 78 tests, 813 aserciones, correcta.
+- CampaignOperationalAttributionTest.php: 13 tests, 115 aserciones, correcta.
+- CampaignAttributionFieldMigrationTest.php: 14 tests, 45 aserciones, correcta.
+- CampaignClosedPeriodSyncTest.php: 9 tests, 46 aserciones, correcta.
+- CampaignPublicationReadinessTest.php: 10 tests, 28 aserciones, correcta.
+- JavaScript focalizado: 69 tests, correcto.
+- Pint, lint PHP y git diff --check: correctos. npm run build correcto.
+- npm run verify:assets queda pendiente de ejecutarse sobre el commit que
+  incluya los assets generados; en estado de trabajo detecta correctamente el
+  nuevo hash frente a HEAD.
+
+### Documentación y pendientes
+
+El agente report_docs_maintainer fue invocado, pero revisó el checkout
+principal con una base incorrecta y no cubrió este diff funcional. Se registra
+el fallback manual aplicado en esta rama. El checkout principal conserva sus
+cambios documentales ajenos a esta rama y no se han revertido.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Evidence: [app/Services/Campaigns/CampaignDashboardDatasetService.php, config/campaigns.php, docs/matriz-trazabilidad-kpi.md]
 
 ## 2026-12-11 — economía de entregas compartidas y excepción de reseñas de Badajoz
 

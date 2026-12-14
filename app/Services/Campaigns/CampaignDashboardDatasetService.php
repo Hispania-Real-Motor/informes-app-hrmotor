@@ -136,7 +136,7 @@ class CampaignDashboardDatasetService
         $filters = $this->filters($request);
         $filters['campaign_status'] = '';
         $period = $this->period($filters);
-        $evidence = $this->economicEvidence($period);
+        $evidence = $this->economicEvidence($period, $filters);
         $availability = $this->platformAvailability($evidence);
         $rows = $this->metricRows($filters, $evidence);
 
@@ -191,6 +191,7 @@ class CampaignDashboardDatasetService
             // Individual provisional identities and decrypted UTM never enter the audit response.
             return array_map(static fn (array $row): array => [
                 'platform' => $row['platform'], 'campaign_id' => $row['campaign_id'],
+                'account_id' => $row['account_id'] ?? null,
                 'resolved_campaign_name' => $row['campaign_name'],
                 'interests_count' => $row['leads_salesforce'],
                 'opportunities_count' => $row['opportunities'],
@@ -201,11 +202,15 @@ class CampaignDashboardDatasetService
         $filters = $this->filters($request);
         $period = $this->period($filters);
         $query = DB::table('campaign_lead_attributions as cla')
-            ->leftJoin('campaign_attributions as ca', 'ca.interest_id', '=', 'cla.interest_id')
+            ->leftJoinSub($this->canonicalCampaignAttributionSubquery(), 'ca', function ($join): void {
+                $join->on('ca.interest_id', '=', 'cla.interest_id')
+                    ->on('ca.platform', '=', 'cla.platform');
+            })
             ->where('cla.interest_functional_created_at', '>=', $period['start_at'])
             ->where('cla.interest_functional_created_at', '<', $period['end_at']);
 
         $this->applyLeadAttributionFilters($query, $filters, 'cla');
+        $this->applyBusinessScopeFilter($query, $filters, 'cla', 'ca');
         $this->applyCampaignContextFilter($query, $filters, 'cla');
 
         $rows = $query
@@ -218,6 +223,9 @@ class CampaignDashboardDatasetService
                 'cla.source_campaign_name as raw_campaign_name',
                 'cla.campaign_acquired',
                 'cla.platform',
+                DB::raw((($filters['business_scope_explicit'] ?? false)
+                    ? 'COALESCE(cla.account_id, ca.account_id)'
+                    : 'NULL').' as account_id'),
                 'cla.campaign_type',
                 'cla.acquired_id',
                 'cla.content_acquired',
@@ -270,6 +278,7 @@ class CampaignDashboardDatasetService
                     'resolved_campaign_name' => $row->resolved_campaign_name,
                     'raw_campaign_name' => $row->raw_campaign_name ?: $row->campaign_acquired,
                     'platform' => $row->platform,
+                    'account_id' => $row->account_id,
                     'ad_id' => $method === 'ad_id_match' ? $matchValue : null,
                     'adset_or_adgroup_id' => $method === 'adset_or_adgroup_id_match' ? $matchValue : null,
                     'campaign_id' => $row->resolved_campaign_id,
@@ -402,7 +411,7 @@ class CampaignDashboardDatasetService
     {
         [$filters, $blockedFilters] = $this->platformOnlyFilters($this->filters($request));
         $period = $this->period($filters);
-        $economicEvidence = $this->economicEvidence($period);
+        $economicEvidence = $this->economicEvidence($period, $filters);
         $availability = $this->platformAvailability($economicEvidence);
         $availablePlatforms = array_keys(array_filter(
             $availability['platforms'],
@@ -446,6 +455,8 @@ class CampaignDashboardDatasetService
 
         return [
             'ok' => $campaigns !== [],
+            'business_scope' => $filters['business_scope'],
+            'business_scope_label' => CampaignBusinessScope::label($filters['business_scope']),
             'selected_context' => $filters['context'],
             'selected_context_label' => $this->contextLabel($filters['context']),
             'period_mode' => 'platform_independent_only',
@@ -477,7 +488,9 @@ class CampaignDashboardDatasetService
             'review_campaigns' => [],
             'source_reconciliation' => [],
             'diagnostics' => [],
-            'filters' => $this->platformOnlyFilterOptions(),
+            'filters' => array_merge($this->platformOnlyFilterOptions(), [
+                'selected_business_scope' => $filters['business_scope'],
+            ]),
             'campaigns' => $campaigns,
             'rankings' => $this->platformOnlyRankings($campaigns),
             'investment_closure' => $this->investmentClosures->status($period['start']),
@@ -530,6 +543,9 @@ class CampaignDashboardDatasetService
     {
         abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
         $filters = $this->filters($request);
+        if ($filters['business_scope'] !== CampaignBusinessScope::HR_MOTOR) {
+            return $this->operationalBlockedPayload($request, 'La cobertura operativa publicada todavía solo está certificada para HR Motor.');
+        }
         $month = substr($filters['start_date'], 0, 7);
         abort_unless($filters['start_date'] === $month.'-01'
             && MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) !== null
@@ -572,7 +588,7 @@ class CampaignDashboardDatasetService
                 ? array_values(array_unique(array_column($economic['snapshot_rows'], 'platform')))
                 : array_keys(array_filter($base['availability']['platforms'], static fn (array $state): bool => $state['status'] === 'available'));
             $metricRows = array_values(array_filter(
-                $this->metricRows($renderFilters, $this->economicEvidence($period)),
+                $this->metricRows($renderFilters, $this->economicEvidence($period, $renderFilters)),
                 static fn (array $row): bool => in_array($row['platform'] ?? null, $availablePlatforms, true)
             ));
             $attributions = $this->operationalAttributionRows((int) $run->id, $renderFilters);
@@ -626,6 +642,7 @@ class CampaignDashboardDatasetService
                 'appraisals_generated' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'appraisals_generated')) : null,
                 'purchases' => $confirmedOpportunityEvidence ? array_sum(array_column($rows, 'purchases')) : null,
             ]));
+            $totals = $this->applyBusinessScopeCapabilities($totals, $renderFilters['business_scope']);
             $totals['interests_salesforce'] = $totals['leads_salesforce'];
             $totals['result_count'] = $confirmedOpportunityEvidence ? $this->resultCountForTotals($totals, $renderFilters['context']) : null;
             $totals['cost_per_result'] = $confirmedOpportunityEvidence ? $this->divide($totals['spend'], $totals['result_count']) : null;
@@ -757,6 +774,7 @@ class CampaignDashboardDatasetService
                 $query->where($field, $filters[$filter]);
             }
         }
+        $this->applyBusinessScopeFilter($query, $filters);
         if (filled($filters['campaign_name'] ?? null)) {
             $names = (array) $filters['campaign_name'];
             $query->whereIn('campaign_name', $names);
@@ -776,7 +794,7 @@ class CampaignDashboardDatasetService
         $this->applyCampaignContextFilter($query, $filters);
 
         return $query->select([
-            'platform', 'campaign_id', 'campaign_name',
+            'platform', 'account_id', 'campaign_id', 'campaign_name',
             DB::raw('MIN(campaign_source_type) as campaign_source_type'),
             DB::raw('NULL as source_acquired'), DB::raw('NULL as medium_acquired'),
             DB::raw('NULL as campaign_acquired'), DB::raw('NULL as source_campaign_name'),
@@ -794,7 +812,7 @@ class CampaignDashboardDatasetService
             DB::raw("COUNT(DISTINCT CASE WHEN has_opportunity = 1 AND campaign_type = 'tasacion' THEN opportunity_key END) as appraisals_generated"),
             DB::raw("COUNT(DISTINCT CASE WHEN has_purchase = 1 AND campaign_type = 'tasacion' THEN opportunity_key END) as purchases"),
             DB::raw('0 as appraisal_amount'), DB::raw('0 as appraisal_amount_rows'),
-        ])->groupBy('platform', 'campaign_id', 'campaign_name')->get()
+        ])->groupBy('platform', 'account_id', 'campaign_id', 'campaign_name')->get()
             ->map(fn (object $row): array => $this->normalizeDashboardRow((array) $row))->all();
     }
 
@@ -974,6 +992,7 @@ class CampaignDashboardDatasetService
     private function platformOnlyFilterOptions(): array
     {
         return [
+            'business_scopes' => CampaignBusinessScope::options(),
             'campaign_types' => [
                 ['value' => 'all', 'label' => 'Todos'], ['value' => 'venta', 'label' => 'Venta'],
                 ['value' => 'tasacion', 'label' => 'Tasación'], ['value' => 'exposicion', 'label' => 'Exposición'],
@@ -994,9 +1013,15 @@ class CampaignDashboardDatasetService
     }
 
     /** @return array<int, string> */
-    private function distinctMetricField(string $field): array
+    private function distinctMetricField(string $field, string $businessScope = CampaignBusinessScope::HR_MOTOR, bool $scopeIsExplicit = false): array
     {
-        return DB::table('campaign_platform_daily_metrics')->whereNotNull($field)->where($field, '<>', '')
+        $query = DB::table('campaign_platform_daily_metrics')->whereNotNull($field)->where($field, '<>', '');
+        $this->applyBusinessScopeFilter($query, [
+            'business_scope' => $businessScope,
+            'business_scope_explicit' => $scopeIsExplicit,
+        ]);
+
+        return $query
             ->distinct()->orderBy($field)->pluck($field)->map(static fn ($value): string => (string) $value)->all();
     }
 
@@ -1022,16 +1047,24 @@ class CampaignDashboardDatasetService
 
     public function filters(Request $request): array
     {
+        $requestedBusinessScope = $request->query('business_scope');
+        try {
+            $businessScope = CampaignBusinessScope::normalize($requestedBusinessScope);
+        } catch (\InvalidArgumentException $exception) {
+            abort(422, $exception->getMessage());
+        }
         $requestedType = $this->normalizeContext($request->string('campaign_type')->toString());
         $context = $requestedType !== 'all'
             ? $requestedType
             : $request->string('context')->toString();
 
-        return [
+        $filters = [
             'start_date' => $request->string('start_date')->toString(),
             'end_date' => $request->string('end_date')->toString(),
             'platform' => $request->string('platform')->toString(),
             'account_id' => $request->string('account_id')->toString(),
+            'business_scope' => $businessScope,
+            'business_scope_explicit' => $request->query->has('business_scope'),
             'search' => $request->string('search')->toString(),
             'context' => $this->normalizeContext($context),
             'campaign_status' => $request->exists('campaign_status')
@@ -1056,11 +1089,23 @@ class CampaignDashboardDatasetService
             'commercial_user' => $request->string('commercial_user')->toString(),
             'vehicle_interest' => $request->string('vehicle_interest')->toString(),
         ];
+
+        if (filled($filters['account_id'])
+            && $filters['business_scope_explicit']
+            && $businessScope !== CampaignBusinessScope::CONSOLIDATED
+            && ! collect(CampaignBusinessScope::accountPairs($businessScope))->contains(
+                static fn (array $pair): bool => ($filters['platform'] === '' || $pair['platform'] === $filters['platform'])
+                    && $pair['account_id'] === (string) $filters['account_id']
+            )) {
+            abort(422, 'La cuenta publicitaria no pertenece al ámbito de negocio seleccionado.');
+        }
+
+        return $filters;
     }
 
     private function buildPayload(array $filters, array $period, bool $includeDiagnostics = true, bool $includeFilters = true): array
     {
-        $metricRows = $this->metricRows($filters, $this->economicEvidence($period));
+        $metricRows = $this->metricRows($filters, $this->economicEvidence($period, $filters));
         $attributionRows = $this->attributionRows($filters, $period);
         $allCampaigns = $this->mergeRows($metricRows, $attributionRows, $filters);
         $allCampaigns = $this->applyOperationalClassifications($allCampaigns);
@@ -1101,7 +1146,7 @@ class CampaignDashboardDatasetService
 
     private function visibleCampaignRows(array $filters, array $period): array
     {
-        $metricRows = $this->metricRows($filters, $this->economicEvidence($period));
+        $metricRows = $this->metricRows($filters, $this->economicEvidence($period, $filters));
         $attributionRows = $this->attributionRows($filters, $period);
         $allCampaigns = $this->mergeRows($metricRows, $attributionRows, $filters);
         $allCampaigns = $this->applyOperationalClassifications($allCampaigns);
@@ -1151,18 +1196,24 @@ class CampaignDashboardDatasetService
 
     private function kpiAuditRows(array $visibleRows, array $filters, array $period, string $metric): array
     {
-        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row), $visibleRows), true);
+        $includeAccount = (bool) ($filters['business_scope_explicit'] ?? false);
+        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row, $includeAccount), $visibleRows), true);
 
         if ($visibleRowKeys === []) {
             return [];
         }
 
         $query = DB::table('campaign_lead_attributions as cla')
+            ->leftJoinSub($this->canonicalCampaignAttributionSubquery(), 'ca', function ($join): void {
+                $join->on('ca.interest_id', '=', 'cla.interest_id')
+                    ->on('ca.platform', '=', 'cla.platform');
+            })
             ->leftJoin('salesforce_opportunities as so', 'so.salesforce_id', '=', 'cla.opportunity_id')
             ->where('cla.interest_functional_created_at', '>=', $period['start_at'])
             ->where('cla.interest_functional_created_at', '<', $period['end_at']);
 
         $this->applyLeadAttributionFilters($query, $filters, 'cla');
+        $this->applyBusinessScopeFilter($query, $filters, 'cla', 'ca');
 
         if (filled($filters['campaign_source_type'] ?? null)) {
             if ($filters['campaign_source_type'] === 'platform_campaign') {
@@ -1182,6 +1233,9 @@ class CampaignDashboardDatasetService
                 'cla.interest_id',
                 'cla.interest_functional_created_at',
                 'cla.platform',
+                DB::raw((($filters['business_scope_explicit'] ?? false)
+                    ? 'COALESCE(cla.account_id, ca.account_id)'
+                    : 'NULL').' as account_id'),
                 'cla.campaign_id',
                 'cla.campaign_name',
                 'cla.source_campaign_name',
@@ -1232,9 +1286,9 @@ class CampaignDashboardDatasetService
                 'so.deletion_detection_source as opportunity_deletion_source',
             ])
             ->orderBy('cla.id')
-            ->chunkById(1000, function ($chunk) use (&$items, $visibleRowKeys, $metric): void {
+            ->chunkById(1000, function ($chunk) use (&$items, $visibleRowKeys, $metric, $includeAccount): void {
                 foreach ($chunk as $row) {
-                    $identity = $this->rowKey($this->attributionIdentityRow($row));
+                    $identity = $this->rowKey($this->attributionIdentityRow($row), $includeAccount);
 
                     if (! isset($visibleRowKeys[$identity])) {
                         continue;
@@ -1327,8 +1381,10 @@ class CampaignDashboardDatasetService
     }
 
     /** @return array{snapshot_rows: array<int, array<string, mixed>>, closed_months: array<int, string>, closure_months_by_platform: array<string, array<int, string>>, open_segments: array<int, array{start:string, end_exclusive:string}>, blocked_reason: ?string} */
-    private function economicEvidence(array $period): array
+    private function economicEvidence(array $period, ?array $filters = null): array
     {
+        $businessScope = CampaignBusinessScope::normalize($filters['business_scope'] ?? CampaignBusinessScope::HR_MOTOR);
+        $scopeIsExplicit = (bool) ($filters['business_scope_explicit'] ?? false);
         $start = $period['start_local']->startOfDay();
         $endExclusive = $period['end_local']->addDay()->startOfDay();
         $closures = DB::table('campaign_investment_closures as cic')
@@ -1364,6 +1420,9 @@ class CampaignDashboardDatasetService
                 }
                 $closedMonths[] = $month;
                 foreach ($rows as $row) {
+                    if ($scopeIsExplicit && ! CampaignBusinessScope::matches($businessScope, $row['platform'] ?? null, $row['account_id'] ?? null)) {
+                        continue;
+                    }
                     $snapshotRows[] = $row;
                     $closureMonthsByPlatform[$row['platform']][] = $month;
                 }
@@ -1576,6 +1635,11 @@ class CampaignDashboardDatasetService
 
     private function snapshotRowMatchesMetricFilters(array $row, array $filters): bool
     {
+        if (($filters['business_scope_explicit'] ?? false)
+            && ! CampaignBusinessScope::matches($filters['business_scope'], $row['platform'] ?? null, $row['account_id'] ?? null)) {
+            return false;
+        }
+
         if (filled($filters['campaign_source_type'] ?? null) && $filters['campaign_source_type'] !== 'platform_campaign') {
             return false;
         }
@@ -1606,7 +1670,14 @@ class CampaignDashboardDatasetService
 
     private function attributionRows(array $filters, array $period): array
     {
+        $resolvedAccountSql = ($filters['business_scope_explicit'] ?? false)
+            ? 'COALESCE(cla.account_id, ca.account_id)'
+            : 'NULL';
         $query = DB::table('campaign_lead_attributions as cla')
+            ->leftJoinSub($this->canonicalCampaignAttributionSubquery(), 'ca', function ($join): void {
+                $join->on('ca.interest_id', '=', 'cla.interest_id')
+                    ->on('ca.platform', '=', 'cla.platform');
+            })
             ->leftJoin('salesforce_opportunities as so', 'so.salesforce_id', '=', 'cla.opportunity_id')
             ->where('cla.interest_functional_created_at', '>=', $period['start_at'])
             ->where('cla.interest_functional_created_at', '<', $period['end_at']);
@@ -1617,6 +1688,7 @@ class CampaignDashboardDatasetService
             });
 
         $this->applyLeadAttributionFilters($query, $filters, 'cla');
+        $this->applyBusinessScopeFilter($query, $filters, 'cla', 'ca');
         // Filter individual attributions before grouping: MIN(campaign_type)
         // cannot represent a campaign with both sale and appraisal interests.
         $this->applyCampaignContextFilter($query, $filters, 'cla');
@@ -1626,7 +1698,7 @@ class CampaignDashboardDatasetService
         return $query
             ->select([
                 'cla.platform',
-                DB::raw('NULL as account_id'),
+                DB::raw("{$resolvedAccountSql} as account_id"),
                 'cla.campaign_id',
                 'cla.campaign_name',
                 DB::raw('MIN(cla.campaign_source_type) as campaign_source_type'),
@@ -1658,6 +1730,7 @@ class CampaignDashboardDatasetService
                 DB::raw('MIN(cla.vehicle_interest) as vehicle_interest'),
             ])
             ->groupBy('cla.platform', 'cla.campaign_id', 'cla.campaign_name')
+            ->when($filters['business_scope_explicit'] ?? false, fn ($builder) => $builder->groupByRaw('COALESCE(cla.account_id, ca.account_id)'))
             ->get()
             ->map(fn ($row) => $this->normalizeDashboardRow((array) $row))
             ->filter(fn (array $row): bool => $this->includeCampaignForContext($row, $filters))
@@ -1676,7 +1749,7 @@ class CampaignDashboardDatasetService
                 continue;
             }
 
-            $key = $this->rowKey($row);
+            $key = $this->rowKey($row, (bool) ($filters['business_scope_explicit'] ?? false));
             $rows[$key] ??= $this->emptyCampaignRow($row);
             // Track only advertising contributions, not account-less Salesforce attribution.
             try {
@@ -1710,7 +1783,7 @@ class CampaignDashboardDatasetService
         }
 
         foreach ($attributionRows as $row) {
-            $key = $this->rowKey($row);
+            $key = $this->rowKey($row, (bool) ($filters['business_scope_explicit'] ?? false));
             $rows[$key] ??= $this->emptyCampaignRow($row);
 
             $rows[$key]['source_acquired'] = $row['source_acquired'];
@@ -1740,7 +1813,14 @@ class CampaignDashboardDatasetService
             $rows[$key]['appraisal_amount'] = (int) $row['appraisal_amount_rows'] > 0 ? (float) $row['appraisal_amount'] : null;
         }
 
-        return array_values(array_map(fn (array $row) => $this->withDerivedState($this->withRatios($row)), $rows));
+        return array_values(array_map(function (array $row) use ($filters): array {
+            $row = $this->withDerivedState($this->withRatios($row));
+            $row = $this->applyBusinessScopeCapabilities($row, $filters['business_scope']);
+            $row['business_scope'] = $filters['business_scope'];
+            $row['business_scope_label'] = CampaignBusinessScope::label($filters['business_scope']);
+
+            return $row;
+        }, $rows));
     }
 
     private function emptyCampaignRow(array $source): array
@@ -1823,6 +1903,26 @@ class CampaignDashboardDatasetService
             'lead_to_purchase' => $this->divide($row['purchases'] ?? 0, $row['leads_salesforce']),
             'opportunity_to_purchase' => $this->divide($row['purchases'] ?? 0, $row['opportunities']),
         ]);
+    }
+
+    /** Keep acquisition reporting honest for scopes without certified commercial contracts. */
+    private function applyBusinessScopeCapabilities(array $row, string $businessScope): array
+    {
+        if (CampaignBusinessScope::hasCommercialMetrics($businessScope)) {
+            return $row;
+        }
+
+        foreach ([
+            'opportunities', 'reservations', 'live_reservations', 'fallen_reservations', 'sales', 'sale_amount',
+            'appraisals_generated', 'purchases', 'appraisal_amount', 'cost_per_opportunity', 'cost_per_reservation',
+            'cost_per_sale', 'cost_per_appraisal', 'cost_per_purchase', 'roas', 'estimated_roi',
+            'lead_to_opportunity', 'opportunity_to_reservation', 'reservation_to_sale', 'lead_to_sale',
+            'lead_to_purchase', 'opportunity_to_purchase', 'result_count', 'cost_per_result',
+        ] as $field) {
+            $row[$field] = null;
+        }
+
+        return $row;
     }
 
     private function salesforceOnlyNotApplicableMetrics(): array
@@ -2465,8 +2565,13 @@ class CampaignDashboardDatasetService
             'purchases' => $attributionTotals['purchases'],
             'appraisal_amount' => $attributionTotals['appraisal_amount'],
         ]);
-        $totals['result_count'] = $this->resultCountForTotals($totals, $filters['context'] ?? 'all');
-        $totals['cost_per_result'] = $this->divide((float) $totals['spend'], (int) $totals['result_count']);
+        $totals = $this->applyBusinessScopeCapabilities($totals, $filters['business_scope']);
+        $totals['result_count'] = CampaignBusinessScope::hasCommercialMetrics($filters['business_scope'])
+            ? $this->resultCountForTotals($totals, $filters['context'] ?? 'all')
+            : null;
+        $totals['cost_per_result'] = CampaignBusinessScope::hasCommercialMetrics($filters['business_scope'])
+            ? $this->divide((float) $totals['spend'], (int) $totals['result_count'])
+            : null;
         $totals['interests_salesforce'] = (int) $totals['leads_salesforce'];
         $totals['lead_attribution_appearances'] = array_sum(array_map(
             static fn (array $row): int => (int) ($row['leads_salesforce'] ?? 0),
@@ -2482,6 +2587,8 @@ class CampaignDashboardDatasetService
 
         return [
             'ok' => count($rows) > 0,
+            'business_scope' => $filters['business_scope'],
+            'business_scope_label' => CampaignBusinessScope::label($filters['business_scope']),
             'selected_context' => $filters['context'],
             'selected_context_label' => $this->contextLabel($filters['context']),
             'period_mode' => 'interest_pivot',
@@ -2509,7 +2616,10 @@ class CampaignDashboardDatasetService
             'review_campaigns' => $this->reviewCampaigns($rows, $filters),
             'source_reconciliation' => $this->sourceReconciliation($filters, $period),
             'diagnostics' => $includeDiagnostics ? $this->diagnostics($allRows, $period, $filters) : [],
-            'filters' => $includeFilters ? $this->filterOptionsCached() : [],
+            'filters' => $includeFilters ? $this->filterOptionsCached(
+                $filters['business_scope'],
+                (bool) ($filters['business_scope_explicit'] ?? false),
+            ) : [],
         ];
     }
 
@@ -2571,7 +2681,8 @@ class CampaignDashboardDatasetService
 
     private function attributionAnalytics(array $rows, array $filters, array $period): array
     {
-        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row), $rows), true);
+        $includeAccount = (bool) ($filters['business_scope_explicit'] ?? false);
+        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row, $includeAccount), $rows), true);
         $monthlyEvolution = $this->emptyMonthlyEvolution($period);
         $dailyLeadCounts = [];
         $dailyLeadKeys = [];
@@ -2594,6 +2705,10 @@ class CampaignDashboardDatasetService
             $monthlyStart = CarbonImmutable::parse($period['end_local'])->subMonthsNoOverflow(23)->startOfMonth()->startOfDay();
 
             $query = DB::table('campaign_lead_attributions as cla')
+                ->leftJoinSub($this->canonicalCampaignAttributionSubquery(), 'ca', function ($join): void {
+                    $join->on('ca.interest_id', '=', 'cla.interest_id')
+                        ->on('ca.platform', '=', 'cla.platform');
+                })
                 ->leftJoin('salesforce_opportunities as so', 'so.salesforce_id', '=', 'cla.opportunity_id')
                 ->where('cla.interest_functional_created_at', '>=', $monthlyStart->utc())
                 ->where('cla.interest_functional_created_at', '<', $period['end_at']);
@@ -2615,6 +2730,9 @@ class CampaignDashboardDatasetService
                     'cla.id',
                     'cla.interest_functional_created_at',
                     'cla.platform',
+                    DB::raw((($filters['business_scope_explicit'] ?? false)
+                        ? 'COALESCE(cla.account_id, ca.account_id)'
+                        : 'NULL').' as account_id'),
                     'cla.campaign_id',
                     'cla.campaign_name',
                     'cla.source_campaign_name',
@@ -2635,6 +2753,7 @@ class CampaignDashboardDatasetService
                 ->chunkById(1000, function ($chunk) use (
                     $period,
                     $visibleRowKeys,
+                    $includeAccount,
                     &$monthlyEvolution,
                     &$dailyLeadCounts,
                     &$dailyLeadKeys,
@@ -2654,7 +2773,7 @@ class CampaignDashboardDatasetService
                     &$opportunities,
                 ): void {
                     foreach ($chunk as $row) {
-                        $identity = $this->rowKey($this->attributionIdentityRow($row));
+                        $identity = $this->rowKey($this->attributionIdentityRow($row), $includeAccount);
 
                         if (! isset($visibleRowKeys[$identity])) {
                             continue;
@@ -3430,7 +3549,8 @@ class CampaignDashboardDatasetService
 
     private function distinctAttributionTotalsForRows(array $rows, array $filters, array $period): array
     {
-        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row), $rows), true);
+        $includeAccount = (bool) ($filters['business_scope_explicit'] ?? false);
+        $visibleRowKeys = array_fill_keys(array_map(fn (array $row): string => $this->rowKey($row, $includeAccount), $rows), true);
 
         if ($visibleRowKeys === []) {
             return [
@@ -3448,6 +3568,10 @@ class CampaignDashboardDatasetService
         }
 
         $query = DB::table('campaign_lead_attributions as cla')
+            ->leftJoinSub($this->canonicalCampaignAttributionSubquery(), 'ca', function ($join): void {
+                $join->on('ca.interest_id', '=', 'cla.interest_id')
+                    ->on('ca.platform', '=', 'cla.platform');
+            })
             ->leftJoin('salesforce_opportunities as so', 'so.salesforce_id', '=', 'cla.opportunity_id')
             ->where('cla.interest_functional_created_at', '>=', $period['start_at'])
             ->where('cla.interest_functional_created_at', '<', $period['end_at']);
@@ -3471,6 +3595,9 @@ class CampaignDashboardDatasetService
             ->select([
                 'cla.id',
                 'cla.platform',
+                DB::raw((($filters['business_scope_explicit'] ?? false)
+                    ? 'COALESCE(cla.account_id, ca.account_id)'
+                    : 'NULL').' as account_id'),
                 'cla.campaign_id',
                 'cla.campaign_name',
                 'cla.source_campaign_name',
@@ -3489,9 +3616,9 @@ class CampaignDashboardDatasetService
                 'so.deletion_detection_source as opportunity_deletion_source',
             ])
             ->orderBy('cla.id')
-            ->chunkById(1000, function ($chunk) use (&$leadIds, &$opportunities, $visibleRowKeys): void {
+            ->chunkById(1000, function ($chunk) use (&$leadIds, &$opportunities, $visibleRowKeys, $includeAccount): void {
                 foreach ($chunk as $row) {
-                    $identity = $this->rowKey($this->attributionIdentityRow($row));
+                    $identity = $this->rowKey($this->attributionIdentityRow($row), $includeAccount);
 
                     if (! isset($visibleRowKeys[$identity])) {
                         continue;
@@ -3586,6 +3713,7 @@ class CampaignDashboardDatasetService
     {
         $identity = $this->normalizeDashboardRow([
             'platform' => $row->platform,
+            'account_id' => $row->account_id ?? null,
             'campaign_id' => $row->campaign_id,
             'campaign_name' => $row->campaign_name,
             'campaign_acquired' => $row->campaign_acquired,
@@ -4184,6 +4312,8 @@ class CampaignDashboardDatasetService
             }
         }
 
+        $this->applyBusinessScopeFilter($query, $filters);
+
         $campaignNames = $filters['campaign_name'] ?? [];
 
         if (is_array($campaignNames) && count($campaignNames) > 0) {
@@ -4301,6 +4431,8 @@ class CampaignDashboardDatasetService
                 $query->where($column($field), $boolean);
             }
         }
+
+        $this->applyBusinessScopeFilter($query, $filters, $alias);
     }
 
     private function applyLeadAttributionFilters($query, array $filters, ?string $alias = null): void
@@ -4366,11 +4498,84 @@ class CampaignDashboardDatasetService
                 $query->where($column($field), $boolean);
             }
         }
+
+        $this->applyBusinessScopeFilter($query, $filters, $alias, null, true);
     }
 
-    private function filterOptions(): array
+    /**
+     * Restrict provider rows by exact platform/account identity.
+     *
+     * Requests without a scope retain the historical API contract for
+     * existing consumers. The dashboard client always sends the selected
+     * scope, so production UI requests remain strictly scoped.
+     */
+    private function applyBusinessScopeFilter($query, array $filters, ?string $primaryAlias = null, ?string $fallbackAlias = null, bool $allowInterestFallback = false): void
     {
+        if (! ($filters['business_scope_explicit'] ?? false)) {
+            return;
+        }
+
+        $scope = CampaignBusinessScope::normalize($filters['business_scope'] ?? CampaignBusinessScope::HR_MOTOR);
+        $primary = $primaryAlias ? $primaryAlias.'.' : '';
+        $accountExpression = $fallbackAlias === null
+            ? $primary.'account_id'
+            : "COALESCE({$primary}account_id, {$fallbackAlias}.account_id)";
+        $outerInterest = $primaryAlias ? $primaryAlias.'.interest_id' : 'campaign_lead_attributions.interest_id';
+        $pairs = CampaignBusinessScope::accountPairs($scope);
+
+        $query->where(function ($scopeQuery) use ($pairs, $primary, $accountExpression, $allowInterestFallback, $fallbackAlias, $outerInterest): void {
+            foreach ($pairs as $pair) {
+                $scopeQuery->orWhere(function ($pairQuery) use ($pair, $primary, $accountExpression): void {
+                    $pairQuery->where($primary.'platform', $pair['platform'])
+                        ->whereRaw("{$accountExpression} = ?", [$pair['account_id']]);
+                });
+            }
+
+            if ($allowInterestFallback && $fallbackAlias === null && $pairs !== []) {
+                $scopeQuery->orWhereExists(function ($exists) use ($pairs, $outerInterest): void {
+                    $exists->selectRaw('1')
+                        ->from('campaign_attributions as scope_ca')
+                        ->whereColumn('scope_ca.interest_id', $outerInterest)
+                        ->where(function ($pairQuery) use ($pairs): void {
+                            foreach ($pairs as $pair) {
+                                $pairQuery->orWhere(function ($candidate) use ($pair): void {
+                                    $candidate->where('scope_ca.platform', $pair['platform'])
+                                        ->where('scope_ca.account_id', $pair['account_id']);
+                                });
+                            }
+                        });
+                });
+            }
+        });
+    }
+
+    /**
+     * Keep the legacy fallback one-to-one. Multiple historical attribution
+     * rows for one interest must not multiply dashboard aggregates; an
+     * account is exposed only from the latest canonical row for that interest.
+     */
+    private function canonicalCampaignAttributionSubquery()
+    {
+        return DB::table('campaign_attributions as canonical')
+            ->whereIn('canonical.id', function ($query): void {
+                $query->selectRaw('MAX(id)')
+                    ->from('campaign_attributions')
+                    ->groupBy('interest_id');
+            });
+    }
+
+    private function filterOptions(string $businessScope = CampaignBusinessScope::HR_MOTOR, bool $scopeIsExplicit = false): array
+    {
+        $scopeFilters = [
+            'business_scope' => $businessScope,
+            'business_scope_explicit' => $scopeIsExplicit,
+        ];
+        $metricOptions = DB::table('campaign_platform_daily_metrics');
+        $this->applyBusinessScopeFilter($metricOptions, $scopeFilters);
+
         return [
+            'business_scopes' => CampaignBusinessScope::options(),
+            'selected_business_scope' => $businessScope,
             'campaign_types' => [
                 ['value' => 'all', 'label' => 'Todos'],
                 ['value' => 'venta', 'label' => 'Venta'],
@@ -4394,7 +4599,9 @@ class CampaignDashboardDatasetService
                 ['value' => 'ayvens', 'label' => 'Ayvens'],
                 ['value' => 'tasacion', 'label' => 'Tasación'],
             ],
-            'platforms' => collect($this->distinctFromBoth('platform'))
+            'platforms' => collect($scopeIsExplicit
+                ? (clone $metricOptions)->distinct()->orderBy('platform')->pluck('platform')->all()
+                : $this->distinctFromBoth('platform'))
                 ->filter(fn (string $platform): bool => in_array($platform, ['google_ads', 'meta'], true))
                 ->values()
                 ->all(),
@@ -4406,7 +4613,7 @@ class CampaignDashboardDatasetService
                 ['value' => 'active', 'label' => 'Activas'],
                 ['value' => 'inactive', 'label' => 'Inactivas'],
             ],
-            'accounts' => DB::table('campaign_platform_daily_metrics')
+            'accounts' => $metricOptions
                 ->select('account_id', DB::raw('MIN(account_name) as account_name'))
                 ->whereNotNull('account_id')
                 ->groupBy('account_id')
@@ -4414,16 +4621,20 @@ class CampaignDashboardDatasetService
                 ->get()
                 ->map(fn ($row) => ['id' => $row->account_id, 'name' => $row->account_name])
                 ->all(),
-            'sources' => $this->distinct('campaign_lead_attributions', 'source_acquired'),
-            'mediums' => $this->distinct('campaign_lead_attributions', 'medium_acquired'),
-            'campaigns_acquired' => $this->distinct('campaign_lead_attributions', 'campaign_acquired'),
-            'campaign_ids' => $this->distinctAdvertisingCampaignField('campaign_id'),
-            'campaign_names' => $this->distinctAdvertisingCampaignField('campaign_name'),
-            'delegations' => $this->distinct('campaign_lead_attributions', 'interest_origin_delegation'),
-            'zones' => $this->distinct('campaign_lead_attributions', 'interest_origin_zone'),
-            'interest_statuses' => $this->distinct('campaign_lead_attributions', 'interest_status'),
-            'lead_statuses' => $this->distinct('campaign_lead_attributions', 'interest_status'),
-            'commercials' => DB::table('campaign_lead_attributions')
+            'sources' => $this->distinctBusinessField('source_acquired', $businessScope, $scopeIsExplicit),
+            'mediums' => $this->distinctBusinessField('medium_acquired', $businessScope, $scopeIsExplicit),
+            'campaigns_acquired' => $this->distinctBusinessField('campaign_acquired', $businessScope, $scopeIsExplicit),
+            'campaign_ids' => $scopeIsExplicit
+                ? $this->distinctMetricField('campaign_id', $businessScope, true)
+                : $this->distinctAdvertisingCampaignField('campaign_id'),
+            'campaign_names' => $scopeIsExplicit
+                ? $this->distinctMetricField('campaign_name', $businessScope, true)
+                : $this->distinctAdvertisingCampaignField('campaign_name'),
+            'delegations' => $this->distinctBusinessField('interest_origin_delegation', $businessScope, $scopeIsExplicit),
+            'zones' => $this->distinctBusinessField('interest_origin_zone', $businessScope, $scopeIsExplicit),
+            'interest_statuses' => $this->distinctBusinessField('interest_status', $businessScope, $scopeIsExplicit),
+            'lead_statuses' => $this->distinctBusinessField('interest_status', $businessScope, $scopeIsExplicit),
+            'commercials' => $this->businessLeadQuery($businessScope, $scopeIsExplicit)
                 ->select('commercial_user_id', 'commercial_user_name')
                 ->whereNotNull('commercial_user_name')
                 ->distinct()
@@ -4431,18 +4642,42 @@ class CampaignDashboardDatasetService
                 ->get()
                 ->map(fn ($row) => ['id' => $row->commercial_user_id ?: $row->commercial_user_name, 'name' => $row->commercial_user_name])
                 ->all(),
-            'vehicles' => $this->distinct('campaign_lead_attributions', 'vehicle_interest'),
+            'vehicles' => $this->distinctBusinessField('vehicle_interest', $businessScope, $scopeIsExplicit),
             'months' => $this->monthOptions(),
         ];
     }
 
-    private function filterOptionsCached(): array
+    private function filterOptionsCached(string $businessScope = CampaignBusinessScope::HR_MOTOR, bool $scopeIsExplicit = false): array
     {
         return Cache::remember(
-            'campaign-dashboard-filter-options-v3:'.md5(json_encode($this->filterOptionsVersion())),
+            'campaign-dashboard-filter-options-v4:'.md5(json_encode([$businessScope, $scopeIsExplicit, $this->filterOptionsVersion()])),
             now()->addMinutes(self::CACHE_TTL_MINUTES),
-            fn () => $this->filterOptions()
+            fn () => $this->filterOptions($businessScope, $scopeIsExplicit)
         );
+    }
+
+    private function businessLeadQuery(string $businessScope, bool $scopeIsExplicit)
+    {
+        $query = DB::table('campaign_lead_attributions');
+        $this->applyBusinessScopeFilter($query, [
+            'business_scope' => $businessScope,
+            'business_scope_explicit' => $scopeIsExplicit,
+        ], null, null, true);
+
+        return $query;
+    }
+
+    /** @return array<int, string> */
+    private function distinctBusinessField(string $field, string $businessScope, bool $scopeIsExplicit): array
+    {
+        return $this->businessLeadQuery($businessScope, $scopeIsExplicit)
+            ->whereNotNull($field)
+            ->where($field, '<>', '')
+            ->distinct()
+            ->orderBy($field)
+            ->pluck($field)
+            ->map(static fn ($value): string => (string) $value)
+            ->all();
     }
 
     private function normalizeContext(mixed $context): string
@@ -4659,23 +4894,20 @@ class CampaignDashboardDatasetService
         return count($parts) > 1 ? $parts : $value;
     }
 
-    private function rowKey(array $row): string
+    private function rowKey(array $row, bool $includeAccount = false): string
     {
         $sourceType = $row['campaign_source_type'] ?? '';
         $platform = $row['platform'] ?? 'unknown';
         $campaignId = $row['campaign_id'] ?? '';
         $campaignNameKey = $this->normalizer->key($row['campaign_name'] ?? '');
 
-        /*
-        * En campañas de plataforma, el campaign_id debe ser la clave principal.
-        * No usamos account_id en la key porque puede venir informado en métricas
-        * de plataforma y vacío en atribuciones Salesforce, lo que separaría
-        * inversión y leads en filas distintas.
-        */
+        $accountId = $includeAccount ? ($row['account_id'] ?? '') : '';
+
         if ($sourceType === 'platform_campaign' && filled($campaignId)) {
             return implode('|', [
                 $sourceType,
                 $platform,
+                $accountId,
                 $campaignId,
                 $campaignNameKey,
             ]);
@@ -4684,7 +4916,7 @@ class CampaignDashboardDatasetService
         return implode('|', [
             $sourceType,
             $platform,
-            $row['account_id'] ?? '',
+            $accountId,
             $campaignId,
             $campaignNameKey,
         ]);
@@ -4805,6 +5037,7 @@ class CampaignDashboardDatasetService
         $interestRun = app(InterestGenerationReader::class)->f2();
 
         return [
+            'business_scope_registry' => config('campaigns.business_scopes'),
             'attributions_updated_at' => DB::table('campaign_lead_attributions')->max('updated_at'),
             'metrics_updated_at' => CampaignPlatformDailyMetric::query()->max('updated_at'),
             'opportunity_interest_context' => $this->opportunityInterestAttribution->capture(),
@@ -4822,6 +5055,7 @@ class CampaignDashboardDatasetService
     private function filterOptionsVersion(): array
     {
         return [
+            'business_scope_registry' => config('campaigns.business_scopes'),
             'interest_generation' => app(InterestGenerationReader::class)->generation()->id,
             'campaign_lead_attributions_updated_at' => DB::table('campaign_lead_attributions')->max('updated_at'),
             'campaign_attributions_updated_at' => DB::table('campaign_attributions')->max('updated_at'),

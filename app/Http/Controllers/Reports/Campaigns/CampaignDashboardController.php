@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports\Campaigns;
 
 use App\Http\Controllers\Controller;
 use App\Models\CampaignOperationalClassification;
+use App\Services\Campaigns\CampaignBusinessScope;
 use App\Services\Reports\MonthlyOperationalPeriod;
 use App\Support\ReportUserAccess;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ class CampaignDashboardController extends Controller
             'reportUserCanViewOperationalCampaigns' => $canViewOperational,
             'reportUserIsAdmin' => ReportUserAccess::isAdmin($request),
             'reportUserIsDirector' => ReportUserAccess::isDirector($request),
+            'campaignBusinessScopes' => CampaignBusinessScope::options(),
             'campaignOperationalDefaultMonth' => $canViewOperational
                 ? $this->operationalDefaultMonth($enabledMonths)
                 : null,

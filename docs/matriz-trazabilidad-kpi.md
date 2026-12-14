@@ -862,3 +862,13 @@ corresponde a `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`,
 `app/Services/Operations/OperationalTaskCatalog.php`,
 `config/campaign_operational.php` y
 `tests/Feature/CampaignDailyOperationalAutomationTest.php`.
+
+### Campañas multinegocio — ámbito, identidad y capacidades (2026-12-14)
+
+| Contrato | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Selector y scope de negocio | CampaignBusinessScope → config/campaigns.php → CampaignDashboardDatasetService::filters() y applyBusinessScopeFilter() → selector businessScope en Blade/JS. | Vigente para hr_motor, hr_new_cars, hr_renting y consolidated. La identidad es exactamente proveedor/cuenta; no se usa el nombre de campaña. Los seis IDs preparados no implican activación productiva. |
+| Identidad y aislamiento | campaign_platform_daily_metrics.account_id, campaign_attributions.account_id, nueva campaign_lead_attributions.account_id y campaign_operational_attributions.account_id; rowKey() incluye cuenta con scope explícito. | Evita mezclar el mismo Campaign ID entre negocios. Las peticiones heredadas sin business_scope mantienen su agrupación compatible; el dashboard siempre envía el ámbito seleccionado. |
+| Capacidades New Cars/Renting | applyBusinessScopeCapabilities() y monthlyDefinitionsForScope() conservan adquisición e Interests y dejan en null oportunidades, reservas, ventas, compras, contratos, ROAS/ROI y ratios comerciales no certificados. | No se reutiliza cv_signed como contrato de Renting ni se inventa una fuente de compras. La cobertura de Salesforce se mantiene certificada antes de mostrar CPL. |
+| Consolidado | summaryFromRows() y withRatios() agregan inversión, impresiones, clics e Interests y calculan CTR/CPC/CPL sobre los denominadores agregados. | Solo incluye las seis cuentas del registro. Un ámbito sin Interest certificado permanece incompleto; los KPI comerciales no aplicables no se muestran como cero. |
+| Operativa, auditoría y exportación | operationalPayload() conserva isAdmin() || isDirector() y limita la proyección operativa publicada a HR Motor; CampaignDashboardDataController sanitiza todos los CSV. | Dirección conserva el acceso operacional existente. Los ámbitos nuevos usan fallback oficial con avisos importantes; no se cambian permisos ni se ejecutan sincronizaciones. |

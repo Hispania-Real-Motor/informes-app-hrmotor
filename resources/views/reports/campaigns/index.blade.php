@@ -24,6 +24,14 @@
             <input type="hidden" id="campaignDataSource" value="official">
         @endif
         <div class="filter-group">
+            <label for="businessScope">Ámbito de negocio</label>
+            <select id="businessScope">
+                @foreach (($campaignBusinessScopes ?? []) as $businessScope)
+                    <option value="{{ $businessScope['value'] }}">{{ $businessScope['label'] }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="filter-group">
             <label for="periodPreset">Periodo</label>
             <select id="periodPreset"></select>
         </div>

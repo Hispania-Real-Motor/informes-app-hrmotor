@@ -2,6 +2,24 @@
 
 Actualizado: 2026-12-10.
 
+## Motor multinegocio de Campañas — 2026-12-14
+
+Campañas resuelve el ámbito de negocio mediante el registro central
+CampaignBusinessScope y la configuración config/campaigns.php. Los lectores
+de métricas, atribuciones, auditoría, filtros, rankings y exportaciones reciben
+el ámbito explícito y filtran por pareja exacta de plataforma/cuenta. La
+migración de identidad es aditiva: las filas históricas sin cuenta se leen con
+fallback canónico de campaign_attributions, sin backfill ni mutación de
+cierres.
+
+El contrato de capacidades separa adquisición de resultados comerciales:
+HR Motor conserva el comportamiento anterior; HR New Cars y HR Renting solo
+exponen adquisición e Interests certificados; Consolidado agrega únicamente
+las métricas comparables y recalcula sus ratios. La lectura operativa mantiene
+el acceso existente de Administración/Dirección y solo publica provisionalidad
+para HR Motor. No se modifican Comisiones, permisos ni sincronizadores de
+producción.
+
 ## Resultado operativo de Store Manager y entregas compartidas (2026-12-10)
 
 La pestaña **Comisiones → Delegaciones** separa la atribución física de una

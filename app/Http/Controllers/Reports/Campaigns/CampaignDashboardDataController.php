@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports\Campaigns;
 
 use App\Http\Controllers\Controller;
 use App\Services\Campaigns\CampaignDashboardDatasetService;
+use App\Support\CsvValueSerializer;
 use App\Support\ReportUserAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,6 +61,7 @@ class CampaignDashboardDataController extends Controller
 
         $rows = $this->dataset->exportRows($request);
         $headers = [
+            'Ambito de negocio',
             'Plataforma',
             'Cuenta',
             'Fuente adquirida',
@@ -96,13 +98,13 @@ class CampaignDashboardDataController extends Controller
             'Ultima fecha con inversion',
         ];
 
-        $operational = $request->query('source') === 'operational';
-        $response = response()->streamDownload(function () use ($rows, $headers, $operational): void {
+        $response = response()->streamDownload(function () use ($rows, $headers): void {
             $output = fopen('php://output', 'w');
             fputcsv($output, $headers);
 
             foreach ($rows as $row) {
                 $values = [
+                    $row['business_scope_label'] ?? null,
                     $row['platform'],
                     $row['account_id'],
                     $row['source_acquired'],
@@ -138,9 +140,7 @@ class CampaignDashboardDataController extends Controller
                     $row['campaign_end_date'] ?? null,
                     $row['last_spend_date'] ?? null,
                 ];
-                fputcsv($output, $operational ? array_map(static function ($value) {
-                    return is_string($value) && preg_match('/\A\s*[=+@\-]/u', $value) === 1 ? "'".$value : $value;
-                }, $values) : $values);
+                fputcsv($output, array_map($this->csvValue(...), $values));
             }
 
             fclose($output);
@@ -213,7 +213,7 @@ class CampaignDashboardDataController extends Controller
             fputcsv($output, $headers);
 
             foreach ($rows as $row) {
-                fputcsv($output, [
+                fputcsv($output, array_map($this->csvValue(...), [
                     $row['metric_label'] ?? null,
                     $row['metric_date'] ?? null,
                     $row['entity_type'] ?? null,
@@ -259,7 +259,7 @@ class CampaignDashboardDataController extends Controller
                     $this->implodeAuditValues($row['vehicle_interests'] ?? []),
                     $row['sale_amount'] ?? null,
                     $row['purchase_amount'] ?? null,
-                ]);
+                ]));
             }
 
             fclose($output);
@@ -274,16 +274,15 @@ class CampaignDashboardDataController extends Controller
         if ($request->query('source') === 'operational') {
             $rows = $this->dataset->attributionAuditRows($request);
 
-            return response()->streamDownload(static function () use ($rows): void {
+            return response()->streamDownload(function () use ($rows): void {
                 $output = fopen('php://output', 'w');
-                fputcsv($output, ['Fuente', 'Plataforma', 'Campaign ID', 'Campaña', 'Intereses', 'Opportunities']);
+                fputcsv($output, ['Fuente', 'Plataforma', 'Cuenta', 'Campaign ID', 'Campaña', 'Intereses', 'Opportunities']);
                 foreach ($rows as $row) {
                     $values = [
-                        $row['source_type'], $row['platform'], $row['campaign_id'],
+                        $row['source_type'], $row['platform'], $row['account_id'] ?? null, $row['campaign_id'],
                         $row['resolved_campaign_name'], $row['interests_count'], $row['opportunities_count'],
                     ];
-                    fputcsv($output, array_map(static fn ($value) => is_string($value)
-                        && preg_match('/\A\s*[=+@\-]/u', $value) === 1 ? "'".$value : $value, $values));
+                    fputcsv($output, array_map($this->csvValue(...), $values));
                 }
                 fclose($output);
             }, 'campanas-atribucion-operativa-agregada.csv', [
@@ -298,6 +297,7 @@ class CampaignDashboardDataController extends Controller
             'Campaña final',
             'Campaña bruta Salesforce',
             'Plataforma',
+            'Cuenta',
             'ID anuncio usado',
             'ID adset/ad group usado',
             'ID campaña final',
@@ -345,12 +345,13 @@ class CampaignDashboardDataController extends Controller
             fputcsv($output, $headers);
 
             foreach ($rows as $row) {
-                fputcsv($output, [
+                fputcsv($output, array_map($this->csvValue(...), [
                     $row['attribution_id'],
                     $row['interest_id'],
                     $row['resolved_campaign_name'],
                     $row['raw_campaign_name'],
                     $row['platform'],
+                    $row['account_id'] ?? null,
                     $row['ad_id'],
                     $row['adset_or_adgroup_id'],
                     $row['campaign_id'],
@@ -391,7 +392,7 @@ class CampaignDashboardDataController extends Controller
                     $row['attribution_updated_at'],
                     $row['campaigns_for_interest'],
                     $row['overlaps_another_campaign'] ? 'Sí' : 'No',
-                ]);
+                ]));
             }
 
             fclose($output);
@@ -413,5 +414,14 @@ class CampaignDashboardDataController extends Controller
         $values = array_values(array_filter($values, fn ($value) => $value !== null && $value !== ''));
 
         return $values !== [] ? implode(' | ', array_map('strval', $values)) : null;
+    }
+
+    private function csvValue(mixed $value): string|int|float
+    {
+        $value = CsvValueSerializer::serialize($value);
+
+        return is_string($value) && preg_match('/\A\s*[=+@\-]/u', $value) === 1
+            ? "'".$value
+            : $value;
     }
 }

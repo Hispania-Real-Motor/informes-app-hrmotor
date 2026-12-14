@@ -55,6 +55,119 @@ class CampaignDashboardTest extends TestCase
             ->assertSee('/informes/campanas', false);
     }
 
+    public function test_business_scope_uses_exact_provider_accounts_and_isolates_equal_campaign_ids(): void
+    {
+        $campaign = 'same-campaign-id';
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'account_id' => '404401023373564',
+            'campaign_id' => $campaign,
+            'campaign_name' => 'Misma campaña HR Motor',
+            'spend' => 100,
+            'impressions' => 1000,
+            'clicks' => 100,
+        ]));
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'account_id' => '3255621857981389',
+            'campaign_id' => $campaign,
+            'campaign_name' => 'Misma campaña New Cars',
+            'spend' => 40,
+            'impressions' => 800,
+            'clicks' => 80,
+        ]));
+
+        DB::table('campaign_lead_attributions')->insert($this->attributionRow([
+            'interest_id' => '00Q-new-cars-scope',
+            'account_id' => '3255621857981389',
+            'campaign_id' => $campaign,
+            'campaign_name' => 'Misma campaña New Cars',
+        ]));
+        DB::table('campaign_lead_attributions')->insert($this->attributionRow([
+            'interest_id' => '00Q-hr-motor-scope',
+            'account_id' => '404401023373564',
+            'campaign_id' => $campaign,
+            'campaign_name' => 'Misma campaña HR Motor',
+        ]));
+
+        $response = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=hr_new_cars')
+            ->assertOk()
+            ->assertJsonPath('business_scope', 'hr_new_cars')
+            ->json();
+
+        $this->assertSame(40.0, (float) $response['kpis']['spend']);
+        $this->assertSame(1, $response['kpis']['leads_salesforce']);
+        $this->assertNull($response['kpis']['opportunities']);
+        $this->assertCount(1, $response['campaigns']);
+        $this->assertSame('3255621857981389', $response['campaigns'][0]['account_id']);
+        $this->assertSame($campaign, $response['campaigns'][0]['campaign_id']);
+    }
+
+    public function test_business_scope_rejects_an_account_from_another_business(): void
+    {
+        $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=hr_new_cars&platform=meta&account_id=404401023373564')
+            ->assertUnprocessable();
+    }
+
+    public function test_consolidated_scope_recomputes_acquisition_ratios_from_aggregate_numerators(): void
+    {
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        foreach ([
+            ['account_id' => '404401023373564', 'spend' => 10, 'impressions' => 100, 'clicks' => 10, 'interest_id' => '00Q-consolidated-motor'],
+            ['account_id' => '3255621857981389', 'spend' => 20, 'impressions' => 200, 'clicks' => 20, 'interest_id' => '00Q-consolidated-new-cars'],
+        ] as $fixture) {
+            CampaignPlatformDailyMetric::query()->create($this->metricRow([
+                'account_id' => $fixture['account_id'],
+                'campaign_id' => 'consolidated-campaign',
+                'spend' => $fixture['spend'],
+                'impressions' => $fixture['impressions'],
+                'clicks' => $fixture['clicks'],
+            ]));
+            DB::table('campaign_lead_attributions')->insert($this->attributionRow([
+                'interest_id' => $fixture['interest_id'],
+                'account_id' => $fixture['account_id'],
+                'campaign_id' => 'consolidated-campaign',
+                'campaign_name' => 'Consolidated campaign',
+            ]));
+        }
+
+        $summary = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame(30.0, (float) $summary['kpis']['spend']);
+        $this->assertSame(300, $summary['kpis']['impressions']);
+        $this->assertSame(30, $summary['kpis']['clicks']);
+        $this->assertSame(2, $summary['kpis']['leads_salesforce']);
+        $this->assertEqualsWithDelta(0.1, (float) $summary['kpis']['ctr'], 0.0001);
+        $this->assertEqualsWithDelta(1.0, (float) $summary['kpis']['cpc'], 0.0001);
+        $this->assertEqualsWithDelta(15.0, (float) $summary['kpis']['cost_per_lead'], 0.0001);
+        $this->assertNull($summary['kpis']['opportunities']);
+    }
+
+    public function test_campaign_exports_sanitize_formula_values_in_official_csv(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'formula-campaign',
+            'campaign_name' => '=HYPERLINK("https://example.test","unsafe")',
+            'spend' => 10,
+        ]));
+
+        $csv = $this->get('/informes/campanas/export/campaigns.csv?'.$this->campaignQuery().'&campaign_status=')
+            ->assertOk()
+            ->streamedContent();
+
+        $rows = array_map('str_getcsv', array_filter(explode("\n", trim($csv))));
+        $header = array_shift($rows);
+        $campaignNameColumn = array_search('Campaign name', $header, true);
+
+        $this->assertNotFalse($campaignNameColumn);
+        $this->assertSame(
+            "'=HYPERLINK(\"https://example.test\",\"unsafe\")",
+            $rows[0][$campaignNameColumn],
+        );
+    }
+
     public function test_platform_metrics_remain_available_without_a_published_interest_generation(): void
     {
         DB::table('salesforce_interest_publication')->where('id', 1)->update([

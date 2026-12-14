@@ -165,6 +165,7 @@ final class CampaignOperationalAttributionBuilder
                         'interest_key' => $this->key($interest['salesforce_id']),
                         'opportunity_key' => $relationship === null ? null : $this->key($relationship->salesforce_id),
                         'platform' => $campaign['platform'],
+                        'account_id' => $campaign['account_id'] ?? null,
                         'campaign_id' => $campaign['campaign_source_type'] === 'platform_campaign' ? $campaign['campaign_id'] : null,
                         'campaign_name' => $campaign['campaign_source_type'] === 'platform_campaign' ? $campaign['campaign_name'] : null,
                         'campaign_source_type' => $campaign['campaign_source_type'],

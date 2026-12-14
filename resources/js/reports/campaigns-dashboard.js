@@ -43,6 +43,7 @@ let dailyChartType = 'lines';
 let currentCharts = {};
 let currentRankings = {};
 let currentContext = 'all';
+let currentBusinessScope = 'hr_motor';
 let campaignNameSelections = [];
 let monthlySelectedMonths = [];
 let monthlyVisibleMetrics = [];
@@ -253,6 +254,7 @@ function bindResetFilters() {
         const campaignDataSource = document.getElementById('campaignDataSource');
 
         [
+            'businessScope',
             'campaignType',
             'leadType',
             'platform',
@@ -308,6 +310,7 @@ function bindResetFilters() {
 
 function bindFilters() {
     [
+        'businessScope',
         'startDate',
         'endDate',
         'platform',
@@ -315,6 +318,12 @@ function bindFilters() {
         'leadType',
     ].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', reloadAllData);
+    });
+    document.getElementById('businessScope')?.addEventListener('change', (event) => {
+        currentBusinessScope = event.target.value || 'hr_motor';
+        monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
+        visibleColumns = defaultVisibleColumnKeys();
+        applyColumnVisibility();
     });
 
     document.getElementById('periodPreset')?.addEventListener('change', async (event) => {
@@ -769,6 +778,10 @@ function renderSummary(data) {
     renderPeriodGuidance(data?.availability?.period_advice || null);
     renderWarnings(data.warnings || [], data.availability || {});
     currentContext = data.selected_context || currentContext;
+    currentBusinessScope = data.business_scope || document.getElementById('businessScope')?.value || 'hr_motor';
+    if (document.getElementById('businessScope')) {
+        document.getElementById('businessScope').value = currentBusinessScope;
+    }
     syncCampaignTypeSelect();
 
     if (!data.ok) {
@@ -1557,7 +1570,7 @@ function monthlyEvolutionHtml(rows) {
                 <div>
                     <div class="monthly-filter-label">Métricas</div>
                     <div class="monthly-pill-group" id="monthlyMetricPills">
-                        ${monthlySeriesDefinitions.map((series) => `
+                        ${monthlyDefinitionsForScope().map((series) => `
                             <button type="button" class="monthly-pill ${monthlyVisibleMetrics.includes(series.key) ? 'is-active' : ''}" data-month-metric="${escapeHtml(series.key)}">
                                 ${escapeHtml(series.label)}
                             </button>
@@ -1744,6 +1757,23 @@ function platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, m
                     ${platformMetricItemHtml('Clicks', row.clicks, formatNumber)}
                     ${platformMetricItemHtml('CTR', row.ctr, formatPercentRatio)}
                     ${platformMetricItemHtml('CPC', row.cpc, formatMoney)}
+                </div>
+            </article>
+        `;
+    }
+
+    if (currentBusinessScope !== 'hr_motor') {
+        return `
+            <article class="card platform-comparison-card platform-comparison-card--${row.platform === 'meta' ? 'meta' : 'google'}">
+                <div class="platform-comparison-head">${logo}</div>
+                <div class="platform-comparison-metrics">
+                    ${platformMetricItemHtml('Inversión', row.spend, formatMoney)}
+                    ${platformMetricItemHtml('Impresiones', row.impressions, formatNumber)}
+                    ${platformMetricItemHtml('Clicks', row.clicks, formatNumber)}
+                    ${platformMetricItemHtml('CTR', row.ctr, formatPercentRatio)}
+                    ${platformMetricItemHtml('CPC', row.cpc, formatMoney)}
+                    ${platformMetricItemHtml('Intereses Salesforce', interestMetricsAvailable ? row.leads_salesforce : null, formatNumber)}
+                    ${platformMetricItemHtml('Coste por interés', interestMetricsAvailable ? row.cost_per_lead : null, formatMoney)}
                 </div>
             </article>
         `;
@@ -1938,6 +1968,16 @@ function monthlyCostPerResultForRow(row) {
 }
 
 function kpiCardsForContext(context, kpis) {
+    if (currentBusinessScope !== 'hr_motor') {
+        return [
+            { label: 'Inversión', value: formatMoney(kpis.spend), hint: `CPC ${costDisplay(kpis.cpc, kpis, 'cpc', formatMoney)}` },
+            { label: 'Impresiones', value: formatNumber(kpis.impressions), hint: `CTR ${formatPercentRatio(kpis.ctr)}` },
+            { label: 'Clicks', value: formatNumber(kpis.clicks), hint: `CTR ${formatPercentRatio(kpis.ctr)}` },
+            { label: 'Intereses generados', value: formatNumber(kpis.leads_salesforce), hint: `CPL ${costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney)}`, metric: 'leads_salesforce' },
+            { label: 'Coste por interés', value: costDisplay(kpis.cost_per_lead, kpis, 'cost_per_lead', formatMoney), hint: `Intereses ${formatNumber(kpis.leads_salesforce)}`, metric: 'leads_salesforce' },
+        ];
+    }
+
     const normalized = presentationCampaignContext(context);
     const totalResults = formatNumber(kpis.result_count);
 
@@ -2020,6 +2060,8 @@ function platformOnlyKpiCards(kpis) {
 
 function renderFilterOptions(filters, rows = []) {
     const filtersKey = JSON.stringify({
+        business_scopes: filters.business_scopes || [],
+        selected_business_scope: filters.selected_business_scope || 'hr_motor',
         campaign_types: filters.campaign_types || [],
         lead_types: filters.lead_types || [],
         platforms: filters.platforms || [],
@@ -2028,6 +2070,11 @@ function renderFilterOptions(filters, rows = []) {
     });
 
     if (filtersKey !== lastRenderedFilterOptionsKey) {
+        const businessScope = document.getElementById('businessScope');
+        if (businessScope && filters.selected_business_scope) {
+            businessScope.value = filters.selected_business_scope;
+            currentBusinessScope = businessScope.value;
+        }
         populateCampaignTypeSelect(filters.campaign_types || []);
         populateSelect('leadType', filters.lead_types || [], 'Todos');
         populatePlatformSelect(filters.platforms || []);
@@ -2170,6 +2217,10 @@ function loadMonthlyVisibleMetrics() {
 }
 
 function defaultMonthlyMetricKeys(context = currentContext) {
+    if (currentBusinessScope !== 'hr_motor') {
+        return ['spend', 'impressions', 'clicks', 'leads_salesforce'];
+    }
+
     switch (presentationCampaignContext(context)) {
         case 'venta':
             return ['spend', 'leads_salesforce', 'sales'];
@@ -2200,6 +2251,7 @@ function currentFilters() {
 
     setParam(params, 'start_date', document.getElementById('startDate')?.value);
     setParam(params, 'end_date', document.getElementById('endDate')?.value);
+    setParam(params, 'business_scope', document.getElementById('businessScope')?.value || 'hr_motor');
     setParam(params, 'platform', document.getElementById('platform')?.value);
     setParam(params, 'context', currentContext);
     setParam(params, 'lead_type', document.getElementById('leadType')?.value);
@@ -2258,7 +2310,15 @@ function selectedMonthlySeries() {
         monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
     }
 
-    return monthlyVisibleMetrics.filter((key) => monthlySeriesDefinitions.some((series) => series.key === key));
+    return monthlyVisibleMetrics.filter((key) => monthlyDefinitionsForScope().some((series) => series.key === key));
+}
+
+function monthlyDefinitionsForScope() {
+    if (currentBusinessScope === 'hr_motor') {
+        return monthlySeriesDefinitions;
+    }
+
+    return monthlySeriesDefinitions.filter((series) => ['spend', 'impressions', 'clicks', 'leads_salesforce'].includes(series.key));
 }
 
 function buildMonthlyChartRows(allRows, selectedRows) {
@@ -2293,7 +2353,7 @@ function buildMonthlyChartRows(allRows, selectedRows) {
 
 function buildMonthlySeriesDefinitions(metrics) {
     return (metrics || []).flatMap((metric) => {
-        const definition = monthlySeriesDefinitions.find((series) => series.key === metric);
+        const definition = monthlyDefinitionsForScope().find((series) => series.key === metric);
         if (!definition) {
             return [];
         }
@@ -2406,7 +2466,7 @@ function monthlyTooltip(row) {
     const lines = [row.label || monthLabel(row)];
 
     selectedMonthlySeries().forEach((metric) => {
-        const definition = monthlySeriesDefinitions.find((series) => series.key === metric);
+        const definition = monthlyDefinitionsForScope().find((series) => series.key === metric);
 
         if (!definition) {
             return;
@@ -2424,7 +2484,7 @@ function monthlyTooltip(row) {
 
 function monthlyAxisFormatter(definitions) {
     const selectedDefinitions = (definitions || [])
-        .map((metric) => monthlySeriesDefinitions.find((series) => series.key === metric))
+        .map((metric) => monthlyDefinitionsForScope().find((series) => series.key === metric))
         .filter(Boolean);
 
     if (selectedDefinitions.length === 1) {
@@ -2503,6 +2563,13 @@ function columnAllowedInCurrentView(key) {
 }
 
 function columnAllowedByAvailability(key) {
+    if (currentBusinessScope !== 'hr_motor' && new Set([
+        'opportunities', 'reservations', 'sales', 'sale_amount', 'purchases',
+        'cost_per_opportunity', 'cost_per_reservation', 'cost_per_sale', 'cost_per_purchase',
+        'roas', 'estimated_roi', 'appraisals_generated', 'cost_per_appraisal',
+        'lead_to_opportunity', 'opportunity_to_reservation', 'reservation_to_sale',
+        'lead_to_sale', 'lead_to_purchase', 'opportunity_to_purchase',
+    ]).has(key)) return false;
     if (platformColumns.has(key)) return true;
     if (interestColumns.has(key)) return interestMetricsAvailable;
     if (operationalMetricsMode && officialOnlyColumns.has(key)) return false;
@@ -2586,6 +2653,11 @@ function populatePeriodPreset() {
 
 function applyInitialCampaignPeriod() {
     const query = new URLSearchParams(window.location.search);
+    const businessScope = document.getElementById('businessScope');
+    if (businessScope && ['hr_motor', 'hr_new_cars', 'hr_renting', 'consolidated'].includes(query.get('business_scope'))) {
+        businessScope.value = query.get('business_scope');
+        currentBusinessScope = businessScope.value;
+    }
     const period = query.get('period');
     const periodMonth = campaignMonthKeyForIdentifier(period);
     let month = periodMonth ? `month_${periodMonth.replace('-', '_')}` : null;

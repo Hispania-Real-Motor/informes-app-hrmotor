@@ -1220,6 +1220,7 @@ class CampaignAttributionBuilderService
                     'campaign_name' => $row['campaign_name'],
                     'campaign_id' => $row['campaign_id'],
                     'platform' => $row['platform'],
+                    'account_id' => $row['account_id'],
                     'source_campaign_name' => $row['campaign_acquired'],
                     'campaign_type' => $sourceCampaignType,
                     'opportunity_id' => $row['opportunity_id'],
