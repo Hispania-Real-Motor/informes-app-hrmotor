@@ -3,12 +3,13 @@
 ## 2026-12-14 — corrección del build de assets de PR #190
 
 El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`
-falló exclusivamente en `npm run verify:assets`: el build reproducible generó
-`public/build/assets/app-C3mZicdr.css`, mientras el commit conservaba el artefacto
-obsoleto `app-BF55ePsE.css` y su referencia en `manifest.json`. No había cambios
-de inputs frontend en esta PR; se regeneró el build con las dependencias fijadas
-del repositorio y se versionó únicamente el reemplazo del artefacto y del
-manifest. No se modifican fórmulas, permisos, datos ni cierres.
+falló en `npm run verify:assets`: el build podía generar
+`app-C3mZicdr.css` cuando quedaban vistas Blade compiladas en
+`storage/framework/views`, mientras el artefacto limpio era `app-BF55ePsE.css`.
+La causa era estado efímero generado por los tests, no un input funcional de la
+PR. CI limpia ahora las vistas compiladas con `php artisan view:clear` antes de
+Vite, y el build limpio vuelve a generar el artefacto versionado canónico.
+No se modifican fórmulas, permisos, datos ni cierres.
 
 En la ejecución posterior, `october-provisional-mariadb` identificó la misma
 restricción de 18 caracteres en `manager_salesforce_user_id` del helper de
