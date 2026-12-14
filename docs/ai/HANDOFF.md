@@ -1,5 +1,25 @@
 # Handoff para agentes
 
+## 2026-12-14 — publicación y corrección remota de PR #190
+
+La implementación se publicó en la PR draft
+[#190](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/190)
+desde `codex/delegation-identity-unification`. El primer SHA publicado fue
+`7ebe6c5a76e1ac2bfdae47254e25f567844bb358`. La primera ejecución remota
+confirmó cuatro checks correctos; `october-provisional-mariadb` falló porque
+un fixture nuevo usaba `STORE-malaga-ortega`, más largo que la columna de 18
+caracteres `delegation_salesforce_id`. El fixture se acotó a 18 caracteres sin
+cambiar producción, fórmulas, migraciones ni datos reales.
+
+El primer `docs-integrity` solo necesitó completar en la descripción de la PR
+el contrato `Docs-Financial-Impact: unchanged`, con su motivo y evidencia,
+porque el informe financiero no participa en este cambio. La descripción de la
+PR conserva `Docs-Impact: updated` y `Docs-Matrix-Impact: updated`.
+
+El commit correctivo local `e56d0f5535a6b5f7d6ea14894ec2ef0b77a010a3` queda
+publicado en la misma rama y PR. Los seis checks deben certificarse de nuevo
+exclusivamente sobre ese SHA; no hacer merge, despliegue ni sincronizaciones.
+
 ## 2026-12-14 — unificación de identidades y confirmaciones económicas de noviembre
 
 La rama `codex/delegation-identity-unification` parte de `main` en
