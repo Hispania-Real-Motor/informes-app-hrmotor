@@ -4,12 +4,12 @@
 
 El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`
 falló en `npm run verify:assets`: el build podía generar
-`app-C3mZicdr.css` cuando quedaban vistas Blade compiladas en
-`storage/framework/views`, mientras el artefacto limpio era `app-BF55ePsE.css`.
-La causa era estado efímero generado por los tests, no un input funcional de la
-PR. CI limpia ahora las vistas compiladas con `php artisan view:clear` antes de
-Vite, y el build limpio vuelve a generar el artefacto versionado canónico.
-No se modifican fórmulas, permisos, datos ni cierres.
+`app-C3mZicdr.css` o `app-BF55ePsE.css` según el estado efímero de las vistas
+compiladas en `storage/framework/views`. La causa era estado generado por los
+tests, no un input funcional de la PR. CI limpia ahora esas vistas con
+`php artisan view:clear` antes de Vite; el artefacto exacto reproducido por el
+runner oficial Node 22.12.0 es `app-nsHzapZ0.css` y queda versionado junto al
+manifest. No se modifican fórmulas, permisos, datos ni cierres.
 
 En la ejecución posterior, `october-provisional-mariadb` identificó la misma
 restricción de 18 caracteres en `manager_salesforce_user_id` del helper de
