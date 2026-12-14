@@ -1,5 +1,15 @@
 # Handoff para agentes
 
+## 2026-12-14 — corrección del build de assets de PR #190
+
+El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`
+falló exclusivamente en `npm run verify:assets`: el build reproducible generó
+`public/build/assets/app-C3mZicdr.css`, mientras el commit conservaba el artefacto
+obsoleto `app-BF55ePsE.css` y su referencia en `manifest.json`. No había cambios
+de inputs frontend en esta PR; se regeneró el build con las dependencias fijadas
+del repositorio y se versionó únicamente el reemplazo del artefacto y del
+manifest. No se modifican fórmulas, permisos, datos ni cierres.
+
 ## 2026-12-14 — publicación y corrección remota de PR #190
 
 La implementación se publicó en la PR draft
