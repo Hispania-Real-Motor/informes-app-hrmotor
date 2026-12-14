@@ -24,6 +24,13 @@ fixtures. El helper normaliza ahora ambos IDs sintéticos antes de crear el
 usuario y su historial, manteniendo la prueba equivalente y sin tocar el
 esquema ni el código productivo.
 
+La validación remota final de la PR #190 se completó en el SHA
+`15274f037596662015c54befe31a88e65b540bd0`: `CI / test`,
+`october-provisional-mysql`, `october-provisional-mariadb`,
+`stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity` terminaron en
+`success`. La PR sigue abierta en draft contra `main`; no se hizo merge,
+despliegue, sincronización productiva ni modificación de Salesforce.
+
 ## 2026-12-14 — publicación y corrección remota de PR #190
 
 La implementación se publicó en la PR draft
