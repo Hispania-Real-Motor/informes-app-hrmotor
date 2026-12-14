@@ -40,6 +40,16 @@ class OperationalTasksTest extends TestCase
 
     private const KEY = 'salesforce-sync-commercial-reviews';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The isolated test runner supplies an explicit empty allowlist for
+        // safety. This suite covers the legacy null/default behavior and sets
+        // explicit allowlists in the tests that exercise those branches.
+        config(['operations.scheduled_task_keys' => null]);
+    }
+
     public function test_catalog_and_registered_scheduler_preserve_every_production_contract(): void
     {
         $this->assertOperationalSchedule();

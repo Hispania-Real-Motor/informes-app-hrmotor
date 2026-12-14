@@ -67,6 +67,9 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual({"interests", "campaigns"}, checker.domains_for(
             "app/Services/SeoAnalytics/SalesforceOrganicInterestProjectionService.php"))
 
+    def test_campaign_business_scope_configuration_maps_to_campaigns(self) -> None:
+        self.assertEqual({"campaigns"}, checker.domains_for("config/campaigns.php"))
+
     def test_generation_services_map_to_interest_consumers(self) -> None:
         for service in ("Store", "Reader"):
             self.assertEqual(

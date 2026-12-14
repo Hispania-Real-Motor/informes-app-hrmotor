@@ -222,7 +222,7 @@ class CampaignOperationalAttributionTest extends TestCase
         config()->set('campaign_operational.november_2026_enabled', true);
         DB::table('campaign_platform_daily_metrics')->insert([
             'unique_key' => hash('sha256', 'november-meta'), 'platform' => 'meta',
-            'metric_date' => '2026-11-05', 'campaign_id' => 'campaign-1',
+            'metric_date' => '2026-11-05', 'account_id' => '404401023373564', 'campaign_id' => 'campaign-1',
             'campaign_name' => 'Campaña sintética', 'spend' => 75,
             'impressions' => 500, 'clicks' => 40, 'platform_leads' => 2,
             'platform_conversions' => 1, 'created_at' => now(), 'updated_at' => now(),
@@ -440,14 +440,14 @@ class CampaignOperationalAttributionTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $rows = [[
-            'platform' => 'meta', 'account_id' => 'account-1', 'campaign_id' => 'campaign-1',
+            'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'campaign-1',
             'campaign_name' => 'Campaña sintética', 'spend' => 100, 'impressions' => 1000,
             'clicks' => 100, 'platform_leads' => 3, 'platform_leads_rows' => 1,
             'platform_conversions' => 1,
         ]];
         if ($withGoogle) {
             $rows[] = [
-                'platform' => 'google_ads', 'account_id' => 'account-google', 'campaign_id' => 'google-campaign',
+                'platform' => 'google_ads', 'account_id' => '8747183148', 'campaign_id' => 'google-campaign',
                 'campaign_name' => 'Google sintética', 'spend' => 50, 'impressions' => 500,
                 'clicks' => 50, 'platform_leads' => 1, 'platform_leads_rows' => 1,
                 'platform_conversions' => 0,

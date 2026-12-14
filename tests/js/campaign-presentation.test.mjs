@@ -1296,6 +1296,7 @@ test('reset filters restores the current natural month and clears campaign state
         startDate: { value: '2026-10-01' },
         endDate: { value: '2026-10-31' },
         campaignDataSource: { value: 'operational' },
+        businessScope: { value: 'hr_new_cars' },
         campaignType: { value: 'venta' },
         leadType: { value: 'venta' },
         platform: { value: 'meta' },
@@ -1318,7 +1319,7 @@ test('reset filters restores the current natural month and clears campaign state
             super(...(args.length ? args : ['2026-12-15T12:00:00Z']));
         }
     };
-    vm.runInContext("syncCampaignTypeSelect = () => {}; renderRankingsPopover = () => {}; renderCampaignNameChecklist = () => {}; renderColumnsPopover = () => {}; applyColumnVisibility = () => {}; reloadAllData = async () => {};", isolated);
+    vm.runInContext("currentBusinessScope = 'hr_new_cars'; syncCampaignTypeSelect = () => {}; renderRankingsPopover = () => {}; renderCampaignNameChecklist = () => {}; renderColumnsPopover = () => {}; applyColumnVisibility = () => {}; reloadAllData = async () => {};", isolated);
     vm.runInContext('bindResetFilters()', isolated);
 
     await vm.runInContext('listeners.click()', isolated);
@@ -1327,6 +1328,7 @@ test('reset filters restores the current natural month and clears campaign state
     assert.equal(elements.startDate.value, '2026-12-01');
     assert.equal(elements.endDate.value, '2026-12-31');
     assert.equal(elements.campaignDataSource.value, 'operational');
+    assert.equal(elements.businessScope.value, 'hr_new_cars');
     assert.equal(elements.campaignStatus.value, '');
     assert.equal(elements.campaignType.value, '');
     assert.equal(elements.leadType.value, '');
@@ -1336,9 +1338,21 @@ test('reset filters restores the current natural month and clears campaign state
     assert.equal(elements.saleSubcategory.value, 'venta');
     assert.equal(vm.runInContext('currentContext', isolated), 'all');
     assert.deepEqual(Array.from(vm.runInContext('visibleRankings', isolated)), [
-        'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
-        'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'best_ctr', 'best_cpc',
     ]);
+});
+
+test('noncommercial business scopes expose acquisition-only funnel and rankings', () => {
+    const isolated = createDashboardSandbox({ addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] });
+    vm.runInContext("currentBusinessScope = 'hr_new_cars'; currentContext = 'all';", isolated);
+    assert.deepEqual(
+        Array.from(vm.runInContext("funnelStepsForContext('all', [{label:'Impresiones', value: 10}, {label:'Clicks', value: 5}, {label:'Intereses Salesforce', value: 2}, {label:'Oportunidades', value: 1}, {label:'Ventas', value: 1}])", isolated)).map((row) => row.label),
+        ['Impresiones', 'Clicks', 'Intereses Salesforce'],
+    );
+    assert.deepEqual(Array.from(vm.runInContext('defaultRankingKeys()', isolated)), [
+        'top_spend', 'top_impressions', 'top_leads_salesforce', 'best_ctr', 'best_cpc',
+    ]);
+    assert.equal(vm.runInContext("rankingAllowedInContext('top_sales', 'all')", isolated), false);
 });
 
 test('an older summary response cannot restore stale availability or campaign rows', async () => {

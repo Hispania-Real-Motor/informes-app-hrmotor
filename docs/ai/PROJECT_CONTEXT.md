@@ -1,24 +1,29 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-10.
+Actualizado: 2026-12-14.
 
 ## Motor multinegocio de Campañas — 2026-12-14
 
 Campañas resuelve el ámbito de negocio mediante el registro central
-CampaignBusinessScope y la configuración config/campaigns.php. Los lectores
-de métricas, atribuciones, auditoría, filtros, rankings y exportaciones reciben
-el ámbito explícito y filtran por pareja exacta de plataforma/cuenta. La
-migración de identidad es aditiva: las filas históricas sin cuenta se leen con
-fallback canónico de campaign_attributions, sin backfill ni mutación de
-cierres.
+CampaignBusinessScope y la configuración config/campaigns.php. El backend
+normaliza la ausencia de business_scope a HR Motor; solo consolidated explícito
+combina HR Motor, HR New Cars y HR Renting. Los lectores de métricas,
+atribuciones, auditoría, filtros, rankings y exportaciones filtran por pareja
+exacta de plataforma/cuenta. La migración de identidad es aditiva: las filas
+históricas sin cuenta se leen con fallback canónico acotado por plataforma, sin
+backfill ni mutación de cierres.
 
 El contrato de capacidades separa adquisición de resultados comerciales:
 HR Motor conserva el comportamiento anterior; HR New Cars y HR Renting solo
 exponen adquisición e Interests certificados; Consolidado agrega únicamente
-las métricas comparables y recalcula sus ratios. La lectura operativa mantiene
-el acceso existente de Administración/Dirección y solo publica provisionalidad
-para HR Motor. No se modifican Comisiones, permisos ni sincronizadores de
-producción.
+las métricas comparables y recalcula sus ratios. Los campos comerciales no
+aplicables son null/blanco en payload, gráficos, rankings y CSV; limpiar filtros
+conserva el ámbito. La disponibilidad se verifica por cuenta: un snapshot
+cerrado sin la cuenta solicitada bloquea explícitamente ese histórico y no se
+reabre. La lectura operativa mantiene el acceso existente de
+Administración/Dirección y solo publica provisionalidad para HR Motor. Los
+índices de lookup de 2026_12_14_130000 reducen el coste de las consultas nuevas.
+No se modifican Comisiones, permisos ni sincronizadores de producción.
 
 ## Resultado operativo de Store Manager y entregas compartidas (2026-12-10)
 

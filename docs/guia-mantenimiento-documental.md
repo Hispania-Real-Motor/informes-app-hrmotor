@@ -341,6 +341,12 @@ La configuración `config/campaign_operational.php` también se mapea explícita
 `campaigns`, porque contiene únicamente el flag y los parámetros del orquestador
 operacional; su asignación se protege mediante una prueba documental de regresión.
 
+La configuración `config/campaigns.php` se mapea explícitamente a `campaigns` porque
+es el registro canónico de cuentas publicitarias, ámbitos y capacidades del informe
+de Campañas. Cualquier cambio en sus pares plataforma/cuenta debe revisar el
+aislamiento backend, la cobertura por cuenta y los snapshots económicos cerrados; no
+se debe justificar como ruta ajena mediante `Docs-Outside-*`.
+
 ### Servicios mensuales de Interests
 
 `InterestMonthlyRecoveryService.php`,

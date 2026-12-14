@@ -1,5 +1,109 @@
 # Handoff para agentes
 
+## 2026-12-14 — corrección de revisión sénior de PR #188
+
+Se mantiene abierta la PR #188 en la rama
+`codex/campaigns-multibusiness-2026-12`, sin merge, despliegue,
+sincronizaciones, backfills, reapertura de cierres ni cambios en Comisiones.
+El objetivo de esta iteración es cerrar el aislamiento y la cobertura del
+informe multinegocio de Campañas sin alterar el motor de fórmulas, el matching
+de Salesforce, la identidad canónica ni las generaciones certificadas.
+
+### Cambios
+
+- `CampaignDashboardDatasetService` normaliza la ausencia de `business_scope`
+  a `hr_motor`; solo `consolidated` explícito combina los tres negocios. El
+  filtro se aplica en backend a métricas, atribuciones, auditoría, filtros,
+  rankings, gráficos, funnels y exportaciones.
+- Limpiar filtros conserva el ámbito seleccionado. New Cars, Renting y
+  Consolidado dejan en `null`/blanco los resultados comerciales no aplicables y
+  no los muestran en gráficos, funnels ni rankings.
+- Las filas consolidadas y el CSV derivan y conservan el negocio real desde
+  `(platform, account_id)`. El fallback canónico de atribuciones antiguas se
+  limita además por plataforma e `interest_id`.
+- La disponibilidad se verifica por cuenta publicitaria y segmento. Una
+  ejecución de Meta o Google de HR Motor no acredita otra cuenta. Un snapshot
+  cerrado sin la cuenta solicitada queda bloqueado con un aviso explícito; no
+  se reabre ni se reescribe el histórico certificado.
+- Se añadió la migración aditiva
+  `2026_12_14_130000_add_campaign_scope_lookup_indexes.php` para acotar la
+  consulta canónica y la consulta operativa por cuenta. El índice canónico se
+  aplica en MariaDB/producción; se omite solo en SQLite para que los tests de
+  rollback de la migración legacy puedan eliminar `interest_id` mientras la
+  migración actual sigue instalada. No se aplicó manualmente en producción ni
+  contra una base persistente del worktree; las suites SQLite la ejercitaron
+  únicamente en sus bases de datos efímeras.
+- El contrato documental clasifica `config/campaigns.php` como dominio
+  Campañas; no se usa `Docs-Outside-*`. El agente personalizado
+  `report_docs_maintainer` no está disponible en esta sesión, por lo que la
+  actualización de documentos y su validación se realizó manualmente como
+  fallback explícito.
+
+### Archivos modificados
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Http/Controllers/Reports/Campaigns/CampaignDashboardDataController.php`
+- `resources/js/reports/campaigns-dashboard.js`
+- `database/migrations/2026_12_14_130000_add_campaign_scope_lookup_indexes.php`
+- `public/build/manifest.json` y `public/build/assets/campaigns-dashboard-CgufzNbU.js`
+- `scripts/check_documentation_integrity.py`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignCurrentStatusTest.php`
+- `tests/Feature/OperationalTasksTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/js/campaign-presentation.test.mjs`
+- `tests/documentation/test_check_documentation_integrity.py`
+- `docs/informe-campanas.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/guia-mantenimiento-documental.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Seguridad, rendimiento y datos
+
+Los parámetros omitidos o manipulados no permiten cruzar cuentas porque el
+scope se resuelve en servidor y cada consulta usa la pareja exacta de
+plataforma/cuenta. Se conservan permisos y la protección/sanitización CSV. No
+se modifican `.env`, producción ni Comisiones. Las comprobaciones de cobertura
+usan consultas acotadas por cuenta y segmento, se evita N+1 y el resultado de
+evidencia económica se reutiliza dentro de `buildPayload`. El índice de
+`(interest_id, platform, id)` reduce el coste del subquery de atribución
+canónica.
+
+### Pruebas y verificaciones
+
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 assertions, PASS.
+- `OperationalTasksTest.php`: 47 tests, 797 assertions, PASS; las ramas de
+  allowlist vacía, tarea excluida y allowlist nula siguen cubiertas.
+- `OperationalInterestCurrentAutomationTest.php`: 3 tests, 8 assertions, PASS.
+- `SyncCurrentMonthInterestsCommandTest.php`: 9 tests, 109 assertions, PASS.
+- `CampaignDashboardTest.php`: 83 tests, 857 assertions, PASS.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 46 assertions, PASS.
+- `CampaignPublicationReadinessTest.php`: 10 tests, 28 assertions, PASS.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 assertions, PASS.
+- `CampaignAttributionFieldMigrationTest.php`: 14 tests, 45 assertions, PASS.
+- `CampaignLeadSyncCharacterizationTest.php`: 7 tests, 126 assertions, PASS.
+- JavaScript `campaign-presentation.test.mjs`: 70 tests, PASS.
+- Pint sobre todos los PHP modificados: PASS.
+
+El validador documental Python y sus tests no pudieron ejecutarse localmente:
+el host solo expone Python 2.7.16, incompatible con las anotaciones Python 3
+del validador. Deben ejecutarse en CI. También quedan pendientes localmente
+`git diff --check`, verificación de assets y build Vite antes del commit.
+CI debe ejecutar de nuevo `test`, `october-provisional-mariadb` y
+`docs-integrity` para el SHA publicado; no se considera verde un resultado de
+otro commit.
+
+### Acciones manuales y pendientes
+
+Publicar el commit en la misma rama y actualizar la descripción de la PR con
+el contrato `Docs-Impact` y la evidencia documental. La PR debe permanecer
+abierta y sin merge. Las nuevas cuentas incorporadas después de un mes cerrado
+no tienen cobertura histórica hasta un snapshot futuro independientemente
+certificado o el procedimiento autorizado de cierre; el bloqueo visible es
+intencionado y evita aparentar cobertura completa.
+
 ## 2026-12-14 — últimos ajustes de aceptación de PR #187
 
 Se mantiene la rama y la PR #187 en draft, sobre el SHA revisado
@@ -10077,7 +10181,6 @@ Validador integral ejecutado correctamente contra el commit de la corrección: P
 - `tests/Feature/CallsReprocessClassificationCommandTest.php`
 - `tests/Feature/CampaignAttributionFieldMigrationTest.php`
 - `tests/Feature/CampaignCommandsTest.php`
-- `tests/Feature/CampaignDashboardTest.php`
 - `tests/Feature/CampaignPublicationReadinessTest.php`
 - `tests/Feature/Concerns/MirrorsLeadFixturesToInterestReporting.php`
 - `tests/Feature/ExecutiveDailyDatasetTest.php`

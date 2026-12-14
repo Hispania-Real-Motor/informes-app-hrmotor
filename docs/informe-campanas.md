@@ -1469,7 +1469,11 @@ Campañas incorpora un selector explícito business_scope con cuatro valores:
 hr_motor, hr_new_cars, hr_renting y consolidated. La resolución se basa
 únicamente en la identidad exacta (platform, account_id) registrada en
 config/campaigns.php; no se asigna un negocio por el nombre de una campaña.
-La configuración prepara, pero no activa, las cuentas nuevas en producción:
+El registro conserva la identidad exacta de las cuentas, pero su presencia no
+acredita por sí sola cobertura histórica. El backend normaliza una petición sin
+business_scope a HR Motor; solo el valor explícito consolidated puede combinar
+los tres negocios. Las cuentas nuevas no se activan ni se consideran cubiertas
+por la existencia de una ejecución de otra cuenta:
 
 | Ámbito | Meta | Google Ads |
 | --- | --- | --- |
@@ -1478,20 +1482,31 @@ La configuración prepara, pero no activa, las cuentas nuevas en producción:
 | HR Renting | 3623386994636303 | 4939488700 |
 
 El consolidado reúne únicamente esas seis identidades y recalcula CTR, CPC y
-coste por interés con los numeradores y denominadores agregados. HR New Cars y
-HR Renting exponen inversión, impresiones, clics, CTR, CPC, Interests y CPL;
-no publican como certificados oportunidades, reservas, ventas, compras,
-ROAS/ROI ni contratos. Los campos no aplicables permanecen en null, no en
-cero. La atribución de Interests sigue usando su evidencia certificada y no
-inventa datos históricos.
+coste por interés con los numeradores y denominadores agregados. Cada fila y
+su exportación conservan el negocio real derivado de (platform, account_id).
+HR New Cars y HR Renting exponen inversión, impresiones, clics, CTR, CPC,
+Interests y CPL; no publican como certificados oportunidades, reservas,
+ventas, compras, ROAS/ROI ni contratos. Los campos no aplicables permanecen en
+null, no en cero, también en gráficos, funnels y rankings. La atribución de
+Interests sigue usando su evidencia certificada y no inventa datos históricos.
 
 La migración 2026_12_14_120000_add_campaign_business_scope_identity.php añade
 account_id de forma aditiva a las atribuciones persistidas y a la tabla
-operativa. La lectura histórica usa una unión canónica uno-a-uno con
-campaign_attributions cuando la fila antigua todavía no tiene cuenta; no
-ejecuta backfills, sincronizaciones ni reabre cierres. La identidad de fila
-incluye cuenta cuando el selector está explícito y mantiene la agrupación
-heredada para consumidores HTTP sin selector.
+operativa. La migración 2026_12_14_130000_add_campaign_scope_lookup_indexes.php
+añade índices acotados para la consulta de atribución canónica y la consulta
+operativa por cuenta. La lectura histórica usa una unión canónica uno-a-uno,
+acotada también por plataforma, con campaign_attributions cuando la fila
+antigua todavía no tiene cuenta; no ejecuta backfills, sincronizaciones ni
+reabre cierres. La identidad de fila incluye cuenta incluso cuando el
+consolidado agrega negocios.
+
+La disponibilidad se verifica por cuenta publicitaria y por segmento abierto.
+Los meses cerrados solo se consideran cubiertos si su snapshot certificado ya
+contiene la cuenta solicitada. Una cuenta incorporada después del cierre queda
+bloqueada para ese histórico y se muestra el aviso explícito; no se sustituye
+ni se reescribe el snapshot. Su incorporación requiere un snapshot futuro
+independientemente certificado o el procedimiento autorizado de cierre, fuera
+de esta lectura.
 
 El acceso a source=operational conserva el control existente para
 Administración y Dirección. La publicación operativa sigue certificada solo

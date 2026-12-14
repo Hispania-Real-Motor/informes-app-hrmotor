@@ -4,17 +4,23 @@
 
 La selección multinegocio de Campañas se resuelve por la pareja exacta
 (platform, account_id) registrada en CampaignBusinessScope; los nombres de
-campaña no son una señal de negocio. La identidad agregada incluye esa cuenta
-cuando el scope está explícito, evitando que un Campaign ID coincidente mezcle
-inversión y atribución entre HR Motor, HR New Cars o HR Renting.
+campaña no son una señal de negocio. La ausencia de business_scope se
+normaliza en backend a HR Motor y solo consolidated explícito combina los tres
+negocios. La identidad agregada incluye esa cuenta, evitando que un Campaign
+ID coincidente mezcle inversión y atribución entre HR Motor, HR New Cars o HR
+Renting, incluso en filas y CSV consolidados.
 
 Las capacidades comerciales no se infieren de la existencia de una fila:
 New Cars y Renting quedan limitados a adquisición e Interests certificados, y
 Consolidado recalcula ratios desde numeradores/denominadores agregados. Las
-métricas no certificadas se representan como null. El fallback canónico de
-atribuciones antiguas es de lectura y uno-a-uno; no se reabren cierres ni se
-ejecutan backfills. La operación publicada sigue restringida funcionalmente a
-HR Motor, mientras el control de acceso de Dirección permanece sin cambios.
+métricas no certificadas se representan como null y no aparecen en gráficos,
+funnels, rankings o CSV. La disponibilidad se comprueba por cuenta y por
+segmento; el fallback canónico de atribuciones antiguas es de lectura,
+uno-a-uno y acotado por plataforma, con índice específico. Un snapshot cerrado
+que no contiene una cuenta nueva queda bloqueado y se explica al usuario; no se
+reabre ni se reescribe el histórico certificado. La operación publicada sigue
+restringida funcionalmente a HR Motor, mientras el control de acceso de
+Dirección permanece sin cambios. No se modifica Comisiones.
 
 ## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 

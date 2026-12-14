@@ -145,6 +145,149 @@ class CampaignDashboardTest extends TestCase
         $this->assertNull($summary['kpis']['opportunities']);
     }
 
+    public function test_omitted_business_scope_is_hr_motor_and_only_explicit_consolidated_merges_all_businesses(): void
+    {
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        foreach ([
+            ['account_id' => '404401023373564', 'campaign_id' => 'scope-hr', 'spend' => 10],
+            ['account_id' => '3255621857981389', 'campaign_id' => 'scope-new-cars', 'spend' => 20],
+            ['account_id' => '3623386994636303', 'campaign_id' => 'scope-renting', 'spend' => 30],
+        ] as $fixture) {
+            CampaignPlatformDailyMetric::query()->create($this->metricRow($fixture));
+        }
+
+        $default = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=')
+            ->assertOk()
+            ->json();
+        $this->assertSame('hr_motor', $default['business_scope']);
+        $this->assertSame(10.0, (float) $default['kpis']['spend']);
+        $this->assertSame(['scope-hr'], array_column($default['campaigns'], 'campaign_id'));
+
+        $consolidated = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->json();
+        $this->assertSame(60.0, (float) $consolidated['kpis']['spend']);
+        $this->assertEqualsCanonicalizing(['scope-hr', 'scope-new-cars', 'scope-renting'], array_column($consolidated['campaigns'], 'campaign_id'));
+    }
+
+    public function test_noncommercial_business_scope_hides_commercial_metrics_from_payload_charts_rankings_and_csv(): void
+    {
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'account_id' => '3255621857981389',
+            'campaign_id' => 'new-cars-commercial',
+            'campaign_name' => 'New Cars acquisition',
+            'spend' => 40,
+            'impressions' => 400,
+            'clicks' => 40,
+        ]));
+        DB::table('campaign_lead_attributions')->insert($this->attributionRow([
+            'account_id' => '3255621857981389',
+            'interest_id' => '00Q-new-cars-commercial',
+            'campaign_id' => 'new-cars-commercial',
+            'campaign_name' => 'New Cars acquisition',
+            'has_opportunity' => true,
+            'has_reservation' => true,
+            'has_sale' => true,
+            'has_purchase' => true,
+        ]));
+
+        $query = $this->campaignQuery().'&campaign_status=&business_scope=hr_new_cars';
+        $summary = $this->getJson('/informes/campanas/data/summary?'.$query)->assertOk()->json();
+        $this->assertSame(40.0, (float) $summary['kpis']['spend']);
+        foreach (['opportunities', 'reservations', 'sales', 'purchases', 'result_count'] as $metric) {
+            $this->assertNull($summary['kpis'][$metric], $metric);
+        }
+        $this->assertSame(['Impresiones', 'Clicks', 'Intereses Salesforce'], array_column($summary['charts']['funnel'], 'label'));
+        $this->assertArrayNotHasKey('top_sales', $summary['rankings']);
+        $this->assertArrayNotHasKey('top_opportunities', $summary['rankings']);
+        $this->assertNull($summary['charts']['platforms'][0]['sales']);
+        $this->assertNull($summary['charts']['platforms'][0]['opportunities']);
+
+        $item = $this->getJson('/informes/campanas/data/campaigns?'.$query)
+            ->assertOk()
+            ->json('items.0');
+        foreach (['opportunities', 'reservations', 'sales', 'purchases', 'cost_per_sale', 'cost_per_purchase'] as $metric) {
+            $this->assertNull($item[$metric], $metric);
+        }
+
+        $csv = $this->get('/informes/campanas/export/campaigns.csv?'.$query)->assertOk()->streamedContent();
+        $csvRows = array_map('str_getcsv', array_filter(explode("\n", trim($csv))));
+        $header = array_shift($csvRows);
+        $row = array_combine($header, $csvRows[0]);
+        $this->assertSame('HR New Cars', $row['Ambito de negocio']);
+        $this->assertSame('', $row['Oportunidades']);
+        $this->assertSame('', $row['Ventas']);
+        $this->assertSame('', $row['Compras contratos firmados']);
+    }
+
+    public function test_consolidated_rows_and_csv_retain_business_derived_from_platform_and_account(): void
+    {
+        foreach ([
+            ['account_id' => '404401023373564', 'campaign_name' => 'Shared HR Motor', 'spend' => 10],
+            ['account_id' => '3255621857981389', 'campaign_name' => 'Shared New Cars', 'spend' => 20],
+            ['account_id' => '3623386994636303', 'campaign_name' => 'Shared Renting', 'spend' => 30],
+        ] as $fixture) {
+            CampaignPlatformDailyMetric::query()->create($this->metricRow([
+                'campaign_id' => 'shared-campaign-id',
+                ...$fixture,
+            ]));
+        }
+
+        $query = $this->campaignQuery().'&campaign_status=&business_scope=consolidated';
+        $items = $this->getJson('/informes/campanas/data/campaigns?'.$query)
+            ->assertOk()
+            ->json('items');
+        $labels = collect($items)->mapWithKeys(fn (array $row): array => [$row['account_id'] => $row['business_scope_label']])->all();
+        ksort($labels);
+        $this->assertSame([
+            '404401023373564' => 'HR Motor',
+            '3255621857981389' => 'HR New Cars',
+            '3623386994636303' => 'HR Renting',
+        ], $labels);
+
+        $csv = $this->get('/informes/campanas/export/campaigns.csv?'.$query)->assertOk()->streamedContent();
+        $csvRows = array_map('str_getcsv', array_filter(explode("\n", trim($csv))));
+        $header = array_shift($csvRows);
+        $scopeIndex = array_search('Ambito de negocio', $header, true);
+        $accountIndex = array_search('Cuenta', $header, true);
+        $exported = collect($csvRows)->mapWithKeys(fn (array $row): array => [$row[$accountIndex] => $row[$scopeIndex]])->all();
+        ksort($exported);
+        $this->assertSame($labels, $exported);
+    }
+
+    public function test_platform_availability_requires_rows_for_the_requested_ad_account(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'metric_date' => '2026-05-10',
+            'spend' => 50,
+        ]));
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+
+        $summary = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&business_scope=hr_new_cars')
+            ->assertOk()
+            ->json();
+        $this->assertSame('blocked', $summary['availability']['platforms']['meta']['status']);
+        $this->assertStringContainsString('3255621857981389', $summary['availability']['platforms']['meta']['reason']);
+    }
+
+    public function test_closed_snapshot_without_the_requested_account_is_blocked_without_reopening_history(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'metric_date' => '2026-09-15',
+            'spend' => 75,
+        ]));
+        $this->postJson('/informes/campanas/investment-closure', ['month' => '2026-09-01'])->assertOk();
+
+        $summary = $this->getJson('/informes/campanas/data/summary?start_date=2026-09-01&end_date=2026-09-30&campaign_status=&business_scope=hr_new_cars')
+            ->assertOk()
+            ->json();
+        $this->assertSame('blocked', $summary['availability']['platforms']['meta']['status']);
+        $this->assertSame('closure_snapshot', $summary['availability']['platforms']['meta']['evidence']);
+        $this->assertStringContainsString('snapshot certificado', $summary['availability']['platforms']['meta']['reason']);
+        $this->assertSame([], $summary['campaigns']);
+    }
+
     public function test_campaign_exports_sanitize_formula_values_in_official_csv(): void
     {
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
@@ -247,8 +390,14 @@ class CampaignDashboardTest extends TestCase
             'impressions' => 900, 'clicks' => 30,
         ]));
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'platform' => 'meta', 'metric_date' => '2026-10-15', 'campaign_id' => 'meta-recovery-zero',
+        ]));
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'google_ads', 'metric_date' => '2026-10-15', 'campaign_id' => 'google-recovery',
             'campaign_name' => 'Google recovery', 'spend' => 110, 'impressions' => 1100, 'clicks' => 44,
+        ]));
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'platform' => 'google_ads', 'metric_date' => '2026-09-15', 'campaign_id' => 'google-recovery-zero',
         ]));
         $complete = [
             'dataset' => 'campaign_platform_daily_metrics', 'status' => 'completed',
@@ -417,7 +566,6 @@ class CampaignDashboardTest extends TestCase
         $summary = $this->getJson('/informes/campanas/data/summary?start_date=2026-10-01&end_date=2026-10-31&campaign_status=')
             ->assertOk()
             ->json();
-
         $this->assertSame('available', data_get($summary, 'availability.platforms.meta.status'));
         $this->assertSame('available', data_get($summary, 'availability.platforms.google_ads.status'));
         $this->assertSame('sync_run', data_get($summary, 'availability.platforms.meta.evidence'));
@@ -436,8 +584,8 @@ class CampaignDashboardTest extends TestCase
         $march = $this->getJson('/informes/campanas/data/summary?start_date=2026-03-01&end_date=2026-03-31&campaign_status=')
             ->assertOk()
             ->json();
-        $this->assertSame('available', data_get($march, 'availability.platforms.meta.status'));
-        $this->assertSame('available', data_get($march, 'availability.platforms.google_ads.status'));
+        $this->assertSame('blocked', data_get($march, 'availability.platforms.meta.status'));
+        $this->assertSame('blocked', data_get($march, 'availability.platforms.google_ads.status'));
     }
 
     public function test_platform_recovery_blocks_invalid_closed_snapshots_and_mixes_valid_closures_with_open_coverage_without_duplication(): void
@@ -998,7 +1146,10 @@ class CampaignDashboardTest extends TestCase
             ->getJson('/informes/campanas/data/summary?'.$this->campaignQuery())
             ->assertOk()
             ->assertJsonMissingPath('diagnostics')
-            ->assertJsonPath('warnings', []);
+            ->assertJsonFragment(['warnings' => [
+                'Las métricas de meta están bloqueadas: No existe una ejecución de plataforma que cubra el período solicitado.',
+                'Las métricas de google_ads están bloqueadas: No existe una ejecución de plataforma que cubra el período solicitado.',
+            ]]);
 
         $this->withSession($directorSession)
             ->get('/informes/campanas/export/campaigns.csv?'.$this->campaignQuery())
@@ -1319,7 +1470,7 @@ class CampaignDashboardTest extends TestCase
 
         $this->withSession($session)->postJson('/informes/campanas/classifications', [
             'platform' => 'meta',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'campaign-test-explicit',
             'classification' => 'test',
             'reason' => 'Campana de prueba confirmada por Marketing.',
@@ -1518,8 +1669,8 @@ class CampaignDashboardTest extends TestCase
     {
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'meta',
+            'account_id' => '404401023373564',
             'metric_date' => '2026-05-10',
-            'account_id' => 'act_1',
             'campaign_id' => 'camp-1',
             'campaign_name' => 'Spring Sale',
             'ad_id' => 'ad-1',
@@ -1673,7 +1824,7 @@ class CampaignDashboardTest extends TestCase
     public function test_comparativa_venta_conserva_atribuciones_google_de_tipo_mixto(): void
     {
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
-            'platform' => 'google_ads', 'account_id' => 'ads-google',
+            'platform' => 'google_ads', 'account_id' => '8747183148',
             'campaign_id' => 'google-venta-1', 'campaign_name' => 'Google Venta',
             'campaign_effective_status' => null, 'spend' => 125,
         ]));
@@ -1722,7 +1873,7 @@ class CampaignDashboardTest extends TestCase
     public function test_comparativa_no_inventa_intereses_google_y_conserva_meta(): void
     {
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
-            'platform' => 'google_ads', 'account_id' => 'ads-google',
+            'platform' => 'google_ads', 'account_id' => '8747183148',
             'campaign_id' => 'google-sin-intereses', 'campaign_name' => 'Google Venta',
             'campaign_effective_status' => null, 'spend' => 90,
         ]));
@@ -1758,7 +1909,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'google_ads',
             'metric_date' => '2026-05-10',
-            'account_id' => 'ads-1',
+            'account_id' => '8747183148',
             'campaign_id' => 'tasacion-search-1',
             'campaign_name' => 'TASADOR LANDING SEARCH 1',
             'spend' => 100,
@@ -1891,7 +2042,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'google_ads',
             'metric_date' => '2026-05-10',
-            'account_id' => 'ads-1',
+            'account_id' => '8747183148',
             'campaign_id' => 'tasacion-search-multi',
             'campaign_name' => 'TASADOR LANDING SEARCH 1',
             'spend' => 120,
@@ -2243,7 +2394,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'google_ads',
             'metric_date' => '2026-05-10',
-            'account_id' => '123',
+            'account_id' => '8747183148',
             'campaign_id' => 'camp-tracking',
             'campaign_name' => 'Tracking roto',
             'spend' => 900,
@@ -2375,7 +2526,7 @@ class CampaignDashboardTest extends TestCase
             'interest_id' => '00Q-lead-pivot',
             'opportunity_id' => '006-lead-pivot',
             'platform' => 'meta',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'camp-lead-pivot',
             'campaign_name' => 'Lead Pivot',
             'campaign_name_key' => 'leadpivot',
@@ -2664,7 +2815,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'meta',
             'metric_date' => '2026-05-10',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'camp-amount',
             'campaign_name' => 'Campaign Amount',
             'ad_id' => 'ad-amount',
@@ -2723,7 +2874,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'meta',
             'metric_date' => '2026-05-10',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'camp-priority',
             'campaign_name' => 'Campaign Priority',
             'ad_id' => 'ad-priority',
@@ -2782,7 +2933,7 @@ class CampaignDashboardTest extends TestCase
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'platform' => 'meta',
             'metric_date' => '2026-05-10',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'camp-zero-amount',
             'campaign_name' => 'Campaign Zero Amount',
             'ad_id' => 'ad-zero-amount',
@@ -3481,6 +3632,7 @@ class CampaignDashboardTest extends TestCase
         DB::table('campaign_lead_attributions')->insert($this->attributionRow([
             'campaign_id' => '12345', 'interest_id' => 'sf-current-status',
         ]));
+        config(['campaigns.business_scopes.hr_motor.accounts.meta' => ['act_1']]);
         $this->postJson('/informes/campanas/investment-closure', ['month' => '2026-05-01'])->assertOk();
         $query = $this->campaignQuery().'&campaign_status=';
         $before = $this->getJson('/informes/campanas/data/summary?'.$query)->assertOk()->json();
@@ -3494,7 +3646,8 @@ class CampaignDashboardTest extends TestCase
         config(['campaign_current_status.enabled' => true,
             'operations.scheduled_task_keys' => CampaignCurrentStatusService::TASK,
             'services.meta_ads.access_token' => 'synthetic',
-            'services.meta_ads.ad_account_ids' => ['act_1'], 'services.google_ads.customer_ids' => []]);
+            'services.meta_ads.ad_account_ids' => ['act_1'], 'services.google_ads.customer_ids' => [],
+        ]);
         Http::fake(['graph.facebook.com/*' => Http::response(['data' => [[
             'id' => '12345', 'account_id' => '1', 'status' => 'PAUSED', 'effective_status' => 'PAUSED',
         ]]])]);
@@ -3521,6 +3674,7 @@ class CampaignDashboardTest extends TestCase
     public function test_current_status_is_neutral_for_merged_accounts_without_changing_economics(): void
     {
         Http::preventStrayRequests();
+        config(['campaigns.business_scopes.hr_motor.accounts.meta' => ['act_1', 'act_2']]);
         foreach ([['act_1', 'Campana Compartida', 120], ['act_2', ' CAMPANA COMPARTIDA ', 230]] as [$account, $name, $spend]) {
             CampaignPlatformDailyMetric::query()->create($this->metricRow([
                 'campaign_id' => '12345', 'account_id' => $account, 'campaign_name' => $name, 'spend' => $spend,
@@ -3565,7 +3719,8 @@ class CampaignDashboardTest extends TestCase
 
     public function test_same_campaign_id_with_different_names_keeps_independent_account_identity(): void
     {
-        foreach ([['act_1', 'Una campana', 120], ['act_2', 'Otra campana', 230], [null, 'Sin cuenta', 40]] as [$account, $name, $spend]) {
+        config(['campaigns.business_scopes.hr_motor.accounts.meta' => ['act_1', 'act_2', 'act_3']]);
+        foreach ([['act_1', 'Una campana', 120], ['act_2', 'Otra campana', 230], ['act_3', 'Sin cuenta', 40]] as [$account, $name, $spend]) {
             CampaignPlatformDailyMetric::query()->create($this->metricRow([
                 'campaign_id' => '12345', 'account_id' => $account, 'campaign_name' => $name, 'spend' => $spend,
             ]));
@@ -3777,7 +3932,7 @@ class CampaignDashboardTest extends TestCase
         $attributes = array_merge([
             'platform' => 'meta',
             'metric_date' => '2026-05-10',
-            'account_id' => 'act_1',
+            'account_id' => '404401023373564',
             'campaign_id' => 'camp-1',
             'campaign_name' => 'Campana',
             'campaign_status' => 'ENABLED',
@@ -3788,6 +3943,12 @@ class CampaignDashboardTest extends TestCase
             'raw_payload' => [],
             'synced_at' => '2026-05-10 12:00:00',
         ], $overrides);
+
+        if (! array_key_exists('account_id', $overrides)) {
+            $attributes['account_id'] = ($attributes['platform'] ?? null) === 'google_ads'
+                ? '8747183148'
+                : '404401023373564';
+        }
 
         $attributes['unique_key'] = CampaignPlatformDailyMetric::uniqueKey($attributes);
 
@@ -3814,6 +3975,12 @@ class CampaignDashboardTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ], $overrides);
+
+        if (! array_key_exists('account_id', $overrides)) {
+            $row['account_id'] = ($row['platform'] ?? null) === 'google_ads'
+                ? '8747183148'
+                : (($row['platform'] ?? null) === 'salesforce' ? null : '404401023373564');
+        }
 
         if (! array_key_exists('campaign_source_type', $overrides)) {
             $row['campaign_source_type'] = ($row['platform'] ?? null) === 'salesforce'

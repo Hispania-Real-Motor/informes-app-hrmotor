@@ -252,9 +252,10 @@ function bindResetFilters() {
     document.getElementById('resetFilters')?.addEventListener('click', async () => {
         const periodPreset = document.getElementById('periodPreset');
         const campaignDataSource = document.getElementById('campaignDataSource');
+        const businessScope = document.getElementById('businessScope');
+        const selectedBusinessScope = businessScope?.value || currentBusinessScope || 'hr_motor';
 
         [
-            'businessScope',
             'campaignType',
             'leadType',
             'platform',
@@ -286,6 +287,10 @@ function bindResetFilters() {
         periodPresetExplicitlySelected = true;
         campaignSourceExplicitlySelected = false;
         clearCampaignPreferenceStorage();
+        if (businessScope) {
+            businessScope.value = selectedBusinessScope;
+            currentBusinessScope = selectedBusinessScope;
+        }
 
         if (periodPreset) {
             periodPreset.value = 'current_month';
@@ -1229,6 +1234,11 @@ function defaultRankingKeys(context = currentContext) {
 function rankingAllowedInContext(key, context = currentContext) {
     const normalized = presentationCampaignContext(context);
 
+    if (currentBusinessScope !== 'hr_motor'
+        && !['top_spend', 'top_impressions', 'top_leads_salesforce', 'best_ctr', 'best_cpc', 'best_cost_per_lead'].includes(key)) {
+        return false;
+    }
+
     const hidden = {
         venta: ['top_purchases', 'best_cost_per_purchase', 'best_lead_to_purchase', 'top_impressions', 'best_cost_per_result'],
         tasacion: ['top_sales', 'best_cost_per_sale', 'best_roas', 'worst_cost_per_sale', 'top_impressions', 'best_cost_per_result'],
@@ -1629,6 +1639,8 @@ function funnelHtml(rows) {
 }
 
 function funnelStepsForContext(context, rows) {
+    const acquisitionOnly = currentBusinessScope !== 'hr_motor';
+
     if ((rows || []).every((row) => row && typeof row === 'object' && Object.hasOwn(row, 'label') && Object.hasOwn(row, 'value'))) {
         const labelsByContext = {
             venta: ['Clicks', 'Intereses Salesforce', 'Oportunidades', 'Reservas', 'Ventas'],
@@ -1639,7 +1651,9 @@ function funnelStepsForContext(context, rows) {
             all: ['Clicks', 'Intereses Salesforce', 'Oportunidades', 'Resultados'],
         };
 
-        const allowedLabels = labelsByContext[context] || labelsByContext.all;
+        const allowedLabels = acquisitionOnly
+            ? ['Impresiones', 'Clicks', 'Intereses Salesforce']
+            : (labelsByContext[context] || labelsByContext.all);
 
         return rows.filter((row) => allowedLabels.includes(row.label));
     }
@@ -1653,6 +1667,14 @@ function funnelStepsForContext(context, rows) {
         sales: rows.reduce((sum, row) => sum + Number(row.sales || 0), 0),
         purchases: rows.reduce((sum, row) => sum + Number(row.purchases || 0), 0),
     };
+
+    if (acquisitionOnly) {
+        return [
+            { label: 'Impresiones', value: totals.impressions },
+            { label: 'Clicks', value: totals.clicks },
+            { label: 'Intereses Salesforce', value: totals.leads_salesforce },
+        ];
+    }
 
     switch (context) {
         case 'tasacion':
@@ -1687,6 +1709,10 @@ function funnelStepsForContext(context, rows) {
 }
 
 function funnelSubtitleForContext(context) {
+    if (currentBusinessScope !== 'hr_motor') {
+        return 'Impresiones, clicks e intereses Salesforce';
+    }
+
     switch (context) {
         case 'tasacion':
             return 'Clicks, intereses Salesforce, oportunidades y compras';
@@ -3285,7 +3311,7 @@ function renderRankingsPopover() {
         return;
     }
 
-    root.innerHTML = exposedRankingDefinitions().map((ranking) => `
+    root.innerHTML = exposedRankingDefinitions().filter((ranking) => rankingAllowedInContext(ranking.key)).map((ranking) => `
         <label class="column-option switch-option">
             <input type="checkbox" data-ranking-toggle="${escapeHtml(ranking.key)}" ${visibleRankings.includes(ranking.key) ? 'checked' : ''}>
             <span>${escapeHtml(ranking.title)}</span>
