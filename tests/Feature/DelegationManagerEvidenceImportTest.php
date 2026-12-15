@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CommercialCommissionClosure;
 use App\Models\ReportUser;
 use App\Models\SalesforceDelegationManagerHistory;
 use App\Models\SalesforceUser;
@@ -104,6 +105,125 @@ class DelegationManagerEvidenceImportTest extends TestCase
 
         $this->assertDatabaseMissing('salesforce_delegation_manager_history', [
             'source_key' => 'confirmed-close:a01000000000001:2026-07',
+        ]);
+    }
+
+    public function test_provisional_november_evidence_is_persisted_without_verifying_history(): void
+    {
+        $this->catalogDelegation();
+        $path = $this->csv([$this->validRow([
+            'month' => '2026-11',
+            'evidence_type' => 'provisional_month_end',
+            'recorded_by' => 'operator-fixture',
+        ])]);
+
+        try {
+            $this->artisan('commissions:import-delegation-manager-evidence', ['file' => $path])
+                ->expectsOutput('Import completado: 1 evidencias registradas.')
+                ->assertSuccessful();
+        } finally {
+            @unlink($path);
+        }
+
+        $this->assertDatabaseHas('salesforce_delegation_manager_history', [
+            'source_key' => 'provisional-close:a01000000000001:2026-11',
+            'history_verified' => false,
+            'coverage_from' => '2026-11-30 23:59:59',
+        ]);
+    }
+
+    public function test_operator_placeholder_is_rejected_before_any_import(): void
+    {
+        $this->catalogDelegation();
+        $path = $this->csv([$this->validRow([
+            'month' => '2026-11',
+            'recorded_by' => 'REEMPLAZAR_POR_RESPONSABLE',
+        ])]);
+
+        try {
+            $this->artisan('commissions:import-delegation-manager-evidence', ['file' => $path])
+                ->expectsOutputToContain('recorded_by debe sustituirse por la identidad real del operador')
+                ->expectsOutput('Import cancelado: ninguna fila ha sido persistida.')
+                ->assertFailed();
+        } finally {
+            @unlink($path);
+        }
+
+        $this->assertDatabaseMissing('salesforce_delegation_manager_history', [
+            'source_key' => 'confirmed-close:a01000000000001:2026-11',
+        ]);
+    }
+
+    public function test_november_business_contract_validates_shape_without_persisting_assignments(): void
+    {
+        $rows = [];
+        for ($index = 1; $index <= 34; $index++) {
+            $delegationId = 'a01'.str_pad((string) $index, 12, '0', STR_PAD_LEFT);
+            SalesforceDelegationManagerHistory::query()->create([
+                'source_key' => 'catalog-'.$index,
+                'delegation_salesforce_id' => $delegationId,
+                'delegation_name' => 'Tienda fixture '.$index,
+                'delegation_key' => 'tienda-fixture-'.$index,
+                'effective_at' => '2026-08-01 00:00:00',
+                'coverage_from' => '2026-08-01 00:00:00',
+                'coverage_to' => '2026-08-02 00:00:00',
+                'observed_at' => '2026-08-01 00:00:00',
+                'source' => 'daily_observation',
+                'history_verified' => false,
+            ]);
+            $rows[] = $this->validRow([
+                'delegation_id' => $delegationId,
+                'delegation_name' => 'Tienda fixture '.$index,
+                'manager_id' => '005'.str_pad((string) ((($index - 1) % 26) + 1), 12, '0', STR_PAD_LEFT),
+                'manager_name' => 'Responsable fixture '.((($index - 1) % 26) + 1),
+                'month' => '2026-11',
+                'source' => 'it_confirmation',
+                'reference' => 'ACTA-NOV-2026',
+                'recorded_by' => 'operator-fixture',
+                'evidence_type' => $index <= 30 ? 'month_end' : 'provisional_month_end',
+            ]);
+        }
+        $path = $this->csv($rows);
+
+        try {
+            $this->artisan('commissions:import-delegation-manager-evidence', [
+                'file' => $path,
+                '--contract' => 'store-manager-2026-11',
+                '--dry-run' => true,
+            ])
+                ->expectsOutput('Dry-run correcto: 34 filas validas.')
+                ->assertSuccessful();
+        } finally {
+            @unlink($path);
+        }
+
+        $this->assertSame(34, SalesforceDelegationManagerHistory::query()->count());
+        $this->assertDatabaseMissing('salesforce_delegation_manager_history', [
+            'source_key' => 'confirmed-close:a01000000000001:2026-11',
+        ]);
+    }
+
+    public function test_definitive_closure_protects_the_period_from_import(): void
+    {
+        $this->catalogDelegation();
+        CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+        ]);
+        $path = $this->csv([$this->validRow(['month' => '2026-11'])]);
+
+        try {
+            $this->artisan('commissions:import-delegation-manager-evidence', ['file' => $path])
+                ->expectsOutputToContain('periodo 2026-11 esta protegido por un cierre definitivo')
+                ->expectsOutput('Import cancelado: ninguna fila ha sido persistida.')
+                ->assertFailed();
+        } finally {
+            @unlink($path);
+        }
+
+        $this->assertDatabaseMissing('salesforce_delegation_manager_history', [
+            'source_key' => 'confirmed-close:a01000000000001:2026-11',
         ]);
     }
 

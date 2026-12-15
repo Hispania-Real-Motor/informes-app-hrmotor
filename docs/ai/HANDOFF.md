@@ -1,5 +1,114 @@
 # Handoff para agentes
 
+## 2026-12-15 — contrato externo de responsables de noviembre de PR #190
+
+### Resultado y alcance
+
+Se mantiene la rama `codex/delegation-identity-unification` y la PR #190 en
+draft. El CSV `jefes-tienda-2026-11.csv` se revisó únicamente desde su ruta
+externa como contrato de forma: 34 delegaciones, 30 `month_end`, 4
+`provisional_month_end`, 26 responsables distintos, IDs completos y ninguna
+delegación duplicada. No se copió, versionó ni importó ninguna asignación
+productiva. Badajoz queda fuera del contrato y la conciliación física de Málaga
+queda fuera de alcance.
+
+### Cambios realizados
+
+- `DelegationManagerEvidenceService` acepta `provisional_month_end` solo para
+  `2026-11`, rechaza el marcador `REEMPLAZAR_POR_RESPONSABLE`, valida el
+  contrato estructural opcional `store-manager-2026-11`, consulta catálogo y
+  cierres en lote, genera previsualización read-only y protege cualquier
+  periodo con cierre definitivo.
+- `ImportDelegationManagerEvidenceCommand` usa validación por lote, muestra en
+  dry-run la asignación anterior/nueva, tipo y resultado del cambio, y persiste
+  en una transacción idempotente mediante `recordBatch()`.
+- `DelegationManagerHistoryResolver` reconoce confirmaciones de cierre
+  `month_end` y `provisional_month_end` como atribución operativa, sin elevarlas
+  a `history_verified`; conflictos de responsables fallan cerrado. El dashboard
+  y el diagnóstico exponen tipo y estado de evidencia, sin cambiar fórmulas ni
+  permisos de aprobación.
+- `RecordDelegationManagerEvidenceCommand` documenta el tipo provisional.
+
+Archivos de aplicación y pruebas modificados:
+
+- `app/Services/Reports/CommercialCommissions/DelegationManagerEvidenceService.php`
+- `app/Services/Reports/CommercialCommissions/DelegationManagerHistoryResolver.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Console/Commands/ImportDelegationManagerEvidenceCommand.php`
+- `app/Console/Commands/RecordDelegationManagerEvidenceCommand.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `tests/Feature/DelegationManagerEvidenceImportTest.php`
+- `tests/Feature/CommissionGovernanceEvolutionTest.php`
+
+Documentación actualizada:
+
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- Este `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+`month_end` selecciona el responsable confirmado al cierre para la lectura
+operativa, pero conserva `history_verified=false` cuando no acredita el mes
+completo. `provisional_month_end` es igualmente operativo y siempre
+provisional. Ninguno habilita una exención ficticia, certificación o aprobación.
+Una confirmación contradictoria deja el responsable ambiguo y no atribuye
+importes.
+
+No se añadieron migraciones, dependencias, roles, permisos, llamadas Salesforce,
+sincronizaciones ni escrituras productivas. La persistencia reutiliza
+`salesforce_delegation_manager_history`, es atómica/idempotente y se rechaza
+cuando cualquier scope del periodo tiene `status=definitive`. El dry-run y el
+diagnóstico no escriben; el CSV y sus datos productivos no entran en la PR.
+La validación de lote evita consultas de catálogo/cierre por fila. No hubo
+cambios de frontend ni de assets.
+
+### Validación local
+
+- `scripts/test-preflight.ps1 -NoDependencyInstall`: `READY`; sin `.env` ni
+  credenciales heredadas, PHP 8.4.28 y aislamiento SQLite confirmados.
+- `DelegationManagerEvidenceImportTest`: 8 tests, 32 assertions, correcta.
+- `CommissionGovernanceEvolutionTest`: 21 tests, 87 assertions, correcta.
+- `StoreManagerSettlementIntegrationTest`: 102 tests, 651 assertions,
+  correcta.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 5 tests, 25 assertions,
+  correcta.
+- `CommercialCommissionSourceReadinessTest`: 31 tests, 90 assertions,
+  correcta.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions, correcta.
+- `CommercialCommissionDashboardTest`: 63 tests, 538 assertions, correcta.
+- Lint PHP de los seis archivos de aplicación y los dos fixtures modificados,
+  Pint focalizado y `git diff --check` pasan; no se ejecutó importación,
+  migración, despliegue ni sincronización productiva. El validador documental
+  local no pudo ejecutarse porque Python no está disponible en el entorno.
+
+### Procedimiento futuro autorizado
+
+1. En una copia externa al repositorio, sustituir
+   `REEMPLAZAR_POR_RESPONSABLE` por la identidad real del operador.
+2. Ejecutar y revisar sin persistir:
+   `php artisan commissions:import-delegation-manager-evidence <csv> --contract=store-manager-2026-11 --dry-run`.
+3. Solo con autorización independiente, ejecutar la misma orden sin
+   `--dry-run`; el lote se cancela completo ante cualquier fila inválida,
+   duplicado, conflicto o cierre definitivo.
+4. Validar en lectura con
+   `php artisan commissions:diagnose-store-manager 2026-11 --global-incidents`.
+   Contrastar 34 filas, reparto 30/4, 26 responsables, estados de evidencia,
+   Badajoz sin cambios, identidades físicas de Málaga independientes y cierres
+   o snapshots definitivos intactos.
+
+Esta ejecución no realizó ninguno de esos pasos de persistencia ni validación
+productiva. El agente `report_docs_maintainer` no está expuesto en la sesión; la
+revisión documental se hizo manualmente como fallback, incluyendo informe,
+matriz, decisiones y este HANDOFF.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: El contrato externo de responsables cambia la evidencia, la atribución operativa y la trazabilidad del plan de Delegaciones sin incorporar datos productivos.
+Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/DelegationManagerEvidenceService.php", "app/Services/Reports/CommercialCommissions/DelegationManagerHistoryResolver.php", "docs/matriz-trazabilidad-kpi.md"]
+
 ## 2026-12-14 — revisión final de elegibilidad e identidad económica de PR #190
 
 La corrección mantiene la rama `codex/delegation-identity-unification` y la

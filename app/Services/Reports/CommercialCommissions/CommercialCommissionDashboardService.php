@@ -1863,6 +1863,7 @@ class CommercialCommissionDashboardService
                 'store_manager_identity_issues' => $manager['store_manager_identity_issues'] ?? [],
                 'store_manager_history_status' => $manager['store_manager_history_status'] ?? 'unverified',
                 'store_manager_closing_status' => $manager['store_manager_closing_status'] ?? 'unverified',
+                'store_manager_closing_evidence_type' => $manager['store_manager_closing_evidence_type'] ?? null,
                 'store_manager_rotation_history_status' => $manager['store_manager_rotation_history_status'] ?? 'unverified',
                 'store_manager_distinct_count' => $manager['store_manager_distinct_count'] ?? null,
                 'store_manager_alert' => $manager['store_manager_alert'] ?? null,
@@ -1871,6 +1872,8 @@ class CommercialCommissionDashboardService
                 'store_manager_manager_operational_status' => $manager['store_manager_operational_status'] ?? 'unresolved',
                 'store_manager_manager_operational_status_label' => match ($manager['store_manager_operational_status'] ?? 'unresolved') {
                     'verified_closing' => 'Cierre histórico verificado',
+                    'confirmed_closing' => 'Confirmación de cierre',
+                    'provisional_closing' => 'Asignación provisional de cierre',
                     'provisional_candidate' => 'Candidato histórico provisional',
                     'provisional_current' => 'Observación actual provisional',
                     'ambiguous' => 'Responsable ambiguo',

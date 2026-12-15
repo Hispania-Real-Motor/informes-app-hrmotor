@@ -1,5 +1,25 @@
 # Decisiones técnicas
 
+## 2026-12-15 — contrato externo de responsables de noviembre
+
+- El CSV mensual de responsables se trata como evidencia externa de negocio:
+  se valida fuera del repositorio y no se incorporan sus asignaciones
+  productivas ni sus IDs a servicios, configuración o fixtures de producción.
+  El contrato estructural opcional `store-manager-2026-11` exige 34 filas de
+  noviembre, 30 `month_end`, 4 `provisional_month_end`, 26 responsables
+  distintos, fuente `it_confirmation` y delegaciones únicas. Badajoz queda
+  explícitamente fuera del lote.
+- `month_end` y `provisional_month_end` pueden sustituir el responsable
+  operativo de cierre del mes, pero no convierten una confirmación de cierre en
+  cobertura histórica completa. Ambos mantienen `history_verified=false`;
+  `provisional_month_end` solo es válido para `2026-11`. El resolver selecciona
+  una única confirmación de cierre, y ante IDs contradictorios falla cerrado.
+- El marcador `REEMPLAZAR_POR_RESPONSABLE` se rechaza. El dry-run muestra la
+  asignación anterior, la nueva, el tipo y el resultado del cambio sin escribir;
+  la persistencia por lote es transaccional e idempotente y se bloquea ante
+  cualquier cierre definitivo del periodo. El diagnóstico posterior permanece
+  read-only y no ejecuta Salesforce.
+
 ## 2026-12-14 — universo comercial acotado y resolución por identidad almacenada
 
 - El resumen y el diagnóstico mensual de Comerciales conservan el filtro

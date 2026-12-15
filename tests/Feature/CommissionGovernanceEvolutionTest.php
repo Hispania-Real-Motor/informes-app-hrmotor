@@ -224,6 +224,65 @@ class CommissionGovernanceEvolutionTest extends TestCase
         $this->assertSame('2026-08-01 00:00:00', $full->coverage_to->format('Y-m-d H:i:s'));
     }
 
+    public function test_business_closing_confirmation_replaces_previous_operational_manager_without_full_history(): void
+    {
+        $this->managerEvidence('previous-manager', '005A', 'Juan', '2026-07-01', '2026-08-01', true);
+        $service = app(DelegationManagerEvidenceService::class);
+        $service->record([
+            'delegation_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'manager_id' => '005B',
+            'manager_name' => 'Pedro',
+            'month' => CarbonImmutable::parse('2026-07-01'),
+            'source' => 'it_confirmation',
+            'reference' => 'ACTA-CIERRE-JULIO',
+            'recorded_by' => 'test',
+            'evidence_type' => DelegationManagerEvidenceService::TYPE_MONTH_END,
+        ]);
+
+        $strict = app(DelegationManagerHistoryResolver::class)
+            ->resolve(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
+        $operational = app(DelegationManagerHistoryResolver::class)
+            ->resolveOperational(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
+
+        $this->assertSame('005A', $strict['store_manager_salesforce_user_id']);
+        $this->assertSame('005B', $operational['store_manager_salesforce_user_id']);
+        $this->assertSame('confirmed_closing', $operational['store_manager_operational_status']);
+        $this->assertSame('confirmed', $operational['store_manager_closing_status']);
+        $this->assertSame(DelegationManagerEvidenceService::TYPE_MONTH_END, $operational['store_manager_closing_evidence_type']);
+        $this->assertSame('unverified', $operational['store_manager_history_status']);
+        $this->assertTrue($operational['store_manager_operational_provisional']);
+    }
+
+    public function test_conflicting_business_closing_confirmations_fail_closed_operationally(): void
+    {
+        $service = app(DelegationManagerEvidenceService::class);
+        $base = [
+            'delegation_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'month' => CarbonImmutable::parse('2026-11-01'),
+            'source' => 'it_confirmation',
+            'reference' => 'ACTA-CIERRE-NOVIEMBRE',
+            'recorded_by' => 'test',
+        ];
+        $service->record($base + [
+            'manager_id' => '005B', 'manager_name' => 'Pedro',
+            'evidence_type' => DelegationManagerEvidenceService::TYPE_MONTH_END,
+        ]);
+        $service->record($base + [
+            'manager_id' => '005C', 'manager_name' => 'Carlos',
+            'evidence_type' => DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
+        ]);
+
+        $operational = app(DelegationManagerHistoryResolver::class)
+            ->resolveOperational(CarbonImmutable::parse('2026-11-01'), ['Alicante'])['alicante'];
+
+        $this->assertNull($operational['store_manager_salesforce_user_id']);
+        $this->assertSame('ambiguous', $operational['store_manager_operational_status']);
+        $this->assertSame('ambiguous', $operational['store_manager_closing_status']);
+        $this->assertTrue($operational['store_manager_operational_provisional']);
+    }
+
     public function test_august_observation_is_not_used_as_july_closing_manager(): void
     {
         $this->managerEvidence('august-observation', '005B', 'Pedro', '2026-08-01 09:00:00', '2026-08-02 00:00:00', false);
