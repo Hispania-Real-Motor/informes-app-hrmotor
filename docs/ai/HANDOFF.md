@@ -103,13 +103,10 @@ mínimo de fixture. `docs-integrity` del mismo run solo rechazó los metadatos
 antiguos de la descripción; la descripción ya fue actualizada para usar
 `Docs-Impact`/`Docs-Scope` y clasificar `config/campaigns.php`.
 
-El validador documental Python y sus tests no pudieron ejecutarse localmente:
-el host solo expone Python 2.7.16, incompatible con las anotaciones Python 3
-del validador. Deben ejecutarse en CI. El build, la verificación de assets y
-`git diff --check` se repetirán para el commit correctivo.
-CI debe ejecutar de nuevo `test`, `october-provisional-mariadb` y
-`docs-integrity` para el SHA correctivo; no se considera verde un resultado de
-otro commit.
+El validador documental se ejecutó con el Python 3 aislado del entorno Codex:
+`unittest` completó 59 pruebas, 58 correctas y 1 omitida por la restricción de
+symlinks de Windows. El build, la verificación de assets y `git diff --check`
+también pasaron.
 
 ### Acciones manuales y pendientes
 
@@ -120,11 +117,12 @@ Se resolvieron únicamente los conflictos de `docs/ai/DECISIONS.md`,
 bloques de Campañas y de main. No se fusionó la PR, no se desplegó y no se
 modificaron Comisiones en el diff efectivo contra main.
 
-Tras la integración pasaron las suites focales de Campañas, la prueba
-documental local (`unittest`: 59 tests, 58 correctos y 1 omitido por symlink
-en Windows), Pint, build, assets, JavaScript y `git diff --check`. La PR debe
-permanecer abierta y sin merge hasta que GitHub confirme `test`,
-`october-provisional-mariadb` y `docs-integrity` para el SHA final.
+Tras la integración pasaron las suites focales de Campañas, Pint, build,
+assets, JavaScript y `git diff --check`. En GitHub, CI run `49500607668` y
+Documentation integrity run `49500612448` terminaron correctamente sobre
+`361ec7762e8512e87838fa9180785e8b8233c60f`; los cinco jobs (`test`, ambos
+October y ambos Stock) quedaron en verde. La PR permanece abierta y en draft,
+sin merge.
 
 Las nuevas cuentas incorporadas después de un mes cerrado no tienen cobertura
 histórica hasta un snapshot futuro independientemente certificado o el
