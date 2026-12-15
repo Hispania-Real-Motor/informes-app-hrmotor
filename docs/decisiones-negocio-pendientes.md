@@ -27,6 +27,29 @@ exponen en la conciliación, el diagnóstico, el desglose y la exportación. No
 autorizan objetivos nuevos, reasignaciones físicas/económicas generales,
 escrituras en Salesforce ni modificación de cierres o snapshots definitivos.
 
+## 2026-12-14 — confirmaciones definitivas de identidades y adscripciones
+
+- El catálogo de delegaciones canónicas se aplica a responsables, roster,
+  objetivos y atribución física sin reescribir evidencia. Rivas, Málaga
+  Ortega, Málaga Almacha y Málaga Santa Bárbara siguen siendo identidades
+  independientes; `Malga` permanece ambiguo.
+- Jimmy Alvarado (`005Qx00000IwzFHIAZ`) queda atribuido económicamente a
+  Villarreal solo en `2026-11`. La excepción no desplaza entregas físicas ni
+  crea reparto interdelegación.
+- Las cuentas `005Qx00000L0XPhIAN` y `005Qx00000IjVTaIAN` son una única
+  identidad económica de Ernesto Sánchez para noviembre, representada por la
+  cuenta activa. Se conservan ambos IDs, se deduplica por Opportunity.Id y no
+  se infiere antigüedad por el CreatedDate de una cuenta frente a evidencia
+  contradictoria.
+- Las dos cuentas de Omar (`005Qx00000CWerRIAT` y `005Qx00000Ia0K5IAJ`) se
+  excluyen desde noviembre. Las dos cuentas de Marian
+  (`005Qx00000HnPLGIA3` y `005Qx00000IRQQfIAP`) se excluyen desde octubre.
+  Operaciones físicas, historial y cierres permanecen intactos.
+
+Estas decisiones ya no son pendientes funcionales. Solo permanecen pendientes
+las verificaciones operativas autorizadas, la revisión de traslados que pueda
+cambiar importes y la aprobación de cierres nuevos.
+
 ## 2026-12-11 — decisiones cerradas para el plan de jefes de tienda
 
 La adenda final de Dirección Comercial cierra las decisiones económicas que
@@ -306,20 +329,23 @@ Véase [procedimiento y limitaciones](salesforce-interest-generations.md).
 
 ## Adenda PR #189 — nuevas evidencias y pendientes
 
-- Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) queda excluido del
-  cálculo económico de Comerciales y Store Manager desde octubre de 2026; sus
-  operaciones físicas y evidencias no se eliminan. El segundo usuario Marian
-  (`005Qx00000IRQQfIAP`) no queda incluido en la excepción.
-- Las dos identidades de Omar Pitarch se han preparado como candidatos de
-  exclusión, pero no tienen periodo efectivo y no se aplican hasta confirmación
-  del operador. No se agrupan por nombre ni se fabrican fechas.
+- Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) y la cuenta
+  equivalente (`005Qx00000IRQQfIAP`) quedan excluidos del cálculo económico de
+  Comerciales y Store Manager desde octubre de 2026; sus operaciones físicas y
+  evidencias no se eliminan.
+- Las dos identidades de Omar Pitarch (`005Qx00000CWerRIAT` y
+  `005Qx00000Ia0K5IAJ`) quedan excluidas desde noviembre de 2026. Estos dos
+  puntos sustituyen las notas anteriores de “candidatos pendientes”; no se
+  agrupan por nombre ni se fabrican fechas.
 - La conciliación de entregas mantiene separadas las entregas del propietario,
   las individuales computables y las compartidas propias. Las cifras de
   Salesforce de Alicante (29 contratos) no sustituyen la conciliación de
   entregas del universo económico y no se fuerzan a coincidir.
-- Rivas continúa pendiente de User ID y evidencia verificable del responsable
-  de cierre. El nombre comunicado por el operador no se convierte en una
-  asignación automática ni en sustitución por Area Manager.
+- Rivas conserva la identidad física acreditada por Salesforce
+  (`a007R000010UF74QAG`) y la clave económica canónica `rivas`; su responsable
+  económico confirmado es Ernesto (`005Qx00000L0XPhIAN`). La cobertura temporal
+  del responsable y cualquier conflicto de evidencia siguen sujetos a los
+  controles de cierre, sin sustituir la identidad por un Area Manager.
 - La normalización de Málaga conserva tres identidades físicas independientes
   y mantiene `Malga` ambiguo. Los nuevos alias de Leads son explícitos, pero no
   alteran objetivos, cierres ni datos históricos de otros informes.

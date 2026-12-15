@@ -5,19 +5,30 @@ namespace App\Console\Commands;
 use App\Models\CommercialCommissionClosure;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class DiagnoseStoreManagerCommissionsCommand extends Command
 {
     protected $signature = 'commissions:diagnose-store-manager
         {month : Mes en formato YYYY-MM}
-        {--owner= : Propietario Salesforce para conciliar los universos económico y físico}';
+        {--owner= : Propietario Salesforce para conciliar los universos económico y físico}
+        {--delegation=* : Filtra una o varias delegaciones físicas}
+        {--manager=* : Filtra por ID o nombre de responsable}
+        {--identity=* : Filtra por clave de identidad canónica o ID económico}
+        {--team-member=* : Filtra por miembro o composición económica del equipo}
+        {--pending-economic : Muestra solo tiendas con conciliación económica pendiente}
+        {--identity-conflicts : Muestra solo conflictos o identidades económicas no resueltas}
+        {--global-incidents : Devuelve las incidencias físicas/globales una sola vez, sin repetirlas por tienda}';
 
     protected $description = 'Emite un diagnóstico de solo lectura de las comisiones operativas de jefes de tienda.';
 
     public function __construct(
         private readonly CommercialCommissionDashboardService $dashboard,
         private readonly CommercialCommissionClosureService $closure,
+        private readonly CommercialCommissionFormulaConfigService $formulaConfig,
     ) {
         parent::__construct();
     }
@@ -68,6 +79,13 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             }
         }
 
+        $unfilteredRows = $rows;
+        $globalIncidents = $this->globalIncidents($dashboard, $unfilteredRows);
+        $rows = $this->filterRows($rows);
+        if ($this->option('global-incidents')) {
+            $rows = collect();
+        }
+
         $operationalBlockerCauses = $rows
             ->flatMap(fn (array $row): array => [
                 ...($row['store_manager_economic_issues'] ?? []),
@@ -85,6 +103,9 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             ->sortDesc()
             ->all();
         $deliveryReconciliation = $dashboard['diagnostics']['store_manager_delivery_reconciliation'] ?? [];
+        $economicReconciliation = $this->normalizeEconomicReconciliation(
+            $dashboard['diagnostics']['store_manager_economic_reconciliation'] ?? [],
+        );
         $ownerId = trim((string) $this->option('owner'));
         $ownerReconciliation = $ownerId === ''
             ? null
@@ -107,7 +128,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     fn (array $row): bool => (int) ($row['team_external_participant_count'] ?? 0) > 0
                 )->count(),
                 'manager_rotation_warning_rows' => $rows->filter(fn (array $row): bool => filled($row['store_manager_alert'] ?? null))->count(),
-                'global_issue_count' => collect($dashboard['delegation_global_issues'] ?? [])->unique()->count(),
+                'global_issue_count' => $globalIncidents->count(),
                 'created_date_exclusion_count' => $rows->sum(fn (array $row): int => count($row['store_manager_created_date_exclusions'] ?? [])),
                 'operational_blocker_causes' => $operationalBlockerCauses,
                 'subtotal_pending_causes' => $subtotalPendingCauses,
@@ -128,7 +149,17 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'target_missing_rows' => $deliveryReconciliation['target_missing_rows'] ?? [],
                 'identity_error_rows' => $deliveryReconciliation['identity_error_rows'] ?? [],
             ],
-            'economic_reconciliation' => $dashboard['diagnostics']['store_manager_economic_reconciliation'] ?? [],
+            'economic_reconciliation' => $economicReconciliation,
+            'global_incidents' => $globalIncidents->all(),
+            'filters' => [
+                'delegation' => $this->optionValues('delegation'),
+                'manager' => $this->optionValues('manager'),
+                'identity' => $this->optionValues('identity'),
+                'team_member' => $this->optionValues('team-member'),
+                'pending_economic' => (bool) $this->option('pending-economic'),
+                'identity_conflicts' => (bool) $this->option('identity-conflicts'),
+                'global_incidents' => (bool) $this->option('global-incidents'),
+            ],
             'rows' => $rows->map(fn (array $row): array => [
                 'store' => $row['delegation_name'] ?? null,
                 'manager' => [
@@ -288,5 +319,219 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
         $this->line(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
         return self::SUCCESS;
+    }
+
+    /** @return array<int, string> */
+    private function optionValues(string $name): array
+    {
+        return collect((array) $this->option($name))
+            ->map(fn (mixed $value): string => trim((string) $value))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /** @param Collection<int, array<string, mixed>> $rows */
+    private function filterRows(Collection $rows): Collection
+    {
+        $delegations = $this->optionValues('delegation');
+        $managers = $this->optionValues('manager');
+        $identities = $this->optionValues('identity');
+        $teamMembers = $this->optionValues('team-member');
+        $pendingEconomic = (bool) $this->option('pending-economic');
+        $identityConflicts = (bool) $this->option('identity-conflicts');
+
+        if ($delegations === [] && $managers === [] && $identities === [] && $teamMembers === [] && ! $pendingEconomic && ! $identityConflicts) {
+            return $rows;
+        }
+
+        return $rows->filter(function (array $row) use ($delegations, $managers, $identities, $teamMembers, $pendingEconomic, $identityConflicts): bool {
+            if ($delegations !== [] && ! $this->rowMatchesDelegation($row, $delegations)) {
+                return false;
+            }
+            if ($managers !== [] && ! $this->rowMatchesAny($this->rowManagerValues($row), $managers)) {
+                return false;
+            }
+            if ($identities !== [] && ! $this->rowMatchesAny($this->rowIdentityValues($row), $identities)) {
+                return false;
+            }
+            if ($teamMembers !== [] && ! $this->rowMatchesAny($this->rowTeamMemberValues($row), $teamMembers)) {
+                return false;
+            }
+            if ($pendingEconomic && ! $this->rowHasPendingEconomic($row)) {
+                return false;
+            }
+            if ($identityConflicts && ! $this->rowHasIdentityConflict($row)) {
+                return false;
+            }
+
+            return true;
+        })->values();
+    }
+
+    /** @param array<string, mixed> $row @param array<int, string> $delegations */
+    private function rowMatchesDelegation(array $row, array $delegations): bool
+    {
+        $values = [
+            (string) ($row['delegation_name'] ?? ''),
+            (string) ($row['store_manager_target_key'] ?? ''),
+        ];
+
+        foreach ($delegations as $delegation) {
+            $canonical = $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $delegation)
+                ?? $this->formulaConfig->delegationKey($delegation);
+            if ($canonical !== null && in_array($canonical, array_map(
+                fn (string $value): string => $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $value)
+                    ?? $this->formulaConfig->delegationKey($value),
+                $values,
+            ), true)) {
+                return true;
+            }
+        }
+
+        return $this->rowMatchesAny($values, $delegations);
+    }
+
+    /** @param array<string, mixed> $row @return array<int, string> */
+    private function rowManagerValues(array $row): array
+    {
+        return array_values(array_filter([
+            (string) ($row['store_manager_salesforce_user_id'] ?? ''),
+            (string) ($row['store_manager_name'] ?? ''),
+        ]));
+    }
+
+    /** @param array<string, mixed> $row @return array<int, string> */
+    private function rowIdentityValues(array $row): array
+    {
+        $values = [
+            (string) ($row['store_manager_target_key'] ?? ''),
+            (string) ($row['delegation_name'] ?? ''),
+            (string) ($row['store_manager_salesforce_user_id'] ?? ''),
+        ];
+        foreach (collect($row['team_components'] ?? []) as $component) {
+            if (! is_array($component)) {
+                continue;
+            }
+            $values[] = (string) ($component['economic_identity_representative_id'] ?? '');
+            $values = [...$values, ...array_map('strval', $component['economic_identity_account_ids'] ?? [])];
+        }
+        foreach (collect($row['store_manager_economic_exceptions'] ?? []) as $exception) {
+            if (is_array($exception)) {
+                $values[] = (string) ($exception['delegation_key'] ?? '');
+            }
+        }
+
+        return array_values(array_filter([
+            ...$values,
+            ...collect($values)->map(fn (string $value): string => $this->formulaConfig->canonicalEconomicDelegationKey($value) ?? $value)->all(),
+        ]));
+    }
+
+    /** @param array<string, mixed> $row @return array<int, string> */
+    private function rowTeamMemberValues(array $row): array
+    {
+        $values = [];
+        foreach (collect($row['team_components'] ?? []) as $component) {
+            if (! is_array($component)) {
+                continue;
+            }
+            $values[] = (string) ($component['economic_identity_representative_id'] ?? '');
+            $values[] = (string) ($component['salesforce_user_id'] ?? '');
+            $values[] = (string) ($component['member_name'] ?? '');
+            $values = [...$values, ...array_map('strval', $component['economic_identity_account_ids'] ?? [])];
+        }
+        foreach (collect($row['team_external_participants'] ?? [])->merge($row['team_unresolved_participants'] ?? []) as $participant) {
+            if (! is_array($participant)) {
+                continue;
+            }
+            $values[] = (string) ($participant['salesforce_user_id'] ?? '');
+            $values[] = (string) ($participant['member_name'] ?? '');
+        }
+
+        return array_values(array_filter($values));
+    }
+
+    /** @param array<int, string> $values @param array<int, string> $needles */
+    private function rowMatchesAny(array $values, array $needles): bool
+    {
+        $comparableValues = array_map(fn (string $value): string => $this->comparable($value), $values);
+
+        foreach ($needles as $needle) {
+            $comparableNeedle = $this->comparable($needle);
+            if (in_array($needle, $values, true) || in_array($comparableNeedle, $comparableValues, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function rowHasPendingEconomic(array $row): bool
+    {
+        return in_array($row['store_manager_operational_status'] ?? null, ['partial', 'pending_economic'], true)
+            || ($row['store_manager_operational_total'] ?? null) === null
+            || collect($row['store_manager_economic_issues'] ?? [])->isNotEmpty()
+            || collect($row['store_manager_subtotal_pending_causes'] ?? [])->isNotEmpty();
+    }
+
+    /** @param array<string, mixed> $row */
+    private function rowHasIdentityConflict(array $row): bool
+    {
+        $status = (string) ($row['store_manager_identity_status'] ?? '');
+
+        return $status === 'conflict'
+            || collect($row['store_manager_identity_issues'] ?? [])->isNotEmpty()
+            || collect($row['team_unresolved_participants'] ?? [])->contains(fn (mixed $participant): bool => is_array($participant)
+                && ($participant['classification'] ?? null) === 'membership_unknown')
+            || collect($row['store_manager_economic_issues'] ?? [])->contains(fn (mixed $issue): bool => is_string($issue)
+                && Str::contains(Str::lower($issue), ['identidad', 'atribución', 'conflict', 'traslad']));
+    }
+
+    /** @param array<string, mixed> $dashboard @param Collection<int, array<string, mixed>> $rows */
+    private function globalIncidents(array $dashboard, Collection $rows): Collection
+    {
+        return collect($dashboard['delegation_global_issues'] ?? [])
+            ->merge($rows->flatMap(fn (array $row): array => $row['store_manager_global_issues'] ?? []))
+            ->filter(fn (mixed $issue): bool => is_string($issue) && trim($issue) !== '')
+            ->unique()
+            ->values();
+    }
+
+    /** @param array<string, mixed> $reconciliation @return array<string, mixed> */
+    private function normalizeEconomicReconciliation(array $reconciliation): array
+    {
+        $normalize = static function (mixed $row): mixed {
+            if (! is_array($row)) {
+                return $row;
+            }
+
+            $operationId = $row['operation_id'] ?? $row['opportunity_id'] ?? null;
+
+            return [
+                ...$row,
+                'operation_id' => $operationId,
+                'opportunity_id' => $row['opportunity_id'] ?? $operationId,
+            ];
+        };
+
+        foreach (['rows', 'pending_rows', 'unassigned_pending_rows'] as $key) {
+            if (array_key_exists($key, $reconciliation)) {
+                $reconciliation[$key] = collect($reconciliation[$key])->map($normalize)->values()->all();
+            }
+        }
+
+        return $reconciliation;
+    }
+
+    private function comparable(string $value): string
+    {
+        return Str::of($value)
+            ->ascii()
+            ->lower()
+            ->replaceMatches('/[^a-z0-9]+/', ' ')
+            ->trim()
+            ->toString();
     }
 }

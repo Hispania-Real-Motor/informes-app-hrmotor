@@ -1,13 +1,50 @@
 ESPECIFICACIÓN FUNCIONAL Y TÉCNICA DE COMISIONES COMERCIALES
 ============================================================
 
-Fecha de revisión: 2026-12-11
+Fecha de revisión: 2026-12-14
 Proyecto: informes-app-hrmotor
 
 Este documento describe la lógica que está implementada en el proyecto. No es
 una propuesta de negocio. Ante una diferencia con una hoja manual debe
 conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
+
+
+ADENDA VIGENTE — IDENTIDAD CANÓNICA Y EQUIVALENCIAS ECONÓMICAS (2026-12-14)
+===========================================================================
+
+La configuración central mantiene separadas la identidad física de la tienda y
+la identidad económica del propietario. Las claves acreditadas de Store Manager
+son `rivas`, `malaga-ortega`, `malaga-almacha` y `malaga-santa-barbara`,
+resueltas por Salesforce Delegacion ID y alias autorizados. La lectura histórica
+consulta esas variantes en lote, agrupa en memoria y conserva los valores
+originales; `Malga` continúa ambiguo.
+
+En noviembre de 2026 Jimmy Alvarado (`005Qx00000IwzFHIAZ`) se atribuye
+económicamente a Villarreal únicamente mediante la excepción centralizada. Sus
+entregas físicas no se mueven. Ernesto Sánchez usa la cuenta activa
+`005Qx00000L0XPhIAN` como representante de la equivalencia explícita con
+`005Qx00000IjVTaIAN`; sus operaciones, KPI e incentivos se calculan una sola
+vez y conservan ambos IDs de origen. Omar queda excluido desde noviembre en
+ambas cuentas confirmadas; Marian queda excluida desde octubre en sus dos
+cuentas confirmadas. Ninguna regla se infiere por nombre, perfil o delegación,
+ni se alteran cierres o snapshots aprobados.
+
+La conciliación read-only identifica cada operación por Opportunity.Id y expone
+el propietario origen y la identidad económica representativa. El comando de
+diagnóstico admite filtros repetibles de delegación, responsable, identidad y
+miembro, además de pendientes, conflictos e incidencias globales. Las opciones
+no escriben datos ni convierten una estimación en una comisión aprobable.
+
+El universo mensual individual de Comerciales conserva `owner_is_active=true`.
+Solo se permite atravesar ese filtro cuando el `owner_id` pertenece a una
+equivalencia económica explícita y vigente, y la identidad representante es
+elegible. Esta excepción está acotada al periodo configurado y no se aplica a
+cuentas inactivas ordinarias. Store Manager mantiene su universo histórico
+independiente. La API y las consultas individuales aceptan cualquiera de los
+IDs de una identidad consolidada, devuelven la fila representante y conservan
+el ID solicitado y los IDs originales en la trazabilidad; los snapshots
+aprobados solo utilizan los metadatos de identidad que contienen.
 
 
 ADENDA VIGENTE — EXCEPCIONES ECONÓMICAS AUTORIZADAS (2026-12-14)
@@ -1468,9 +1505,11 @@ Pruebas:
 
   `005Qx00000HnPLGIA3` (Marian.comunidad Andrei Turdean) queda excluido del
   universo económico desde octubre de 2026, sin borrar operaciones físicas ni
-  evidencia. `005Qx00000IRQQfIAP` permanece sin excluir. Las dos cuentas de
-  Omar Pitarch se registran como candidatos pendientes sin periodo activo; no
-  se agrupan por nombre ni se activa su exclusión hasta confirmación.
+  evidencia. La confirmación posterior incorpora también
+  `005Qx00000IRQQfIAP` desde octubre. Las dos cuentas de Omar Pitarch se
+  registraron inicialmente como candidatos pendientes sin periodo activo; la
+  confirmación posterior las excluye desde noviembre. No se agrupan por nombre
+  ni se fabrican fechas.
 
   El desglose de Store Manager expone `owner_total_deliveries`,
   `computable_individual_deliveries` y `own_shared_deliveries`, calculados sobre
@@ -1482,6 +1521,7 @@ Pruebas:
   `malaga-ortega`/`a00Qx00000L8Pv7IAN`, `malaga-almacha`/
   `a00Qx00000L8GpIIAR` y `malaga-santa-barbara`/
   `a00Qx00000O8EqQIAM`. Los alias de reseñas no fusionan equipos, objetivos,
-  compras ni responsables; `Malga` sigue siendo ambiguo. Rivas tampoco recibe
-  un responsable inventado: el diagnóstico queda pendiente hasta disponer de
-  User ID y evidencia verificable.
+  compras ni responsables; `Malga` sigue siendo ambiguo. Rivas conserva el ID
+  de delegación acreditado y el responsable económico confirmado; la cobertura
+  temporal continúa sujeta a evidencia verificable y no se inventa una
+  adscripción histórica.

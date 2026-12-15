@@ -11,8 +11,7 @@ class AreaRestrictedCommissionScope
 {
     public function __construct(
         private readonly LeadDelegationNormalizer $delegationNormalizer,
-    ) {
-    }
+    ) {}
 
     public function commercialDashboard(array $payload, string $zoneLabel, ?string $reportUserEmail): array
     {
@@ -75,12 +74,29 @@ class AreaRestrictedCommissionScope
 
     public function commercialDashboardByUser(array $payload, string $salesforceUserId): array
     {
-        $summaryRows = collect($payload['summary_rows'] ?? [])->where('commercial_id', $salesforceUserId)->values();
+        $salesforceUserId = trim($salesforceUserId);
+        $summaryRows = collect($payload['summary_rows'] ?? [])
+            ->filter(fn (mixed $row): bool => $this->rowBelongsToCommercialIdentity($row, $salesforceUserId))
+            ->values();
         $payload['summary_rows'] = $summaryRows->all();
         $payload['delegation_rows'] = [];
         $payload['diagnostics'] = $this->scopedDiagnostics($payload['diagnostics'] ?? [], $summaryRows, collect());
 
         return $payload;
+    }
+
+    private function rowBelongsToCommercialIdentity(mixed $row, string $salesforceUserId): bool
+    {
+        if (! is_array($row)) {
+            return false;
+        }
+
+        $accountIds = is_array($row['economic_identity_account_ids'] ?? null)
+            ? array_map('strval', $row['economic_identity_account_ids'])
+            : [];
+
+        return ($row['commercial_id'] ?? null) === $salesforceUserId
+            || in_array($salesforceUserId, $accountIds, true);
     }
 
     private function sameDelegation(mixed $actual, string $expected): bool

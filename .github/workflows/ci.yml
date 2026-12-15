@@ -172,6 +172,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --ignore-scripts
 
+      - name: Clear compiled Blade views before frontend build
+        run: php artisan view:clear
+
       - name: Build frontend assets
         run: npm run build
 

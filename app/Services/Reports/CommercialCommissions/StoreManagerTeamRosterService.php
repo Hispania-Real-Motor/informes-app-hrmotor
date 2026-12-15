@@ -34,7 +34,7 @@ class StoreManagerTeamRosterService
     {
         $keys = collect($delegationLabels)
             ->filter()
-            ->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))
+            ->map(fn (string $label): string => $this->canonicalDelegationKey($label))
             ->unique()
             ->values();
 
@@ -54,7 +54,12 @@ class StoreManagerTeamRosterService
             ->where(fn ($query) => $query->whereNull('coverage_to')->orWhere('coverage_to', '>', $periodStart))
             ->orderBy('coverage_from')
             ->get();
-        $rows = $evidenceRows->groupBy('delegation_key');
+        $evidenceRows = $evidenceRows->map(function (CommercialCommissionRosterMember $row): CommercialCommissionRosterMember {
+            $row->setAttribute('__canonical_delegation_key', $this->canonicalRosterKey($row));
+
+            return $row;
+        });
+        $rows = $evidenceRows->groupBy(fn (CommercialCommissionRosterMember $row): string => (string) $row->getAttribute('__canonical_delegation_key'));
 
         $conflictsByDelegation = [];
         $conflictingUserIdsByDelegation = [];
@@ -67,7 +72,7 @@ class StoreManagerTeamRosterService
                     // the same physical delegation corroborate one another.
                     // Only overlapping assignments to different delegations
                     // are a roster conflict.
-                    if ($left->delegation_key === $right->delegation_key) {
+                    if ($this->canonicalRosterKey($left) === $this->canonicalRosterKey($right)) {
                         continue;
                     }
                     if (! $this->intervalsOverlap($left, $right)) {
@@ -76,10 +81,12 @@ class StoreManagerTeamRosterService
 
                     $message = 'El usuario Salesforce '.$userId.' tiene adscripciones solapadas entre '
                         .$left->delegation_name.' y '.$right->delegation_name.'.';
-                    $conflictsByDelegation[$left->delegation_key][] = $message;
-                    $conflictsByDelegation[$right->delegation_key][] = $message;
-                    $conflictingUserIdsByDelegation[$left->delegation_key][] = $userId;
-                    $conflictingUserIdsByDelegation[$right->delegation_key][] = $userId;
+                    $leftKey = $this->canonicalRosterKey($left);
+                    $rightKey = $this->canonicalRosterKey($right);
+                    $conflictsByDelegation[$leftKey][] = $message;
+                    $conflictsByDelegation[$rightKey][] = $message;
+                    $conflictingUserIdsByDelegation[$leftKey][] = $userId;
+                    $conflictingUserIdsByDelegation[$rightKey][] = $userId;
                 }
             }
         });
@@ -237,7 +244,7 @@ class StoreManagerTeamRosterService
         $currentUsers ??= collect();
         $keys = collect($delegationLabels)
             ->filter()
-            ->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))
+            ->map(fn (string $label): string => $this->canonicalDelegationKey($label))
             ->unique()
             ->values();
         $observedDelegationKeysByUser = [];
@@ -409,7 +416,7 @@ class StoreManagerTeamRosterService
                 $userId = (string) $user->salesforce_id;
                 $exception = $this->formulaConfig->commercialEconomicExceptionFor($userId, $month);
                 if (($exception['type'] ?? null) !== 'economic_attribution'
-                    || (string) ($exception['delegation_key'] ?? '') !== $key) {
+                    || $this->formulaConfig->canonicalEconomicDelegationKey($exception['delegation_key'] ?? null) !== $key) {
                     continue;
                 }
                 if ($recordTemporalExclusion($userId, $user, ($observedDelegationKeysByUser[$userId] ?? []) !== [])) {
@@ -442,6 +449,7 @@ class StoreManagerTeamRosterService
                 ]);
             }
 
+            $operationalMembers = $this->consolidateEconomicMembers($operationalMembers, $month);
             $provisionalCount = $operationalMembers->filter(
                 fn (array $member): bool => ($member['operational_provisional'] ?? true) === true
             )->count();
@@ -494,11 +502,30 @@ class StoreManagerTeamRosterService
             }
         }
 
-        $key = $this->formulaConfig->delegationKey($label);
+        $key = $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $label);
 
-        return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
+        return $key !== null
+            && $key !== ''
+            && $this->formulaConfig->shouldIncludeDelegationLabel($label)
             ? $key
             : null;
+    }
+
+    private function canonicalDelegationKey(string $label): string
+    {
+        return $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $label)
+            ?? $this->formulaConfig->delegationKey($label);
+    }
+
+    private function canonicalRosterKey(CommercialCommissionRosterMember $row): string
+    {
+        $canonical = $this->formulaConfig->canonicalStoreManagerDelegationKey(
+            null,
+            (string) ($row->delegation_name ?? ''),
+            (string) ($row->delegation_key ?? ''),
+        );
+
+        return $canonical ?? (string) $row->delegation_key;
     }
 
     private function operationalAssignmentAllowedByEconomicException(
@@ -514,9 +541,77 @@ class StoreManagerTeamRosterService
 
         return match ($exception['type'] ?? null) {
             'eligibility_exclusion' => false,
-            'economic_attribution' => (string) ($exception['delegation_key'] ?? '') === $delegationKey,
+            'economic_attribution' => $this->formulaConfig->canonicalEconomicDelegationKey($exception['delegation_key'] ?? null) === $delegationKey,
             default => true,
         };
+    }
+
+    /**
+     * Collapse only explicitly authorised account equivalences in the
+     * economic roster. Raw evidence and the strict roster remain untouched;
+     * the representative carries the contributing Salesforce IDs for audit.
+     *
+     * @param  Collection<string, array<string, mixed>>  $members
+     * @return Collection<string, array<string, mixed>>
+     */
+    private function consolidateEconomicMembers(Collection $members, CarbonImmutable $month): Collection
+    {
+        $consolidated = collect();
+
+        foreach ($members as $userId => $member) {
+            $userId = (string) $userId;
+            $identity = $this->formulaConfig->commercialEconomicIdentityFor($userId, $month);
+            $representativeId = (string) ($identity['representative_user_id'] ?? $userId);
+            $accountIds = array_values(array_unique([
+                ...($identity['account_ids'] ?? [$userId]),
+                ...($member['economic_identity_account_ids'] ?? []),
+            ]));
+            $member = [
+                ...$member,
+                'salesforce_user_id' => $representativeId,
+                'economic_identity_representative_id' => $representativeId,
+                'economic_identity_account_ids' => $accountIds,
+                'economic_identity' => $identity,
+            ];
+
+            if (! $consolidated->has($representativeId)) {
+                $consolidated->put($representativeId, $member);
+
+                continue;
+            }
+
+            $existing = $consolidated->get($representativeId);
+            $existingIntervals = collect($existing['coverage_intervals'] ?? []);
+            $memberIntervals = collect($member['coverage_intervals'] ?? []);
+            $mergedIntervals = $existingIntervals
+                ->concat($memberIntervals)
+                ->unique(fn (mixed $interval): string => is_array($interval)
+                    ? implode('|', [(string) ($interval['from'] ?? ''), (string) ($interval['to'] ?? ''), (string) ($interval['source'] ?? '')])
+                    : serialize($interval))
+                ->values()
+                ->all();
+            $provisional = ($existing['operational_provisional'] ?? true) || ($member['operational_provisional'] ?? true);
+            $conflict = ($existing['coverage_conflict'] ?? false) || ($member['coverage_conflict'] ?? false);
+            $consolidated->put($representativeId, [
+                ...$existing,
+                'salesforce_user_id' => $representativeId,
+                'member_name' => $existing['member_name'] ?? $member['member_name'] ?? null,
+                'economic_identity_account_ids' => array_values(array_unique([
+                    ...($existing['economic_identity_account_ids'] ?? []),
+                    ...$accountIds,
+                ])),
+                'coverage_intervals' => $mergedIntervals,
+                'operational_provisional' => $provisional,
+                'coverage_conflict' => $conflict,
+                'is_operational_member' => ($existing['is_operational_member'] ?? false) || ($member['is_operational_member'] ?? false),
+                'sources' => array_values(array_unique([
+                    ...($existing['sources'] ?? []),
+                    ...($member['sources'] ?? []),
+                ])),
+            ]);
+        }
+
+        return $consolidated;
     }
 
     private function approvedCreatedDate(?SalesforceUser $user): ?CarbonImmutable

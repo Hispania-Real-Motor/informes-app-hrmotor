@@ -553,6 +553,12 @@ class CommercialCommissionClosureService
 
     private function assertCandidateEconomicIntegrity(CommercialCommissionSnapshot $candidate, string $month, string $scope): void
     {
+        if ($scope === CommercialCommissionClosure::SCOPE_COMMERCIALS) {
+            $this->assertCommercialDashboardEconomicIntegrity(
+                $this->dashboardFromSnapshot($candidate->payload, $scope),
+            );
+        }
+
         if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
             && CarbonImmutable::parse($month.'-01')->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))) {
             $this->assertStoreManagerDashboardEconomicIntegrity(
@@ -588,6 +594,62 @@ class CommercialCommissionClosureService
             throw ValidationException::withMessages([
                 'snapshot' => 'El objetivo congelado no coincide con los importes del candidato Contact Center.',
             ]);
+        }
+    }
+
+    /** @param array<string, mixed> $dashboard */
+    private function assertCommercialDashboardEconomicIntegrity(array $dashboard): void
+    {
+        $rows = $dashboard['summary_rows'] ?? null;
+        if (! is_array($rows)) {
+            throw ValidationException::withMessages([
+                'snapshot' => 'El candidato de Comerciales no contiene un resumen económico íntegro.',
+            ]);
+        }
+
+        $representatives = [];
+        $accounts = [];
+
+        foreach ($rows as $rawRow) {
+            if (! is_array($rawRow)) {
+                throw ValidationException::withMessages([
+                    'snapshot' => 'El candidato de Comerciales contiene una fila económica inválida.',
+                ]);
+            }
+
+            $commercialId = trim((string) ($rawRow['commercial_id'] ?? ''));
+            $representativeId = trim((string) ($rawRow['economic_identity_representative_id'] ?? ''));
+            $accountIds = is_array($rawRow['economic_identity_account_ids'] ?? null)
+                ? array_values(array_map(
+                    static fn (mixed $accountId): string => trim((string) $accountId),
+                    $rawRow['economic_identity_account_ids'],
+                ))
+                : [];
+
+            if ($commercialId === ''
+                || $representativeId === ''
+                || $commercialId !== $representativeId
+                || $accountIds === []
+                || in_array('', $accountIds, true)
+                || count($accountIds) !== count(array_unique($accountIds))
+                || ! in_array($representativeId, $accountIds, true)
+                || isset($representatives[$representativeId])) {
+                throw ValidationException::withMessages([
+                    'snapshot' => 'El candidato de Comerciales contiene identidades económicas duplicadas o contradictorias.',
+                ]);
+            }
+
+            foreach ($accountIds as $accountId) {
+                if (isset($accounts[$accountId]) && $accounts[$accountId] !== $representativeId) {
+                    throw ValidationException::withMessages([
+                        'snapshot' => 'El candidato de Comerciales contiene una cuenta económica atribuida a más de un representante.',
+                    ]);
+                }
+
+                $accounts[$accountId] = $representativeId;
+            }
+
+            $representatives[$representativeId] = true;
         }
     }
 
@@ -863,10 +925,13 @@ class CommercialCommissionClosureService
         }
 
         if (($configured['type'] ?? null) === 'economic_attribution') {
+            $configuredDelegationKey = $this->formulaConfig->canonicalEconomicDelegationKey($configured['delegation_key'] ?? null);
+            $payloadDelegationKey = $this->formulaConfig->canonicalEconomicDelegationKey($payload['delegation_key'] ?? null);
+
             return ($component['economic_attribution_status'] ?? null) === 'economic_attribution_exception'
                 && ($component['economic_attribution_pending'] ?? null) === false
-                && ($payload['delegation_key'] ?? null) === ($configured['delegation_key'] ?? null)
-                && ($targetKey === (string) ($configured['delegation_key'] ?? ''))
+                && $payloadDelegationKey === $configuredDelegationKey
+                && $this->formulaConfig->canonicalEconomicDelegationKey($targetKey) === $configuredDelegationKey
                 && ($component['economic_exception_authorized'] ?? false) === true;
         }
 

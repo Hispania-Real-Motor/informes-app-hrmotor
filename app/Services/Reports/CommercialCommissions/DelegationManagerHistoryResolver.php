@@ -32,7 +32,11 @@ class DelegationManagerHistoryResolver
             return [];
         }
 
-        $keys = collect($delegationLabels)->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))->unique()->values();
+        $keys = collect($delegationLabels)
+            ->map(fn (string $label): string => $this->canonicalDelegationKey($label))
+            ->filter()
+            ->unique()
+            ->values();
         $schemaIssue = $this->schemaIssue();
         if ($schemaIssue !== null) {
             Log::warning('Historico de jefes de tienda no disponible para resolver comisiones.', [
@@ -44,17 +48,15 @@ class DelegationManagerHistoryResolver
         }
 
         $monthEnd = $month->addMonth();
-        $rows = SalesforceDelegationManagerHistory::query()
-            ->whereIn('delegation_key', $keys)
-            ->where('coverage_from', '<', $monthEnd)
-            ->where(fn ($query) => $query->whereNull('coverage_to')->orWhere('coverage_to', '>', $month))
-            ->orderBy('effective_at')
-            ->get()
-            ->groupBy('delegation_key');
+        [$rows, $identityIssues] = $this->canonicalHistoryRows(
+            $this->queryHistoryRows($keys, $month),
+            $keys,
+        );
 
-        return $keys->mapWithKeys(function (string $key) use ($rows, $month, $monthEnd): array {
+        return $keys->mapWithKeys(function (string $key) use ($rows, $identityIssues, $month, $monthEnd): array {
             /** @var Collection<int, SalesforceDelegationManagerHistory> $timeline */
             $timeline = $rows->get($key, collect());
+            $delegationIdentityIssues = array_values(array_unique($identityIssues[$key] ?? []));
             $effective = $timeline->filter(fn ($row): bool => $row->coverage_from->lt($monthEnd)
                 && ($row->coverage_to === null || $row->coverage_to->gt($month)))->values();
             $closingInstant = $monthEnd->subSecond();
@@ -65,19 +67,22 @@ class DelegationManagerHistoryResolver
                     && ($row->coverage_to === null || $row->coverage_to->gt($closingInstant)))
                 ->sortByDesc('effective_at')
                 ->first();
-            $closingVerified = $closing !== null;
-            $rotationVerified = $this->coversWholePeriod($effective, $month, $monthEnd);
+            $closingVerified = $closing !== null && $delegationIdentityIssues === [];
+            $rotationVerified = $delegationIdentityIssues === []
+                && $this->coversWholePeriod($effective, $month, $monthEnd);
             $distinct = $effective->pluck('manager_salesforce_user_id')->filter()->unique()->count();
             $label = $closing?->delegation_name ?? $effective->last()?->delegation_name ?? $key;
             $newPlan = $month->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM));
-            $alert = ($newPlan ? $distinct >= 2 : $distinct > 2)
+            $alert = $delegationIdentityIssues !== []
+                ? 'La identidad de la delegación del historial de responsables es contradictoria; la resolución queda pendiente.'
+                : (($newPlan ? $distinct >= 2 : $distinct > 2)
                 ? sprintf(
                     '%s ha tenido %d jefes de tienda demostrados durante %s. Revisar la asignación de la comisión.',
                     $label,
                     $distinct,
                     $month->locale('es')->translatedFormat('F \d\e Y'),
                 )
-                : null;
+                : null);
 
             return [$key => [
                 'store_manager_salesforce_user_id' => $closingVerified ? $closing->manager_salesforce_user_id : null,
@@ -93,6 +98,8 @@ class DelegationManagerHistoryResolver
                 'store_manager_distinct_count' => $distinct,
                 'store_manager_alert' => $alert,
                 'store_manager_evidence_count' => $effective->count(),
+                'store_manager_identity_status' => $delegationIdentityIssues === [] ? 'resolved' : 'conflict',
+                'store_manager_identity_issues' => $delegationIdentityIssues,
             ]];
         })->all();
     }
@@ -108,7 +115,7 @@ class DelegationManagerHistoryResolver
     public function resolveOperational(CarbonImmutable $month, array $delegationLabels): array
     {
         $keys = collect($delegationLabels)
-            ->map(fn (string $label): string => $this->formulaConfig->delegationKey($label))
+            ->map(fn (string $label): string => $this->canonicalDelegationKey($label))
             ->filter()
             ->unique()
             ->values();
@@ -124,12 +131,10 @@ class DelegationManagerHistoryResolver
             ]])->all();
         }
 
-        $rows = SalesforceDelegationManagerHistory::query()
-            ->whereIn('delegation_key', $keys)
-            ->orderByDesc('observed_at')
-            ->orderByDesc('effective_at')
-            ->get()
-            ->groupBy('delegation_key');
+        [$rows, $identityIssues] = $this->canonicalHistoryRows(
+            $this->queryHistoryRows($keys),
+            $keys,
+        );
         $managerIds = $rows
             ->flatMap(fn (Collection $timeline): Collection => $timeline->pluck('manager_salesforce_user_id'))
             ->filter()
@@ -141,8 +146,18 @@ class DelegationManagerHistoryResolver
                 ->pluck('name', 'salesforce_id')
             : collect();
 
-        return $keys->mapWithKeys(function (string $key) use ($rows, $strict, $month, $names): array {
+        return $keys->mapWithKeys(function (string $key) use ($rows, $identityIssues, $strict, $month, $names): array {
             $base = $strict[$key] ?? $this->unverifiedResult($key);
+            $delegationIdentityIssues = array_values(array_unique($identityIssues[$key] ?? []));
+            if ($delegationIdentityIssues !== []) {
+                return [$key => [
+                    ...$base,
+                    'store_manager_operational_status' => 'unresolved',
+                    'store_manager_operational_source' => null,
+                    'store_manager_operational_provisional' => true,
+                    'store_manager_operational_issues' => $delegationIdentityIssues,
+                ]];
+            }
             if (($base['store_manager_history_status'] ?? null) === 'verified'
                 && filled($base['store_manager_salesforce_user_id'] ?? null)) {
                 return [$key => [
@@ -260,10 +275,117 @@ class DelegationManagerHistoryResolver
         return array_diff(self::REQUIRED_COLUMNS, $columns) === [] ? null : 'schema_upgrade_pending';
     }
 
+    private function canonicalDelegationKey(string $label): string
+    {
+        return $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $label)
+            ?? $this->formulaConfig->delegationKey($label);
+    }
+
+    /**
+     * Read all accredited aliases and IDs in one query, then group them by the
+     * canonical identity without modifying any stored evidence row.
+     *
+     * @return array{0: Collection<string, Collection<int, SalesforceDelegationManagerHistory>>, 1: array<string, array<int, string>>}
+     */
+    private function canonicalHistoryRows(Collection $rows, Collection $requestedKeys): array
+    {
+        $requested = array_fill_keys($requestedKeys->all(), true);
+        $grouped = collect();
+        $issues = [];
+
+        foreach ($rows as $row) {
+            $identity = $this->formulaConfig->storeManagerDelegationIdentity(
+                $row->delegation_salesforce_id,
+                $row->delegation_name,
+            );
+            $canonicalKey = ($identity['status'] ?? null) === 'matched'
+                ? (string) ($identity['canonical_key'] ?? '')
+                : $this->formulaConfig->canonicalStoreManagerDelegationKey(
+                    null,
+                    null,
+                    (string) ($row->delegation_key ?? ''),
+                );
+
+            if (($identity['status'] ?? null) === 'contradiction') {
+                $canonicalKey = filled($identity['id_store_key'] ?? null)
+                    ? (string) $identity['id_store_key']
+                    : $this->formulaConfig->canonicalStoreManagerDelegationKey(
+                        null,
+                        null,
+                        (string) ($row->delegation_key ?? ''),
+                    );
+                if ($canonicalKey !== null && $canonicalKey !== '' && isset($requested[$canonicalKey])) {
+                    $issues[$canonicalKey][] = (string) ($identity['reason'] ?? 'La identidad de la delegación es contradictoria.');
+                } else {
+                    $issues['*'][] = (string) ($identity['reason'] ?? 'La identidad de la delegación es contradictoria.');
+                }
+
+                continue;
+            }
+
+            if (($identity['status'] ?? null) !== 'matched'
+                || $canonicalKey === null
+                || $canonicalKey === ''
+                || ! isset($requested[$canonicalKey])) {
+                if (($identity['status'] ?? null) === 'ambiguous') {
+                    $issues['*'][] = (string) ($identity['reason'] ?? 'La identidad de la delegación es ambigua.');
+                }
+
+                continue;
+            }
+
+            $grouped[$canonicalKey] = ($grouped->get($canonicalKey, collect()))->push($row);
+        }
+
+        $wildcardIssues = array_values(array_unique($issues['*'] ?? []));
+        foreach ($requestedKeys as $key) {
+            if ($wildcardIssues !== []) {
+                $issues[$key] = array_values(array_unique([
+                    ...($issues[$key] ?? []),
+                    ...$wildcardIssues,
+                ]));
+            }
+        }
+
+        return [$grouped, $issues];
+    }
+
+    private function queryHistoryRows(Collection $keys, ?CarbonImmutable $month = null): Collection
+    {
+        $lookupKeys = [];
+        $lookupIds = [];
+        foreach ($keys as $key) {
+            $lookup = $this->formulaConfig->storeManagerDelegationLookup((string) $key);
+            $lookupKeys = [...$lookupKeys, ...$lookup['keys']];
+            $lookupIds = [...$lookupIds, ...$lookup['salesforce_ids']];
+        }
+
+        $query = SalesforceDelegationManagerHistory::query()
+            ->where(function ($builder) use ($lookupKeys, $lookupIds): void {
+                if ($lookupKeys !== []) {
+                    $builder->whereIn('delegation_key', array_values(array_unique($lookupKeys)));
+                }
+                if ($lookupIds !== []) {
+                    $builder->orWhereIn('delegation_salesforce_id', array_values(array_unique($lookupIds)));
+                }
+            })
+            ->orderByDesc('observed_at')
+            ->orderByDesc('effective_at');
+
+        if ($month !== null) {
+            $monthEnd = $month->addMonth();
+            $query
+                ->where('coverage_from', '<', $monthEnd)
+                ->where(fn ($builder) => $builder->whereNull('coverage_to')->orWhere('coverage_to', '>', $month));
+        }
+
+        return $query->get();
+    }
+
     private function unverifiedResults(CarbonImmutable $month, array $delegationLabels, Collection $keys): array
     {
         $labelsByKey = collect($delegationLabels)->mapWithKeys(
-            fn (string $label): array => [$this->formulaConfig->delegationKey($label) => $label]
+            fn (string $label): array => [$this->canonicalDelegationKey($label) => $label]
         );
 
         return $keys->mapWithKeys(function (string $key) use ($labelsByKey): array {
@@ -278,6 +400,8 @@ class DelegationManagerHistoryResolver
                 'store_manager_distinct_count' => null,
                 'store_manager_alert' => null,
                 'store_manager_evidence_count' => 0,
+                'store_manager_identity_status' => 'unresolved',
+                'store_manager_identity_issues' => [],
             ]];
         })->all();
     }
@@ -294,6 +418,8 @@ class DelegationManagerHistoryResolver
             'store_manager_distinct_count' => 0,
             'store_manager_alert' => null,
             'store_manager_evidence_count' => 0,
+            'store_manager_identity_status' => 'unresolved',
+            'store_manager_identity_issues' => [],
         ];
     }
 

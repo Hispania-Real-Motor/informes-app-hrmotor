@@ -41,37 +41,6 @@ class StoreManagerCommissionTargetService
         'Madrid',
     ];
 
-    /**
-     * Physical Salesforce delegation identities are deliberately scoped to
-     * the Store Manager plan. Other reports must keep their own equivalences.
-     * The IDs are compared case-insensitively, while the original value is
-     * retained by the dashboard as audit evidence.
-     *
-     * @var array<string, string>
-     */
-    private const PHYSICAL_DELEGATION_KEYS = [
-        'a007r000010uf74qag' => 'rivas',
-        'a00qx00000l8pv7ian' => 'malaga-ortega',
-        'a00qx00000l8gpiiar' => 'malaga-almacha',
-        'a00qx00000o8eqqiam' => 'malaga-santa-barbara',
-    ];
-
-    /** @var array<string, string> */
-    private const PHYSICAL_DELEGATION_NAME_ALIASES = [
-        'rivas' => 'rivas',
-        'rivas vaciamadrid' => 'rivas',
-        'malaga' => 'malaga-ortega',
-        'malaga ortega' => 'malaga-ortega',
-        'malaga centro' => 'malaga-almacha',
-        'malaga almacha' => 'malaga-almacha',
-        'malaga santa barbara' => 'malaga-santa-barbara',
-    ];
-
-    /** @var array<int, string> */
-    private const AMBIGUOUS_PHYSICAL_DELEGATION_NAMES = [
-        'malga',
-    ];
-
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
     ) {}
@@ -473,7 +442,8 @@ class StoreManagerCommissionTargetService
         $originalName = trim((string) $delegationName);
         $id = strtolower($originalId);
         $comparable = $this->physicalNameComparable($originalName);
-        $nameKey = self::PHYSICAL_DELEGATION_NAME_ALIASES[$comparable] ?? null;
+        $identity = $this->formulaConfig->storeManagerDelegationIdentity($originalId, $originalName);
+        $nameKey = $identity['name_store_key'] ?? null;
         $normalizedNameKey = $nameKey ?? $this->normalizeKey($originalName);
         $authorizedKeys = collect($authorizedStoreKeys ?? [])
             ->map(fn (mixed $key): string => $this->normalizeKey((string) $key))
@@ -488,9 +458,9 @@ class StoreManagerCommissionTargetService
             'name_store_key' => $nameKey,
         ];
 
-        if ($id !== '' && isset(self::PHYSICAL_DELEGATION_KEYS[$id])) {
-            $idKey = self::PHYSICAL_DELEGATION_KEYS[$id];
-            if ($nameKey !== null && $nameKey !== $idKey) {
+        if ($id !== '' && filled($identity['id_store_key'] ?? null)) {
+            $idKey = (string) $identity['id_store_key'];
+            if (($identity['status'] ?? null) === 'contradiction') {
                 return [
                     ...$evidence,
                     'status' => 'contradiction',
@@ -526,7 +496,7 @@ class StoreManagerCommissionTargetService
                 'reason' => 'No hay nombre de delegación física verificable.',
             ];
         }
-        if (in_array($comparable, self::AMBIGUOUS_PHYSICAL_DELEGATION_NAMES, true)) {
+        if (($identity['status'] ?? null) === 'ambiguous') {
             return [
                 ...$evidence,
                 'status' => 'ambiguous',

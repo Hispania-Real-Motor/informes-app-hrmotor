@@ -51,4 +51,40 @@ class AreaRestrictedCommissionScopeTest extends TestCase
         $this->assertSame(4, $payload['diagnostics']['opportunities_total']);
         $this->assertSame(1, $payload['diagnostics']['reviews_count']);
     }
+
+    public function test_comercial_con_cuenta_equivalente_consulta_la_fila_representativa(): void
+    {
+        $payload = app(AreaRestrictedCommissionScope::class)->commercialDashboardByUser([
+            'diagnostics' => ['opportunities_total' => 2],
+            'summary_rows' => [[
+                'commercial_id' => '005Qx00000L0XPhIAN',
+                'economic_identity_representative_id' => '005Qx00000L0XPhIAN',
+                'economic_identity_account_ids' => ['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'],
+                'operations_count' => 2,
+                'reviews_count' => 1,
+            ]],
+            'delegation_rows' => [['delegation_name' => 'Rivas']],
+        ], '005Qx00000IjVTaIAN');
+
+        $this->assertSame(['005Qx00000L0XPhIAN'], collect($payload['summary_rows'])->pluck('commercial_id')->all());
+        $this->assertSame([], $payload['delegation_rows']);
+        $this->assertSame(2, $payload['diagnostics']['opportunities_total']);
+    }
+
+    public function test_comercial_sin_identidad_autorizada_no_consulta_otra_fila_economica(): void
+    {
+        $payload = app(AreaRestrictedCommissionScope::class)->commercialDashboardByUser([
+            'diagnostics' => ['opportunities_total' => 2],
+            'summary_rows' => [[
+                'commercial_id' => '005Qx00000L0XPhIAN',
+                'economic_identity_representative_id' => '005Qx00000L0XPhIAN',
+                'economic_identity_account_ids' => ['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'],
+                'final_commission' => 100.0,
+            ]],
+            'delegation_rows' => [['delegation_name' => 'Rivas']],
+        ], '005-UNAUTHORIZED');
+
+        $this->assertSame([], $payload['summary_rows']);
+        $this->assertSame([], $payload['delegation_rows']);
+    }
 }
