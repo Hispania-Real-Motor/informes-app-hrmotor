@@ -128,6 +128,174 @@ Las nuevas cuentas incorporadas después de un mes cerrado no tienen cobertura
 histórica hasta un snapshot futuro independientemente certificado o el
 procedimiento autorizado de cierre; el bloqueo visible es intencionado y evita
 aparentar cobertura completa.
+## 2026-12-14 — revisión final de elegibilidad e identidad económica de PR #190
+
+La corrección mantiene la rama `codex/delegation-identity-unification` y la
+PR #190 en draft. El universo mensual de Comerciales vuelve a conservar
+`owner_is_active=true` y solo admite una cuenta inactiva cuando su `owner_id`
+pertenece a una equivalencia económica explícita y vigente, con representante
+elegible. La consulta histórica de Store Manager no se modifica.
+
+La API, `finalCommissionForCommercial()`, `hasEligibleCommercial()` y el
+alcance de usuario resuelven las cuentas equivalentes contra la fila
+representativa y mantienen separados ID solicitado, representante e IDs
+contribuyentes. Los snapshots aprobados usan únicamente su propia identidad
+almacenada. La validación de cierre rechaza en modo fail-closed una fila
+representante/secundaria duplicada o una cuenta atribuida a representantes
+contradictorios. No hay migraciones, dependencias, escrituras Salesforce,
+sincronizaciones productivas ni cambios de fórmulas.
+
+Pruebas focalizadas añadidas: universo ordinario activo/inactivo, equivalencia
+de Ernesto en noviembre y fuera de periodo, consultas API por ambas cuentas,
+`finalCommissionForCommercial()`, elegibilidad, alcance de usuario, snapshots
+definitivos y rechazo de duplicidad en el cierre. Validación local final:
+`CommercialCommissionApiTest` (26/26, 191 assertions),
+`AreaRestrictedCommissionScopeTest` (3/3, 9), `CommissionMonthClosureTest`
+(24/24, 202), `CommercialCommissionDashboardTest` (63/63, 538),
+`StoreManagerSettlementIntegrationTest` (102/102, 651),
+`CommercialCommissionSourceReadinessTest` (31/31, 90),
+`CommercialCommissionFormulaSettingsTest` (14/14, 89),
+`CommercialCommissionFormulaConfigServiceTest` (4/4, 28) y
+`CommercialCommissionAuditProjectionServiceTest` (7/7, 56). Pint y
+`git diff --check` pasan. El validador documental local no pudo ejecutarse
+porque Python no está disponible; la revisión documental se hizo manualmente
+como fallback y queda para el check remoto `docs-integrity`.
+
+La validación remota final de esta revisión quedó verde sobre el SHA
+`a187993b24009b3d55ebf12743c813494e783b67`: `test`,
+`october-provisional-mysql`, `october-provisional-mariadb`,
+`stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity` terminaron en
+`success` y correspondieron al mismo SHA. La descripción de la PR se actualizó
+con este resultado; cualquier cambio posterior en este HANDOFF requiere
+repetir los seis checks sobre el nuevo SHA.
+
+## 2026-12-14 — corrección del build de assets de PR #190
+
+El check remoto `CI / test` sobre `cf42bdfabb82d001e4a9f61e9d543315872f0f76`
+falló en `npm run verify:assets`: el build podía generar
+`app-C3mZicdr.css` o `app-BF55ePsE.css` según el estado efímero de las vistas
+compiladas en `storage/framework/views`. La causa era estado generado por los
+tests, no un input funcional de la PR. CI limpia ahora esas vistas con
+`php artisan view:clear` antes de Vite; el artefacto exacto reproducido por el
+runner oficial Node 22.12.0 es `app-nsHzapZ0.css` y queda versionado junto al
+manifest. No se modifican fórmulas, permisos, datos ni cierres.
+
+La ejecución de `CI / test` sobre `08ed34fb241f7ebc607bcae6a578a4117a89a29d`
+superó las pruebas funcionales salvo una carrera temporal preexistente en
+`OperationalTaskReviewTest`: el segundo de `released_at` podía cambiar mientras
+se ejecutaba Artisan. La prueba congela ahora el reloj únicamente durante esa
+operación y lo restaura en `finally`; no cambia código de producción ni relaja
+la aserción exacta.
+
+En la ejecución posterior, `october-provisional-mariadb` identificó la misma
+restricción de 18 caracteres en `manager_salesforce_user_id` del helper de
+fixtures. El helper normaliza ahora ambos IDs sintéticos antes de crear el
+usuario y su historial, manteniendo la prueba equivalente y sin tocar el
+esquema ni el código productivo.
+
+La validación remota final de la PR #190 queda registrada sobre el HEAD
+publicado de esta rama: `CI / test`, `october-provisional-mysql`,
+`october-provisional-mariadb`, `stock-mariadb-10-6`, `stock-mysql-8-0` y
+`docs-integrity` terminaron en `success` y correspondieron al mismo SHA. La
+PR sigue abierta en draft contra `main`; no se hizo merge, despliegue,
+sincronización productiva ni modificación de Salesforce.
+
+## 2026-12-14 — publicación y corrección remota de PR #190
+
+La implementación se publicó en la PR draft
+[#190](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/190)
+desde `codex/delegation-identity-unification`. El primer SHA publicado fue
+`7ebe6c5a76e1ac2bfdae47254e25f567844bb358`. La primera ejecución remota
+confirmó cuatro checks correctos; `october-provisional-mariadb` falló porque
+un fixture nuevo usaba `STORE-malaga-ortega`, más largo que la columna de 18
+caracteres `delegation_salesforce_id`. El fixture se acotó a 18 caracteres sin
+cambiar producción, fórmulas, migraciones ni datos reales.
+
+El primer `docs-integrity` solo necesitó completar en la descripción de la PR
+el contrato `Docs-Financial-Impact: unchanged`, con su motivo y evidencia,
+porque el informe financiero no participa en este cambio. La descripción de la
+PR conserva `Docs-Impact: updated` y `Docs-Matrix-Impact: updated`.
+
+El commit correctivo local `e56d0f5535a6b5f7d6ea14894ec2ef0b77a010a3` queda
+publicado en la misma rama y PR. Los seis checks deben certificarse de nuevo
+exclusivamente sobre ese SHA; no hacer merge, despliegue ni sincronizaciones.
+
+## 2026-12-14 — unificación de identidades y confirmaciones económicas de noviembre
+
+La rama `codex/delegation-identity-unification` parte de `main` en
+`497cef79299826eee842883e9c18683750f132a1`. Se mantiene una única línea de
+trabajo, sin merge, despliegue, sincronización Salesforce ni escrituras
+productivas. La PR prevista permanece en draft.
+
+### Resumen y archivos
+
+- `CommercialCommissionFormulaConfigService` centraliza las cuatro
+  identidades físicas acreditadas, alias históricos, excepciones económicas de
+  Jimmy/Omar/Marian y la equivalencia ID-based de las dos cuentas de Ernesto.
+- `StoreManagerCommissionTargetService`, `DelegationManagerHistoryResolver`,
+  `SalesforceDelegationManagerSyncService` y
+  `StoreManagerTeamRosterService` consultan la identidad canónica sin
+  reescribir evidencia ni fusionar tiendas físicas.
+- `CommercialCommissionDashboardService` consolida operaciones, KPI,
+  financiación, garantías, penalizaciones, roster y conciliación por la
+  identidad económica representativa; mantiene los IDs de origen y deduplica
+  por Opportunity. Las compartidas siguen fuera del contador individual y las
+  bases del propietario no se trasladan al participante secundario.
+- `DiagnoseStoreManagerCommissionsCommand` conserva el JSON por defecto,
+  añade filtros read-only por delegación/responsable/identidad/equipo,
+  pendientes, conflictos e incidencias globales, y normaliza
+  `operation_id`/`opportunity_id`.
+- Se añadieron regresiones de configuración, Jimmy, Ernesto, Omar, Marian,
+  Santiago y el diagnóstico compacto.
+
+### Decisiones, seguridad y rendimiento
+
+No hay migraciones, variables de entorno, dependencias, assets ni cambios en
+los seis informes fuera de Comisiones → Delegaciones. No se modifican
+snapshots/cierres aprobados, objetivos productivos, Salesforce ni datos físicos.
+Las equivalencias solo se activan en sus periodos autorizados y no se infieren
+por nombre. Las consultas históricas de responsables y las colecciones
+mensuales se resuelven por lotes; el diagnóstico no escribe ni hace llamadas
+remotas y solo expone identificadores técnicos, estados y motivos sanitizados.
+
+### Validación ejecutada
+
+Pasaron las pruebas focalizadas: `StoreManagerSettlementIntegrationTest`
+(102 tests, 651 assertions), `CommercialCommissionFormulaConfigServiceTest`
+(4 tests, 28 assertions), `CommercialCommissionFormulaSettingsTest` (14 tests,
+89 assertions), `CommercialCommissionDashboardTest` (63 tests, 538
+assertions), `CommercialCommissionApiTest` (23 tests, 160 assertions),
+`DiagnoseStoreManagerCommissionsCommandTest` (5 tests, 25 assertions),
+`SalesforceStoreManagerRosterSyncTest` (13 tests, 79 assertions),
+`SalesforceDelegationManagerSyncTest` (2 tests, 11 assertions),
+`CommercialCommissionDelegationReviewsServiceTest` (10 tests, 53 assertions),
+`CommercialCommissionSourceReadinessTest` (31 tests, 90 assertions),
+`CommissionMonthClosureTest` (23 tests, 200 assertions),
+`CommissionGovernanceEvolutionTest` (19 tests, 76 assertions),
+`CommissionScopeApproverTest` (26 tests, 253 assertions),
+`CommissionVisibilitySecurityTest` (13 tests, 99 assertions),
+`StoreManagerCommissionTargetInheritanceTest` (12 tests, 72 assertions) y
+`StoreManagerCommissionTargetImportTest` (6 tests, 29 assertions). También
+pasaron Pint sobre todos los PHP afectados y `git diff --check`. CI remoto no se
+certifica desde este entorno sin el SHA y la ejecución de GitHub
+correspondientes. El validador documental no pudo ejecutarse porque Python no
+está disponible localmente; la revisión documental se hizo manualmente como
+fallback y queda para el check de Documentation Integrity.
+
+El preflight confirmó aislamiento y ausencia de `.env`/credenciales; el PATH
+local no contiene PHP/Composer y las pruebas se ejecutaron con el runtime PHP
+local autorizado. El agente personalizado `report_docs_maintainer` no está
+expuesto en esta sesión: se aplica el fallback manual, revisando el diff y
+actualizando este handoff, decisiones, informe y matriz.
+
+### Acciones manuales posteriores
+
+Tras autorización independiente, sincronizar el roster/responsables con los
+comandos operativos habituales y volver a ejecutar el diagnóstico read-only de
+noviembre. No ejecutar esas sincronizaciones en esta rama. Antes de aprobar un
+cierre, comprobar que el estado live calculado no se etiqueta como definitivo,
+que la excepción de Jimmy solo opera en noviembre y que los snapshots
+históricos siguen intactos.
 
 ## 2026-12-14 — excepciones autorizadas de adscripción económica y elegibilidad
 

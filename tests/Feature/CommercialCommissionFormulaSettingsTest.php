@@ -61,14 +61,16 @@ class CommercialCommissionFormulaSettingsTest extends TestCase
         $marian = $config->commercialEconomicExceptionFor('005Qx00000HnPLGIA3', '2026-10');
         $this->assertSame('eligibility_exclusion', $marian['type']);
         $this->assertSame('employment_departure_exclusion', $marian['code']);
-        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000IRQQfIAP', '2026-11'));
+        $marianEquivalent = $config->commercialEconomicExceptionFor('005Qx00000IRQQfIAP', '2026-11');
+        $this->assertSame('eligibility_exclusion', $marianEquivalent['type']);
+        $this->assertSame('2026-10', $marianEquivalent['effective_from']);
 
-        $pendingOmar = $config->pendingCommercialEconomicExceptionCandidates();
-        $this->assertEqualsCanonicalizing([
-            '005Qx00000CWerRIAT',
-            '005Qx00000Ia0K5IAJ',
-        ], array_keys($pendingOmar));
-        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000CWerRIAT', '2026-11'));
+        $omar = $config->commercialEconomicExceptionFor('005Qx00000CWerRIAT', '2026-11');
+        $this->assertSame('eligibility_exclusion', $omar['type']);
+        $this->assertSame('2026-11', $omar['effective_from']);
+        $this->assertSame('eligibility_exclusion', $config
+            ->commercialEconomicExceptionFor('005Qx00000Ia0K5IAJ', '2026-11')['type']);
+        $this->assertSame([], $config->pendingCommercialEconomicExceptionCandidates());
     }
 
     public function test_admin_puede_guardar_coeficientes_del_mes_abierto_y_el_calculo_aplica_stock_sin_alterar_operacion_fija(): void

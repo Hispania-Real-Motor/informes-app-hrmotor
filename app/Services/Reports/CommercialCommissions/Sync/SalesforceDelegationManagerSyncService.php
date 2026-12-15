@@ -69,10 +69,18 @@ class SalesforceDelegationManagerSyncService
 
     private function store(string $sourceKey, string $delegationId, string $name, string $managerId, CarbonImmutable $coverageFrom, ?CarbonImmutable $coverageTo, string $source, bool $verified, string $reference, $users): int
     {
+        $identity = $this->formulaConfig->storeManagerDelegationIdentity($delegationId, $name);
+        $delegationKey = ($identity['status'] ?? null) === 'matched'
+            ? (string) ($identity['canonical_key'] ?? '')
+            : $this->formulaConfig->delegationKey($name);
+
         SalesforceDelegationManagerHistory::query()->updateOrCreate(['source_key' => $sourceKey], [
             'delegation_salesforce_id' => $delegationId,
             'delegation_name' => $name,
-            'delegation_key' => $this->formulaConfig->delegationKey($name),
+            // Keep the original name/ID above for audit; only new rows use the
+            // accredited canonical key. Contradictions remain visible through
+            // the raw key and are rejected by the read-side resolver.
+            'delegation_key' => $delegationKey,
             'manager_salesforce_user_id' => $managerId !== '' ? $managerId : null,
             'manager_name' => $managerId !== '' ? data_get($users->get($managerId), 'Name') : null,
             'effective_at' => $coverageFrom,

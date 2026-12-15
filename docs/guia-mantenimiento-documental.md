@@ -411,6 +411,10 @@ revisión conjunta de guía y pruebas documentales por pertenecer a los controle
 críticos; no exime de ejecutar la suite funcional completa. Los jobs de
 compatibilidad de base de datos deben estar aislados, usar sólo datos sintéticos
 y no conectarse a producción.
+Antes de construir los assets, la CI limpia las vistas Blade compiladas del
+checkout efímero. `resources/css/app.css` las declara como fuente auxiliar de
+Tailwind, pero su contenido depende de los tests; limpiar ese estado evita que
+el hash de `public/build` cambie entre ejecuciones sin cambios de código.
 La proyección provisional mensual de Intereses se prueba también en el job
 MariaDB 11 mediante `MonthlyInterestProvisionalReaderTest`; esta comprobación
 cubre la compatibilidad del lector y su evidencia sin ejecutar Salesforce real.

@@ -457,12 +457,16 @@ class CommercialCommissionDashboardService
             ];
         }
 
-        $owner = SalesforceUser::query()
-            ->where('salesforce_id', $ownerId)
-            ->first(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser', 'user_delegation']);
+        $economicOwnerId = $this->economicIdentityId($ownerId, $selectedMonth);
+        $economicAccountIds = $this->formulaConfig->commercialEconomicIdentityAccountIds($ownerId, $selectedMonth);
+        $ownerCandidates = SalesforceUser::query()
+            ->whereIn('salesforce_id', $economicAccountIds)
+            ->get(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser', 'user_delegation'])
+            ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id);
+        $owner = $ownerCandidates->get($economicOwnerId) ?? $ownerCandidates->get($ownerId);
         $ownerEligibility = $owner === null
             ? 'identity_unknown'
-            : ($owner->is_active === true && $this->isEligibleCommercialUser($ownerId, $owner->name, $owner, $selectedMonth)
+            : ($owner->is_active === true && $this->isEligibleCommercialUser($economicOwnerId, $owner->name, $owner, $selectedMonth)
                 ? 'eligible'
                 : 'not_eligible');
         $ownerDelegationKey = $this->validCurrentDelegationKey($owner?->user_delegation);
@@ -473,11 +477,11 @@ class CommercialCommissionDashboardService
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
-        $commercialRows = $uniqueRows($this->monthlyOpportunities($periodStart, $periodEnd)
-            ->where('owner_id', $ownerId)
+        $commercialRows = $uniqueRows($this->monthlyOpportunities($periodStart, $periodEnd, false)
+            ->whereIn('owner_id', $economicAccountIds)
             ->get());
         $physicalRows = $uniqueRows($this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
-            ->where('owner_id', $ownerId)
+            ->whereIn('owner_id', $economicAccountIds)
             ->get()
             ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row)));
         $physicalById = $physicalRows
@@ -487,7 +491,7 @@ class CommercialCommissionDashboardService
             ->filter(fn (SalesforceOpportunity $row): bool => filled($row->salesforce_id))
             ->keyBy(fn (SalesforceOpportunity $row): string => (string) $row->salesforce_id);
 
-        $commercialOperations = $commercialRows->map(function (SalesforceOpportunity $row) use ($physicalById, $targets, $ownerId, $ownerDelegationKey, $ownerEligibility): array {
+        $commercialOperations = $commercialRows->map(function (SalesforceOpportunity $row) use ($physicalById, $targets, $economicOwnerId, $ownerDelegationKey, $ownerEligibility): array {
             $opportunityId = (string) ($row->salesforce_id ?: '');
             $isDelivery = $this->isDelivery($row);
             $isShared = filled($row->shared_delivery_id);
@@ -504,7 +508,9 @@ class CommercialCommissionDashboardService
                 'opportunity_id' => $opportunityId,
                 'record_type_name' => (string) ($row->record_type_name ?: ''),
                 'signed_date' => $row->cv_signed_date?->toDateString(),
-                'owner_id' => $ownerId,
+                'owner_id' => (string) $row->owner_id,
+                'source_owner_id' => (string) $row->owner_id,
+                'economic_identity_representative_id' => $economicOwnerId,
                 'owner_eligibility' => $ownerEligibility,
                 'owner_delegation_key' => $ownerDelegationKey,
                 'shared' => $isShared,
@@ -521,7 +527,7 @@ class CommercialCommissionDashboardService
             ];
         })->values();
 
-        $physicalOperations = $physicalRows->map(function (SalesforceOpportunity $row) use ($commercialById, $targets, $ownerId, $ownerDelegationKey, $ownerEligibility): array {
+        $physicalOperations = $physicalRows->map(function (SalesforceOpportunity $row) use ($commercialById, $targets, $economicOwnerId, $ownerDelegationKey, $ownerEligibility): array {
             $opportunityId = (string) ($row->salesforce_id ?: '');
             $isDelivery = $this->isDelivery($row);
             $isShared = filled($row->shared_delivery_id);
@@ -532,7 +538,9 @@ class CommercialCommissionDashboardService
                 'opportunity_id' => $opportunityId,
                 'record_type_name' => (string) ($row->record_type_name ?: ''),
                 'signed_date' => $row->cv_signed_date?->toDateString(),
-                'owner_id' => $ownerId,
+                'owner_id' => (string) $row->owner_id,
+                'source_owner_id' => (string) $row->owner_id,
+                'economic_identity_representative_id' => $economicOwnerId,
                 'owner_eligibility' => $ownerEligibility,
                 'owner_delegation_key' => $ownerDelegationKey,
                 'shared' => $isShared,
@@ -623,6 +631,8 @@ class CommercialCommissionDashboardService
             'read_only' => true,
             'month' => $selectedMonth->format('Y-m'),
             'owner_id' => $ownerId,
+            'economic_owner_id' => $economicOwnerId,
+            'economic_identity_account_ids' => $economicAccountIds,
             'owner_eligibility' => $ownerEligibility,
             'owner_delegation_key' => $ownerDelegationKey,
             'filters' => [
@@ -859,8 +869,13 @@ class CommercialCommissionDashboardService
                 ->all())
             ->unique()
             ->values();
+        $economicOperations = $economicOperations
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
+            ->values();
         $transferClassificationByOwner = $economicOperations
-            ->groupBy(fn (SalesforceOpportunity $row): string => trim((string) $row->owner_id))
+            ->groupBy(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $month))
             ->mapWithKeys(fn (Collection $ownerRows, string $ownerId): array => [
                 $ownerId => $this->storeManagerTransferClassification(
                     $month,
@@ -878,8 +893,11 @@ class CommercialCommissionDashboardService
                     ? 'salesforce:'.(string) $row->salesforce_id
                     : 'row:'.spl_object_id($row);
                 $operationId = (string) ($row->salesforce_id ?: 'sin Salesforce ID');
-                $ownerId = trim((string) $row->owner_id);
-                $owner = $ownerId === '' ? null : $employmentUsers->get($ownerId);
+                $sourceOwnerId = trim((string) $row->owner_id);
+                $ownerId = $this->economicIdentityId($sourceOwnerId, $month);
+                $owner = $ownerId === ''
+                    ? null
+                    : ($employmentUsers->get($ownerId) ?? $this->employmentUserForEconomicIdentity($employmentUsers, $ownerId, $month));
                 $physicalStoreKeys = collect($deliveryStoreKeysByOperation[$operationKey] ?? [])
                     ->map(fn (mixed $storeKey): string => trim((string) $storeKey))
                     ->filter()
@@ -893,6 +911,7 @@ class CommercialCommissionDashboardService
                     ->values();
                 $isTechnicalOwner = $owner !== null
                     && (in_array($ownerId, self::TECHNICAL_OWNER_IDS, true)
+                        || in_array($sourceOwnerId, self::TECHNICAL_OWNER_IDS, true)
                         || in_array($this->normalizeUserName($owner->name), self::TECHNICAL_OWNER_NAMES, true));
                 $economicException = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
                 $profileEligible = $owner !== null
@@ -923,7 +942,7 @@ class CommercialCommissionDashboardService
                     $status = 'owner_not_eligible';
                     $reason = (string) ($economicException['reason'] ?? 'El propietario está excluido por decisión de negocio.');
                 } elseif (($economicException['type'] ?? null) === 'economic_attribution') {
-                    $configuredDelegationKey = trim((string) ($economicException['delegation_key'] ?? ''));
+                    $configuredDelegationKey = $this->formulaConfig->canonicalEconomicDelegationKey($economicException['delegation_key'] ?? null) ?? '';
                     $ownerOperationalMemberships = collect($operationalMemberships[$ownerId] ?? [])
                         ->filter(fn (mixed $membership): bool => is_array($membership))
                         ->values();
@@ -985,6 +1004,11 @@ class CommercialCommissionDashboardService
                 return [
                     'operation_id' => $operationId,
                     'owner_id' => $ownerId !== '' ? $ownerId : null,
+                    'source_owner_id' => $sourceOwnerId !== '' ? $sourceOwnerId : null,
+                    'economic_identity_representative_id' => $ownerId !== '' ? $ownerId : null,
+                    'economic_identity_account_ids' => $ownerId === ''
+                        ? []
+                        : $this->formulaConfig->commercialEconomicIdentityAccountIds($sourceOwnerId, $month),
                     'status' => $status,
                     'reason' => $reason,
                     'economic_exception' => $economicException,
@@ -1364,7 +1388,7 @@ class CommercialCommissionDashboardService
                     ...($deliveryStoreKeysByOperation[$operationKey] ?? []),
                     (string) $storeKey,
                 ]));
-                $ownerId = trim((string) $row->owner_id);
+                $ownerId = $this->economicIdentityId((string) $row->owner_id, $month);
                 if ($ownerId !== '') {
                     $deliveryStoreKeysByOwner[$ownerId] = array_values(array_unique([
                         ...($deliveryStoreKeysByOwner[$ownerId] ?? []),
@@ -1477,7 +1501,7 @@ class CommercialCommissionDashboardService
                 ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id)
             : collect();
         $economicOperationsByOwner = $economicOperations
-            ->groupBy(fn (SalesforceOpportunity $row): string => (string) $row->owner_id)
+            ->groupBy(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $month))
             ->map(fn (Collection $rows): Collection => $rows->values());
         $teamRoster = $this->storeManagerRoster->resolveOperational(
             $month,
@@ -1550,6 +1574,8 @@ class CommercialCommissionDashboardService
                 ->values()
                 ->all())
             ->all();
+        $operationalMemberships = $this->canonicalizeEconomicMemberships($operationalMemberships, $month);
+        $economicMemberships = $this->canonicalizeEconomicMemberships($economicMemberships, $month);
 
         $this->storeManagerEconomicReconciliation = $this->summarizeStoreManagerEconomicReconciliation(
             $month,
@@ -1608,7 +1634,8 @@ class CommercialCommissionDashboardService
                 }
             }
             $issues = array_values(array_unique($issues));
-            $manager = $managerHistory[$this->formulaConfig->delegationKey($target['store_name'])] ?? [];
+            $managerKey = $this->storeManagerDelegationKey((string) $target['store_name']);
+            $manager = $managerHistory[$managerKey] ?? [];
             $team = $this->storeManagerTeamComponents(
                 $storeOperations,
                 $economicOperationsByOwner,
@@ -1617,7 +1644,7 @@ class CommercialCommissionDashboardService
                 $calculator,
                 $verifiedManagerIds,
                 $manager,
-                $teamRoster[$this->formulaConfig->delegationKey($target['store_name'])] ?? null,
+                $teamRoster[$managerKey] ?? null,
                 $employmentUsers,
                 $legacyEmploymentDates,
                 $operationalMemberships,
@@ -1832,6 +1859,8 @@ class CommercialCommissionDashboardService
                 'team_unresolved_participants' => $team['unresolved_participants'],
                 'store_manager_salesforce_user_id' => $manager['store_manager_salesforce_user_id'] ?? null,
                 'store_manager_name' => $manager['store_manager_name'] ?? null,
+                'store_manager_identity_status' => $manager['store_manager_identity_status'] ?? 'unresolved',
+                'store_manager_identity_issues' => $manager['store_manager_identity_issues'] ?? [],
                 'store_manager_history_status' => $manager['store_manager_history_status'] ?? 'unverified',
                 'store_manager_closing_status' => $manager['store_manager_closing_status'] ?? 'unverified',
                 'store_manager_rotation_history_status' => $manager['store_manager_rotation_history_status'] ?? 'unverified',
@@ -1933,7 +1962,10 @@ class CommercialCommissionDashboardService
                 ->values());
         $sharedOperations = collect();
         foreach ($operations->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)) as $row) {
-            foreach (collect([(string) $row->owner_id, (string) $row->shared_delivery_id])->filter()->unique() as $userId) {
+            foreach (collect([(string) $row->owner_id, (string) $row->shared_delivery_id])
+                ->filter()
+                ->map(fn (string $userId): string => $this->economicIdentityId($userId, $month))
+                ->unique() as $userId) {
                 $sharedOperations->put(
                     $userId,
                     $sharedOperations->get($userId, collect())
@@ -1949,7 +1981,7 @@ class CommercialCommissionDashboardService
         $verifiedMembers = collect($roster['members'] ?? []);
         $observedRosterMembers = collect($roster['observed_members'] ?? []);
         $memberIds = $operationalMembers->keys()->map(fn (mixed $id): string => (string) $id)->filter()->values();
-        $physicalDelegationKey = $this->formulaConfig->delegationKey((string) $target['store_name']);
+        $physicalDelegationKey = $this->storeManagerDelegationKey((string) $target['store_name']);
         $selectedManagerId = (string) ($manager['store_manager_salesforce_user_id'] ?? '');
         $selectedManagerIsProvisional = ($manager['store_manager_operational_provisional'] ?? true) === true;
         $zone = Str::of((string) ($target['zone'] ?? ''))->ascii()->lower()->value();
@@ -1992,11 +2024,11 @@ class CommercialCommissionDashboardService
                 'operation_ids' => $rows->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))->values()->all(),
                 'physical_shared_deliveries' => $rows->count(),
                 'owner_shared_deliveries' => $rows
-                    ->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId)
+                    ->filter(fn (SalesforceOpportunity $row): bool => $this->economicIdentityId((string) $row->owner_id, $month) === $userId)
                     ->count(),
-                'economic_role' => $rows->every(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $userId)
+                'economic_role' => $rows->every(fn (SalesforceOpportunity $row): bool => $this->economicIdentityId((string) $row->owner_id, $month) === $userId)
                     ? 'owner'
-                    : ($rows->every(fn (SalesforceOpportunity $row): bool => (string) $row->shared_delivery_id === $userId)
+                    : ($rows->every(fn (SalesforceOpportunity $row): bool => $this->economicIdentityId((string) $row->shared_delivery_id, $month) === $userId)
                         ? 'secondary'
                         : 'owner_and_secondary'),
                 'classification' => $classification,
@@ -2019,12 +2051,12 @@ class CommercialCommissionDashboardService
             $ownerId = (string) $ownerId;
             $economicException = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
             $isAuthorizedEconomicAttribution = ($economicException['type'] ?? null) === 'economic_attribution'
-                && (string) ($economicException['delegation_key'] ?? '') === $physicalDelegationKey
+                && $this->formulaConfig->canonicalEconomicDelegationKey($economicException['delegation_key'] ?? null) === $physicalDelegationKey
                 && isset($authorizedEconomicExceptionOwnerIds[$ownerId]);
             $rawIndividualRows = $individualOperations->get($ownerId, collect());
             $sharedRows = $sharedOperations->get($ownerId, collect());
             $economicOwnerSharedRows = $economicOperationsByOwner->get($ownerId, collect())
-                ->filter(fn (SalesforceOpportunity $row): bool => (string) $row->owner_id === $ownerId)
+                ->filter(fn (SalesforceOpportunity $row): bool => $this->economicIdentityId((string) $row->owner_id, $month) === $ownerId)
                 ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id))
                 ->values();
             $member = $operationalMembers->get($ownerId, []);
@@ -2078,7 +2110,7 @@ class CommercialCommissionDashboardService
                 ->values();
             $ownerSharedRows = $economicRows
                 ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)
-                    && (string) $row->owner_id === $ownerId)
+                    && $this->economicIdentityId((string) $row->owner_id, $month) === $ownerId)
                 ->values();
             $economicIssues = [...$economicIssues, ...$memberIssues];
             $hasMissingFinancial = $economicRows->isNotEmpty()
@@ -2104,7 +2136,8 @@ class CommercialCommissionDashboardService
             $guarantee = $economicRows->isEmpty()
                 ? 0.0
                 : ($hasMissingGuarantee ? null : round((float) $economicRows->sum(fn (SalesforceOpportunity $row): float => (float) ($row->garantia_total ?? 0)), 2));
-            $employmentUser = $employmentUsers->get($ownerId);
+            $employmentUser = $employmentUsers->get($ownerId)
+                ?? $this->employmentUserForEconomicIdentity($employmentUsers, $ownerId, $month);
             $isAppraiser = $employmentUser?->commission_appraiser === true;
             $isVerifiedManager = isset($verifiedManagerIds[$ownerId])
                 || ($ownerId === $selectedManagerId && ($manager['store_manager_history_status'] ?? null) === 'verified');
@@ -2247,6 +2280,8 @@ class CommercialCommissionDashboardService
             $subtotals[$ownerId] = $subtotal;
             $isProvisional = ($member['operational_provisional'] ?? true) === true || $selectedManagerIsProvisional && $isSelectedManager;
             $components[$ownerId] = [
+                'economic_identity_representative_id' => $ownerId,
+                'economic_identity_account_ids' => $this->formulaConfig->commercialEconomicIdentityAccountIds($ownerId, $month),
                 'member_name' => $member['member_name'] ?? $employmentUser?->name,
                 'assignment_status' => $member['verification_status'] ?? 'unverified',
                 'operational_status' => $member['operational_status'] ?? 'unverified',
@@ -2405,6 +2440,9 @@ class CommercialCommissionDashboardService
         }
 
         $currentUser = $employmentUsers->get($userId);
+        if ($this->isKnownNonEconomicSharedParticipant($currentUser)) {
+            return ['external_participant', 'known_non_economic_function'];
+        }
         $currentDelegation = $this->currentAssignmentEligibleForPeriod($currentUser, $month)
             ? $this->validCurrentDelegationKey($currentUser?->user_delegation)
             : null;
@@ -2449,11 +2487,178 @@ class CommercialCommissionDashboardService
             }
         }
 
-        $key = $this->formulaConfig->delegationKey($label);
+        $key = $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $label);
 
-        return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
+        return $key !== null
+            && $key !== ''
+            && $this->formulaConfig->shouldIncludeDelegationLabel($label)
             ? $key
             : null;
+    }
+
+    private function storeManagerDelegationKey(string $label): string
+    {
+        return $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $label)
+            ?? $this->formulaConfig->delegationKey($label);
+    }
+
+    private function economicIdentityId(?string $userId, CarbonImmutable $month): string
+    {
+        $userId = trim((string) $userId);
+
+        return $userId === '' ? '' : $this->formulaConfig->commercialEconomicIdentityId($userId, $month);
+    }
+
+    private function employmentUserForEconomicIdentity(
+        Collection $employmentUsers,
+        string $representativeId,
+        CarbonImmutable $month,
+    ): ?SalesforceUser {
+        foreach ($this->formulaConfig->commercialEconomicIdentityAccountIds($representativeId, $month) as $accountId) {
+            $candidate = $employmentUsers->get($accountId);
+            if ($candidate instanceof SalesforceUser) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /** @param Collection<int, SalesforceOpportunity> $rows */
+    private function uniqueEconomicOperations(Collection $rows): Collection
+    {
+        return $rows
+            ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                ? 'salesforce:'.(string) $row->salesforce_id
+                : 'row:'.spl_object_id($row))
+            ->values();
+    }
+
+    /**
+     * @param  array<string, numeric>  $amounts
+     * @return array<string, float>
+     */
+    private function canonicalizeEconomicPenaltyAmounts(array $amounts, CarbonImmutable $month): array
+    {
+        $canonical = [];
+
+        foreach ($amounts as $userId => $amount) {
+            $representativeId = $this->economicIdentityId((string) $userId, $month);
+            if ($representativeId === '') {
+                continue;
+            }
+
+            $canonical[$representativeId] = round(
+                (float) ($canonical[$representativeId] ?? 0) + (float) $amount,
+                2,
+            );
+        }
+
+        return $canonical;
+    }
+
+    /**
+     * @param  array<string, array<int, array<string, mixed>>>  $details
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function canonicalizeEconomicPenaltyDetails(array $details, CarbonImmutable $month): array
+    {
+        $canonical = [];
+
+        foreach ($details as $userId => $rows) {
+            $representativeId = $this->economicIdentityId((string) $userId, $month);
+            if ($representativeId === '') {
+                continue;
+            }
+
+            $canonical[$representativeId] = [
+                ...($canonical[$representativeId] ?? []),
+                ...array_values(array_filter($rows, 'is_array')),
+            ];
+        }
+
+        return $canonical;
+    }
+
+    private function economicUserName(
+        string $userId,
+        ?string $fallback,
+        Collection $salesforceUsersById,
+        CarbonImmutable $month,
+    ): string {
+        $representativeId = $this->economicIdentityId($userId, $month);
+
+        return (string) ($salesforceUsersById->get($representativeId)?->name
+            ?? $salesforceUsersById->get($userId)?->name
+            ?? $fallback
+            ?? $representativeId
+            ?? $userId);
+    }
+
+    /**
+     * Re-key roster memberships by the explicitly authorised economic
+     * representative. Raw evidence remains in the roster service; this
+     * in-memory view only prevents an equivalent Salesforce account from
+     * becoming a second economic team member.
+     *
+     * @param  array<string, array<int, array<string, mixed>>>  $memberships
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function canonicalizeEconomicMemberships(array $memberships, CarbonImmutable $month): array
+    {
+        $canonical = [];
+
+        foreach ($memberships as $sourceUserId => $rows) {
+            $representativeId = $this->economicIdentityId((string) $sourceUserId, $month);
+            if ($representativeId === '') {
+                continue;
+            }
+
+            foreach ($rows as $membership) {
+                if (! is_array($membership)) {
+                    continue;
+                }
+
+                $member = is_array($membership['member'] ?? null) ? $membership['member'] : [];
+                $member['salesforce_user_id'] = $representativeId;
+                $member['economic_identity_representative_id'] = $representativeId;
+                $member['economic_identity_account_ids'] = $this->formulaConfig->commercialEconomicIdentityAccountIds(
+                    (string) $sourceUserId,
+                    $month,
+                );
+                $canonical[$representativeId][] = [
+                    ...$membership,
+                    'user_id' => $representativeId,
+                    'member' => $member,
+                ];
+            }
+        }
+
+        return collect($canonical)
+            ->map(fn (array $rows): array => collect($rows)
+                ->unique(fn (array $membership): string => implode('|', [
+                    (string) ($membership['delegation_key'] ?? ''),
+                    (string) ($membership['user_id'] ?? ''),
+                    (string) (($membership['member']['verification_status'] ?? '')),
+                    (string) (($membership['member']['operational_source'] ?? '')),
+                ]))
+                ->values()
+                ->all())
+            ->all();
+    }
+
+    private function isKnownNonEconomicSharedParticipant(?SalesforceUser $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        $profile = $this->normalizeUserName($user->profile_name);
+        $delegation = $this->normalizeUserName($user->user_delegation);
+
+        return str_contains($profile, 'call center')
+            || str_contains($profile, 'contact center')
+            || in_array($delegation, ['general', 'call center', 'contact center'], true);
     }
 
     private function currentAssignmentEligibleForPeriod(?SalesforceUser $user, CarbonImmutable $month): bool
@@ -2959,6 +3164,8 @@ class CommercialCommissionDashboardService
         $selectedMonth = $month instanceof CarbonImmutable
             ? $month->startOfMonth()
             : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $requestedCommercialId = trim($commercialId);
+        $economicRepresentativeId = $this->economicIdentityId($requestedCommercialId, $selectedMonth);
         $periodStart = $selectedMonth->startOfMonth();
         $periodEnd = $periodStart->addMonth();
         $blockingIssues = $this->blockingIssues($selectedMonth);
@@ -2974,15 +3181,17 @@ class CommercialCommissionDashboardService
             $formulaSettings,
             $this->financingPenalties->forMonth($selectedMonth),
         ))
-            ->firstWhere('commercial_id', $commercialId);
+            ->first(fn (mixed $candidate): bool => is_array($candidate)
+                && (($candidate['commercial_id'] ?? null) === $economicRepresentativeId
+                    || ($candidate['commercial_id'] ?? null) === $requestedCommercialId));
 
         if (! is_array($row)) {
             return null;
         }
 
         return [
-            'commercial_id' => $commercialId,
-            'commercial_name' => (string) ($row['commercial_name'] ?? $commercialId),
+            'commercial_id' => $requestedCommercialId,
+            'commercial_name' => (string) ($row['commercial_name'] ?? $requestedCommercialId),
             'month' => $selectedMonth->format('Y-m'),
             'month_label' => $selectedMonth->translatedFormat('F Y'),
             'final_commission' => round((float) ($row['final_commission'] ?? 0), 2),
@@ -2991,23 +3200,31 @@ class CommercialCommissionDashboardService
 
     public function hasEligibleCommercial(string $commercialId, ?CarbonImmutable $month = null): bool
     {
+        $selectedMonth = $month?->startOfMonth();
+        $economicId = $selectedMonth === null
+            ? trim($commercialId)
+            : $this->economicIdentityId($commercialId, $selectedMonth);
+        $accountIds = $selectedMonth === null
+            ? [trim($commercialId)]
+            : $this->formulaConfig->commercialEconomicIdentityAccountIds($commercialId, $selectedMonth);
         $salesforceUser = SalesforceUser::query()
-            ->where('salesforce_id', $commercialId)
-            ->first(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser']);
+            ->whereIn('salesforce_id', $accountIds)
+            ->get(['salesforce_id', 'name', 'profile_name', 'is_active', 'commission_appraiser'])
+            ->keyBy(fn (SalesforceUser $user): string => (string) $user->salesforce_id)
+            ->get($economicId);
 
         if (
             $salesforceUser === null
-            || (string) $salesforceUser->salesforce_id !== $commercialId
             || $salesforceUser->is_active !== true
         ) {
             return false;
         }
 
         return $this->isEligibleCommercialUser(
-            $commercialId,
+            $economicId,
             $salesforceUser->name,
             $salesforceUser,
-            $month,
+            $selectedMonth,
         );
     }
 
@@ -3032,19 +3249,28 @@ class CommercialCommissionDashboardService
         array $financingPenaltyLedger,
         bool $includeDetails = true,
     ): array {
-        $monthlyOperations = $this->monthlyOpportunities($periodStart, $periodEnd)->get();
+        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyCommercialOperations($periodStart, $periodEnd)->get());
         $deliveries = $monthlyOperations->filter(fn (SalesforceOpportunity $row) => $this->isDelivery($row));
-        $operationsByOwner = $monthlyOperations->groupBy(fn (SalesforceOpportunity $row) => (string) $row->owner_id);
+        $operationsByOwner = $monthlyOperations->groupBy(
+            fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart)
+        );
         $reviewsByOwner = $this->monthlyReviews($periodStart, $periodEnd)
             ->get()
-            ->groupBy(fn (SalesforceReview $review) => (string) $review->opportunity_owner_id);
+            ->groupBy(fn (SalesforceReview $review): string => $this->economicIdentityId((string) $review->opportunity_owner_id, $periodStart));
         $purchaseDetails = $this->resolvePurchaseCommissionDetails($deliveries, $formulaSettings);
-        $purchaseDetailsByOwner = collect($purchaseDetails)->groupBy('purchase_owner_id');
-        $financingPenaltyAmounts = $financingPenaltyLedger['amounts_by_user_id'] ?? [];
-        $financingPenaltyDetails = $financingPenaltyLedger['details_by_user_id'] ?? [];
+        $purchaseDetailsByOwner = collect($purchaseDetails)
+            ->groupBy(fn (array $detail): string => $this->economicIdentityId((string) ($detail['purchase_owner_id'] ?? ''), $periodStart));
+        $financingPenaltyAmounts = $this->canonicalizeEconomicPenaltyAmounts(
+            $financingPenaltyLedger['amounts_by_user_id'] ?? [],
+            $periodStart,
+        );
+        $financingPenaltyDetails = $this->canonicalizeEconomicPenaltyDetails(
+            $financingPenaltyLedger['details_by_user_id'] ?? [],
+            $periodStart,
+        );
         $sharedDeliveriesByCoowner = $deliveries
             ->filter(fn (SalesforceOpportunity $row) => filled($row->shared_delivery_id))
-            ->groupBy(fn (SalesforceOpportunity $row) => (string) $row->shared_delivery_id);
+            ->groupBy(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->shared_delivery_id, $periodStart));
         $salesforceUsersById = $this->salesforceUsersById();
         $storeManagerIds = $periodStart->greaterThanOrEqualTo(
             CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM)
@@ -3054,22 +3280,40 @@ class CommercialCommissionDashboardService
 
         foreach ($monthlyOperations as $row) {
             if (filled($row->owner_id)) {
-                $userNames[(string) $row->owner_id] = $row->owner_name ?: $row->owner_id;
+                $ownerId = $this->economicIdentityId((string) $row->owner_id, $periodStart);
+                $userNames[$ownerId] = $this->economicUserName(
+                    (string) $row->owner_id,
+                    $row->owner_name ?: $row->owner_id,
+                    $salesforceUsersById,
+                    $periodStart,
+                );
             }
 
             if (filled($row->shared_delivery_id)) {
-                $userNames[(string) $row->shared_delivery_id] = $row->shared_delivery_name ?: $row->shared_delivery_id;
+                $coownerId = $this->economicIdentityId((string) $row->shared_delivery_id, $periodStart);
+                $userNames[$coownerId] = $this->economicUserName(
+                    (string) $row->shared_delivery_id,
+                    $row->shared_delivery_name ?: $row->shared_delivery_id,
+                    $salesforceUsersById,
+                    $periodStart,
+                );
             }
         }
 
         foreach ($purchaseDetails as $detail) {
             if (filled($detail['purchase_owner_id'] ?? null)) {
-                $userNames[(string) $detail['purchase_owner_id']] = $detail['purchase_owner_name'] ?: $detail['purchase_owner_id'];
+                $purchaseOwnerId = $this->economicIdentityId((string) $detail['purchase_owner_id'], $periodStart);
+                $userNames[$purchaseOwnerId] = $this->economicUserName(
+                    (string) $detail['purchase_owner_id'],
+                    $detail['purchase_owner_name'] ?: $detail['purchase_owner_id'],
+                    $salesforceUsersById,
+                    $periodStart,
+                );
             }
         }
 
         foreach (array_keys($financingPenaltyAmounts) as $userId) {
-            $userNames[$userId] = $salesforceUsersById->get($userId)?->name ?? $userId;
+            $userNames[$userId] = $this->economicUserName((string) $userId, $userId, $salesforceUsersById, $periodStart);
         }
 
         $userIds = collect()
@@ -3100,6 +3344,7 @@ class CommercialCommissionDashboardService
             $financingPenaltyDetails,
             $includeDetails,
             $storeManagerIds,
+            $periodStart,
         ): array {
             /** @var Collection<int, SalesforceOpportunity> $ownerOperations */
             $ownerOperations = $operationsByOwner->get($userId, collect());
@@ -3205,6 +3450,8 @@ class CommercialCommissionDashboardService
             $row = [
                 'commercial_id' => $userId,
                 'commercial_name' => $userNames[$userId] ?? $userId,
+                'economic_identity_representative_id' => $userId,
+                'economic_identity_account_ids' => $this->formulaConfig->commercialEconomicIdentityAccountIds($userId, $periodStart),
                 'deliveries_count' => $deliveriesCount,
                 'operations_count' => $operationsCount,
                 'sales_amount' => $salesAmount,
@@ -3313,23 +3560,43 @@ class CommercialCommissionDashboardService
         array $financingPenaltyLedger,
         bool $includeDetails,
     ): array {
-        $monthlyOperations = $this->monthlyOpportunities($periodStart, $periodEnd)->get();
-        $operationsByOwner = $monthlyOperations->groupBy(fn (SalesforceOpportunity $row) => (string) $row->owner_id);
+        $monthlyOperations = $this->uniqueEconomicOperations($this->monthlyCommercialOperations($periodStart, $periodEnd)->get());
+        $operationsByOwner = $monthlyOperations->groupBy(
+            fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart)
+        );
         $reviewsByOwner = $this->monthlyReviews($periodStart, $periodEnd)
             ->get()
-            ->groupBy(fn (SalesforceReview $review) => (string) $review->opportunity_owner_id);
+            ->groupBy(fn (SalesforceReview $review): string => $this->economicIdentityId((string) $review->opportunity_owner_id, $periodStart));
         $salesforceUsersById = $this->salesforceUsersById();
-        $financingPenaltyAmounts = $financingPenaltyLedger['amounts_by_user_id'] ?? [];
-        $financingPenaltyDetails = $financingPenaltyLedger['details_by_user_id'] ?? [];
+        $financingPenaltyAmounts = $this->canonicalizeEconomicPenaltyAmounts(
+            $financingPenaltyLedger['amounts_by_user_id'] ?? [],
+            $periodStart,
+        );
+        $financingPenaltyDetails = $this->canonicalizeEconomicPenaltyDetails(
+            $financingPenaltyLedger['details_by_user_id'] ?? [],
+            $periodStart,
+        );
         $userNames = [];
 
         foreach ($monthlyOperations as $operation) {
             if (filled($operation->owner_id)) {
-                $userNames[(string) $operation->owner_id] = $operation->owner_name ?: $operation->owner_id;
+                $ownerId = $this->economicIdentityId((string) $operation->owner_id, $periodStart);
+                $userNames[$ownerId] = $this->economicUserName(
+                    (string) $operation->owner_id,
+                    $operation->owner_name ?: $operation->owner_id,
+                    $salesforceUsersById,
+                    $periodStart,
+                );
             }
 
             if ($this->isSharedDeliveryForCoowner($operation)) {
-                $userNames[(string) $operation->shared_delivery_id] = $operation->shared_delivery_name ?: $operation->shared_delivery_id;
+                $coownerId = $this->economicIdentityId((string) $operation->shared_delivery_id, $periodStart);
+                $userNames[$coownerId] = $this->economicUserName(
+                    (string) $operation->shared_delivery_id,
+                    $operation->shared_delivery_name ?: $operation->shared_delivery_id,
+                    $salesforceUsersById,
+                    $periodStart,
+                );
             }
         }
 
@@ -3339,16 +3606,17 @@ class CommercialCommissionDashboardService
 
         $sharedDeliveriesByCoowner = $monthlyOperations
             ->filter(fn (SalesforceOpportunity $row) => $this->isSharedDeliveryForCoowner($row))
-            ->groupBy(fn (SalesforceOpportunity $row) => (string) $row->shared_delivery_id);
+            ->groupBy(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->shared_delivery_id, $periodStart));
         $appraiserPurchases = $monthlyOperations
-            ->filter(function (SalesforceOpportunity $row) use ($salesforceUsersById): bool {
-                $owner = $salesforceUsersById->get((string) $row->owner_id);
+            ->filter(function (SalesforceOpportunity $row) use ($salesforceUsersById, $periodStart): bool {
+                $ownerId = $this->economicIdentityId((string) $row->owner_id, $periodStart);
+                $owner = $salesforceUsersById->get($ownerId) ?? $salesforceUsersById->get((string) $row->owner_id);
 
                 return $owner?->commission_appraiser === true && $this->isPurchaseOperation($row);
             })
             ->values();
         $appraiserSpeedByOwner = collect($this->resolveAppraiserSpeedDetails($appraiserPurchases))
-            ->groupBy('owner_id');
+            ->groupBy(fn (array $detail): string => $this->economicIdentityId((string) ($detail['owner_id'] ?? ''), $periodStart));
 
         $userIds = collect()
             ->merge($operationsByOwner->keys())
@@ -3382,6 +3650,7 @@ class CommercialCommissionDashboardService
             $financingPenaltyDetails,
             $includeDetails,
             $storeManagerIds,
+            $periodStart,
         ): array {
             /** @var Collection<int, SalesforceOpportunity> $ownerOperations */
             $ownerOperations = $operationsByOwner->get($userId, collect())->values();
@@ -3396,6 +3665,7 @@ class CommercialCommissionDashboardService
                     (float) ($financingPenaltyAmounts[$userId] ?? 0),
                     $financingPenaltyDetails[$userId] ?? [],
                     $includeDetails,
+                    $periodStart,
                 );
 
                 return $this->storeManagerExemption->apply($row, in_array($userId, $storeManagerIds, true));
@@ -3412,6 +3682,7 @@ class CommercialCommissionDashboardService
                 (float) ($financingPenaltyAmounts[$userId] ?? 0),
                 $financingPenaltyDetails[$userId] ?? [],
                 $includeDetails,
+                $periodStart,
             );
 
             return $this->storeManagerExemption->apply($row, in_array($userId, $storeManagerIds, true));
@@ -3429,6 +3700,7 @@ class CommercialCommissionDashboardService
         float $financingCancellationPenaltyAmount,
         array $financingCancellationDetails,
         bool $includeDetails,
+        CarbonImmutable $periodStart,
     ): array {
         $operationDetails = $ownerOperations
             ->map(fn (SalesforceOpportunity $operation) => $this->commercialOperationDetail($operation, $formulaSettings))
@@ -3497,7 +3769,7 @@ class CommercialCommissionDashboardService
         $guaranteeProductAmount = round($guaranteeTotal * $guaranteeProductPercent, 2);
 
         return [
-            ...$this->emptyCommissionRow($userId, $userName, false),
+            ...$this->emptyCommissionRow($userId, $userName, false, $periodStart),
             'deliveries_count' => $ownerDeliveries->count(),
             'operations_count' => $ownerOperations->count(),
             'sales_count' => $salesDetails->count(),
@@ -3559,6 +3831,7 @@ class CommercialCommissionDashboardService
         float $financingCancellationPenaltyAmount,
         array $financingCancellationDetails,
         bool $includeDetails,
+        CarbonImmutable $periodStart,
     ): array {
         $purchases = $ownerOperations->filter(fn (SalesforceOpportunity $row) => $this->isPurchaseOperation($row))->values();
         $appraisals = $purchases->filter(fn (SalesforceOpportunity $row) => $this->isAppraisal($row))->values();
@@ -3577,7 +3850,7 @@ class CommercialCommissionDashboardService
         $tierLabel = $this->appraiserPurchaseTierLabel($purchases->count());
 
         return [
-            ...$this->emptyCommissionRow($userId, $userName, true),
+            ...$this->emptyCommissionRow($userId, $userName, true, $periodStart),
             'deliveries_count' => $sales->count(),
             'operations_count' => $ownerOperations->count(),
             'sales_count' => $sales->count(),
@@ -3615,11 +3888,17 @@ class CommercialCommissionDashboardService
         ];
     }
 
-    private function emptyCommissionRow(string $userId, string $userName, bool $isAppraiser): array
-    {
+    private function emptyCommissionRow(
+        string $userId,
+        string $userName,
+        bool $isAppraiser,
+        CarbonImmutable $month,
+    ): array {
         return [
             'commercial_id' => $userId,
             'commercial_name' => $userName,
+            'economic_identity_representative_id' => $this->economicIdentityId($userId, $month),
+            'economic_identity_account_ids' => $this->formulaConfig->commercialEconomicIdentityAccountIds($userId, $month),
             'is_appraiser' => $isAppraiser,
             'commission_mode' => $isAppraiser ? 'Tasador' : 'Comercial',
             'deliveries_count' => 0,
@@ -4065,7 +4344,7 @@ class CommercialCommissionDashboardService
                 'financed_amount_bonus_percent' => round($financedAmountBonusPercent * 100, 2),
                 'financed_amount_bonus_amount' => $financedAmountBonusAmount,
                 'total_commission' => $totalCommission,
-            ] + ($managersByDelegation[$this->formulaConfig->delegationKey($delegationLabel)] ?? [
+            ] + ($managersByDelegation[$this->storeManagerDelegationKey($delegationLabel)] ?? [
                 'store_manager_salesforce_user_id' => null,
                 'store_manager_name' => null,
                 'store_manager_history_status' => 'unverified',
@@ -4222,6 +4501,22 @@ class CommercialCommissionDashboardService
         }
 
         return $query;
+    }
+
+    private function monthlyCommercialOperations(
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+    ): Builder {
+        $authorizedEconomicAccountIds = $this->formulaConfig->commercialEconomicIdentityAccountIdsForMonth($periodStart);
+
+        return $this->monthlyOpportunities($periodStart, $periodEnd, false)
+            ->where(function (Builder $query) use ($authorizedEconomicAccountIds): void {
+                $query->where('owner_is_active', true);
+
+                if ($authorizedEconomicAccountIds !== []) {
+                    $query->orWhereIn('owner_id', $authorizedEconomicAccountIds);
+                }
+            });
     }
 
     private function monthlyDelegationDeliveryOpportunities(
@@ -4404,21 +4699,25 @@ class CommercialCommissionDashboardService
             return $base;
         }
 
-        $baseQuery = $this->monthlyOpportunities($periodStart, $periodEnd);
+        // Commercial operations retain the original active-owner universe.
+        // Only explicitly configured economic-equivalence accounts can enter
+        // through an inactive source account for their authorised period.
+        $baseQuery = $this->monthlyCommercialOperations($periodStart, $periodEnd);
 
         if ($this->usesMonthlyPurchaseCommission($periodStart)) {
             $monthlyOperations = (clone $baseQuery)->get();
             $salesforceUsersById = $this->salesforceUsersById();
             $eligibleCommercialIds = $monthlyOperations
                 ->filter(fn (SalesforceOpportunity $row) => filled($row->owner_id))
-                ->filter(fn (SalesforceOpportunity $row) => $this->isEligibleCommercialUser(
-                    (string) $row->owner_id,
-                    $row->owner_name,
-                    $salesforceUsersById->get((string) $row->owner_id),
-                    $periodStart,
-                ))
-                ->pluck('owner_id')
+                ->map(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart))
                 ->unique();
+            $eligibleCommercialIds = $eligibleCommercialIds
+                ->filter(fn (string $userId): bool => $this->isEligibleCommercialUser(
+                    $userId,
+                    $salesforceUsersById->get($userId)?->name,
+                    $salesforceUsersById->get($userId),
+                    $periodStart,
+                ));
 
             return [
                 ...$base,
@@ -4471,14 +4770,14 @@ class CommercialCommissionDashboardService
         }
 
         $eligibleCommercialIds = collect()
-            ->merge($monthlyDeliveries->pluck('owner_id'))
-            ->merge(collect($matchedPurchaseDetails)->pluck('purchase_owner_id'))
+            ->merge($monthlyDeliveries->map(fn (SalesforceOpportunity $row): string => $this->economicIdentityId((string) $row->owner_id, $periodStart)))
+            ->merge(collect($matchedPurchaseDetails)->map(fn (array $detail): string => $this->economicIdentityId((string) ($detail['purchase_owner_id'] ?? ''), $periodStart)))
             ->filter()
             ->unique()
             ->filter(function (string $userId) use ($ownerNames, $salesforceUsersById, $periodStart): bool {
                 return $this->isEligibleCommercialUser(
                     $userId,
-                    $ownerNames[$userId] ?? null,
+                    $salesforceUsersById->get($userId)?->name ?? $ownerNames[$userId] ?? null,
                     $salesforceUsersById->get($userId),
                     $periodStart,
                 );

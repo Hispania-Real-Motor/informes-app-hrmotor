@@ -372,6 +372,8 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn("STOCK_SCHEMA_RECOVERY_TEST", ci_workflow)
         self.assertIn("mysql:8.0.46", ci_workflow)
         self.assertIn("log_bin_trust_function_creators", ci_workflow)
+        self.assertIn("Clear compiled Blade views before frontend build", ci_workflow)
+        self.assertIn("php artisan view:clear", ci_workflow)
         self.assertNotIn("git rev-list --max-parents=0 HEAD", ci_workflow)
 
     def test_control_changes_require_guide_and_validator_tests(self) -> None:

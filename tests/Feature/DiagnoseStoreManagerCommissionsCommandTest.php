@@ -131,6 +131,100 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
             ->assertExitCode(2);
     }
 
+    public function test_command_filters_by_delegation_and_keeps_the_opportunity_id_in_economic_reconciliation(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => false,
+                'delegation_global_issues' => ['Incidencia común'],
+                'delegation_rows' => [
+                    [
+                        'delegation_name' => 'Rivas',
+                        'store_manager_target_key' => 'rivas',
+                        'store_manager_salesforce_user_id' => '005Qx00000L0XPhIAN',
+                        'store_manager_name' => 'Ernesto Sánchez',
+                        'store_manager_operational_status' => 'partial',
+                        'store_manager_operational_total' => null,
+                        'store_manager_economic_issues' => ['Operación pendiente'],
+                        'team_components' => [
+                            '005Qx00000L0XPhIAN' => [
+                                'salesforce_user_id' => '005Qx00000L0XPhIAN',
+                                'member_name' => 'Ernesto Sánchez',
+                                'economic_identity_representative_id' => '005Qx00000L0XPhIAN',
+                                'economic_identity_account_ids' => ['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'],
+                            ],
+                        ],
+                    ],
+                    [
+                        'delegation_name' => 'Sevilla',
+                        'store_manager_target_key' => 'sevilla',
+                        'store_manager_operational_status' => 'calculated',
+                    ],
+                ],
+                'diagnostics' => [
+                    'store_manager_economic_reconciliation' => [
+                        'rows' => [
+                            ['operation_id' => 'OP-RIVAS', 'owner_id' => '005Qx00000L0XPhIAN', 'status' => 'economic_membership_unknown'],
+                        ],
+                        'pending_rows' => [
+                            ['operation_id' => 'OP-RIVAS', 'owner_id' => '005Qx00000L0XPhIAN', 'status' => 'economic_membership_unknown'],
+                        ],
+                    ],
+                ],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--delegation' => ['Rivas'],
+            '--identity' => ['005Qx00000IjVTaIAN'],
+            '--pending-economic' => true,
+        ])
+            ->expectsOutputToContain('"stores":1')
+            ->expectsOutputToContain('"opportunity_id":"OP-RIVAS"')
+            ->expectsOutputToContain('"global_issue_count":1')
+            ->assertExitCode(0);
+    }
+
+    public function test_command_can_emit_global_incidents_without_repeating_store_rows(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => false,
+                'delegation_global_issues' => ['Incidencia común'],
+                'delegation_rows' => [
+                    ['delegation_name' => 'Rivas', 'store_manager_global_issues' => ['Incidencia común']],
+                    ['delegation_name' => 'Sevilla', 'store_manager_global_issues' => ['Incidencia común']],
+                ],
+                'diagnostics' => [],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--global-incidents' => true,
+        ])
+            ->expectsOutputToContain('"global_incidents":["Incidencia común"]')
+            ->expectsOutputToContain('"stores":0')
+            ->assertExitCode(0);
+    }
+
     public function test_command_can_add_a_read_only_owner_universe_reconciliation(): void
     {
         $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);

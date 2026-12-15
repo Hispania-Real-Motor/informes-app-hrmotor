@@ -157,6 +157,71 @@ class CommercialCommissionApiTest extends TestCase
             ->assertExactJson(['message' => 'Comercial no encontrado.']);
     }
 
+    public function test_dashboard_conserva_el_universo_activo_y_no_admite_un_owner_inactivo_ordinario(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-15 12:00:00', config('app.timezone')));
+        $inactive = $this->commercial('005-INACTIVE-ORDINARY', 'Comercial Inactivo Ordinario');
+        $inactive->update(['is_active' => false]);
+        $this->commercial('005-ACTIVE-ORDINARY', 'Comercial Activo Ordinario');
+        $this->opportunity('INACTIVE-ORDINARY-OP', '005-INACTIVE-ORDINARY', 'Comercial Inactivo Ordinario', '2026-11-10', [
+            'owner_is_active' => false,
+        ]);
+        $this->opportunity('ACTIVE-ORDINARY-OP', '005-ACTIVE-ORDINARY', 'Comercial Activo Ordinario', '2026-11-10');
+
+        $rows = collect(app(CommercialCommissionDashboardService::class)
+            ->build('2026-11', true, false, true)['summary_rows']);
+
+        $this->assertNull($rows->firstWhere('commercial_id', '005-INACTIVE-ORDINARY'));
+        $this->assertNotNull($rows->firstWhere('commercial_id', '005-ACTIVE-ORDINARY'));
+    }
+
+    public function test_ernesto_se_consulta_por_cualquiera_de_sus_cuentas_solo_en_noviembre(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-15 12:00:00', config('app.timezone')));
+        $primaryId = '005Qx00000L0XPhIAN';
+        $secondaryId = '005Qx00000IjVTaIAN';
+        $this->commercial($primaryId, 'Ernesto Sánchez');
+        $secondary = $this->commercial($secondaryId, 'Ernesto Sanchez Comunidad', 'Comerciales Partner Community');
+        $secondary->update(['is_active' => false]);
+        $this->opportunity('ERNESTO-API-PRIMARY', $primaryId, 'Ernesto Sánchez', '2026-11-10');
+        $this->opportunity('ERNESTO-API-SECONDARY', $secondaryId, 'Ernesto Sanchez Comunidad', '2026-11-11', [
+            'owner_is_active' => false,
+        ]);
+        $this->opportunity('ERNESTO-API-OCTOBER', $secondaryId, 'Ernesto Sanchez Comunidad', '2026-10-10', [
+            'owner_is_active' => false,
+        ]);
+        $this->opportunity('ERNESTO-API-DECEMBER', $secondaryId, 'Ernesto Sanchez Comunidad', '2026-12-10', [
+            'owner_is_active' => false,
+        ]);
+
+        $expected = $this->canonicalRow($primaryId, '2026-11');
+        $service = app(CommercialCommissionDashboardService::class);
+
+        foreach ([$primaryId, $secondaryId] as $requestedId) {
+            $response = $this->apiGet(['salesforce_id' => $requestedId, 'month' => '2026-11'])
+                ->assertOk()
+                ->assertJsonPath('commercial_id', $requestedId)
+                ->assertJsonPath('row.commercial_id', $primaryId)
+                ->assertJsonPath('row.economic_identity_representative_id', $primaryId)
+                ->assertJsonPath('row.economic_identity_account_ids.0', $primaryId);
+
+            $this->assertSame($expected, $response->json('row'));
+            $this->assertTrue($service->hasEligibleCommercial($requestedId, CarbonImmutable::parse('2026-11-01')));
+            $this->assertSame(
+                $service->finalCommissionForCommercial($primaryId, '2026-11')['final_commission'],
+                $service->finalCommissionForCommercial($requestedId, '2026-11')['final_commission'],
+            );
+        }
+
+        foreach (['2026-10', '2026-12'] as $month) {
+            $rows = collect($service->build($month, true, false, true)['summary_rows']);
+            $this->assertNull($rows->firstWhere('commercial_id', $primaryId), $month);
+            $this->assertNull($rows->firstWhere('commercial_id', $secondaryId), $month);
+        }
+
+        $this->assertFalse($service->hasEligibleCommercial($secondaryId, CarbonImmutable::parse('2026-10-01')));
+    }
+
     public function test_api_exige_coincidencia_exacta_de_mayusculas_en_salesforce_id(): void
     {
         $this->commercial('005-CaseSensitive', 'Comercial Case Sensitive');
@@ -509,6 +574,52 @@ class CommercialCommissionApiTest extends TestCase
 
         $this->assertSame($liveRow, $response->json('row'));
         $this->assertNotSame($frozenRow, $response->json('row'));
+    }
+
+    public function test_snapshot_definitivo_no_se_reinterpreta_con_una_equivalencia_posterior(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-15 12:00:00', config('app.timezone')));
+        $primaryId = '005Qx00000L0XPhIAN';
+        $secondaryId = '005Qx00000IjVTaIAN';
+        $this->commercial($primaryId, 'Ernesto Sánchez');
+        $this->commercial($secondaryId, 'Ernesto Sanchez Comunidad', 'Comerciales Partner Community');
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'snapshot_version' => 1,
+            'formula_version' => 'synthetic-test',
+            'data_cutoff_at' => now(),
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-11',
+            'version' => 1,
+            'formula_version' => 'synthetic-test',
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'commercials' => [
+                    'month' => '2026-11',
+                    'summary_rows' => [[
+                        'commercial_id' => $primaryId,
+                        'commercial_name' => 'Ernesto Sánchez',
+                        'final_commission' => 777.0,
+                    ]],
+                ],
+            ],
+            'created_at' => now(),
+        ]);
+
+        $this->apiGet(['salesforce_id' => $primaryId, 'month' => '2026-11'])
+            ->assertOk()
+            ->assertJsonPath('has_data', true)
+            ->assertJsonPath('row.final_commission', 777);
+
+        $this->apiGet(['salesforce_id' => $secondaryId, 'month' => '2026-11'])
+            ->assertOk()
+            ->assertJsonPath('economic_status', CommercialCommissionClosure::STATUS_DEFINITIVE)
+            ->assertJsonPath('has_data', false)
+            ->assertJsonPath('row', null);
     }
 
     public function test_api_admite_rotacion_y_revocacion_de_credenciales_versionadas(): void
