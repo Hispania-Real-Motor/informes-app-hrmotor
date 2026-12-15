@@ -1,5 +1,31 @@
 # Informe de Comisiones
 
+## 2026-12-15 — rol Contact Center de solo lectura
+
+Se incorpora el rol reutilizable `contact_center_viewer`, etiquetado como
+«Contact Center - Solo lectura». Su autorización es explícita e independiente
+de la jerarquía: solo puede abrir Comisiones Comerciales y siempre recibe la
+vista especializada de la pestaña Contact Center. La entrada `/informes` y la
+navegación operativa lo llevan a ese informe; Intereses, Reservas/Ventas,
+Llamadas, Campañas y Stock no se habilitan.
+
+La vista especializada conserva el selector mensual, la tabla de agentes, el
+bloque de Responsable Contact Center y la evidencia económica disponible. Para
+meses con snapshot candidato o definitivo reutiliza el payload de Contact
+Center del snapshot; si no existe, construye únicamente ese dashboard. No
+construye Comerciales, Delegaciones, Call Center, Área Manager ni Financieros.
+Si se recibe `tab`, el único valor admitido es `contact-center`; cualquier otro
+valor responde `403`.
+
+El rol no puede exportar XLSX/CSV, consultar estados de cierre, preparar,
+aprobar, reabrir o ajustar cierres, acceder a auditorías, fórmulas,
+penalizaciones, roster administrativo, permisos ni gestión de usuarios. Estos
+controles se aplican en servidor, además de no mostrar enlaces administrativos
+en la vista. El rol queda fuera de las opciones de rol mínimo configurable y
+puede asignarse sin zona, delegación ni Salesforce User ID. No requiere
+migración, no modifica usuarios productivos, fuentes Salesforce, snapshots,
+fórmulas, KPI ni cierres.
+
 ## 2026-12-14 — identidad canónica de delegaciones y equivalencias económicas confirmadas
 
 La identidad física de Store Manager se resuelve mediante el catálogo estable
@@ -1079,6 +1105,10 @@ cierre de Comerciales, Delegaciones o Área Manager.
   obligatoria al asignar el rol.
 - Financiero: pestaña Financieros y datos permitidos.
 - Comercial: únicamente su Salesforce User ID.
+- Contact Center - Solo lectura: únicamente la pestaña Contact Center de
+  Comisiones, con agentes, Responsable Contact Center, selector mensual y
+  snapshots disponibles; sin otras pestañas, exportaciones, auditorías,
+  fórmulas, penalizaciones, cierres ni administración.
 - Auditor de comisiones: proyección de solo lectura con entidad, comisión final,
   estado, aprobador, fecha y alertas permitidas de jefe de tienda. Si además es
   el aprobador activo asignado a `financials`, al seleccionar exclusivamente
@@ -1315,6 +1345,59 @@ solicitada queda activa y que no aparece el estado visual de bloqueado.
 - El responsable al cierre solo se publica como verificado cuando existe una evidencia con `history_verified` que cubre el último instante del mes. Para el resultado operativo, `DelegationManagerHistoryResolver` puede exponer además un candidato histórico único o la última observación actual inequívoca, siempre marcada provisional y sin promover `history_verified`. En el plan `october_2026`, una fila de cierre verificada mantiene la identidad económica aunque la cobertura de rotaciones sea `partial`; la alerta de rotación queda para auditoría y no bloquea por sí sola la preparación. El roster estricto, las fuentes económicas y la ausencia de incidencias globales siguen siendo necesarios para un resultado certificable/definitivo.
 - Backfill unitario en validación: `php artisan commissions:record-delegation-manager-evidence <delegation-id> "<delegación>" <manager-id> "<jefe>" 2026-07 --source=it_confirmation --reference=<referencia> --recorded-by=<usuario> --evidence-type=month_end --dry-run`.
 - Backfill por lote: `php artisan commissions:import-delegation-manager-evidence <csv> --dry-run`. El CSV requiere `delegation_id,delegation_name,manager_id,manager_name,month,source,reference,recorded_by,evidence_type`. No usar `full_month` salvo evidencia real de cobertura completa.
+
+#### Contrato de responsables de noviembre de 2026
+
+El listado mensual autorizado se conserva fuera del repositorio y no se
+hardcodea en servicios ni en documentación. El contrato estructural
+`store-manager-2026-11` valida 34 filas de `2026-11`, 30 evidencias
+`month_end`, 4 `provisional_month_end`, 26 responsables Salesforce distintos,
+IDs de delegación no duplicados y `source=it_confirmation`. El contrato no
+incluye Badajoz: su identidad, responsable, operaciones y evidencias se
+mantienen sin cambios. `provisional_month_end` solo está autorizado para
+noviembre de 2026.
+
+`month_end` selecciona el responsable confirmado al cierre para la atribución
+operativa, pero conserva `history_verified=false` cuando no acredita todo el
+mes. `provisional_month_end` se selecciona como asignación operativa
+provisional. Ninguno de los dos tipos fabrica cobertura histórica, habilita una
+exención ficticia ni permite certificar un cierre; `full_month` sigue siendo el
+único tipo de este importador que acredita cobertura mensual completa.
+
+El procedimiento autorizado, siempre sobre una réplica/local de trabajo y con
+el CSV recibido fuera de Git, es:
+
+1. Sustituir `REEMPLAZAR_POR_RESPONSABLE` en una copia controlada por la
+   identidad real del operador. No persistir esa copia ni sus datos productivos
+   en el repositorio.
+2. Ejecutar el dry-run, que no escribe y muestra por fila la asignación
+   anterior, la nueva, el tipo de evidencia y si se trata de alta, sustitución,
+   conservación o conflicto:
+
+   ```text
+   php artisan commissions:import-delegation-manager-evidence <csv> --contract=store-manager-2026-11 --dry-run
+   ```
+
+   Deben revisarse las 34 filas, el reparto 30/4, los 26 IDs distintos, la
+   ausencia de duplicados, la ausencia de Badajoz y cualquier periodo protegido
+   por cierre definitivo. Un error cancela el lote completo.
+3. Solo tras la revisión independiente del dry-run y autorización explícita,
+   ejecutar la misma orden sin `--dry-run`. La persistencia es transaccional,
+   idempotente por delegación/mes/tipo, no llama a Salesforce y rechaza el lote
+   si el periodo tiene un cierre definitivo.
+4. Validar en lectura después de la persistencia:
+
+   ```text
+   php artisan commissions:diagnose-store-manager 2026-11 --global-incidents
+   ```
+
+   El JSON debe permitir contrastar cada responsable, `history_status`,
+   `closing_status`, `closing_evidence_type`, procedencia operativa,
+   provisionalidad, incidencias y estado del cierre. Deben conservarse las
+   operaciones físicas y objetivos existentes, Badajoz sin cambios, Málaga
+   Santa Bárbara como identidad independiente y cualquier cierre/snapshot
+   definitivo intacto. Este diagnóstico es read-only; no sustituye la
+   aprobación ni ejecuta sincronizaciones.
 
 ### Interacción compacta de preparación, aprobación y Contact Center
 
@@ -1796,3 +1879,23 @@ administrativa verificable pueden cerrar el diagnóstico. La sincronización
 posterior debe ejecutarse, previa autorización, con
 `salesforce:sync-monthly-commercial` y
 `salesforce:sync-delegation-managers`; esta PR no ejecuta ninguno de los dos.
+
+### Continuación posterior a PR #190 — Ernesto y equipos económicos vacíos
+
+La identidad económica de Ernesto se consolida por el representante
+`005Qx00000L0XPhIAN` y la cuenta equivalente `005Qx00000IjVTaIAN`. La
+atribución autorizada a Rivas solo está activa para noviembre de 2026 y se
+resuelve para toda la identidad consolidada. Las operaciones se deduplican por
+`Opportunity.Id`; las tiendas físicas y la exención del jefe acreditado no se
+alteran.
+
+Si una tienda queda sin miembros económicos porque todas sus operaciones
+físicas están atribuidas por una excepción autorizada a otra delegación, el
+estado es `empty_justified`, el subtotal económico es `0,00` y el resultado es
+solo operativo provisional. El cierre no puede certificarlo. Un equipo vacío
+sin evidencia equivalente permanece `empty_pending` con incidencia explícita.
+
+El diagnóstico compacto filtra conjuntamente las filas y su conciliación
+económica para los modos de delegación, responsable, identidad, miembro,
+pendientes, conflictos y propietario. `--global-incidents` no devuelve el
+universo económico completo y el modo sin filtros conserva el contrato íntegro.

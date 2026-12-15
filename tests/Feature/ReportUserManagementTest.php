@@ -99,6 +99,50 @@ class ReportUserManagementTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_admin_puede_asignar_contact_center_viewer_sin_campos_de_ambito(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        $admin = ReportUser::query()->create([
+            'name' => 'Admin',
+            'email' => 'admin-contact-center@hrmotor.com',
+            'password' => Hash::make('secret'),
+            'role' => ReportUser::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $session = [
+            'informes_authenticated' => true,
+            'report_user_id' => $admin->id,
+            'report_user_role' => $admin->role,
+            'report_user_email' => $admin->email,
+        ];
+
+        $this->withSession($session)
+            ->get('/informes/usuarios')
+            ->assertOk()
+            ->assertSee('Contact Center - Solo lectura');
+
+        $this->withSession($session)
+            ->post('/informes/usuarios', [
+                'name' => 'Lectura Contact Center',
+                'email' => 'contact-center-viewer@hrmotor.com',
+                'password' => 'synthetic-password-12',
+                'role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+                'is_active' => '1',
+            ])
+            ->assertRedirect('/informes/usuarios');
+
+        $this->assertDatabaseHas('report_users', [
+            'email' => 'contact-center-viewer@hrmotor.com',
+            'role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+            'area_zone' => null,
+            'master_delegation_id' => null,
+            'salesforce_user_id' => null,
+            'is_active' => true,
+        ]);
+    }
+
     public function test_admin_no_puede_eliminar_su_propio_usuario(): void
     {
         config()->set('services.informes_auth.enabled', true);

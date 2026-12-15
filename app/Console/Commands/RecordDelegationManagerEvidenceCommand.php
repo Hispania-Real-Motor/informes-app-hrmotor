@@ -17,7 +17,7 @@ class RecordDelegationManagerEvidenceCommand extends Command
         {--source= : Fuente real, por ejemplo salesforce_export o it_confirmation}
         {--reference= : Referencia auditable del documento o ticket}
         {--recorded-by= : Identidad de quien registra la evidencia}
-        {--evidence-type=month_end : month_end confirma solo el cierre; full_month confirma toda la cobertura}
+        {--evidence-type=month_end : month_end confirma solo el cierre; provisional_month_end es provisional para noviembre de 2026; full_month confirma toda la cobertura}
         {--dry-run : Valida sin persistir}';
 
     protected $description = 'Registra una confirmación histórica auditada de jefe de tienda para un mes';

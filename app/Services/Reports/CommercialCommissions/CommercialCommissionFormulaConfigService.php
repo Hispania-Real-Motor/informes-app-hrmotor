@@ -269,6 +269,16 @@ class CommercialCommissionFormulaConfigService
      * and live delegation labels are not stable identifiers for a person.
      */
     private const COMMERCIAL_ECONOMIC_EXCEPTIONS = [
+        '005Qx00000L0XPhIAN' => [
+            'type' => 'economic_attribution',
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'code' => 'authorized_monthly_economic_attribution',
+            'delegation_key' => 'rivas',
+            'delegation_name' => 'Rivas',
+            'reason' => 'Atribución económica íntegra autorizada a la identidad consolidada de Ernesto Sánchez para noviembre de 2026.',
+            'decision_reference' => 'commercial-decision-2026-11-ernesto-sanchez-rivas-economic-attribution',
+        ],
         '005Qx00000FZT3JIAX' => [
             'type' => 'economic_attribution',
             'effective_from' => '2026-11',
@@ -940,7 +950,11 @@ class CommercialCommissionFormulaConfigService
             ? $month->startOfMonth()
             : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
         $userId = trim($salesforceUserId);
-        $exception = self::COMMERCIAL_ECONOMIC_EXCEPTIONS[$userId] ?? null;
+        $identity = $this->commercialEconomicIdentityFor($userId, $selectedMonth);
+        $representativeId = (string) ($identity['representative_user_id'] ?? $userId);
+        $exception = self::COMMERCIAL_ECONOMIC_EXCEPTIONS[$userId]
+            ?? self::COMMERCIAL_ECONOMIC_EXCEPTIONS[$representativeId]
+            ?? null;
 
         if ($exception === null) {
             return null;
@@ -965,6 +979,8 @@ class CommercialCommissionFormulaConfigService
         return [
             ...$exception,
             'salesforce_user_id' => $userId,
+            'economic_identity_representative_id' => $representativeId,
+            'economic_identity_account_ids' => $this->commercialEconomicIdentityAccountIds($userId, $selectedMonth),
             'month' => $monthKey,
         ];
     }

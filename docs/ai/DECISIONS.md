@@ -48,6 +48,26 @@ acredita la cuenta publicitaria exacta de HR Renting. Las cuentas de HR Motor,
 desconocidas o ausentes permanecen excluidas. Esta excepción depende de la
 precedencia de identificadores publicitarios y no permite que el nombre asigne
 negocio.
+## 2026-12-15 — contrato externo de responsables de noviembre
+
+- El CSV mensual de responsables se trata como evidencia externa de negocio:
+  se valida fuera del repositorio y no se incorporan sus asignaciones
+  productivas ni sus IDs a servicios, configuración o fixtures de producción.
+  El contrato estructural opcional `store-manager-2026-11` exige 34 filas de
+  noviembre, 30 `month_end`, 4 `provisional_month_end`, 26 responsables
+  distintos, fuente `it_confirmation` y delegaciones únicas. Badajoz queda
+  explícitamente fuera del lote.
+- `month_end` y `provisional_month_end` pueden sustituir el responsable
+  operativo de cierre del mes, pero no convierten una confirmación de cierre en
+  cobertura histórica completa. Ambos mantienen `history_verified=false`;
+  `provisional_month_end` solo es válido para `2026-11`. El resolver selecciona
+  una única confirmación de cierre, y ante IDs contradictorios falla cerrado.
+- El marcador `REEMPLAZAR_POR_RESPONSABLE` se rechaza. El dry-run muestra la
+  asignación anterior, la nueva, el tipo y el resultado del cambio sin escribir;
+  la persistencia por lote es transaccional e idempotente y se bloquea ante
+  cualquier cierre definitivo del periodo. El diagnóstico posterior permanece
+  read-only y no ejecuta Salesforce.
+
 ## 2026-12-14 — universo comercial acotado y resolución por identidad almacenada
 
 - El resumen y el diagnóstico mensual de Comerciales conservan el filtro
@@ -2383,6 +2403,27 @@ de bootstrap/configuración, destinos de cobertura o logs externos y rutas
 posicionales. Los archivos/directorios de tests atraviesan la comprobación de
 la cadena completa de reparse points, con límite y detección de ciclos, antes
 de ejecutar el proceso hijo.
+
+## 2026-12-15 — continuación PR #190: Ernesto, equipos económicos vacíos y diagnóstico compacto
+
+La excepción económica de Ernesto se registra una sola vez sobre su identidad
+representativa (`005Qx00000L0XPhIAN`) y se resuelve también para la cuenta
+equivalente (`005Qx00000IjVTaIAN`) mediante la equivalencia ID-based vigente
+exclusivamente en noviembre de 2026. El destino autorizado es Rivas. Los
+Opportunity IDs siguen siendo la unidad de deduplicación y la tienda física no
+se reescribe.
+
+Un equipo económico vacío solo se considera justificado cuando todas las
+operaciones físicas de la tienda están cubiertas por una excepción económica
+autorizada hacia otra delegación. En ese caso el subtotal económico es cero y
+el cálculo puede mostrarse como provisional operativo, pero nunca como
+certificable. Sin evidencia suficiente, el equipo permanece pendiente con una
+incidencia explícita. Esta decisión conserva el cierre fail-closed.
+
+Los filtros del diagnóstico compacto proyectan también la conciliación
+económica, no solo las filas de tiendas. `--global-incidents` devuelve las
+incidencias sin repetir el universo económico; el modo sin filtros conserva el
+contrato completo. La proyección es local y de solo lectura.
 
 ## 2026-12-14 — integridad de excepciones económicas e identidad transversal de PR #189
 

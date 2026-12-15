@@ -32,6 +32,8 @@ class ReportUser extends Model
 
     public const ROLE_STOCK_ONLY = 'stock_only';
 
+    public const ROLE_CONTACT_CENTER_VIEWER = 'contact_center_viewer';
+
     public const ROLE_WEIGHTS = [
         self::ROLE_VIEWER => 10,
         self::ROLE_AREA_MANAGER => 20,
@@ -39,6 +41,8 @@ class ReportUser extends Model
         self::ROLE_MARKETING => 20,
         self::ROLE_FINANCIAL => 20,
         self::ROLE_COMMERCIAL => 10,
+        // This role is intentionally isolated from the hierarchy.
+        self::ROLE_CONTACT_CENTER_VIEWER => 0,
         self::ROLE_DIRECTOR => 30,
         self::ROLE_ADMIN => 40,
     ];
@@ -54,6 +58,7 @@ class ReportUser extends Model
         self::ROLE_FINANCIAL => 'Financiero',
         self::ROLE_COMMERCIAL => 'Comercial',
         self::ROLE_STOCK_ONLY => 'Stock exclusivamente',
+        self::ROLE_CONTACT_CENTER_VIEWER => 'Contact Center - Solo lectura',
     ];
 
     public const AREA_ZONE_LABELS = [

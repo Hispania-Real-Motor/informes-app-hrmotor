@@ -3520,6 +3520,12 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertTrue($reconciliation->every(fn (array $row): bool => $row['status'] === 'economic_attribution_exception'));
         $this->assertTrue($reconciliation->every(fn (array $row): bool => $row['physical_store_keys'] !== []));
         $this->assertArrayNotHasKey($jimmyId, $castellon['team_components']);
+        $this->assertSame('empty_justified', $castellon['store_manager_economic_team_status']);
+        $this->assertSame(0.0, $castellon['store_manager_economic_team_subtotal']);
+        $this->assertSame('estimated_provisional', $castellon['store_manager_operational_status']);
+        $this->assertTrue($castellon['store_manager_operational_complete']);
+        $this->assertNotNull($castellon['store_manager_operational_total']);
+        $this->assertFalse($castellon['store_manager_local_status'] === 'calculated');
     }
 
     public function test_ernesto_equivalent_accounts_are_one_manager_exempt_economic_identity_and_are_deduplicated_by_opportunity(): void
@@ -3551,10 +3557,9 @@ class StoreManagerSettlementIntegrationTest extends TestCase
             }
             $this->seedIdentityRosterMember($id, $name);
         }
-        foreach ([
-            ['ERNESTO-PRIMARY', $primaryId],
-            ['ERNESTO-SECONDARY', $secondaryId],
-        ] as [$id, $ownerId]) {
+        foreach (range(1, 15) as $index) {
+            $ownerId = $index <= 8 ? $primaryId : $secondaryId;
+            $id = 'ERNESTO-'.$index;
             SalesforceOpportunity::query()->create([
                 'salesforce_id' => $id,
                 'name' => 'Entrega Ernesto '.$id.' '.$ownerId,
@@ -3580,14 +3585,16 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertNotNull($component);
         $this->assertArrayNotHasKey($secondaryId, $row['team_components']);
         $this->assertSame([$primaryId, $secondaryId], $component['economic_identity_account_ids']);
-        $this->assertSame(2, $component['economic_operations']);
-        $this->assertCount(2, array_unique($component['economic_operation_ids']));
-        $this->assertSame(2, $component['deliveries']);
+        $this->assertSame('economic_attribution_exception', $component['economic_attribution_status']);
+        $this->assertSame(15, $component['economic_operations']);
+        $this->assertCount(15, array_unique($component['economic_operation_ids']));
+        $this->assertSame(15, $component['deliveries']);
         $this->assertSame(0.0, $component['penalty']);
         $this->assertSame('exempt', $component['employment_status']);
+        $this->assertSame('rivas', $component['economic_exception']['delegation_key']);
         $this->assertCount(1, $summaryRows->where('commercial_id', $primaryId));
         $this->assertCount(0, $summaryRows->where('commercial_id', $secondaryId));
-        $this->assertSame(2, $summaryRows->firstWhere('commercial_id', $primaryId)['deliveries_count']);
+        $this->assertSame(15, $summaryRows->firstWhere('commercial_id', $primaryId)['deliveries_count']);
     }
 
     public function test_confirmed_omar_and_marian_exclusions_do_not_enter_the_economic_roster(): void

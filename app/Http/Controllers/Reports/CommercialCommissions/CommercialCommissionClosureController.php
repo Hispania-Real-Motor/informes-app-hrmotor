@@ -19,7 +19,11 @@ class CommercialCommissionClosureController extends Controller
 {
     public function status(Request $request, CommercialCommissionClosureService $closures): JsonResponse
     {
-        abort_unless(ReportUserAccess::canViewCommercialCommissions($request), 403);
+        abort_unless(
+            ReportUserAccess::canViewCommercialCommissions($request)
+            && ! ReportUserAccess::isContactCenterViewer($request),
+            403,
+        );
         $statuses = $closures->statuses($request->query('month'));
 
         if (ReportUserAccess::isCommissionAuditor($request)) {

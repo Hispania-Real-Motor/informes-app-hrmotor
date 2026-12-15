@@ -163,15 +163,24 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                         'delegation_name' => 'Sevilla',
                         'store_manager_target_key' => 'sevilla',
                         'store_manager_operational_status' => 'calculated',
+                        'team_components' => [
+                            'USER-SEVILLA' => [
+                                'salesforce_user_id' => 'USER-SEVILLA',
+                                'economic_identity_representative_id' => 'USER-SEVILLA',
+                                'economic_identity_account_ids' => ['USER-SEVILLA'],
+                            ],
+                        ],
                     ],
                 ],
                 'diagnostics' => [
                     'store_manager_economic_reconciliation' => [
                         'rows' => [
                             ['operation_id' => 'OP-RIVAS', 'owner_id' => '005Qx00000L0XPhIAN', 'status' => 'economic_membership_unknown'],
+                            ['operation_id' => 'OP-SEVILLA', 'owner_id' => 'USER-SEVILLA', 'status' => 'economic_membership_unknown'],
                         ],
                         'pending_rows' => [
                             ['operation_id' => 'OP-RIVAS', 'owner_id' => '005Qx00000L0XPhIAN', 'status' => 'economic_membership_unknown'],
+                            ['operation_id' => 'OP-SEVILLA', 'owner_id' => 'USER-SEVILLA', 'status' => 'economic_membership_unknown'],
                         ],
                     ],
                 ],
@@ -190,6 +199,7 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
         ])
             ->expectsOutputToContain('"stores":1')
             ->expectsOutputToContain('"opportunity_id":"OP-RIVAS"')
+            ->doesntExpectOutputToContain('OP-SEVILLA')
             ->expectsOutputToContain('"global_issue_count":1')
             ->assertExitCode(0);
     }
@@ -208,7 +218,14 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
                     ['delegation_name' => 'Rivas', 'store_manager_global_issues' => ['Incidencia común']],
                     ['delegation_name' => 'Sevilla', 'store_manager_global_issues' => ['Incidencia común']],
                 ],
-                'diagnostics' => [],
+                'diagnostics' => [
+                    'store_manager_economic_reconciliation' => [
+                        'rows' => [
+                            ['operation_id' => 'OP-RIVAS', 'owner_id' => 'OWNER-RIVAS'],
+                            ['operation_id' => 'OP-SEVILLA', 'owner_id' => 'OWNER-SEVILLA'],
+                        ],
+                    ],
+                ],
             ]);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
 
@@ -222,6 +239,158 @@ class DiagnoseStoreManagerCommissionsCommandTest extends TestCase
         ])
             ->expectsOutputToContain('"global_incidents":["Incidencia común"]')
             ->expectsOutputToContain('"stores":0')
+            ->doesntExpectOutputToContain('OP-RIVAS')
+            ->doesntExpectOutputToContain('OP-SEVILLA')
+            ->assertExitCode(0);
+    }
+
+    public function test_team_member_and_identity_conflict_filters_scope_the_compact_economic_projection(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => false,
+                'delegation_global_issues' => [],
+                'delegation_rows' => [
+                    [
+                        'delegation_name' => 'Rivas',
+                        'store_manager_target_key' => 'rivas',
+                        'store_manager_identity_status' => 'conflict',
+                        'store_manager_identity_issues' => ['Adscripción económica contradictoria'],
+                        'team_components' => [
+                            'TEAM-RIVAS' => [
+                                'salesforce_user_id' => 'TEAM-RIVAS',
+                                'member_name' => 'Comercial Rivas',
+                                'economic_identity_representative_id' => 'TEAM-RIVAS',
+                                'economic_identity_account_ids' => ['TEAM-RIVAS'],
+                            ],
+                        ],
+                    ],
+                    [
+                        'delegation_name' => 'Sevilla',
+                        'store_manager_target_key' => 'sevilla',
+                        'store_manager_identity_status' => 'verified',
+                        'team_components' => [
+                            'TEAM-SEVILLA' => [
+                                'salesforce_user_id' => 'TEAM-SEVILLA',
+                                'member_name' => 'Comercial Sevilla',
+                                'economic_identity_representative_id' => 'TEAM-SEVILLA',
+                                'economic_identity_account_ids' => ['TEAM-SEVILLA'],
+                            ],
+                        ],
+                    ],
+                ],
+                'diagnostics' => [
+                    'store_manager_economic_reconciliation' => [
+                        'rows' => [
+                            [
+                                'operation_id' => 'OP-RIVAS',
+                                'owner_id' => 'TEAM-RIVAS',
+                                'status' => 'double_attribution_risk',
+                                'physical_store_keys' => ['rivas'],
+                            ],
+                            [
+                                'operation_id' => 'OP-SEVILLA',
+                                'owner_id' => 'TEAM-SEVILLA',
+                                'status' => 'economic_team_attributed',
+                                'physical_store_keys' => ['sevilla'],
+                            ],
+                        ],
+                    ],
+                ],
+            ]);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--team-member' => ['TEAM-RIVAS'],
+            '--identity-conflicts' => true,
+        ])
+            ->expectsOutputToContain('"stores":1')
+            ->expectsOutputToContain('"operation_id":"OP-RIVAS"')
+            ->doesntExpectOutputToContain('OP-SEVILLA')
+            ->expectsOutputToContain('"source_economic_operations_count":1')
+            ->assertExitCode(0);
+    }
+
+    public function test_owner_filter_scopes_rows_and_economic_reconciliation_to_the_requested_identity(): void
+    {
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')
+            ->once()
+            ->with('2026-11', false, true, false, false)
+            ->andReturn([
+                'month' => '2026-11',
+                'ready' => true,
+                'delegation_global_issues' => [],
+                'delegation_rows' => [
+                    [
+                        'delegation_name' => 'Rivas',
+                        'store_manager_target_key' => 'rivas',
+                        'team_components' => [
+                            'OWNER-RIVAS' => [
+                                'salesforce_user_id' => 'OWNER-RIVAS',
+                                'economic_identity_representative_id' => 'OWNER-RIVAS',
+                                'economic_identity_account_ids' => ['OWNER-RIVAS'],
+                            ],
+                        ],
+                    ],
+                    [
+                        'delegation_name' => 'Sevilla',
+                        'store_manager_target_key' => 'sevilla',
+                        'team_components' => [
+                            'OWNER-SEVILLA' => [
+                                'salesforce_user_id' => 'OWNER-SEVILLA',
+                                'economic_identity_representative_id' => 'OWNER-SEVILLA',
+                                'economic_identity_account_ids' => ['OWNER-SEVILLA'],
+                            ],
+                        ],
+                    ],
+                ],
+                'diagnostics' => [
+                    'store_manager_economic_reconciliation' => [
+                        'rows' => [
+                            [
+                                'operation_id' => 'OP-RIVAS',
+                                'owner_id' => 'OWNER-RIVAS',
+                                'status' => 'economic_team_attributed',
+                                'physical_store_keys' => ['rivas'],
+                            ],
+                            [
+                                'operation_id' => 'OP-SEVILLA',
+                                'owner_id' => 'OWNER-SEVILLA',
+                                'status' => 'economic_team_attributed',
+                                'physical_store_keys' => ['sevilla'],
+                            ],
+                        ],
+                    ],
+                ],
+            ]);
+        $dashboard->shouldReceive('reconcileStoreManagerOwnerDeliveries')
+            ->once()
+            ->with('2026-11', 'OWNER-RIVAS')
+            ->andReturn(['read_only' => true, 'owner_id' => 'OWNER-RIVAS']);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('status')->once()->andReturn(['status' => 'provisional']);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->artisan('commissions:diagnose-store-manager', [
+            'month' => '2026-11',
+            '--owner' => 'OWNER-RIVAS',
+        ])
+            ->expectsOutputToContain('"stores":1')
+            ->expectsOutputToContain('"operation_id":"OP-RIVAS"')
+            ->doesntExpectOutputToContain('OP-SEVILLA')
+            ->expectsOutputToContain('"owner_delivery_reconciliation"')
             ->assertExitCode(0);
     }
 
