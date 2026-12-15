@@ -16,6 +16,15 @@ período se bloquea con el mes y las cuentas faltantes; no se reabre ni se
 reescribe el snapshot. Las filas abiertas siguen mostrando su cobertura
 separada y los avisos correspondientes.
 
+La exclusión histórica de las campañas cuyo nombre normalizado es `hrrenting`
+o `ren2click` se mantiene por defecto. Solo se levanta cuando el matching ha
+resuelto inequívocamente una cuenta publicitaria registrada como HR Renting
+(`platform + account_id`), nunca por el nombre de la campaña ni por una UTM.
+Las mismas etiquetas en cuentas de HR Motor o en una cuenta desconocida siguen
+excluidas. La cuenta y la plataforma se conservan en la identidad de la fila;
+el nombre únicamente participa después de agotar la precedencia de
+identificadores publicitarios.
+
 Meta y Google registran en `report_sync_runs.stats.account_ids` las cuentas
 incluidas en cada ejecución económica. La disponibilidad solo usa un run
 completado que declara la cuenta solicitada y contiene filas locales para ella;
@@ -849,6 +858,14 @@ confianza y versión de reglas. La admisión exige al menos una evidencia válid
 en `utm_campaign`, `utm_id` o `utm_content`. `source`, `original_source`,
 `medium` y `channel` permanecen como contexto auditable, pero no crean por sí
 solos una campaña ni una pseudo-campaña `salesforce_origin`.
+
+La precedencia de matching es `ad_id`, `adset_id`/`ad_group_id` y
+`campaign_id`, en ese orden; si los identificadores son contradictorios o
+ambiguos, la fila no obtiene un ganador por nombre. Agotados esos candidatos,
+se permite nombre exacto normalizado y después nombre flexible, siempre con un
+único candidato. Esta precedencia también gobierna la excepción de
+`hrrenting`/`ren2click`: la identidad publicitaria verificada debe proceder del
+matching, y nunca se fabrica a partir del texto del nombre.
 
 Meta Instant Forms solo se identifica cuando el nombre de campaña aporta la
 evidencia explícita `instantforms`/Formulario Directo Meta. La antigua

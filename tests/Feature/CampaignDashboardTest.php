@@ -171,6 +171,47 @@ class CampaignDashboardTest extends TestCase
         $this->assertEqualsCanonicalizing(['scope-hr', 'scope-new-cars', 'scope-renting'], array_column($consolidated['campaigns'], 'campaign_id'));
     }
 
+    public function test_dashboard_allows_excluded_names_only_for_verified_renting_account(): void
+    {
+        $rentingAccount = '3623386994636303';
+        $motorAccount = '404401023373564';
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: [$rentingAccount, $motorAccount]);
+
+        foreach ([
+            ['account_id' => $rentingAccount, 'campaign_id' => 'renting-hrrenting', 'campaign_name' => 'hrrenting'],
+            ['account_id' => $rentingAccount, 'campaign_id' => 'renting-ren2click', 'campaign_name' => 'ren2click'],
+            ['account_id' => $motorAccount, 'campaign_id' => 'motor-hrrenting', 'campaign_name' => 'hrrenting'],
+            ['account_id' => $motorAccount, 'campaign_id' => 'motor-ren2click', 'campaign_name' => 'ren2click'],
+            ['account_id' => 'unknown-account', 'campaign_id' => 'unknown-hrrenting', 'campaign_name' => 'hrrenting'],
+        ] as $fixture) {
+            CampaignPlatformDailyMetric::query()->create($this->metricRow([
+                'account_id' => $fixture['account_id'],
+                'campaign_id' => $fixture['campaign_id'],
+                'campaign_name' => $fixture['campaign_name'],
+                'spend' => 10,
+                'impressions' => 100,
+                'clicks' => 10,
+            ]));
+        }
+
+        $renting = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&business_scope=hr_renting')
+            ->assertOk()
+            ->json();
+        $this->assertEqualsCanonicalizing(['hrrenting', 'ren2click'], array_column($renting['campaigns'], 'campaign_name'));
+        $this->assertSame([$rentingAccount, $rentingAccount], array_column($renting['campaigns'], 'account_id'));
+
+        $motor = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&business_scope=hr_motor')
+            ->assertOk()
+            ->json();
+        $this->assertNotContains('motor-hrrenting', array_column($motor['campaigns'], 'campaign_id'));
+        $this->assertNotContains('motor-ren2click', array_column($motor['campaigns'], 'campaign_id'));
+
+        $consolidated = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&business_scope=consolidated')
+            ->assertOk()
+            ->json();
+        $this->assertNotContains('unknown-account', array_column($consolidated['campaigns'], 'account_id'));
+    }
+
     public function test_noncommercial_business_scope_hides_commercial_metrics_from_payload_charts_rankings_and_csv(): void
     {
         $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
@@ -4052,9 +4093,9 @@ class CampaignDashboardTest extends TestCase
         app()->forgetInstance(InterestGenerationReader::class);
     }
 
-    private function platformRun(string $platform, string $start, string $endExclusive, string $status = 'completed', bool $includeStats = true): void
+    private function platformRun(string $platform, string $start, string $endExclusive, string $status = 'completed', bool $includeStats = true, ?array $accountIds = null): void
     {
-        $accountIds = CampaignBusinessScope::accounts(CampaignBusinessScope::HR_MOTOR, $platform);
+        $accountIds ??= CampaignBusinessScope::accounts(CampaignBusinessScope::HR_MOTOR, $platform);
         DB::table('report_sync_runs')->insert([
             'dataset' => 'campaign_platform_daily_metrics',
             'source' => $platform,

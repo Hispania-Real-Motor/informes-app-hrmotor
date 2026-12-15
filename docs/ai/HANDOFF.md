@@ -1,5 +1,86 @@
 # Handoff para agentes
 
+## 2026-12-15 — trazabilidad de exclusiones multinegocio de Campañas (PR #188)
+
+### Resumen y alcance
+
+Se revisó el diff no comprometido de la rama `codex/campaigns-multibusiness-2026-12`
+respecto a `HEAD`. El cambio funcional mantiene la exclusión histórica de los
+valores de campaña `hrrenting` y `ren2click`, pero permite atribuirlos cuando el
+matching identifica inequívocamente una cuenta publicitaria registrada como HR
+Renting. El nombre nunca asigna negocio: HR Motor, cuentas desconocidas y
+ausencia de cuenta siguen excluidos.
+
+### Archivos documentales modificados
+
+- `docs/informe-campanas.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Evidencia y decisiones
+
+- `CampaignBusinessScope::matches()` exige la pareja exacta `(platform,
+  account_id)` configurada en `config/campaigns.php`; la cuenta HR Renting
+  usada por la regresión es la identidad Meta registrada, no una inferencia por
+  nombre.
+- `CampaignTypeResolver::excludedReasonForIdentity()` conserva las razones
+  `excluded_campaign_hrrenting` y `excluded_campaign_ren2click` salvo para esa
+  identidad inequívoca. `sourceCampaignTypeForIdentity()` y las superficies
+  dashboard/operativa reciben la identidad resuelta.
+- `CampaignAttributionBuilderService::resolveCampaign()` conserva la
+  precedencia `ad_id` → `adset_id`/`ad_group_id` → `campaign_id`; solo tras
+  agotar identificadores acepta nombre exacto o flexible, y no permite que un
+  nombre resuelva contradicciones o ambigüedades de identificadores.
+- `CampaignCommandsTest` cubre atribución en HR Renting y exclusión en HR Motor
+  y cuenta desconocida. `CampaignDashboardTest` cubre la presentación de ambas
+  etiquetas solo en HR Renting, excluye Motor y no muestra la cuenta desconocida
+  en Consolidado.
+
+### Base de datos, seguridad, rendimiento y operación
+
+No hay cambios de base de datos, configuración, permisos, sincronizaciones,
+consultas Salesforce, datos productivos, Comisiones, workflows ni assets. La
+decisión es fail-closed para cuentas no verificadas y evita mezclar negocios o
+atribuir una cuenta por texto controlable de campaña. El cambio reutiliza los
+lookups existentes y no añade consultas ni una fuente de identidad paralela.
+
+### Validación y discrepancias
+
+- `CampaignCommandsTest.php`: 24 tests, 496 aserciones, todo correcto.
+- `CampaignDashboardTest.php`: 88 tests, 875 aserciones, todo correcto.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 aserciones, todo
+  correcto.
+- `CampaignAttributionSimulationSummaryTest.php`: 1 test, 11 aserciones,
+  correcto.
+- JavaScript `tests/js/campaign-presentation.test.mjs`: 71 tests, todo
+  correcto.
+- Suite PHP completa: 2.080 tests; 2.051 pasaron, 15 fallaron y 13
+  produjeron errores. Los fallos se concentran en suites operacionales que
+  requieren `operations.scheduled_task_keys` y en una prueba de correo que
+  requiere un transporte configurado (`Unsupported mail transport []`). No
+  afectan a los archivos funcionales de esta corrección y no se introdujo un
+  ajuste de producción para ocultarlos.
+- `git diff --check`: correcto tras esta actualización documental.
+- Se intentó ejecutar `python scripts/check_documentation_integrity.py` con la
+  base y HEAD indicados, pero el entorno solo expone el alias de Microsoft
+  Store y no un intérprete Python utilizable; el validador no llegó a iniciar.
+- El validador indicado por la guía requiere Python y una descripción real de
+  PR. En este entorno `python` y `py` no están disponibles; por tanto queda
+  pendiente para CI/Documentation integrity con base
+  `e9c22b82156900af7334fccf4a59f21295920a34`, el nuevo HEAD publicado y el
+  cuerpo real de la PR.
+- No se ejecutaron sincronizaciones, consultas Salesforce, backfills ni
+  comandos operativos; las pruebas usaron el entorno aislado del worktree.
+- La actualización documental fue preparada por el agente documental
+  solicitado y revisada por el agente principal; el validador automático queda
+  pendiente de un entorno con Python utilizable/CI.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: El diff cambia la regla de exclusión y su resolución por identidad publicitaria en Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignTypeResolver.php", "app/Services/Campaigns/CampaignAttributionBuilderService.php", "tests/Feature/CampaignCommandsTest.php", "tests/Feature/CampaignDashboardTest.php"]
+
 ## 2026-12-15 — cierre de revisión final de PR #188
 
 La rama `codex/campaigns-multibusiness-2026-12` integra mediante merge normal

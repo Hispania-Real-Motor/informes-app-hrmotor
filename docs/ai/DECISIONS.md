@@ -41,6 +41,13 @@ que no contiene una cuenta nueva queda bloqueado y se explica al usuario; no se
 reabre ni se reescribe el histórico certificado. La operación publicada sigue
 restringida funcionalmente a HR Motor, mientras el control de acceso de
 Dirección permanece sin cambios. No se modifica Comisiones.
+
+La compatibilidad con exclusiones históricas no se resuelve por nombre:
+`hrrenting` y `ren2click` solo dejan de estar excluidas cuando el matching
+acredita la cuenta publicitaria exacta de HR Renting. Las cuentas de HR Motor,
+desconocidas o ausentes permanecen excluidas. Esta excepción depende de la
+precedencia de identificadores publicitarios y no permite que el nombre asigne
+negocio.
 ## 2026-12-14 — universo comercial acotado y resolución por identidad almacenada
 
 - El resumen y el diagnóstico mensual de Comerciales conservan el filtro

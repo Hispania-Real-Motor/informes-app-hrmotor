@@ -147,7 +147,11 @@ final class CampaignOperationalAttributionBuilder
                         ? $this->matching->operationalOpportunityFlags($lead, $relationship)
                         : null;
                     $type = $this->recordTypes->normalize($lead->record_type_name) === 'tasacion'
-                        ? 'tasacion' : ($this->types->sourceCampaignType($lead->campaign_acquired) ?? 'venta');
+                        ? 'tasacion' : ($this->types->sourceCampaignTypeForIdentity(
+                            $lead->campaign_acquired,
+                            $campaign['platform'] ?? null,
+                            $campaign['account_id'] ?? null,
+                        ) ?? 'venta');
                     if ($type === 'tasacion' && $flags !== null) {
                         $flags['has_sale'] = false;
                         $flags['sale_amount'] = null;

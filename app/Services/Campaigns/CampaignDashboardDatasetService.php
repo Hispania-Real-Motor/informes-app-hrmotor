@@ -2124,7 +2124,11 @@ class CampaignDashboardDatasetService
 
     private function includeCampaignForContext(array $row, array $filters): bool
     {
-        if ($this->campaignTypeResolver->shouldExclude($row['source_campaign_name'] ?? ($row['campaign_name'] ?? null))) {
+        if ($this->campaignTypeResolver->excludedReasonForIdentity(
+            $row['source_campaign_name'] ?? ($row['campaign_name'] ?? null),
+            $row['platform'] ?? null,
+            $row['account_id'] ?? null,
+        ) !== null) {
             return false;
         }
 
@@ -2155,7 +2159,11 @@ class CampaignDashboardDatasetService
         $sourceCampaignName = $row['source_campaign_name'] ?? $row['campaign_acquired'] ?? null;
 
         if (filled($sourceCampaignName)) {
-            $sourceType = $this->campaignTypeResolver->sourceCampaignType($sourceCampaignName);
+            $sourceType = $this->campaignTypeResolver->sourceCampaignTypeForIdentity(
+                $sourceCampaignName,
+                $row['platform'] ?? null,
+                $row['account_id'] ?? null,
+            );
 
             if ($sourceType !== null) {
                 return $sourceType;
