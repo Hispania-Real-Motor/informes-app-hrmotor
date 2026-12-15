@@ -66,15 +66,17 @@ lookups existentes y no añade consultas ni una fuente de identidad paralela.
   base y HEAD indicados, pero el entorno solo expone el alias de Microsoft
   Store y no un intérprete Python utilizable; el validador no llegó a iniciar.
 - El validador indicado por la guía requiere Python y una descripción real de
-  PR. En este entorno `python` y `py` no están disponibles; por tanto queda
-  pendiente para CI/Documentation integrity con base
-  `e9c22b82156900af7334fccf4a59f21295920a34`, el nuevo HEAD publicado y el
-  cuerpo real de la PR.
+  PR. En este entorno esos comandos solo apuntan al alias de Microsoft Store y
+  no ofrecen un intérprete utilizable; por tanto queda pendiente localmente con base
+  `e9c22b82156900af7334fccf4a59f21295920a34`; el workflow remoto
+  `docs-integrity` terminó correctamente para la referencia de la PR (run
+  732).
 - No se ejecutaron sincronizaciones, consultas Salesforce, backfills ni
   comandos operativos; las pruebas usaron el entorno aislado del worktree.
 - La actualización documental fue preparada por el agente documental
   solicitado y revisada por el agente principal; el validador automático queda
-  pendiente de un entorno con Python utilizable/CI.
+  pendiente únicamente a nivel local, pues el workflow remoto ya terminó en
+  verde.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
