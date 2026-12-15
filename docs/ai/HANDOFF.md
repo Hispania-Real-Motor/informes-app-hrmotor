@@ -13,11 +13,9 @@ ambas cuentas y no puede admitirse de forma cruzada en la preparación operativa
 
 La revisión documental se realizó sobre la base `origin/main`
 `9baecc08e882291d06971c45fd8e8d090c0366fd`, integrada mediante merge normal en
-`b8ccf46ad4663208b5598d412fe4d249f4638623` (`HEAD`). La corrección funcional
-permanece como cambio de worktree en `app/Services/Campaigns/CampaignAttributionBuilderService.php`,
-`tests/Feature/CampaignCommandsTest.php` y
-`tests/Feature/CampaignOperationalAttributionTest.php`; este pase solo modifica
-los cuatro documentos enumerados abajo y no hace commit.
+`b8ccf46ad4663208b5598d412fe4d249f4638623`. La corrección funcional se publicó
+en `11fef0f871d405edf10f7a2d2823da78d2b9c955` junto con las regresiones y estos
+documentos; no se modificaron Comisiones ni Contact Center.
 
 ### Evidencia y archivos documentales modificados
 
@@ -47,15 +45,17 @@ añade consultas ni una fuente paralela.
 
 ### Pruebas, validación y estado de CI
 
-El diff aporta las tres pruebas focalizadas enumeradas arriba. En esta revisión
-documental no se ejecutaron suites funcionales ni comandos que consulten la base
-de datos; por ello el resultado de ejecución de esas pruebas no se certifica
-aquí. CI permanece pendiente para el SHA final de la PR, incluida la validación
-documental. `git diff --check` y la revisión del diff documental quedan como
-comprobaciones locales de esta entrega. `scripts/check_documentation_integrity.py`
-y `tests/documentation/` no se ejecutaron porque el entorno solo expone el alias
-de Microsoft Store y no hay un intérprete Python utilizable; tampoco se recibió
-una descripción de PR para el parámetro `--pr-body-file`.
+Las pruebas focalizadas pasaron: `CampaignCommandsTest.php` (25 tests, 499
+aserciones), `CampaignOperationalAttributionTest.php` (15 tests, 120
+aserciones), `CampaignDashboardTest.php` (88 tests, 875 aserciones) y JavaScript
+(71/71). Pint, build, `verify:assets` y `git diff --check` también pasaron. El
+CI de GitHub sobre `11fef0f871d405edf10f7a2d2823da78d2b9c955` terminó en verde
+con sus cinco jobs; `docs-integrity` también terminó en verde. Referencias:
+[CI run 49556743578](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/49556743578)
+y [docs-integrity run 49556743487](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/49556743487).
+El validador documental local y `tests/documentation/` no se ejecutaron porque
+el entorno solo expone el alias de Microsoft Store y no hay un intérprete Python
+utilizable; quedaron cubiertos por `docs-integrity`.
 
 No se ejecutaron sincronizaciones, consultas Salesforce, backfills, migraciones
 ni despliegues. `docs/ai/PROJECT_CONTEXT.md` no se modifica porque no cambia la
