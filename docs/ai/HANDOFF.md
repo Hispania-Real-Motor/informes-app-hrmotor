@@ -25,7 +25,9 @@ Archivos funcionales modificados:
 - `tests/Feature/CommissionScopeApproverTest.php`
 - `tests/Feature/ReportAccessManagementTest.php`
 - `tests/Feature/ReportUserManagementTest.php`
-- `public/build/manifest.json`, `public/build/assets/app-BF55ePsE.css` y la retirada del hash obsoleto `app-nsHzapZ0.css`
+- Los artefactos versionados existentes en `public/build/` se mantienen sin
+  cambios netos: esta feature no modifica ninguna entrada de Vite. Se
+  verificaron el manifest y todas sus referencias.
 
 Documentación actualizada en `docs/informe-comisiones.md` y
 `docs/matriz-trazabilidad-kpi.md`. `docs/ai/PROJECT_CONTEXT.md` y
@@ -63,10 +65,11 @@ pestañas y limita el coste de lectura al snapshot o servicio Contact Center.
 Total de estas suites focalizadas: 126 tests y 1.106 assertions, todos verdes.
 - `php vendor/bin/pint` sobre los PHP afectados: correcto; `php -l` sobre los
   PHP modificados: sin errores; `git diff --check`: correcto.
-- `npm run build` con Node `22.12.0`: correcto. Manifests y referencias a
-  assets verificados manualmente; `npm run verify:assets` detecta únicamente
-  que `public/build` está pendiente de commit (hash CSS reemplazado y nuevo
-  asset no rastreado), por lo que no se restauraron ni descartaron artefactos.
+- `npm run build` con Node `22.12.0`: correcto. La compilación local produjo
+  un hash CSS dependiente del entorno Windows; el runner Linux de CI reproduce
+  el artefacto canónico `app-nsHzapZ0.css`. Se conservaron ese asset y su
+  referencia en el manifest, y `npm run verify:assets` ejecutado después del
+  commit finalizó correctamente.
 
 El agente personalizado `report_docs_maintainer` fue invocado según el
 protocolo, pero se interrumpió tras no completar en tiempo razonable y confirmó
@@ -74,8 +77,9 @@ que no había editado documentación. Este handoff y la matriz/informe se
 actualizaron mediante fallback manual; no se afirma delegación completada.
 El validador `scripts/check_documentation_integrity.py` y
 `tests/documentation/` no pudieron ejecutarse porque este entorno no dispone de
-Python ni del launcher `py`; queda pendiente del check documental de CI sobre
-el SHA final.
+Python ni del launcher `py`. El check remoto `docs-integrity` de CI pasó sobre
+el commit publicado antes de esta corrección documental; el SHA final debe
+volver a certificarse tras publicar este cambio.
 
 ### Acciones manuales y riesgos pendientes
 
