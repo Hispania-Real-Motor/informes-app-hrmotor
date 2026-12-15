@@ -28,6 +28,9 @@ class CampaignCurrentStatusTest extends TestCase
         config([
             'services.meta_ads.access_token' => 'synthetic-token', 'services.meta_ads.ad_account_ids' => ['act_123'],
             'services.google_ads.customer_ids' => [],
+            // This feature suite exercises the lifecycle with a scheduler reservation.
+            // Keep the production default disabled while allowing only this task in tests.
+            'operations.scheduled_task_keys' => CampaignCurrentStatusService::TASK,
         ]);
     }
 

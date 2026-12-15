@@ -1,5 +1,82 @@
 # Informe de Campañas
 
+## Corrección de identidad de matching y admisión operativa — 2026-12-15
+
+Esta corrección deja vigente una identidad de campaña acotada por plataforma y
+cuenta. Para una fila con `campaign_id`, la clave es
+`(platform, account_id, campaign_id)`; cuando no existe `campaign_id`, la clave
+es `(platform, account_id, campaign_name normalizado)`. El mismo `campaign_id`
+no es global entre cuentas y nunca permite reconciliar una cuenta con otra.
+
+La fuente local de candidatos sigue siendo `campaign_platform_daily_metrics` y,
+cuando existe, `campaign_platform_identifiers`, con sus columnas
+`platform`, `account_id`, `campaign_id`, `campaign_name`, `ad_id`,
+`adset_id` y `ad_group_id`. Los valores de campaña del Interest siguen
+procediendo de `salesforce_interests.utm_campaign`, `utm_id` y `utm_content`.
+`CampaignAttributionBuilderService::resolveCampaign()` conserva la precedencia
+`ad_id` → `adset_id`/`ad_group_id` → `campaign_id`; sus candidatos se comparan
+con la identidad completa antes de aceptar un nombre exacto o flexible. Si dos
+identificadores apuntan al mismo `campaign_id` en cuentas distintas, son
+identidades distintas y el resultado es `ambiguous`, sin atribución cruzada ni
+resolución posterior por nombre.
+
+La admisión operativa usa la misma frontera: `operationalMetricLookup()` solo
+conserva una fila de métricas si coincide con la clave económica de
+`platform + account_id + campaign_id + nombre normalizado`, usando el nombre
+como parte de la identidad cuando falta el ID, además de pertenecer a la
+plataforma disponible. Por tanto, una campaña económica de la cuenta A no
+admite la fila homónima de la cuenta B aunque compartan `campaign_id`; si ambas
+cuentas están realmente presentes en el universo económico y los identificadores
+del Interest las cruzan, la atribución operativa permanece `ambiguous` con
+`ambiguous_attribution`.
+
+La identidad usada en la simulación de reconciliación también incorpora la
+cuenta. Esto puede mover un Interest desde `attributed` a `ambiguous` y cambia
+solo la evidencia de matching y admisión: no modifica fuente externa, fecha
+pivote, universo temporal, filtros de negocio, deduplicación, fórmulas de KPI,
+umbrales, nulos, redondeos, exportaciones, cierres ni permisos. No hay migración,
+backfill, sincronización ni consulta productiva asociada a esta corrección.
+Las regresiones añadidas en `CampaignCommandsTest` y
+`CampaignOperationalAttributionTest` cubren, respectivamente, el mismo ID en
+dos cuentas para el matching oficial y la admisión/ambigüedad operativa.
+
+## Cierre de revisión multinegocio de PR #188 — 2026-12-15
+
+El ámbito omitido se resuelve en backend como `hr_motor`; únicamente
+`business_scope=consolidated` explícito combina negocios. Una atribución
+Salesforce sin cuenta publicitaria permanece sin clasificar, aunque sus UTM
+contengan marcadores de HR New Cars o HR Renting; no se asigna automáticamente
+a HR Motor. La compatibilidad histórica de HR Motor se conserva mediante sus
+cuentas Meta/Google registradas y la identidad canónica `(platform, account_id,
+campaign_id)`.
+
+La cobertura económica de cierres se valida por cada combinación
+`mes+plataforma+account_id`. Si una cuenta falta en un snapshot mensual, el
+período se bloquea con el mes y las cuentas faltantes; no se reabre ni se
+reescribe el snapshot. Las filas abiertas siguen mostrando su cobertura
+separada y los avisos correspondientes.
+
+La exclusión histórica de las campañas cuyo nombre normalizado es `hrrenting`
+o `ren2click` se mantiene por defecto. Solo se levanta cuando el matching ha
+resuelto inequívocamente una cuenta publicitaria registrada como HR Renting
+(`platform + account_id`), nunca por el nombre de la campaña ni por una UTM.
+Las mismas etiquetas en cuentas de HR Motor o en una cuenta desconocida siguen
+excluidas. La cuenta y la plataforma se conservan en la identidad de la fila;
+el nombre únicamente participa después de agotar la precedencia de
+identificadores publicitarios.
+
+Meta y Google registran en `report_sync_runs.stats.account_ids` las cuentas
+incluidas en cada ejecución económica. La disponibilidad solo usa un run
+completado que declara la cuenta solicitada y contiene filas locales para ella;
+los runs históricos sin esa relación auditable no certifican cobertura. Este
+campo JSON es una ampliación aditiva, sin migración ni backfill.
+
+En HR New Cars, HR Renting y Consolidado los gráficos de evolución exponen
+solo adquisición (`spend` e `leads_salesforce`); resultados comerciales no
+aplicables siguen ausentes en payload, funnel, rankings y CSV. HR Motor conserva
+sus métricas comerciales y no se cambian permisos, fórmulas, Comisiones ni
+snapshots certificados.
+
 ## Metadatos de sincronización compartidos — 2026-12-10
 
 La ampliación opcional de `ReportSyncRunService` permite registrar un estado
@@ -822,6 +899,14 @@ en `utm_campaign`, `utm_id` o `utm_content`. `source`, `original_source`,
 `medium` y `channel` permanecen como contexto auditable, pero no crean por sí
 solos una campaña ni una pseudo-campaña `salesforce_origin`.
 
+La precedencia de matching es `ad_id`, `adset_id`/`ad_group_id` y
+`campaign_id`, en ese orden; si los identificadores son contradictorios o
+ambiguos, la fila no obtiene un ganador por nombre. Agotados esos candidatos,
+se permite nombre exacto normalizado y después nombre flexible, siempre con un
+único candidato. Esta precedencia también gobierna la excepción de
+`hrrenting`/`ren2click`: la identidad publicitaria verificada debe proceder del
+matching, y nunca se fabrica a partir del texto del nombre.
+
 Meta Instant Forms solo se identifica cuando el nombre de campaña aporta la
 evidencia explícita `instantforms`/Formulario Directo Meta. La antigua
 inferencia Lead `Portal_Text__c = Meta` + Facebook no tiene equivalente
@@ -1462,3 +1547,55 @@ límite de ancho disponible. Meta Ads y ChatGPT conservan sus atributos HTML
 `126px × 34px`, estilos y recursos actuales. El cambio queda acotado a la
 presentación del informe de Campañas y no altera ningún contrato KPI, fuente,
 universo o cálculo; por ello `Docs-Matrix-Impact: unchanged`.
+
+## Informe multinegocio y selector de ámbito — 2026-12-14
+
+Campañas incorpora un selector explícito business_scope con cuatro valores:
+hr_motor, hr_new_cars, hr_renting y consolidated. La resolución se basa
+únicamente en la identidad exacta (platform, account_id) registrada en
+config/campaigns.php; no se asigna un negocio por el nombre de una campaña.
+El registro conserva la identidad exacta de las cuentas, pero su presencia no
+acredita por sí sola cobertura histórica. El backend normaliza una petición sin
+business_scope a HR Motor; solo el valor explícito consolidated puede combinar
+los tres negocios. Las cuentas nuevas no se activan ni se consideran cubiertas
+por la existencia de una ejecución de otra cuenta:
+
+| Ámbito | Meta | Google Ads |
+| --- | --- | --- |
+| HR Motor | 404401023373564 | 8747183148 |
+| HR New Cars | 3255621857981389 | 5150085797 |
+| HR Renting | 3623386994636303 | 4939488700 |
+
+El consolidado reúne únicamente esas seis identidades y recalcula CTR, CPC y
+coste por interés con los numeradores y denominadores agregados. Cada fila y
+su exportación conservan el negocio real derivado de (platform, account_id).
+HR New Cars y HR Renting exponen inversión, impresiones, clics, CTR, CPC,
+Interests y CPL; no publican como certificados oportunidades, reservas,
+ventas, compras, ROAS/ROI ni contratos. Los campos no aplicables permanecen en
+null, no en cero, también en gráficos, funnels y rankings. La atribución de
+Interests sigue usando su evidencia certificada y no inventa datos históricos.
+
+La migración 2026_12_14_120000_add_campaign_business_scope_identity.php añade
+account_id de forma aditiva a las atribuciones persistidas y a la tabla
+operativa. La migración 2026_12_14_130000_add_campaign_scope_lookup_indexes.php
+añade índices acotados para la consulta de atribución canónica y la consulta
+operativa por cuenta. La lectura histórica usa una unión canónica uno-a-uno,
+acotada también por plataforma, con campaign_attributions cuando la fila
+antigua todavía no tiene cuenta; no ejecuta backfills, sincronizaciones ni
+reabre cierres. La identidad de fila incluye cuenta incluso cuando el
+consolidado agrega negocios.
+
+La disponibilidad se verifica por cuenta publicitaria y por segmento abierto.
+Los meses cerrados solo se consideran cubiertos si su snapshot certificado ya
+contiene la cuenta solicitada. Una cuenta incorporada después del cierre queda
+bloqueada para ese histórico y se muestra el aviso explícito; no se sustituye
+ni se reescribe el snapshot. Su incorporación requiere un snapshot futuro
+independientemente certificado o el procedimiento autorizado de cierre, fuera
+de esta lectura.
+
+El acceso a source=operational conserva el control existente para
+Administración y Dirección. La publicación operativa sigue certificada solo
+para HR Motor; los ámbitos nuevos muestran el fallback oficial y sus avisos
+accionables. Todos los CSV de Campañas serializan valores y neutralizan
+fórmulas de hoja de cálculo. La incorporación no modifica Comisiones,
+permisos, cálculos económicos ni variables de producción.

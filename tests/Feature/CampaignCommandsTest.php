@@ -674,6 +674,136 @@ class CampaignCommandsTest extends TestCase
         $this->assertSame(1, $result['interests_without_acquisition_evidence']);
     }
 
+    public function test_renting_excluded_names_are_attributed_with_verified_renting_identity(): void
+    {
+        $rentingAccount = '3623386994636303';
+        $this->campaignInterest('00Q-renting-hrrenting-name', 'hrrenting');
+        $ren2click = $this->campaignInterest('00Q-renting-ren2click-id', 'ren2click');
+        $ren2click->update(['utm_id' => 'renting-ren2click-id']);
+
+        foreach ([
+            ['id' => 'renting-hrrenting', 'name' => 'hrrenting', 'ad_id' => null],
+            ['id' => 'renting-ren2click', 'name' => 'ren2click', 'ad_id' => 'renting-ren2click-id'],
+        ] as $index => $metric) {
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'renting-excluded-'.$index),
+                'platform' => 'meta',
+                'metric_date' => now()->subDay()->toDateString(),
+                'account_id' => $rentingAccount,
+                'campaign_id' => $metric['id'],
+                'campaign_name' => $metric['name'],
+                'ad_id' => $metric['ad_id'],
+                'spend' => 0,
+                'impressions' => 0,
+                'clicks' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $result = app(CampaignAttributionBuilderService::class)->build(
+            now()->subDays(3),
+            now(),
+            true,
+        );
+
+        $this->assertSame(0, $result['excluded_campaigns']);
+        $this->assertSame(2, $result['simulation']['sets']['attributed']['count']);
+        $this->assertEqualsCanonicalizing([
+            '00Q-renting-hrrenting-name',
+            '00Q-renting-ren2click-id',
+        ], $result['simulation']['sets']['attributed']['sample_ids']);
+        $this->assertSame([], $result['simulation']['sets']['excluded']['sample_ids']);
+    }
+
+    public function test_excluded_names_remain_excluded_for_hr_motor_and_unknown_accounts(): void
+    {
+        $cases = [
+            ['interest' => '00Q-motor-hrrenting', 'name' => 'hrrenting', 'account' => '404401023373564', 'id' => 'motor-hrrenting'],
+            ['interest' => '00Q-motor-ren2click', 'name' => 'ren2click', 'account' => '404401023373564', 'id' => 'motor-ren2click'],
+            ['interest' => '00Q-unknown-hrrenting', 'name' => 'hrrenting', 'account' => 'unknown-account', 'id' => 'unknown-hrrenting'],
+            ['interest' => '00Q-unknown-ren2click', 'name' => 'ren2click', 'account' => 'unknown-account', 'id' => 'unknown-ren2click'],
+        ];
+
+        foreach ($cases as $index => $case) {
+            $interest = $this->campaignInterest($case['interest'], $case['name']);
+            $interest->update(['utm_id' => $case['id']]);
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'excluded-account-'.$index),
+                'platform' => 'meta',
+                'metric_date' => now()->subDay()->toDateString(),
+                'account_id' => $case['account'],
+                'campaign_id' => $case['id'],
+                'campaign_name' => $case['name'],
+                'ad_id' => null,
+                'spend' => 0,
+                'impressions' => 0,
+                'clicks' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $result = app(CampaignAttributionBuilderService::class)->build(
+            now()->subDays(3),
+            now(),
+            true,
+        );
+
+        $this->assertSame(4, $result['excluded_campaigns']);
+        $this->assertSame(2, $result['excluded_by_reason']['excluded_campaign_hrrenting']['count']);
+        $this->assertSame(2, $result['excluded_by_reason']['excluded_campaign_ren2click']['count']);
+        $this->assertSame(4, $result['simulation']['sets']['excluded']['count']);
+        $this->assertEqualsCanonicalizing(
+            array_column($cases, 'interest'),
+            $result['simulation']['sets']['excluded']['sample_ids'],
+        );
+    }
+
+    public function test_official_matching_keeps_same_campaign_id_across_accounts_ambiguous(): void
+    {
+        SalesforceInterest::query()->create([
+            'salesforce_id' => '00Q-cross-account-campaign-id',
+            'salesforce_created_at' => now()->subDay(),
+            'salesforce_last_modified_at' => now()->subDay(),
+            'type' => 'Venta',
+            'utm_campaign' => 'Campana compartida',
+            'utm_id' => 'ad-account-a',
+            'utm_content' => 'ad-account-b',
+            'is_deleted' => false,
+        ]);
+
+        foreach ([
+            ['account_id' => 'account-a', 'ad_id' => 'ad-account-a', 'campaign_name' => 'Campana cuenta A'],
+            ['account_id' => 'account-b', 'ad_id' => 'ad-account-b', 'campaign_name' => 'Campana cuenta B'],
+        ] as $index => $metric) {
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'cross-account-campaign-id-'.$index),
+                'platform' => 'meta',
+                'metric_date' => now()->subDay()->toDateString(),
+                'account_id' => $metric['account_id'],
+                'campaign_id' => 'shared-campaign-id',
+                'campaign_name' => $metric['campaign_name'],
+                'ad_id' => $metric['ad_id'],
+                'spend' => 0,
+                'impressions' => 0,
+                'clicks' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $result = app(CampaignAttributionBuilderService::class)->build(
+            now()->subDays(3),
+            now(),
+            true,
+        );
+
+        $this->assertSame(1, $result['simulation']['sets']['ambiguous']['count']);
+        $this->assertSame(['00Q-cross-account-campaign-id'], $result['simulation']['sets']['ambiguous']['sample_ids']);
+        $this->assertSame(0, $result['simulation']['sets']['attributed']['count']);
+    }
+
     public function test_build_attribution_respeta_oportunidades_ya_atribuidas_fuera_de_rango(): void
     {
         CampaignAttribution::query()->create([
@@ -917,7 +1047,7 @@ class CampaignCommandsTest extends TestCase
             $snapshot = DB::table('campaign_report_snapshots')->first();
             $this->assertNotNull($snapshot);
             $this->assertSame([], json_decode($snapshot->campaigns, true));
-            $this->assertSame(1, data_get(json_decode($snapshot->summary, true), 'kpis.leads_salesforce'));
+            $this->assertSame(0, data_get(json_decode($snapshot->summary, true), 'kpis.leads_salesforce'));
             $this->assertDatabaseHas('campaign_lead_attributions', [
                 'interest_id' => '00Q-snapshot-origin', 'platform' => 'salesforce',
             ]);

@@ -1,5 +1,77 @@
 # Decisiones técnicas
 
+## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
+
+La identidad de una campaña no se considera global dentro de una plataforma.
+Cuando existe `campaign_id`, la clave canónica es
+`(platform, account_id, campaign_id)`; sin `campaign_id`, se usa
+`(platform, account_id, campaign_name normalizado)`. Esta regla se aplica tanto
+a `candidateCampaignIdentity()`/`campaignIdentity()` como a la allowlist
+económica de `operationalMetricLookup()`, cuya clave conserva también el
+nombre normalizado de la fila y usa el nombre cuando falta el ID.
+
+La decisión es fail-closed: dos filas con el mismo `campaign_id` pero cuentas
+distintas no son la misma campaña. Si los identificadores del Interest resuelven
+esas cuentas distintas, `resolveCampaign()` conserva la ambigüedad y no deja que
+el nombre elija una cuenta. En la lectura operativa, una cuenta económica solo
+admite la fila con su misma plataforma, cuenta, ID y nombre normalizado; si no
+hay ID, la identidad depende del nombre. La cuenta homónima queda fuera. No se
+crea una identidad sintética ni se mezclan
+atribuciones entre negocios.
+
+No se cambia la fuente externa, la fecha pivote, el universo, la fórmula de
+ningún KPI, sus umbrales, nulos o redondeos, ni los contratos de exportación o
+cierre. Tampoco se añade esquema, consulta, sincronización o backfill: la
+corrección reutiliza la lookup local y hace explícita su clave de comparación.
+
+## 2026-12-15 — evidencia cerrada por mes/cuenta y Salesforce sin identidad publicitaria
+
+Las atribuciones Salesforce sin `account_id` no se asignan a HR Motor por
+defecto. La identidad de negocio exige la cuenta Meta/Google registrada; UTM,
+nombre de campaña y procedencia Salesforce no sustituyen esa identidad. Así,
+los históricos Salesforce-only de New Cars/Renting y los ambiguos permanecen
+fuera del ámbito comercial hasta disponer de evidencia verificable, sin
+duplicar ni reescribir atribuciones.
+
+La disponibilidad de un cierre se calcula por `month + platform + account_id`,
+no con una unión global de cuentas entre meses. Los runs económicos declaran
+además sus `account_ids` en `report_sync_runs.stats`; un run que solo acredita
+otra cuenta no puede certificar las filas históricas de la cuenta solicitada.
+El cambio es aditivo en JSON y fail-closed para runs antiguos sin esa relación.
+Los snapshots certificados no se modifican.
+
+Los ámbitos no comerciales mantienen únicamente gráficos de adquisición. Esta
+decisión se aplica en los consumidores visuales sin alterar las capacidades
+económicas de HR Motor, el matching Salesforce, las fórmulas o Comisiones.
+
+## 2026-12-14 — identidad exacta y capacidades por ámbito de Campañas
+
+La selección multinegocio de Campañas se resuelve por la pareja exacta
+(platform, account_id) registrada en CampaignBusinessScope; los nombres de
+campaña no son una señal de negocio. La ausencia de business_scope se
+normaliza en backend a HR Motor y solo consolidated explícito combina los tres
+negocios. La identidad agregada incluye esa cuenta, evitando que un Campaign
+ID coincidente mezcle inversión y atribución entre HR Motor, HR New Cars o HR
+Renting, incluso en filas y CSV consolidados.
+
+Las capacidades comerciales no se infieren de la existencia de una fila:
+New Cars y Renting quedan limitados a adquisición e Interests certificados, y
+Consolidado recalcula ratios desde numeradores/denominadores agregados. Las
+métricas no certificadas se representan como null y no aparecen en gráficos,
+funnels, rankings o CSV. La disponibilidad se comprueba por cuenta y por
+segmento; el fallback canónico de atribuciones antiguas es de lectura,
+uno-a-uno y acotado por plataforma, con índice específico. Un snapshot cerrado
+que no contiene una cuenta nueva queda bloqueado y se explica al usuario; no se
+reabre ni se reescribe el histórico certificado. La operación publicada sigue
+restringida funcionalmente a HR Motor, mientras el control de acceso de
+Dirección permanece sin cambios. No se modifica Comisiones.
+
+La compatibilidad con exclusiones históricas no se resuelve por nombre:
+`hrrenting` y `ren2click` solo dejan de estar excluidas cuando el matching
+acredita la cuenta publicitaria exacta de HR Renting. Las cuentas de HR Motor,
+desconocidas o ausentes permanecen excluidas. Esta excepción depende de la
+precedencia de identificadores publicitarios y no permite que el nombre asigne
+negocio.
 ## 2026-12-15 — contrato externo de responsables de noviembre
 
 - El CSV mensual de responsables se trata como evidencia externa de negocio:

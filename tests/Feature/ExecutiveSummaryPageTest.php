@@ -68,18 +68,18 @@ class ExecutiveSummaryPageTest extends TestCase
         $this->coverOpportunitySource('2025-09-01', '2026-11-30 00:00:00', '2026-11-30 00:00:00', mode: 'all_history');
 
         foreach ([
-            'google_ads' => 487.46,
-            'meta' => 166.0,
+            'google_ads' => ['spend' => 487.46, 'account_id' => '8747183148'],
+            'meta' => ['spend' => 166.0, 'account_id' => '404401023373564'],
         ] as $platform => $spend) {
             $attributes = [
                 'platform' => $platform,
                 'metric_date' => '2026-11-15',
-                'account_id' => $platform.'-account',
+                'account_id' => $spend['account_id'],
                 'campaign_id' => $platform.'-campaign',
                 'campaign_name' => ucfirst($platform).' synthetic campaign',
                 'campaign_status' => 'ENABLED',
                 'campaign_effective_status' => 'ACTIVE',
-                'spend' => $spend,
+                'spend' => $spend['spend'],
                 'impressions' => 100,
                 'clicks' => 10,
                 'currency' => 'EUR',
@@ -102,6 +102,7 @@ class ExecutiveSummaryPageTest extends TestCase
                 'stats' => json_encode([
                     'range_start' => '2026-11-01',
                     'range_end_exclusive' => '2026-11-30',
+                    'account_ids' => [$spend['account_id']],
                 ], JSON_THROW_ON_ERROR),
                 'created_at' => now(),
                 'updated_at' => now(),

@@ -98,6 +98,20 @@ class CampaignTypeResolver
         return null;
     }
 
+    public function excludedReasonForIdentity(mixed $campaignName, mixed $platform, mixed $accountId): ?string
+    {
+        $reason = $this->excludedReason($campaignName);
+
+        if ($reason === null) {
+            return null;
+        }
+
+        return in_array($reason, ['excluded_campaign_hrrenting', 'excluded_campaign_ren2click'], true)
+            && CampaignBusinessScope::matches(CampaignBusinessScope::HR_RENTING, $platform, $accountId)
+            ? null
+            : $reason;
+    }
+
     public function isTasacion(mixed $platform, mixed $campaignId, mixed $campaignName): bool
     {
         return $this->typeFor($platform, $campaignId, $campaignName) === 'tasacion';
@@ -105,7 +119,12 @@ class CampaignTypeResolver
 
     public function sourceCampaignType(mixed $campaignName): ?string
     {
-        if ($this->shouldExclude($campaignName)) {
+        return $this->sourceCampaignTypeForIdentity($campaignName, null, null);
+    }
+
+    public function sourceCampaignTypeForIdentity(mixed $campaignName, mixed $platform, mixed $accountId): ?string
+    {
+        if ($this->excludedReasonForIdentity($campaignName, $platform, $accountId) !== null) {
             return null;
         }
 

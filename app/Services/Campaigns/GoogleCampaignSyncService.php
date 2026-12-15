@@ -133,7 +133,10 @@ class GoogleCampaignSyncService
                 });
             }
             $run->update(['stats' => ['processed' => $processed, 'saved' => $saved,
-                'accounts' => count($customerIds), 'warnings' => count($warnings),
+                'accounts' => count($customerIds), 'account_ids' => array_values(array_unique(array_map(
+                    static fn ($accountId): string => (string) $accountId,
+                    $customerIds,
+                ))), 'warnings' => count($warnings),
                 'range_start' => $openStart->toDateString(), 'range_end_exclusive' => $end->toDateString()]]);
             if ($hadFailure) {
                 $this->syncRuns->fail($run, 'Una cuenta o el inventario publicitario no se completó.');

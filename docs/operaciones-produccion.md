@@ -2689,3 +2689,28 @@ After any recovery, recargar las pestañas abiertas, repetir la validación de l
 seis informes y comprobar que no quedan assets adicionales, faltantes,
 ignorados o no versionados. No ejecutar migraciones, sincronizaciones,
 backfills, npm ni Vite en producción.
+
+## Campañas multinegocio — preparación y límites de activación (2026-12-14)
+
+La aplicación prepara cuatro ámbitos de Campañas mediante
+CampaignBusinessScope: HR Motor, HR New Cars, HR Renting y Consolidado. La
+asignación es por (platform, account_id) y se mantiene centralizada en
+config/campaigns.php; no debe sustituirse por heurísticas de nombres. El MCC
+de Google (7316178854) es una referencia de organización y no autoriza por sí
+solo a leer o activar cuentas.
+
+Esta entrega no activa las cuentas nuevas en producción, no ejecuta
+sincronizaciones ni reconstruye atribuciones. Antes de activar cualquier
+cuenta nueva deben existir autorización operativa, credenciales gestionadas
+fuera de Git, cobertura de runs de Meta/Google, evidencia certificada de
+Interests y una revisión de recuentos por cada (platform, account_id,
+campaign_id). La incorporación histórica debe ser aditiva y no puede reabrir
+cierres mensuales económicos.
+
+Tras una migración autorizada, comprobar en entorno de validación que el
+selector filtra exactamente las seis identidades, que Consolidado recomputa
+los ratios desde agregados, que New Cars/Renting dejan en null las métricas
+comerciales no certificadas y que Dirección mantiene el acceso operativo de
+HR Motor. Confirmar también que los CSV no contienen valores interpretables
+como fórmulas. Estas comprobaciones son de lectura; no constituyen permiso de
+despliegue ni de sincronización productiva.

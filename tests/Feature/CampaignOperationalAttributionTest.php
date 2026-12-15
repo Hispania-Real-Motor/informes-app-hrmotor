@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\ReportUser;
+use App\Services\Campaigns\CampaignAttributionBuilderService;
 use App\Services\Campaigns\CampaignOperationalAttributionBuilder;
 use App\Services\Reports\Leads\ProvisionalInterestSourceUnavailable;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,52 @@ class CampaignOperationalAttributionTest extends TestCase
         config()->set('app.key', 'base64:'.base64_encode(str_repeat('c', 32)));
         config()->set('campaign_operational.october_2026_enabled', true);
         config()->set('services.informes_auth.enabled', true);
+    }
+
+    public function test_operational_metric_lookup_requires_account_identity_for_economic_campaigns(): void
+    {
+        $lookup = app(CampaignAttributionBuilderService::class)->operationalMetricLookup(
+            CarbonImmutable::parse('2026-10-01'),
+            CarbonImmutable::parse('2026-11-01'),
+            [
+                ['platform' => 'meta', 'account_id' => 'account-a', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana compartida'],
+                ['platform' => 'meta', 'account_id' => 'account-b', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana compartida'],
+            ],
+            ['meta'],
+            [['platform' => 'meta', 'account_id' => 'account-a', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana compartida']],
+        );
+
+        $this->assertCount(1, $lookup['campaign_id']['sharedcampaignid']);
+        $this->assertSame('account-a', $lookup['campaign_id']['sharedcampaignid'][0]['account_id']);
+    }
+
+    public function test_operational_matching_keeps_cross_account_ad_ids_ambiguous(): void
+    {
+        $lookup = app(CampaignAttributionBuilderService::class)->operationalMetricLookup(
+            CarbonImmutable::parse('2026-10-01'),
+            CarbonImmutable::parse('2026-11-01'),
+            [
+                ['platform' => 'meta', 'account_id' => 'account-a', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana cuenta A', 'ad_id' => 'ad-account-a'],
+                ['platform' => 'meta', 'account_id' => 'account-b', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana cuenta B', 'ad_id' => 'ad-account-b'],
+            ],
+            ['meta'],
+            [
+                ['platform' => 'meta', 'account_id' => 'account-a', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana cuenta A'],
+                ['platform' => 'meta', 'account_id' => 'account-b', 'campaign_id' => 'shared-campaign-id', 'campaign_name' => 'Campana cuenta B'],
+            ],
+        );
+
+        $resolved = app(CampaignAttributionBuilderService::class)->resolveOperationalCampaign((object) [
+            'campaign_acquired' => 'Campana compartida',
+            'acquired_id' => 'ad-account-a',
+            'content_acquired' => 'ad-account-b',
+            'acquired_id_source_field' => 'salesforce_interests.utm_id',
+            'content_acquired_source_field' => 'salesforce_interests.utm_content',
+        ], $lookup);
+
+        $this->assertSame('ambiguous', $resolved['method']);
+        $this->assertSame('ambiguous_attribution', $resolved['campaign_source_type']);
+        $this->assertSame(2, $resolved['match_candidate_count']);
     }
 
     public function test_closed_october_build_is_versioned_and_does_not_touch_official_or_economic_rows(): void
@@ -222,7 +270,7 @@ class CampaignOperationalAttributionTest extends TestCase
         config()->set('campaign_operational.november_2026_enabled', true);
         DB::table('campaign_platform_daily_metrics')->insert([
             'unique_key' => hash('sha256', 'november-meta'), 'platform' => 'meta',
-            'metric_date' => '2026-11-05', 'campaign_id' => 'campaign-1',
+            'metric_date' => '2026-11-05', 'account_id' => '404401023373564', 'campaign_id' => 'campaign-1',
             'campaign_name' => 'Campaña sintética', 'spend' => 75,
             'impressions' => 500, 'clicks' => 40, 'platform_leads' => 2,
             'platform_conversions' => 1, 'created_at' => now(), 'updated_at' => now(),
@@ -233,6 +281,7 @@ class CampaignOperationalAttributionTest extends TestCase
             'source_cutoff_at' => '2026-11-13 01:00:00',
             'started_at' => '2026-11-13 01:00:00', 'completed_at' => '2026-11-13 01:01:00',
             'timezone' => 'Europe/Madrid', 'stats' => json_encode([
+                'account_ids' => ['404401023373564'],
                 'range_start' => '2026-11-01', 'range_end_exclusive' => '2026-11-13',
             ], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -440,14 +489,14 @@ class CampaignOperationalAttributionTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $rows = [[
-            'platform' => 'meta', 'account_id' => 'account-1', 'campaign_id' => 'campaign-1',
+            'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'campaign-1',
             'campaign_name' => 'Campaña sintética', 'spend' => 100, 'impressions' => 1000,
             'clicks' => 100, 'platform_leads' => 3, 'platform_leads_rows' => 1,
             'platform_conversions' => 1,
         ]];
         if ($withGoogle) {
             $rows[] = [
-                'platform' => 'google_ads', 'account_id' => 'account-google', 'campaign_id' => 'google-campaign',
+                'platform' => 'google_ads', 'account_id' => '8747183148', 'campaign_id' => 'google-campaign',
                 'campaign_name' => 'Google sintética', 'spend' => 50, 'impressions' => 500,
                 'clicks' => 50, 'platform_leads' => 1, 'platform_leads_rows' => 1,
                 'platform_conversions' => 0,

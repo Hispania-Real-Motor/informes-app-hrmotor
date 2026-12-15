@@ -106,6 +106,7 @@ EXACT = {
     "app/Console/Commands/ReconcileStoreManagerDeliveries.php": {"commissions"},
     "config/campaign_current_status.php": {"campaigns"},
     "config/campaign_operational.php": {"campaigns"},
+    "config/campaigns.php": {"campaigns"},
     "config/monthly_operational.php": {"interests", "campaigns"},
     "config/commercial_commissions.php": {"commissions"},
     "config/stock.php": {"stock"},

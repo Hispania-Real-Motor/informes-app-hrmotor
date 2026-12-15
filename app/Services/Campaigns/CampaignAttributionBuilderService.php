@@ -108,6 +108,7 @@ class CampaignAttributionBuilderService
                 $primaryRow = $this->makeAttributionRow($lead, $campaign, $primaryAssignment, $interestContext, $now);
                 $simulatedRows[] = $primaryRow;
 
+                $this->countExcludedCampaign($stats, $campaign, (string) $lead->salesforce_id);
                 $this->countCampaignMatch($stats, $campaign);
 
                 if (! $dryRun) {
@@ -254,21 +255,6 @@ class CampaignAttributionBuilderService
                 }
 
                 $this->countFieldResolutionSources($stats, $interest);
-                $excludedReason = $this->campaignTypeResolver->excludedReason($interest->campaign_acquired);
-                if ($excludedReason !== null && $this->normalizer->isValidAttributionValue($interest->campaign_acquired)) {
-                    $stats['excluded_campaigns']++;
-                    $detail = $stats['excluded_by_reason'][$excludedReason] ?? [
-                        'count' => 0,
-                        'sample_ids' => [],
-                    ];
-                    $detail['count']++;
-
-                    if (count($detail['sample_ids']) < self::DIAGNOSTIC_SAMPLE_LIMIT) {
-                        $detail['sample_ids'][] = (string) $interest->salesforce_id;
-                    }
-
-                    $stats['excluded_by_reason'][$excludedReason] = $detail;
-                }
                 $this->countLeadAcquisitionShape($stats, $interest);
                 $interests->push($interest);
             }
@@ -335,13 +321,13 @@ class CampaignAttributionBuilderService
 
         $allowed = [];
         foreach ($economicCampaigns as $campaign) {
-            $allowed[implode('|', [$campaign['platform'] ?? '', $campaign['campaign_id'] ?? '',
+            $allowed[implode('|', [$campaign['platform'] ?? '', $campaign['account_id'] ?? '', $campaign['campaign_id'] ?? '',
                 $this->normalizer->key($campaign['campaign_name'] ?? '')])] = true;
         }
         foreach ($lookup as &$matchesByKey) {
             foreach ($matchesByKey as &$matches) {
                 $matches = array_values(array_filter($matches, fn (array $match): bool => in_array($match['platform'], $availablePlatforms, true)
-                    && isset($allowed[implode('|', [$match['platform'] ?? '', $match['campaign_id'] ?? '',
+                    && isset($allowed[implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $match['campaign_id'] ?? '',
                         $this->normalizer->key($match['campaign_name'] ?? '')])])));
             }
         }
@@ -445,10 +431,9 @@ class CampaignAttributionBuilderService
 
     private function resolveCampaign(object $lead, array $metrics): array
     {
-        $excludedReason = $this->campaignTypeResolver->excludedReason($lead->campaign_acquired);
-        if ($excludedReason !== null && $this->normalizer->isValidAttributionValue($lead->campaign_acquired)) {
-            return $this->excludedCampaign($lead, $excludedReason);
-        }
+        $excludedReason = $this->normalizer->isValidAttributionValue($lead->campaign_acquired)
+            ? $this->campaignTypeResolver->excludedReason($lead->campaign_acquired)
+            : null;
 
         $idCandidates = array_filter([
             ($lead->acquired_id_source_field ?? 'salesforce_interests.utm_id') => $lead->acquired_id,
@@ -468,6 +453,10 @@ class CampaignAttributionBuilderService
                 if (count($matches) === 1) {
                     $resolved[] = ['source_field' => $sourceField, 'source_value' => $candidate, 'match' => $matches[0], 'method' => $method, 'type' => $type];
                 } elseif (count($matches) > 1) {
+                    if ($excludedReason !== null) {
+                        return $this->excludedCampaign($lead, $excludedReason);
+                    }
+
                     return $this->ambiguousCampaign($lead, 'ID ambiguo entre plataformas/campanas', $sourceField, $candidate, $matches);
                 }
             }
@@ -475,11 +464,24 @@ class CampaignAttributionBuilderService
 
         $distinct = collect($resolved)->groupBy(fn (array $row): string => $this->candidateCampaignIdentity($row['match']))->values();
         if ($distinct->count() > 1) {
+            if ($excludedReason !== null) {
+                return $this->excludedCampaign($lead, $excludedReason);
+            }
+
             return $this->ambiguousCampaign($lead, 'IDs publicitarios contradictorios', 'identificadores_publicitarios', null, collect($resolved)->pluck('match')->all());
         }
         if ($distinct->count() === 1) {
             $priority = ['ad' => 1, 'adset' => 2, 'ad_group' => 3, 'campaign_id' => 4];
             $winner = $distinct->first()->sortBy(fn (array $row): int => $priority[$row['type']])->first();
+
+            if ($excludedReason !== null
+                && $this->campaignTypeResolver->excludedReasonForIdentity(
+                    $lead->campaign_acquired,
+                    $winner['match']['platform'] ?? null,
+                    $winner['match']['account_id'] ?? null,
+                ) !== null) {
+                return $this->excludedCampaign($lead, $excludedReason);
+            }
 
             return array_merge($winner['match'], [
                 'method' => $winner['method'], 'confidence' => 'high', 'match_status' => 'Cruzada por ID',
@@ -497,6 +499,15 @@ class CampaignAttributionBuilderService
             $matches = $metrics['campaign_name'][$nameKey] ?? [];
 
             if (count($matches) === 1) {
+                if ($excludedReason !== null
+                    && $this->campaignTypeResolver->excludedReasonForIdentity(
+                        $lead->campaign_acquired,
+                        $matches[0]['platform'] ?? null,
+                        $matches[0]['account_id'] ?? null,
+                    ) !== null) {
+                    return $this->excludedCampaign($lead, $excludedReason);
+                }
+
                 return array_merge($matches[0], [
                     'method' => 'campaign_name_exact_match',
                     'confidence' => 'medium',
@@ -510,6 +521,10 @@ class CampaignAttributionBuilderService
             }
 
             if (count($matches) > 1) {
+                if ($excludedReason !== null) {
+                    return $this->excludedCampaign($lead, $excludedReason);
+                }
+
                 return $this->ambiguousCampaign($lead, 'Nombre exacto ambiguo entre campanas', $lead->campaign_acquired_source_field ?? 'salesforce_interests.utm_campaign', $lead->campaign_acquired, $matches);
             }
 
@@ -517,6 +532,15 @@ class CampaignAttributionBuilderService
             $matches = $metrics['campaign_name_flexible'][$flexibleNameKey] ?? [];
 
             if (count($matches) === 1) {
+                if ($excludedReason !== null
+                    && $this->campaignTypeResolver->excludedReasonForIdentity(
+                        $lead->campaign_acquired,
+                        $matches[0]['platform'] ?? null,
+                        $matches[0]['account_id'] ?? null,
+                    ) !== null) {
+                    return $this->excludedCampaign($lead, $excludedReason);
+                }
+
                 return array_merge($matches[0], [
                     'method' => 'campaign_name_flexible_match',
                     'confidence' => 'low',
@@ -530,8 +554,16 @@ class CampaignAttributionBuilderService
             }
 
             if (count($matches) > 1) {
+                if ($excludedReason !== null) {
+                    return $this->excludedCampaign($lead, $excludedReason);
+                }
+
                 return $this->ambiguousCampaign($lead, 'Nombre flexible ambiguo entre campanas', $lead->campaign_acquired_source_field ?? 'salesforce_interests.utm_campaign', $lead->campaign_acquired, $matches);
             }
+        }
+
+        if ($excludedReason !== null) {
+            return $this->excludedCampaign($lead, $excludedReason);
         }
 
         if ($this->normalizer->isValidAttributionValue($lead->campaign_acquired)) {
@@ -564,8 +596,8 @@ class CampaignAttributionBuilderService
     private function candidateCampaignIdentity(array $match): string
     {
         return filled($match['campaign_id'] ?? null)
-            ? ($match['platform'] ?? '').'|'.$match['campaign_id']
-            : ($match['platform'] ?? '').'|'.$this->normalizer->key($match['campaign_name'] ?? '');
+            ? implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $match['campaign_id']])
+            : implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $this->normalizer->key($match['campaign_name'] ?? '')]);
     }
 
     private function excludedCampaign(object $lead, string $reason): array
@@ -958,10 +990,11 @@ class CampaignAttributionBuilderService
     private function campaignIdentity(array $row): string
     {
         $platform = (string) ($row['platform'] ?? '');
+        $accountId = (string) ($row['account_id'] ?? '');
 
         return filled($row['campaign_id'] ?? null)
-            ? $platform.'|'.(string) $row['campaign_id']
-            : $platform.'|'.$this->normalizer->key($row['campaign_name'] ?? '');
+            ? $platform.'|'.$accountId.'|'.(string) $row['campaign_id']
+            : $platform.'|'.$accountId.'|'.$this->normalizer->key($row['campaign_name'] ?? '');
     }
 
     private function hasCampaignIdentity(array $row): bool
@@ -1195,7 +1228,11 @@ class CampaignAttributionBuilderService
             $payload = array_map(function (array $row): array {
                 $sourceCampaignType = $row['interest_type'] === 'tasacion'
                     ? 'tasacion'
-                    : ($this->campaignTypeResolver->sourceCampaignType($row['campaign_acquired']) ?? 'venta');
+                    : ($this->campaignTypeResolver->sourceCampaignTypeForIdentity(
+                        $row['campaign_acquired'],
+                        $row['platform'] ?? null,
+                        $row['account_id'] ?? null,
+                    ) ?? 'venta');
 
                 return [
                     'lead_id' => null,
@@ -1220,6 +1257,7 @@ class CampaignAttributionBuilderService
                     'campaign_name' => $row['campaign_name'],
                     'campaign_id' => $row['campaign_id'],
                     'platform' => $row['platform'],
+                    'account_id' => $row['account_id'],
                     'source_campaign_name' => $row['campaign_acquired'],
                     'campaign_type' => $sourceCampaignType,
                     'opportunity_id' => $row['opportunity_id'],
@@ -1270,7 +1308,11 @@ class CampaignAttributionBuilderService
         $interestType = $this->leadRecordTypeNormalizer->normalize($lead->record_type_name);
         $sourceCampaignType = $interestType === 'tasacion'
             ? 'tasacion'
-            : $this->campaignTypeResolver->sourceCampaignType($lead->campaign_acquired);
+            : $this->campaignTypeResolver->sourceCampaignTypeForIdentity(
+                $lead->campaign_acquired,
+                $campaign['platform'] ?? null,
+                $campaign['account_id'] ?? null,
+            );
 
         if ($sourceCampaignType === 'tasacion') {
             $opportunityFlags['has_sale'] = false;
@@ -1380,6 +1422,31 @@ class CampaignAttributionBuilderService
         if ($campaign['matched_to_platform']) {
             $stats['matched_to_platform']++;
         }
+    }
+
+    private function countExcludedCampaign(array &$stats, array $campaign, string $interestId): void
+    {
+        if (($campaign['campaign_source_type'] ?? null) !== 'excluded_campaign') {
+            return;
+        }
+
+        $reason = $campaign['match_status'] ?? null;
+        if (! is_string($reason) || $reason === '') {
+            return;
+        }
+
+        $stats['excluded_campaigns']++;
+        $detail = $stats['excluded_by_reason'][$reason] ?? [
+            'count' => 0,
+            'sample_ids' => [],
+        ];
+        $detail['count']++;
+
+        if (count($detail['sample_ids']) < self::DIAGNOSTIC_SAMPLE_LIMIT) {
+            $detail['sample_ids'][] = $interestId;
+        }
+
+        $stats['excluded_by_reason'][$reason] = $detail;
     }
 
     private function countLeadAcquisitionShape(array &$stats, object $lead): void

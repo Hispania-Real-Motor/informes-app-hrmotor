@@ -1,5 +1,88 @@
 # Handoff para agentes
 
+## 2026-12-15 — corrección de identidad de matching y admisión operativa de Campañas
+
+### Resumen y alcance
+
+Tras el merge normal de `origin/main`, la corrección funcional mantiene el
+matching y la admisión operativa aislados por plataforma y cuenta. La identidad
+de una fila es `(platform, account_id, campaign_id)` o, si falta el ID,
+`(platform, account_id, nombre de campaña normalizado)`. Un mismo Campaign ID en
+cuentas distintas queda ambiguo cuando los identificadores del Interest cruzan
+ambas cuentas y no puede admitirse de forma cruzada en la preparación operativa.
+
+La revisión documental se realizó sobre la base `origin/main`
+`9baecc08e882291d06971c45fd8e8d090c0366fd`, integrada mediante merge normal en
+`b8ccf46ad4663208b5598d412fe4d249f4638623`. La corrección funcional se publicó
+en `11fef0f871d405edf10f7a2d2823da78d2b9c955` junto con las regresiones y estos
+documentos; no se modificaron Comisiones ni Contact Center.
+
+### Evidencia y archivos documentales modificados
+
+- `CampaignAttributionBuilderService::candidateCampaignIdentity()` y
+  `campaignIdentity()` incorporan `account_id` a la identidad oficial y de
+  reconciliación.
+- `operationalMetricLookup()` construye y aplica la allowlist económica con
+  `platform + account_id + campaign_id` o nombre normalizado. El consumidor
+  operativo reutiliza `resolveOperationalCampaign()`.
+- Las regresiones focalizadas añadidas son
+  `CampaignCommandsTest::test_official_matching_keeps_same_campaign_id_across_accounts_ambiguous`,
+  `CampaignOperationalAttributionTest::test_operational_metric_lookup_requires_account_identity_for_economic_campaigns`
+  y `CampaignOperationalAttributionTest::test_operational_matching_keeps_cross_account_ad_ids_ambiguous`.
+- Documentación modificada en este pase: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y
+  `docs/ai/HANDOFF.md`. Se conserva el contenido existente de Comisiones y
+  Contact Center; no se modificaron sus documentos.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de esquema, configuración, permisos, fórmulas,
+fuentes, fechas pivote, universos, filtros, exportaciones, sincronizaciones ni
+backfills en esta corrección. No se consultaron Salesforce ni bases de datos.
+La decisión fail-closed evita que un ID reutilizado entre cuentas produzca una
+atribución de otra cuenta; la lógica reutiliza la lookup local existente y no
+añade consultas ni una fuente paralela.
+
+### Pruebas, validación y estado de CI
+
+Las pruebas focalizadas pasaron: `CampaignCommandsTest.php` (25 tests, 499
+aserciones), `CampaignOperationalAttributionTest.php` (15 tests, 120
+aserciones), `CampaignDashboardTest.php` (88 tests, 875 aserciones) y JavaScript
+(71/71). Pint, build, `verify:assets` y `git diff --check` también pasaron. El
+CI de GitHub sobre `11fef0f871d405edf10f7a2d2823da78d2b9c955` terminó en verde
+con sus cinco jobs; `docs-integrity` también terminó en verde. Referencias:
+[CI run 49556743578](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/49556743578)
+y [docs-integrity run 49556743487](https://github.com/Hispania-Real-Motor/informes-app-hrmotor/actions/runs/49556743487).
+El validador documental local y `tests/documentation/` no se ejecutaron porque
+el entorno solo expone el alias de Microsoft Store y no hay un intérprete Python
+utilizable; quedaron cubiertos por `docs-integrity`.
+
+No se ejecutaron sincronizaciones, consultas Salesforce, backfills, migraciones
+ni despliegues. `docs/ai/PROJECT_CONTEXT.md` no se modifica porque no cambia la
+arquitectura, un módulo ni una convención general. No se actualiza
+`docs/decisiones-negocio-pendientes.md` porque esta corrección no cambia el
+estado de una decisión de negocio pendiente.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Reason: La identidad de matching, reconciliación y admisión operativa incorpora account_id para evitar atribución cruzada entre cuentas con el mismo campaign_id.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignAttributionBuilderService.php", "tests/Feature/CampaignCommandsTest.php", "tests/Feature/CampaignOperationalAttributionTest.php"]
+
+## 2026-12-15 — trazabilidad de exclusiones multinegocio de Campañas (PR #188)
+
+### Resumen y alcance
+
+Se revisó el diff no comprometido de la rama `codex/campaigns-multibusiness-2026-12`
+respecto a `HEAD`. El cambio funcional mantiene la exclusión histórica de los
+valores de campaña `hrrenting` y `ren2click`, pero permite atribuirlos cuando el
+matching identifica inequívocamente una cuenta publicitaria registrada como HR
+Renting. El nombre nunca asigna negocio: HR Motor, cuentas desconocidas y
+ausencia de cuenta siguen excluidos.
+
+### Archivos documentales modificados
+
+- `docs/informe-campanas.md`
 ## 2026-12-15 — rol Contact Center de solo lectura
 
 ### Resumen y archivos
@@ -134,6 +217,284 @@ sigue siendo read-only y no realiza consultas Salesforce.
 - `docs/ai/DECISIONS.md`
 - `docs/ai/HANDOFF.md`
 
+### Evidencia y decisiones
+
+- `CampaignBusinessScope::matches()` exige la pareja exacta `(platform,
+  account_id)` configurada en `config/campaigns.php`; la cuenta HR Renting
+  usada por la regresión es la identidad Meta registrada, no una inferencia por
+  nombre.
+- `CampaignTypeResolver::excludedReasonForIdentity()` conserva las razones
+  `excluded_campaign_hrrenting` y `excluded_campaign_ren2click` salvo para esa
+  identidad inequívoca. `sourceCampaignTypeForIdentity()` y las superficies
+  dashboard/operativa reciben la identidad resuelta.
+- `CampaignAttributionBuilderService::resolveCampaign()` conserva la
+  precedencia `ad_id` → `adset_id`/`ad_group_id` → `campaign_id`; solo tras
+  agotar identificadores acepta nombre exacto o flexible, y no permite que un
+  nombre resuelva contradicciones o ambigüedades de identificadores.
+- `CampaignCommandsTest` cubre atribución en HR Renting y exclusión en HR Motor
+  y cuenta desconocida. `CampaignDashboardTest` cubre la presentación de ambas
+  etiquetas solo en HR Renting, excluye Motor y no muestra la cuenta desconocida
+  en Consolidado.
+
+### Base de datos, seguridad, rendimiento y operación
+
+No hay cambios de base de datos, configuración, permisos, sincronizaciones,
+consultas Salesforce, datos productivos, Comisiones, workflows ni assets. La
+decisión es fail-closed para cuentas no verificadas y evita mezclar negocios o
+atribuir una cuenta por texto controlable de campaña. El cambio reutiliza los
+lookups existentes y no añade consultas ni una fuente de identidad paralela.
+
+### Validación y discrepancias
+
+- `CampaignCommandsTest.php`: 24 tests, 496 aserciones, todo correcto.
+- `CampaignDashboardTest.php`: 88 tests, 875 aserciones, todo correcto.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 aserciones, todo
+  correcto.
+- `CampaignAttributionSimulationSummaryTest.php`: 1 test, 11 aserciones,
+  correcto.
+- JavaScript `tests/js/campaign-presentation.test.mjs`: 71 tests, todo
+  correcto.
+- Suite PHP completa: 2.080 tests; 2.051 pasaron, 15 fallaron y 13
+  produjeron errores. Los fallos se concentran en suites operacionales que
+  requieren `operations.scheduled_task_keys` y en una prueba de correo que
+  requiere un transporte configurado (`Unsupported mail transport []`). No
+  afectan a los archivos funcionales de esta corrección y no se introdujo un
+  ajuste de producción para ocultarlos.
+- `git diff --check`: correcto tras esta actualización documental.
+- Se intentó ejecutar `python scripts/check_documentation_integrity.py` con la
+  base y HEAD indicados, pero el entorno solo expone el alias de Microsoft
+  Store y no un intérprete Python utilizable; el validador no llegó a iniciar.
+- El validador indicado por la guía requiere Python y una descripción real de
+  PR. En este entorno esos comandos solo apuntan al alias de Microsoft Store y
+  no ofrecen un intérprete utilizable; por tanto queda pendiente localmente con base
+  `e9c22b82156900af7334fccf4a59f21295920a34`; el workflow remoto
+  `docs-integrity` terminó correctamente para la referencia de la PR (run
+  732).
+- No se ejecutaron sincronizaciones, consultas Salesforce, backfills ni
+  comandos operativos; las pruebas usaron el entorno aislado del worktree.
+- La actualización documental fue preparada por el agente documental
+  solicitado y revisada por el agente principal; el validador automático queda
+  pendiente únicamente a nivel local, pues el workflow remoto ya terminó en
+  verde.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: El diff cambia la regla de exclusión y su resolución por identidad publicitaria en Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignTypeResolver.php", "app/Services/Campaigns/CampaignAttributionBuilderService.php", "tests/Feature/CampaignCommandsTest.php", "tests/Feature/CampaignDashboardTest.php"]
+
+## 2026-12-15 — cierre de revisión final de PR #188
+
+La rama `codex/campaigns-multibusiness-2026-12` integra mediante merge normal
+`origin/main` en `e9c22b82156900af7334fccf4a59f21295920a34` (merge local
+`bf5e7aa0`). La PR sigue abierta y sin merge, despliegue, sincronización,
+backfill, reapertura de cierres o cambios en Comisiones.
+El SHA final de esta revisión antes de actualizar este HANDOFF es
+`3f08d8578c812fe4ba457b678afc70372ecfad07`.
+
+### Correcciones
+
+- Se eliminó la excepción que asignaba cualquier fila Salesforce con
+  `account_id=NULL` a HR Motor. Los registros Salesforce-only, incluidos los
+  UTM de New Cars/Renting, quedan sin clasificar; las cuentas Meta/Google
+  históricas verificables conservan HR Motor mediante la identidad canónica.
+- `economicEvidence()` conserva las cuentas por mes y plataforma. La falta de
+  una cuenta en cualquier snapshot cerrado bloquea ese período y muestra el
+  mes/cuenta afectado; no se reabren ni modifican snapshots.
+- Meta y Google escriben `stats.account_ids` en sus `report_sync_runs` y la
+  lectura exige esa relación auditable junto con las filas del segmento. Runs
+  antiguos sin la lista no certifican cobertura; no se creó migración ni se
+  ejecutó backfill.
+- Las definiciones de gráficos no comerciales quedan en inversión e Interests;
+  el backend y los consumidores existentes siguen ocultando resultados
+  comerciales no aplicables en funnel, rankings y CSV.
+- La lectura reutiliza la evidencia de disponibilidad y solo retira filas
+  cuando un snapshot cerrado está incompleto; los períodos abiertos conservan
+  su comportamiento anterior con avisos de cobertura.
+
+### Archivos adicionales modificados en esta iteración
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/MetaCampaignSyncService.php`
+- `app/Services/Campaigns/GoogleCampaignSyncService.php`
+- `resources/js/reports/campaigns-dashboard.js`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignClosedPeriodSyncTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/Feature/CampaignCommandsTest.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php` (fixture de `report_sync_runs`
+  actualizada con `stats.account_ids`, exigido por la nueva evidencia auditable)
+- `tests/js/campaign-presentation.test.mjs`
+- `public/build/manifest.json` y los assets generados de Campañas/CSS
+- `docs/informe-campanas.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- `docs/ai/HANDOFF.md`
+
+### Validación local
+
+- `CampaignDashboardTest.php`: 87 tests, 867 assertions, PASS.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 assertions, PASS.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 assertions, PASS.
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 assertions, PASS.
+- `OperationalTasksTest.php`: 47 tests, 797 assertions, PASS.
+- Suites adicionales de Campañas/atribución/publicación/automatización: 163
+  tests, 1.648 assertions, PASS.
+- `campaign-presentation.test.mjs`: 71 tests, PASS.
+- Suite PHP completa: 2.077 tests, 2.076 correctos, 17.987 aserciones, 1
+  omitido, PASS. La primera ejecución detectó el fixture sin `account_ids` en
+  `ExecutiveSummaryPageTest`; se corrigió solo esa fixture y el test focalizado
+  pasó con 5 tests y 63 aserciones antes de repetir la suite completa.
+- Pruebas documentales: 59 tests, 58 correctos y 1 omitido por la restricción
+  de symlinks de Windows, PASS.
+- Pint sobre los PHP afectados: PASS. Build Vite: PASS; manifest y hashes
+  versionados de los assets generados quedan incluidos en este cambio.
+- `git diff --check`: PASS.
+
+El preflight del worktree quedó en `READY`. Las nuevas cuentas incorporadas en
+meses cerrados siguen sin cobertura histórica hasta un snapshot independiente;
+el bloqueo visible es intencionado. La verificación remota de CI y
+`docs-integrity` pasó sobre el SHA `3f08d857`: `test`,
+`october-provisional-mysql`, `october-provisional-mariadb`, `stock-mysql-8-0`,
+`stock-mariadb-10-6` y `docs-integrity` quedaron en verde.
+
+La primera ejecución remota sobre `65abfa0b` pasó PHP, Pint y el build de
+Campañas, pero falló únicamente en la comparación de `public/build`: el build
+estable de CI conserva `app-nsHzapZ0.css`, mientras el build local había
+producido un hash CSS distinto sin cambios en `resources/css/app.css`. Se
+restauró el asset canónico y su referencia en el manifest en el commit
+`0c97f53a`; el verificador local de assets vuelve a pasar. El commit
+`3f08d857` ajustó únicamente el salto de línea final del manifest generado y
+la tanda remota posterior quedó verde, sin cambiar código funcional.
+
+## 2026-12-14 — corrección de revisión sénior de PR #188
+
+Se mantiene abierta la PR #188 en la rama
+`codex/campaigns-multibusiness-2026-12`, sin merge, despliegue,
+sincronizaciones, backfills, reapertura de cierres ni cambios en Comisiones.
+El objetivo de esta iteración es cerrar el aislamiento y la cobertura del
+informe multinegocio de Campañas sin alterar el motor de fórmulas, el matching
+de Salesforce, la identidad canónica ni las generaciones certificadas.
+
+### Cambios
+
+- `CampaignDashboardDatasetService` normaliza la ausencia de `business_scope`
+  a `hr_motor`; solo `consolidated` explícito combina los tres negocios. El
+  filtro se aplica en backend a métricas, atribuciones, auditoría, filtros,
+  rankings, gráficos, funnels y exportaciones.
+- Limpiar filtros conserva el ámbito seleccionado. New Cars, Renting y
+  Consolidado dejan en `null`/blanco los resultados comerciales no aplicables y
+  no los muestran en gráficos, funnels ni rankings.
+- Las filas consolidadas y el CSV derivan y conservan el negocio real desde
+  `(platform, account_id)`. El fallback canónico de atribuciones antiguas se
+  limita además por plataforma e `interest_id`.
+- La disponibilidad se verifica por cuenta publicitaria y segmento. Una
+  ejecución de Meta o Google de HR Motor no acredita otra cuenta. Un snapshot
+  cerrado sin la cuenta solicitada queda bloqueado con un aviso explícito; no
+  se reabre ni se reescribe el histórico certificado.
+- Se añadió la migración aditiva
+  `2026_12_14_130000_add_campaign_scope_lookup_indexes.php` para acotar la
+  consulta canónica y la consulta operativa por cuenta. El índice canónico se
+  aplica en MariaDB/producción; se omite solo en SQLite para que los tests de
+  rollback de la migración legacy puedan eliminar `interest_id` mientras la
+  migración actual sigue instalada. No se aplicó manualmente en producción ni
+  contra una base persistente del worktree; las suites SQLite la ejercitaron
+  únicamente en sus bases de datos efímeras.
+- El contrato documental clasifica `config/campaigns.php` como dominio
+  Campañas; no se usa `Docs-Outside-*`. El agente personalizado
+  `report_docs_maintainer` no está disponible en esta sesión, por lo que la
+  actualización de documentos y su validación se realizó manualmente como
+  fallback explícito.
+- El job `test` del primer SHA publicado falló únicamente en
+  `ExecutiveSummaryPageTest`: sus datos sintéticos usaban cuentas no
+  registradas en HR Motor y el backend, correctamente, las excluía al aplicar
+  el ámbito por defecto. Se actualizaron solo esas fixtures a las cuentas
+  canónicas de HR Motor; no se modificó código productivo ni la lógica del
+  scheduler.
+
+### Archivos modificados
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Http/Controllers/Reports/Campaigns/CampaignDashboardDataController.php`
+- `resources/js/reports/campaigns-dashboard.js`
+- `database/migrations/2026_12_14_130000_add_campaign_scope_lookup_indexes.php`
+- `public/build/manifest.json` y `public/build/assets/campaigns-dashboard-CgufzNbU.js`
+- `scripts/check_documentation_integrity.py`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignCurrentStatusTest.php`
+- `tests/Feature/OperationalTasksTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php`
+- `tests/js/campaign-presentation.test.mjs`
+- `tests/documentation/test_check_documentation_integrity.py`
+- `docs/informe-campanas.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/guia-mantenimiento-documental.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Seguridad, rendimiento y datos
+
+Los parámetros omitidos o manipulados no permiten cruzar cuentas porque el
+scope se resuelve en servidor y cada consulta usa la pareja exacta de
+plataforma/cuenta. Se conservan permisos y la protección/sanitización CSV. No
+se modifican `.env`, producción ni Comisiones. Las comprobaciones de cobertura
+usan consultas acotadas por cuenta y segmento, se evita N+1 y el resultado de
+evidencia económica se reutiliza dentro de `buildPayload`. El índice de
+`(interest_id, platform, id)` reduce el coste del subquery de atribución
+canónica.
+
+### Pruebas y verificaciones
+
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 assertions, PASS.
+- `OperationalTasksTest.php`: 47 tests, 797 assertions, PASS; las ramas de
+  allowlist vacía, tarea excluida y allowlist nula siguen cubiertas.
+- `OperationalInterestCurrentAutomationTest.php`: 3 tests, 8 assertions, PASS.
+- `SyncCurrentMonthInterestsCommandTest.php`: 9 tests, 109 assertions, PASS.
+- `CampaignDashboardTest.php`: 83 tests, 857 assertions, PASS.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 46 assertions, PASS.
+- `CampaignPublicationReadinessTest.php`: 10 tests, 28 assertions, PASS.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 assertions, PASS.
+- `CampaignAttributionFieldMigrationTest.php`: 14 tests, 45 assertions, PASS.
+- `CampaignLeadSyncCharacterizationTest.php`: 7 tests, 126 assertions, PASS.
+- `ExecutiveSummaryPageTest.php`: 5 tests, 63 assertions, PASS tras ajustar
+  únicamente las cuentas sintéticas al ámbito HR Motor.
+- JavaScript `campaign-presentation.test.mjs`: 70 tests, PASS.
+- Pint sobre todos los PHP modificados: PASS.
+
+El run inicial de CI (`49311480950`) mostró 2.047 tests correctos, 1 omitido
+y un único fallo en `ExecutiveSummaryPageTest` por la aserción de `487,46 €`.
+La reproducción local falló con la misma salida y pasó después del ajuste
+mínimo de fixture. `docs-integrity` del mismo run solo rechazó los metadatos
+antiguos de la descripción; la descripción ya fue actualizada para usar
+`Docs-Impact`/`Docs-Scope` y clasificar `config/campaigns.php`.
+
+El validador documental se ejecutó con el Python 3 aislado del entorno Codex:
+`unittest` completó 59 pruebas, 58 correctas y 1 omitida por la restricción de
+symlinks de Windows. El build, la verificación de assets y `git diff --check`
+también pasaron.
+
+### Acciones manuales y pendientes
+
+`origin/main` (`497cef79299826eee842883e9c18683750f132a1`) se integró en la
+rama de la PR con el merge commit `11040001880631513bb40bcd1e0e42d4e0f80f21`.
+Se resolvieron únicamente los conflictos de `docs/ai/DECISIONS.md`,
+`docs/ai/HANDOFF.md` y `docs/matriz-trazabilidad-kpi.md`, conservando los
+bloques de Campañas y de main. No se fusionó la PR, no se desplegó y no se
+modificaron Comisiones en el diff efectivo contra main.
+
+Tras la integración pasaron las suites focales de Campañas, Pint, build,
+assets, JavaScript y `git diff --check`. En GitHub, CI run `49500607668` y
+Documentation integrity run `49500612448` terminaron correctamente sobre
+`361ec7762e8512e87838fa9180785e8b8233c60f`; los cinco jobs (`test`, ambos
+October y ambos Stock) quedaron en verde. La PR permanece abierta y en draft,
+sin merge.
+
+Las nuevas cuentas incorporadas después de un mes cerrado no tienen cobertura
+histórica hasta un snapshot futuro independientemente certificado o el
+procedimiento autorizado de cierre; el bloqueo visible es intencionado y evita
+aparentar cobertura completa.
 ### Seguridad, rendimiento y límites
 
 No se modifican fórmulas, cierres definitivos, objetivos productivos, Salesforce,
@@ -769,6 +1130,64 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Financial-Impact: updated
 
+## 2026-12-14 — motor multinegocio de Campañas
+
+### Resumen
+
+Se añadió un selector y registro central de ámbitos para HR Motor, HR New
+Cars, HR Renting y Consolidado, con filtrado exacto por plataforma/cuenta,
+aislamiento de Campaign IDs coincidentes, capacidades de métricas
+acquisition-only para los negocios sin contrato comercial certificado y ratios
+recalculados desde agregados en Consolidado. HR Motor conserva su
+comportamiento y Dirección conserva el acceso operacional existente.
+
+### Archivos modificados
+
+- app/Services/Campaigns/CampaignBusinessScope.php,
+  app/Services/Campaigns/CampaignDashboardDatasetService.php, builders y
+  controladores de Campañas.
+- config/campaigns.php y
+  database/migrations/2026_12_14_120000_add_campaign_business_scope_identity.php.
+- resources/views/reports/campaigns/index.blade.php,
+  resources/js/reports/campaigns-dashboard.js y assets versionados.
+- tests/Feature/CampaignDashboardTest.php.
+- docs/informe-campanas.md, docs/operaciones-produccion.md,
+  docs/matriz-trazabilidad-kpi.md, docs/ai/PROJECT_CONTEXT.md,
+  docs/ai/DECISIONS.md y este handoff.
+
+### Decisiones, seguridad y rendimiento
+
+- Los IDs de cuenta se mantienen como strings y el backend rechaza una cuenta
+  incompatible con el ámbito seleccionado. Los CSV neutralizan fórmulas en
+  todos los modos.
+- La migración es aditiva y deja account_id nullable para no inventar
+  historia. El fallback canónico evita multiplicar agregados históricos.
+- No se activan cuentas nuevas, no se sincroniza producción, no se reabren
+  cierres y no se modifica Comisiones.
+
+### Pruebas ejecutadas
+
+- CampaignDashboardTest.php: 78 tests, 813 aserciones, correcta.
+- CampaignOperationalAttributionTest.php: 13 tests, 115 aserciones, correcta.
+- CampaignAttributionFieldMigrationTest.php: 14 tests, 45 aserciones, correcta.
+- CampaignClosedPeriodSyncTest.php: 9 tests, 46 aserciones, correcta.
+- CampaignPublicationReadinessTest.php: 10 tests, 28 aserciones, correcta.
+- JavaScript focalizado: 69 tests, correcto.
+- Pint, lint PHP y git diff --check: correctos. npm run build correcto.
+- npm run verify:assets queda pendiente de ejecutarse sobre el commit que
+  incluya los assets generados; en estado de trabajo detecta correctamente el
+  nuevo hash frente a HEAD.
+
+### Documentación y pendientes
+
+El agente report_docs_maintainer fue invocado, pero revisó el checkout
+principal con una base incorrecta y no cubrió este diff funcional. Se registra
+el fallback manual aplicado en esta rama. El checkout principal conserva sus
+cambios documentales ajenos a esta rama y no se han revertido.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Evidence: [app/Services/Campaigns/CampaignDashboardDatasetService.php, config/campaigns.php, docs/matriz-trazabilidad-kpi.md]
 
 ## 2026-12-11 — economía de entregas compartidas y excepción de reseñas de Badajoz
 
@@ -10550,7 +10969,6 @@ Validador integral ejecutado correctamente contra el commit de la corrección: P
 - `tests/Feature/CallsReprocessClassificationCommandTest.php`
 - `tests/Feature/CampaignAttributionFieldMigrationTest.php`
 - `tests/Feature/CampaignCommandsTest.php`
-- `tests/Feature/CampaignDashboardTest.php`
 - `tests/Feature/CampaignPublicationReadinessTest.php`
 - `tests/Feature/Concerns/MirrorsLeadFixturesToInterestReporting.php`
 - `tests/Feature/ExecutiveDailyDatasetTest.php`

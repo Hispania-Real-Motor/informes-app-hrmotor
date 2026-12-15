@@ -1,7 +1,44 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-14.
+Actualizado: 2026-12-15.
 
+## Cierre de revisión de Campañas multinegocio — 2026-12-15
+
+La identidad de negocio requiere `(platform, account_id)` verificable. Las
+atribuciones Salesforce sin cuenta permanecen sin clasificar incluso cuando
+contienen UTM que sugieren New Cars o Renting; el ámbito omitido no las hereda
+a HR Motor. Los snapshots económicos cerrados se validan por mes, plataforma y
+cuenta, y un período con una cuenta faltante queda bloqueado sin alterar el
+snapshot.
+
+Los sincronizadores económicos de Meta y Google declaran `account_ids` en
+`report_sync_runs.stats`. La lectura exige esa evidencia del run además de las
+filas locales; los runs históricos que no la tienen no certifican cobertura.
+New Cars, Renting y Consolidado muestran solo adquisición en gráficos, funnels,
+rankings y exportaciones; HR Motor conserva sus métricas comerciales.
+
+## Motor multinegocio de Campañas — 2026-12-14
+
+Campañas resuelve el ámbito de negocio mediante el registro central
+CampaignBusinessScope y la configuración config/campaigns.php. El backend
+normaliza la ausencia de business_scope a HR Motor; solo consolidated explícito
+combina HR Motor, HR New Cars y HR Renting. Los lectores de métricas,
+atribuciones, auditoría, filtros, rankings y exportaciones filtran por pareja
+exacta de plataforma/cuenta. La migración de identidad es aditiva: las filas
+históricas sin cuenta se leen con fallback canónico acotado por plataforma, sin
+backfill ni mutación de cierres.
+
+El contrato de capacidades separa adquisición de resultados comerciales:
+HR Motor conserva el comportamiento anterior; HR New Cars y HR Renting solo
+exponen adquisición e Interests certificados; Consolidado agrega únicamente
+las métricas comparables y recalcula sus ratios. Los campos comerciales no
+aplicables son null/blanco en payload, gráficos, rankings y CSV; limpiar filtros
+conserva el ámbito. La disponibilidad se verifica por cuenta: un snapshot
+cerrado sin la cuenta solicitada bloquea explícitamente ese histórico y no se
+reabre. La lectura operativa mantiene el acceso existente de
+Administración/Dirección y solo publica provisionalidad para HR Motor. Los
+índices de lookup de 2026_12_14_130000 reducen el coste de las consultas nuevas.
+No se modifican Comisiones, permisos ni sincronizadores de producción.
 ## Identidad canónica económica y física de Comisiones (2026-12-14)
 
 `CommercialCommissionFormulaConfigService` es la fuente central del catálogo

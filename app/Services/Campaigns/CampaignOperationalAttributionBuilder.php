@@ -147,7 +147,11 @@ final class CampaignOperationalAttributionBuilder
                         ? $this->matching->operationalOpportunityFlags($lead, $relationship)
                         : null;
                     $type = $this->recordTypes->normalize($lead->record_type_name) === 'tasacion'
-                        ? 'tasacion' : ($this->types->sourceCampaignType($lead->campaign_acquired) ?? 'venta');
+                        ? 'tasacion' : ($this->types->sourceCampaignTypeForIdentity(
+                            $lead->campaign_acquired,
+                            $campaign['platform'] ?? null,
+                            $campaign['account_id'] ?? null,
+                        ) ?? 'venta');
                     if ($type === 'tasacion' && $flags !== null) {
                         $flags['has_sale'] = false;
                         $flags['sale_amount'] = null;
@@ -165,6 +169,7 @@ final class CampaignOperationalAttributionBuilder
                         'interest_key' => $this->key($interest['salesforce_id']),
                         'opportunity_key' => $relationship === null ? null : $this->key($relationship->salesforce_id),
                         'platform' => $campaign['platform'],
+                        'account_id' => $campaign['account_id'] ?? null,
                         'campaign_id' => $campaign['campaign_source_type'] === 'platform_campaign' ? $campaign['campaign_id'] : null,
                         'campaign_name' => $campaign['campaign_source_type'] === 'platform_campaign' ? $campaign['campaign_name'] : null,
                         'campaign_source_type' => $campaign['campaign_source_type'],
