@@ -79,9 +79,25 @@ fuentes ni assets.
 
 Las pruebas locales de Documentation Integrity no pudieron ejecutarse porque el
 worktree no dispone de Python; solo está presente el alias de Microsoft Store.
-El agente `report_docs_maintainer` tampoco está expuesto en esta sesión, por lo
-que la actualización documental se realizó manualmente como fallback y queda
-sujeta al check remoto `docs-integrity`.
+El agente `report_docs_maintainer` tampoco está expuesto en esta sesión; la
+actualización documental se realizó manualmente como fallback.
+
+La implementación se publicó en la PR #192
+(`https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/192`), en
+draft, desde `codex/november-store-manager-settlement` contra
+`e9c22b82156900af7334fccf4a59f21295920a34`. El primer SHA publicado fue
+`51c76f0772b3368050a9f05901520bb7a7bd2ad0`, con tres commits y 18 archivos
+modificados respecto a `main`; el último commit de esta sección es documental
+y conserva el mismo alcance funcional.
+
+La primera ejecución remota terminó con `test`, `october-provisional-mysql`,
+`october-provisional-mariadb`, `stock-mariadb-10-6` y `stock-mysql-8-0` en
+verde. `docs-integrity` falló inicialmente solo porque la descripción de la
+PR omitía `Docs-Outside-Paths`; tras declarar exactamente los dos comandos de
+importación sin mapa automático, Documentation integrity pasó junto con sus 58
+pruebas documentales. Al publicar este último registro documental se deben
+reconfirmar los seis checks sobre el SHA final, que se entrega en la respuesta
+de la tarea.
 
 ## 2026-12-15 — contrato externo de responsables de noviembre de PR #190
 
