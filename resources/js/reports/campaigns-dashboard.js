@@ -1343,6 +1343,12 @@ function hasUsableMonthlyEvolution(rows) {
 
 function metricChartDefinitions(context = currentContext) {
     const normalized = presentationCampaignContext(context);
+    if (currentBusinessScope !== 'hr_motor') {
+        return [
+            { key: 'spend', label: 'Inversión', formatter: formatMoney, className: 'spend' },
+            { key: 'leads_salesforce', label: 'Intereses', formatter: formatNumber, className: 'leads' },
+        ];
+    }
     const resultLabel = ({
         venta: 'Ventas',
         tasacion: 'Compras',

@@ -1,6 +1,21 @@
 # Contexto técnico del proyecto
 
-Actualizado: 2026-12-14.
+Actualizado: 2026-12-15.
+
+## Cierre de revisión de Campañas multinegocio — 2026-12-15
+
+La identidad de negocio requiere `(platform, account_id)` verificable. Las
+atribuciones Salesforce sin cuenta permanecen sin clasificar incluso cuando
+contienen UTM que sugieren New Cars o Renting; el ámbito omitido no las hereda
+a HR Motor. Los snapshots económicos cerrados se validan por mes, plataforma y
+cuenta, y un período con una cuenta faltante queda bloqueado sin alterar el
+snapshot.
+
+Los sincronizadores económicos de Meta y Google declaran `account_ids` en
+`report_sync_runs.stats`. La lectura exige esa evidencia del run además de las
+filas locales; los runs históricos que no la tienen no certifican cobertura.
+New Cars, Renting y Consolidado muestran solo adquisición en gráficos, funnels,
+rankings y exportaciones; HR Motor conserva sus métricas comerciales.
 
 ## Motor multinegocio de Campañas — 2026-12-14
 

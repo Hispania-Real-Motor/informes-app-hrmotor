@@ -70,6 +70,8 @@ class CampaignClosedPeriodSyncTest extends TestCase
         $this->assertSame(2, CampaignPlatformDailyMetric::query()->where('platform', 'google_ads')->count());
         $this->assertSame(2, DB::table('report_sync_runs')->where('dataset', 'campaign_platform_daily_metrics')
             ->where('source', 'google_ads')->where('status', 'completed')->count());
+        $this->assertSame(['account-1'], json_decode(DB::table('report_sync_runs')
+            ->where('source', 'google_ads')->latest('id')->value('stats'), true)['account_ids']);
     }
 
     public function test_meta_sync_clamps_to_open_month_without_touching_closed_investment(): void
@@ -101,6 +103,8 @@ class CampaignClosedPeriodSyncTest extends TestCase
             ->whereDate('metric_date', '2026-10-21')->firstOrFail()->spend);
         $this->assertSame('2026-10-01', json_decode(DB::table('report_sync_runs')
             ->where('source', 'meta')->value('stats'), true)['range_start']);
+        $this->assertSame(['1'], json_decode(DB::table('report_sync_runs')
+            ->where('source', 'meta')->value('stats'), true)['account_ids']);
     }
 
     public function test_fully_closed_interval_does_not_call_provider_or_change_data(): void

@@ -1,5 +1,78 @@
 # Handoff para agentes
 
+## 2026-12-15 — cierre de revisión final de PR #188
+
+La rama `codex/campaigns-multibusiness-2026-12` integra mediante merge normal
+`origin/main` en `e9c22b82156900af7334fccf4a59f21295920a34` (merge local
+`bf5e7aa0`). La PR sigue abierta y sin merge, despliegue, sincronización,
+backfill, reapertura de cierres o cambios en Comisiones.
+
+### Correcciones
+
+- Se eliminó la excepción que asignaba cualquier fila Salesforce con
+  `account_id=NULL` a HR Motor. Los registros Salesforce-only, incluidos los
+  UTM de New Cars/Renting, quedan sin clasificar; las cuentas Meta/Google
+  históricas verificables conservan HR Motor mediante la identidad canónica.
+- `economicEvidence()` conserva las cuentas por mes y plataforma. La falta de
+  una cuenta en cualquier snapshot cerrado bloquea ese período y muestra el
+  mes/cuenta afectado; no se reabren ni modifican snapshots.
+- Meta y Google escriben `stats.account_ids` en sus `report_sync_runs` y la
+  lectura exige esa relación auditable junto con las filas del segmento. Runs
+  antiguos sin la lista no certifican cobertura; no se creó migración ni se
+  ejecutó backfill.
+- Las definiciones de gráficos no comerciales quedan en inversión e Interests;
+  el backend y los consumidores existentes siguen ocultando resultados
+  comerciales no aplicables en funnel, rankings y CSV.
+- La lectura reutiliza la evidencia de disponibilidad y solo retira filas
+  cuando un snapshot cerrado está incompleto; los períodos abiertos conservan
+  su comportamiento anterior con avisos de cobertura.
+
+### Archivos adicionales modificados en esta iteración
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/MetaCampaignSyncService.php`
+- `app/Services/Campaigns/GoogleCampaignSyncService.php`
+- `resources/js/reports/campaigns-dashboard.js`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignClosedPeriodSyncTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/Feature/CampaignCommandsTest.php`
+- `tests/Feature/ExecutiveSummaryPageTest.php` (fixture de `report_sync_runs`
+  actualizada con `stats.account_ids`, exigido por la nueva evidencia auditable)
+- `tests/js/campaign-presentation.test.mjs`
+- `public/build/manifest.json` y los assets generados de Campañas/CSS
+- `docs/informe-campanas.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- `docs/ai/HANDOFF.md`
+
+### Validación local
+
+- `CampaignDashboardTest.php`: 87 tests, 867 assertions, PASS.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 assertions, PASS.
+- `CampaignOperationalAttributionTest.php`: 13 tests, 115 assertions, PASS.
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 assertions, PASS.
+- `OperationalTasksTest.php`: 47 tests, 797 assertions, PASS.
+- Suites adicionales de Campañas/atribución/publicación/automatización: 163
+  tests, 1.648 assertions, PASS.
+- `campaign-presentation.test.mjs`: 71 tests, PASS.
+- Suite PHP completa: 2.077 tests, 2.076 correctos, 17.987 aserciones, 1
+  omitido, PASS. La primera ejecución detectó el fixture sin `account_ids` en
+  `ExecutiveSummaryPageTest`; se corrigió solo esa fixture y el test focalizado
+  pasó con 5 tests y 63 aserciones antes de repetir la suite completa.
+- Pruebas documentales: 59 tests, 58 correctos y 1 omitido por la restricción
+  de symlinks de Windows, PASS.
+- Pint sobre los PHP afectados: PASS. Build Vite: PASS; manifest y hashes
+  versionados de los assets generados quedan incluidos en este cambio.
+- `git diff --check`: PASS.
+
+El preflight del worktree quedó en `READY`. Las nuevas cuentas incorporadas en
+meses cerrados siguen sin cobertura histórica hasta un snapshot independiente;
+el bloqueo visible es intencionado. La verificación remota de CI y
+`docs-integrity` se ejecutará contra el SHA final después de publicar este
+handoff y los assets.
+
 ## 2026-12-14 — corrección de revisión sénior de PR #188
 
 Se mantiene abierta la PR #188 en la rama

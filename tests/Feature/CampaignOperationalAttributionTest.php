@@ -233,6 +233,7 @@ class CampaignOperationalAttributionTest extends TestCase
             'source_cutoff_at' => '2026-11-13 01:00:00',
             'started_at' => '2026-11-13 01:00:00', 'completed_at' => '2026-11-13 01:01:00',
             'timezone' => 'Europe/Madrid', 'stats' => json_encode([
+                'account_ids' => ['404401023373564'],
                 'range_start' => '2026-11-01', 'range_end_exclusive' => '2026-11-13',
             ], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now(),
         ]);

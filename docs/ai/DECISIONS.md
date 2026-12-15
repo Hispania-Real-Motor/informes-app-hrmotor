@@ -1,5 +1,25 @@
 # Decisiones técnicas
 
+## 2026-12-15 — evidencia cerrada por mes/cuenta y Salesforce sin identidad publicitaria
+
+Las atribuciones Salesforce sin `account_id` no se asignan a HR Motor por
+defecto. La identidad de negocio exige la cuenta Meta/Google registrada; UTM,
+nombre de campaña y procedencia Salesforce no sustituyen esa identidad. Así,
+los históricos Salesforce-only de New Cars/Renting y los ambiguos permanecen
+fuera del ámbito comercial hasta disponer de evidencia verificable, sin
+duplicar ni reescribir atribuciones.
+
+La disponibilidad de un cierre se calcula por `month + platform + account_id`,
+no con una unión global de cuentas entre meses. Los runs económicos declaran
+además sus `account_ids` en `report_sync_runs.stats`; un run que solo acredita
+otra cuenta no puede certificar las filas históricas de la cuenta solicitada.
+El cambio es aditivo en JSON y fail-closed para runs antiguos sin esa relación.
+Los snapshots certificados no se modifican.
+
+Los ámbitos no comerciales mantienen únicamente gráficos de adquisición. Esta
+decisión se aplica en los consumidores visuales sin alterar las capacidades
+económicas de HR Motor, el matching Salesforce, las fórmulas o Comisiones.
+
 ## 2026-12-14 — identidad exacta y capacidades por ámbito de Campañas
 
 La selección multinegocio de Campañas se resuelve por la pareja exacta

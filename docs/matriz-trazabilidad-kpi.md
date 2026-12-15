@@ -1,5 +1,15 @@
 # Matriz de trazabilidad de KPIs
 
+## Corrección final de Campañas multinegocio — 2026-12-15
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Identidad y aislamiento | `CampaignBusinessScope` y `CampaignDashboardDatasetService::applyBusinessScopeFilter()` usan pares exactos `(platform, account_id)`; el ámbito omitido es HR Motor y `consolidated` solo es válido si se solicita explícitamente. | Salesforce sin cuenta, incluidos registros con UTM de New Cars/Renting, queda sin clasificar; no se usa el nombre o UTM como sustituto de cuenta. |
+| Cobertura de cierres | `economicEvidence()` conserva cuentas por `month+platform`; `platformAvailability()` bloquea si falta una cuenta en cualquier snapshot del período y conserva el snapshot certificado. | No hay prorrateo, reapertura, backfill ni sustitución por datos diarios. La cuenta incorporada después del cierre requiere un nuevo snapshot autorizado para obtener cobertura histórica. |
+| Evidencia de runs | `MetaCampaignSyncService` y `GoogleCampaignSyncService` persisten `stats.account_ids`; `platformSyncEvidence()` exige que el run completado declare la cuenta y que existan sus filas locales en el segmento. | Runs antiguos sin `account_ids` quedan no certificables hasta una ejecución posterior auditable; no se infiere relación por presencia global de métricas. |
+| Métricas aplicables | `metricChartDefinitions()` limita New Cars, Renting y Consolidado a inversión e Interests; las capacidades backend ya representan resultados no aplicables como `null` y los consumidores mantienen funnel/rankings/CSV sin ceros comerciales ficticios. | HR Motor conserva el comportamiento comercial anterior; no se modifican contratos económicos ni permisos. |
+| Regresiones | `CampaignDashboardTest` cubre Salesforce-only con UTM, snapshots por mes/cuenta, run de cuenta incompatible y conservación de cierres; `CampaignClosedPeriodSyncTest` verifica `stats.account_ids`; `campaign-presentation.test.mjs` cubre definiciones de gráficos. | La evidencia local usa fixtures aislados; no acredita sincronización ni cobertura productiva. |
+
 ## Corrección de universo comercial y consulta por identidad económica — 2026-12-14
 
 | Contrato | Implementación y evidencia | Límite vigente |

@@ -1355,6 +1355,25 @@ test('noncommercial business scopes expose acquisition-only funnel and rankings'
     assert.equal(vm.runInContext("rankingAllowedInContext('top_sales', 'all')", isolated), false);
 });
 
+test('noncommercial business scopes omit commercial result chart definitions', () => {
+    const isolated = createDashboardSandbox({ addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] });
+
+    for (const scope of ['hr_new_cars', 'hr_renting', 'consolidated']) {
+        vm.runInContext(`currentBusinessScope = '${scope}'; currentContext = 'all';`, isolated);
+        assert.deepEqual(
+            Array.from(vm.runInContext('metricChartDefinitions().map((definition) => definition.key)', isolated)),
+            ['spend', 'leads_salesforce'],
+            scope,
+        );
+    }
+
+    vm.runInContext("currentBusinessScope = 'hr_motor'; currentContext = 'all';", isolated);
+    assert.deepEqual(
+        Array.from(vm.runInContext('metricChartDefinitions().map((definition) => definition.key)', isolated)),
+        ['spend', 'result_count', 'cost_per_result', 'leads_salesforce'],
+    );
+});
+
 test('an older summary response cannot restore stale availability or campaign rows', async () => {
     const pending = [];
     const rendered = [];

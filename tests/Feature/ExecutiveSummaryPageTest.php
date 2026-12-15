@@ -102,6 +102,7 @@ class ExecutiveSummaryPageTest extends TestCase
                 'stats' => json_encode([
                     'range_start' => '2026-11-01',
                     'range_end_exclusive' => '2026-11-30',
+                    'account_ids' => [$spend['account_id']],
                 ], JSON_THROW_ON_ERROR),
                 'created_at' => now(),
                 'updated_at' => now(),

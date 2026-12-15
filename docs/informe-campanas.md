@@ -1,5 +1,33 @@
 # Informe de Campañas
 
+## Cierre de revisión multinegocio de PR #188 — 2026-12-15
+
+El ámbito omitido se resuelve en backend como `hr_motor`; únicamente
+`business_scope=consolidated` explícito combina negocios. Una atribución
+Salesforce sin cuenta publicitaria permanece sin clasificar, aunque sus UTM
+contengan marcadores de HR New Cars o HR Renting; no se asigna automáticamente
+a HR Motor. La compatibilidad histórica de HR Motor se conserva mediante sus
+cuentas Meta/Google registradas y la identidad canónica `(platform, account_id,
+campaign_id)`.
+
+La cobertura económica de cierres se valida por cada combinación
+`mes+plataforma+account_id`. Si una cuenta falta en un snapshot mensual, el
+período se bloquea con el mes y las cuentas faltantes; no se reabre ni se
+reescribe el snapshot. Las filas abiertas siguen mostrando su cobertura
+separada y los avisos correspondientes.
+
+Meta y Google registran en `report_sync_runs.stats.account_ids` las cuentas
+incluidas en cada ejecución económica. La disponibilidad solo usa un run
+completado que declara la cuenta solicitada y contiene filas locales para ella;
+los runs históricos sin esa relación auditable no certifican cobertura. Este
+campo JSON es una ampliación aditiva, sin migración ni backfill.
+
+En HR New Cars, HR Renting y Consolidado los gráficos de evolución exponen
+solo adquisición (`spend` e `leads_salesforce`); resultados comerciales no
+aplicables siguen ausentes en payload, funnel, rankings y CSV. HR Motor conserva
+sus métricas comerciales y no se cambian permisos, fórmulas, Comisiones ni
+snapshots certificados.
+
 ## Metadatos de sincronización compartidos — 2026-12-10
 
 La ampliación opcional de `ReportSyncRunService` permite registrar un estado

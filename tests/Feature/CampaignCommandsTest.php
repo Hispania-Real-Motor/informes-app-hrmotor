@@ -917,7 +917,7 @@ class CampaignCommandsTest extends TestCase
             $snapshot = DB::table('campaign_report_snapshots')->first();
             $this->assertNotNull($snapshot);
             $this->assertSame([], json_decode($snapshot->campaigns, true));
-            $this->assertSame(1, data_get(json_decode($snapshot->summary, true), 'kpis.leads_salesforce'));
+            $this->assertSame(0, data_get(json_decode($snapshot->summary, true), 'kpis.leads_salesforce'));
             $this->assertDatabaseHas('campaign_lead_attributions', [
                 'interest_id' => '00Q-snapshot-origin', 'platform' => 'salesforce',
             ]);
