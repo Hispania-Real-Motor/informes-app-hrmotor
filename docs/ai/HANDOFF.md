@@ -73,6 +73,14 @@ el bloqueo visible es intencionado. La verificación remota de CI y
 `docs-integrity` se ejecutará contra el SHA final después de publicar este
 handoff y los assets.
 
+La primera ejecución remota sobre `65abfa0b` pasó PHP, Pint y el build de
+Campañas, pero falló únicamente en la comparación de `public/build`: el build
+estable de CI conserva `app-nsHzapZ0.css`, mientras el build local había
+producido un hash CSS distinto sin cambios en `resources/css/app.css`. Se
+restauró el asset canónico y su referencia en el manifest en el commit
+`0c97f53a`; el verificador local de assets vuelve a pasar. Debe revisarse CI
+de nuevo sobre ese SHA, sin cambiar código funcional.
+
 ## 2026-12-14 — corrección de revisión sénior de PR #188
 
 Se mantiene abierta la PR #188 en la rama
