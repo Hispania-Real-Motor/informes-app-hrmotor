@@ -1,5 +1,74 @@
 # Handoff para agentes
 
+## 2026-12-15 — corrección de identidad de matching y admisión operativa de Campañas
+
+### Resumen y alcance
+
+Tras el merge normal de `origin/main`, la corrección funcional mantiene el
+matching y la admisión operativa aislados por plataforma y cuenta. La identidad
+de una fila es `(platform, account_id, campaign_id)` o, si falta el ID,
+`(platform, account_id, nombre de campaña normalizado)`. Un mismo Campaign ID en
+cuentas distintas queda ambiguo cuando los identificadores del Interest cruzan
+ambas cuentas y no puede admitirse de forma cruzada en la preparación operativa.
+
+La revisión documental se realizó sobre la base `origin/main`
+`9baecc08e882291d06971c45fd8e8d090c0366fd`, integrada mediante merge normal en
+`b8ccf46ad4663208b5598d412fe4d249f4638623` (`HEAD`). La corrección funcional
+permanece como cambio de worktree en `app/Services/Campaigns/CampaignAttributionBuilderService.php`,
+`tests/Feature/CampaignCommandsTest.php` y
+`tests/Feature/CampaignOperationalAttributionTest.php`; este pase solo modifica
+los cuatro documentos enumerados abajo y no hace commit.
+
+### Evidencia y archivos documentales modificados
+
+- `CampaignAttributionBuilderService::candidateCampaignIdentity()` y
+  `campaignIdentity()` incorporan `account_id` a la identidad oficial y de
+  reconciliación.
+- `operationalMetricLookup()` construye y aplica la allowlist económica con
+  `platform + account_id + campaign_id` o nombre normalizado. El consumidor
+  operativo reutiliza `resolveOperationalCampaign()`.
+- Las regresiones focalizadas añadidas son
+  `CampaignCommandsTest::test_official_matching_keeps_same_campaign_id_across_accounts_ambiguous`,
+  `CampaignOperationalAttributionTest::test_operational_metric_lookup_requires_account_identity_for_economic_campaigns`
+  y `CampaignOperationalAttributionTest::test_operational_matching_keeps_cross_account_ad_ids_ambiguous`.
+- Documentación modificada en este pase: `docs/informe-campanas.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y
+  `docs/ai/HANDOFF.md`. Se conserva el contenido existente de Comisiones y
+  Contact Center; no se modificaron sus documentos.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de esquema, configuración, permisos, fórmulas,
+fuentes, fechas pivote, universos, filtros, exportaciones, sincronizaciones ni
+backfills en esta corrección. No se consultaron Salesforce ni bases de datos.
+La decisión fail-closed evita que un ID reutilizado entre cuentas produzca una
+atribución de otra cuenta; la lógica reutiliza la lookup local existente y no
+añade consultas ni una fuente paralela.
+
+### Pruebas, validación y estado de CI
+
+El diff aporta las tres pruebas focalizadas enumeradas arriba. En esta revisión
+documental no se ejecutaron suites funcionales ni comandos que consulten la base
+de datos; por ello el resultado de ejecución de esas pruebas no se certifica
+aquí. CI permanece pendiente para el SHA final de la PR, incluida la validación
+documental. `git diff --check` y la revisión del diff documental quedan como
+comprobaciones locales de esta entrega. `scripts/check_documentation_integrity.py`
+y `tests/documentation/` no se ejecutaron porque el entorno solo expone el alias
+de Microsoft Store y no hay un intérprete Python utilizable; tampoco se recibió
+una descripción de PR para el parámetro `--pr-body-file`.
+
+No se ejecutaron sincronizaciones, consultas Salesforce, backfills, migraciones
+ni despliegues. `docs/ai/PROJECT_CONTEXT.md` no se modifica porque no cambia la
+arquitectura, un módulo ni una convención general. No se actualiza
+`docs/decisiones-negocio-pendientes.md` porque esta corrección no cambia el
+estado de una decisión de negocio pendiente.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Reason: La identidad de matching, reconciliación y admisión operativa incorpora account_id para evitar atribución cruzada entre cuentas con el mismo campaign_id.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignAttributionBuilderService.php", "tests/Feature/CampaignCommandsTest.php", "tests/Feature/CampaignOperationalAttributionTest.php"]
+
 ## 2026-12-15 — trazabilidad de exclusiones multinegocio de Campañas (PR #188)
 
 ### Resumen y alcance

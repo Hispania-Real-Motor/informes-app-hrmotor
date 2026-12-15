@@ -1,5 +1,29 @@
 # Decisiones técnicas
 
+## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
+
+La identidad de una campaña no se considera global dentro de una plataforma.
+Cuando existe `campaign_id`, la clave canónica es
+`(platform, account_id, campaign_id)`; sin `campaign_id`, se usa
+`(platform, account_id, campaign_name normalizado)`. Esta regla se aplica tanto
+a `candidateCampaignIdentity()`/`campaignIdentity()` como a la allowlist
+económica de `operationalMetricLookup()`, cuya clave conserva también el
+nombre normalizado de la fila y usa el nombre cuando falta el ID.
+
+La decisión es fail-closed: dos filas con el mismo `campaign_id` pero cuentas
+distintas no son la misma campaña. Si los identificadores del Interest resuelven
+esas cuentas distintas, `resolveCampaign()` conserva la ambigüedad y no deja que
+el nombre elija una cuenta. En la lectura operativa, una cuenta económica solo
+admite la fila con su misma plataforma, cuenta, ID y nombre normalizado; si no
+hay ID, la identidad depende del nombre. La cuenta homónima queda fuera. No se
+crea una identidad sintética ni se mezclan
+atribuciones entre negocios.
+
+No se cambia la fuente externa, la fecha pivote, el universo, la fórmula de
+ningún KPI, sus umbrales, nulos o redondeos, ni los contratos de exportación o
+cierre. Tampoco se añade esquema, consulta, sincronización o backfill: la
+corrección reutiliza la lookup local y hace explícita su clave de comparación.
+
 ## 2026-12-15 — evidencia cerrada por mes/cuenta y Salesforce sin identidad publicitaria
 
 Las atribuciones Salesforce sin `account_id` no se asignan a HR Motor por

@@ -1,5 +1,45 @@
 # Informe de Campañas
 
+## Corrección de identidad de matching y admisión operativa — 2026-12-15
+
+Esta corrección deja vigente una identidad de campaña acotada por plataforma y
+cuenta. Para una fila con `campaign_id`, la clave es
+`(platform, account_id, campaign_id)`; cuando no existe `campaign_id`, la clave
+es `(platform, account_id, campaign_name normalizado)`. El mismo `campaign_id`
+no es global entre cuentas y nunca permite reconciliar una cuenta con otra.
+
+La fuente local de candidatos sigue siendo `campaign_platform_daily_metrics` y,
+cuando existe, `campaign_platform_identifiers`, con sus columnas
+`platform`, `account_id`, `campaign_id`, `campaign_name`, `ad_id`,
+`adset_id` y `ad_group_id`. Los valores de campaña del Interest siguen
+procediendo de `salesforce_interests.utm_campaign`, `utm_id` y `utm_content`.
+`CampaignAttributionBuilderService::resolveCampaign()` conserva la precedencia
+`ad_id` → `adset_id`/`ad_group_id` → `campaign_id`; sus candidatos se comparan
+con la identidad completa antes de aceptar un nombre exacto o flexible. Si dos
+identificadores apuntan al mismo `campaign_id` en cuentas distintas, son
+identidades distintas y el resultado es `ambiguous`, sin atribución cruzada ni
+resolución posterior por nombre.
+
+La admisión operativa usa la misma frontera: `operationalMetricLookup()` solo
+conserva una fila de métricas si coincide con la clave económica de
+`platform + account_id + campaign_id + nombre normalizado`, usando el nombre
+como parte de la identidad cuando falta el ID, además de pertenecer a la
+plataforma disponible. Por tanto, una campaña económica de la cuenta A no
+admite la fila homónima de la cuenta B aunque compartan `campaign_id`; si ambas
+cuentas están realmente presentes en el universo económico y los identificadores
+del Interest las cruzan, la atribución operativa permanece `ambiguous` con
+`ambiguous_attribution`.
+
+La identidad usada en la simulación de reconciliación también incorpora la
+cuenta. Esto puede mover un Interest desde `attributed` a `ambiguous` y cambia
+solo la evidencia de matching y admisión: no modifica fuente externa, fecha
+pivote, universo temporal, filtros de negocio, deduplicación, fórmulas de KPI,
+umbrales, nulos, redondeos, exportaciones, cierres ni permisos. No hay migración,
+backfill, sincronización ni consulta productiva asociada a esta corrección.
+Las regresiones añadidas en `CampaignCommandsTest` y
+`CampaignOperationalAttributionTest` cubren, respectivamente, el mismo ID en
+dos cuentas para el matching oficial y la admisión/ambigüedad operativa.
+
 ## Cierre de revisión multinegocio de PR #188 — 2026-12-15
 
 El ámbito omitido se resuelve en backend como `hr_motor`; únicamente

@@ -321,13 +321,13 @@ class CampaignAttributionBuilderService
 
         $allowed = [];
         foreach ($economicCampaigns as $campaign) {
-            $allowed[implode('|', [$campaign['platform'] ?? '', $campaign['campaign_id'] ?? '',
+            $allowed[implode('|', [$campaign['platform'] ?? '', $campaign['account_id'] ?? '', $campaign['campaign_id'] ?? '',
                 $this->normalizer->key($campaign['campaign_name'] ?? '')])] = true;
         }
         foreach ($lookup as &$matchesByKey) {
             foreach ($matchesByKey as &$matches) {
                 $matches = array_values(array_filter($matches, fn (array $match): bool => in_array($match['platform'], $availablePlatforms, true)
-                    && isset($allowed[implode('|', [$match['platform'] ?? '', $match['campaign_id'] ?? '',
+                    && isset($allowed[implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $match['campaign_id'] ?? '',
                         $this->normalizer->key($match['campaign_name'] ?? '')])])));
             }
         }
@@ -596,8 +596,8 @@ class CampaignAttributionBuilderService
     private function candidateCampaignIdentity(array $match): string
     {
         return filled($match['campaign_id'] ?? null)
-            ? ($match['platform'] ?? '').'|'.$match['campaign_id']
-            : ($match['platform'] ?? '').'|'.$this->normalizer->key($match['campaign_name'] ?? '');
+            ? implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $match['campaign_id']])
+            : implode('|', [$match['platform'] ?? '', $match['account_id'] ?? '', $this->normalizer->key($match['campaign_name'] ?? '')]);
     }
 
     private function excludedCampaign(object $lead, string $reason): array
@@ -990,10 +990,11 @@ class CampaignAttributionBuilderService
     private function campaignIdentity(array $row): string
     {
         $platform = (string) ($row['platform'] ?? '');
+        $accountId = (string) ($row['account_id'] ?? '');
 
         return filled($row['campaign_id'] ?? null)
-            ? $platform.'|'.(string) $row['campaign_id']
-            : $platform.'|'.$this->normalizer->key($row['campaign_name'] ?? '');
+            ? $platform.'|'.$accountId.'|'.(string) $row['campaign_id']
+            : $platform.'|'.$accountId.'|'.$this->normalizer->key($row['campaign_name'] ?? '');
     }
 
     private function hasCampaignIdentity(array $row): bool

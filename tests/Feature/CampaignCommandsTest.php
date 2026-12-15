@@ -760,6 +760,50 @@ class CampaignCommandsTest extends TestCase
         );
     }
 
+    public function test_official_matching_keeps_same_campaign_id_across_accounts_ambiguous(): void
+    {
+        SalesforceInterest::query()->create([
+            'salesforce_id' => '00Q-cross-account-campaign-id',
+            'salesforce_created_at' => now()->subDay(),
+            'salesforce_last_modified_at' => now()->subDay(),
+            'type' => 'Venta',
+            'utm_campaign' => 'Campana compartida',
+            'utm_id' => 'ad-account-a',
+            'utm_content' => 'ad-account-b',
+            'is_deleted' => false,
+        ]);
+
+        foreach ([
+            ['account_id' => 'account-a', 'ad_id' => 'ad-account-a', 'campaign_name' => 'Campana cuenta A'],
+            ['account_id' => 'account-b', 'ad_id' => 'ad-account-b', 'campaign_name' => 'Campana cuenta B'],
+        ] as $index => $metric) {
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'cross-account-campaign-id-'.$index),
+                'platform' => 'meta',
+                'metric_date' => now()->subDay()->toDateString(),
+                'account_id' => $metric['account_id'],
+                'campaign_id' => 'shared-campaign-id',
+                'campaign_name' => $metric['campaign_name'],
+                'ad_id' => $metric['ad_id'],
+                'spend' => 0,
+                'impressions' => 0,
+                'clicks' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $result = app(CampaignAttributionBuilderService::class)->build(
+            now()->subDays(3),
+            now(),
+            true,
+        );
+
+        $this->assertSame(1, $result['simulation']['sets']['ambiguous']['count']);
+        $this->assertSame(['00Q-cross-account-campaign-id'], $result['simulation']['sets']['ambiguous']['sample_ids']);
+        $this->assertSame(0, $result['simulation']['sets']['attributed']['count']);
+    }
+
     public function test_build_attribution_respeta_oportunidades_ya_atribuidas_fuera_de_rango(): void
     {
         CampaignAttribution::query()->create([

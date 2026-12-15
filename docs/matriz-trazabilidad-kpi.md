@@ -1,5 +1,14 @@
 # Matriz de trazabilidad de KPIs
 
+## Corrección de identidad de matching y admisión operativa de Campañas — 2026-12-15
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Identidad de reconciliación | `campaign_platform_daily_metrics` y `campaign_platform_identifiers` entregan `platform`, `account_id`, `campaign_id` y `campaign_name`; `CampaignAttributionBuilderService::candidateCampaignIdentity()` y `campaignIdentity()` forman `(platform, account_id, campaign_id)` o `(platform, account_id, nombre normalizado)`. | `campaign_id` no es único entre cuentas. No se usa el nombre, UTM, plataforma sola ni una cuenta distinta para completar la identidad; la ausencia de cuenta no se rellena por inferencia. |
+| Matching oficial | `resolveCampaign()` conserva la precedencia `ad_id` → `adset_id`/`ad_group_id` → `campaign_id` y compara los candidatos por la identidad anterior antes del fallback de nombre. `CampaignCommandsTest::test_official_matching_keeps_same_campaign_id_across_accounts_ambiguous` comprueba el caso cruzado. | El mismo ID en dos cuentas produce candidatos distintos; identificadores contradictorios quedan `ambiguous` y no incrementan `attributed`. El nombre exacto o flexible solo puede resolver un candidato único dentro de la cuenta y plataforma. |
+| Admisión operativa | `operationalMetricLookup()` construye la allowlist económica con `platform + account_id + campaign_id + nombre normalizado` (el nombre funciona como identidad cuando falta el ID) y filtra la lookup por esa misma clave y por plataforma disponible. `CampaignOperationalAttributionBuilder` reutiliza `resolveOperationalCampaign()`. | La campaña de una cuenta no admite métricas de otra aunque compartan ID/nombre. Si el Interest cruza identificadores de dos cuentas, el resultado queda `ambiguous_attribution` y conserva `match_candidate_count`; no se publica una atribución cruzada. |
+| Evidencia de entrada y salida | Interest: `salesforce_interests.utm_campaign`, `utm_id` y `utm_content`; métricas locales: `campaign_platform_daily_metrics`/`campaign_platform_identifiers`; resultado auditable: método, estado, candidatos y contadores de simulación/operativa. | No cambian fecha pivote, universo temporal, filtros, deduplicación, fórmulas, umbrales, nulos, redondeos, exportaciones, cierres ni permisos. Las pruebas son sintéticas y no acreditan Salesforce ni cobertura productiva. |
+
 ## Corrección final de Campañas multinegocio — 2026-12-15
 
 | Contrato | Implementación y evidencia | Límite vigente |
