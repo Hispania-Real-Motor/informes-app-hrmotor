@@ -1,5 +1,93 @@
 # Handoff para agentes
 
+## 2026-12-15 — rol Contact Center de solo lectura
+
+### Resumen y archivos
+
+Se implementó el rol reutilizable `contact_center_viewer`, con etiqueta
+«Contact Center - Solo lectura», y una vista especializada que expone
+únicamente Comisiones → Contact Center. La autorización se resuelve en
+`ReportUserAccess` de forma explícita e independiente de la jerarquía. El
+controlador reutiliza el snapshot de Contact Center cuando existe y, como
+fallback, construye únicamente el dashboard Contact Center. Se añadieron
+regresiones para tabulaciones, exportaciones, cierres, ajustes, administración,
+navegación y asignación del rol sin ámbito.
+
+Archivos funcionales modificados:
+
+- `app/Models/ReportUser.php`
+- `app/Support/ReportUserAccess.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `resources/views/reports/commercial-commissions/contact-center-viewer.blade.php`
+- `README.md`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/CommissionScopeApproverTest.php`
+- `tests/Feature/ReportAccessManagementTest.php`
+- `tests/Feature/ReportUserManagementTest.php`
+- `public/build/manifest.json`, `public/build/assets/app-BF55ePsE.css` y la retirada del hash obsoleto `app-nsHzapZ0.css`
+
+Documentación actualizada en `docs/informe-comisiones.md` y
+`docs/matriz-trazabilidad-kpi.md`. `docs/ai/PROJECT_CONTEXT.md` y
+`docs/ai/DECISIONS.md` no requieren cambios: no se introduce un módulo,
+dependencia, migración ni una decisión arquitectónica difícil de revertir.
+Contrato de PR: `Docs-Impact: updated`; `Docs-Matrix-Impact: updated`.
+
+### Decisiones, base de datos y seguridad
+
+No hay migraciones, cambios de esquema, variables de entorno ni usuarios
+productivos modificados. El rol se asigna desde la administración existente y
+no exige `area_zone`, delegación maestra ni `salesforce_user_id`. Queda fuera
+de `reportMinimumRoleOptions()` y de la jerarquía funcional; el backend
+rechaza tabs no permitidas, exportaciones, estado/acciones de cierre, ajustes,
+auditorías y rutas de fórmula, penalización, roster, permisos y usuarios.
+Ocultar la UI no es la única protección: los endpoints responden `403`.
+
+El fallback live de la vista no amplía el universo ni altera las fórmulas del
+Contact Center. La ruta especializada evita construir datasets de las otras
+pestañas y limita el coste de lectura al snapshot o servicio Contact Center.
+
+### Validación ejecutada
+
+- `scripts/test-preflight.ps1 -RequireFrontend`: `READY`.
+- `scripts/run-testing-tests.ps1` sobre `ReportAccessManagementTest`: 11/11,
+  78 assertions.
+- `scripts/run-testing-tests.ps1` sobre `ReportUserManagementTest`: 7/7,
+  51 assertions.
+- `scripts/run-testing-tests.ps1` sobre `CommercialCommissionDashboardTest`:
+  65/65, 581 assertions.
+- `scripts/run-testing-tests.ps1` sobre `CommissionScopeApproverTest`: 27/27,
+  261 assertions; incluye aprobador asignado al nuevo rol y cierre pendiente.
+- `scripts/run-testing-tests.ps1` sobre `ContactCenterCommissionDashboardTest`:
+  16/16, 135 assertions.
+Total de estas suites focalizadas: 126 tests y 1.106 assertions, todos verdes.
+- `php vendor/bin/pint` sobre los PHP afectados: correcto; `php -l` sobre los
+  PHP modificados: sin errores; `git diff --check`: correcto.
+- `npm run build` con Node `22.12.0`: correcto. Manifests y referencias a
+  assets verificados manualmente; `npm run verify:assets` detecta únicamente
+  que `public/build` está pendiente de commit (hash CSS reemplazado y nuevo
+  asset no rastreado), por lo que no se restauraron ni descartaron artefactos.
+
+El agente personalizado `report_docs_maintainer` fue invocado según el
+protocolo, pero se interrumpió tras no completar en tiempo razonable y confirmó
+que no había editado documentación. Este handoff y la matriz/informe se
+actualizaron mediante fallback manual; no se afirma delegación completada.
+El validador `scripts/check_documentation_integrity.py` y
+`tests/documentation/` no pudieron ejecutarse porque este entorno no dispone de
+Python ni del launcher `py`; queda pendiente del check documental de CI sobre
+el SHA final.
+
+### Acciones manuales y riesgos pendientes
+
+Un administrador debe crear/asignar el rol al usuario concreto mediante la UI
+existente; no se hizo ninguna modificación productiva. Código, manifests y
+assets deben publicarse como una única unidad. Antes de integrar la PR, ejecutar
+la validación documental/CI sobre el SHA final y confirmar el conjunto de
+assets versionados. No se detectan cambios incompatibles en fórmulas, cierres,
+Salesforce o datos; el riesgo residual es que la vista depende de la cobertura
+local/snapshot ya existente y seguirá mostrando incidencias cuando esa
+evidencia no esté disponible.
+
 ## 2026-12-14 — revisión final de elegibilidad e identidad económica de PR #190
 
 La corrección mantiene la rama `codex/delegation-identity-unification` y la

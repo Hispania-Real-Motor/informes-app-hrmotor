@@ -125,6 +125,11 @@ class ReportUserAccess
         return self::canonicalRole(self::role($request)) === ReportUser::ROLE_COMMISSION_AUDITOR;
     }
 
+    public static function isContactCenterViewer(Request $request): bool
+    {
+        return self::canonicalRole(self::role($request)) === ReportUser::ROLE_CONTACT_CENTER_VIEWER;
+    }
+
     public static function reportUser(Request $request): ?ReportUser
     {
         if ($request->attributes->has('resolved_report_user')) {
@@ -285,6 +290,10 @@ class ReportUserAccess
 
     public static function canExportReport(Request $request, string $reportKey): bool
     {
+        if (self::isContactCenterViewer($request)) {
+            return false;
+        }
+
         if (self::isAdmin($request) || self::isDirector($request)) {
             return true;
         }
@@ -314,7 +323,9 @@ class ReportUserAccess
 
     public static function commissionApprovalScopes(Request $request): array
     {
-        if (self::current($request) === null || ! self::canViewCommercialCommissions($request)) {
+        if (self::current($request) === null
+            || self::isContactCenterViewer($request)
+            || ! self::canViewCommercialCommissions($request)) {
             return [];
         }
         if (! $request->attributes->has('commission_approvers')) {
@@ -340,22 +351,29 @@ class ReportUserAccess
 
     public static function canApproveCommissionClosure(Request $request, string $scope): bool
     {
+        if (self::isContactCenterViewer($request)) {
+            return false;
+        }
+
         return in_array($scope, self::commissionApprovalScopes($request), true);
     }
 
     public static function canReopenEconomicClosures(Request $request): bool
     {
-        return self::isAdmin($request) || self::isDirector($request);
+        return ! self::isContactCenterViewer($request)
+            && (self::isAdmin($request) || self::isDirector($request));
     }
 
     public static function canManageEconomicClosures(Request $request): bool
     {
-        return self::canApproveEconomicClosures($request);
+        return ! self::isContactCenterViewer($request)
+            && self::canApproveEconomicClosures($request);
     }
 
     public static function canViewCallContactCommissionDetails(Request $request): bool
     {
-        return self::isAdmin($request) || self::isDirector($request);
+        return ! self::isContactCenterViewer($request)
+            && (self::isAdmin($request) || self::isDirector($request));
     }
 
     public static function canManageFinancingPenalties(Request $request): bool
@@ -393,6 +411,11 @@ class ReportUserAccess
 
         if (array_key_exists($reportKey, self::STRATEGIC_MODULE_DEFINITIONS)) {
             return in_array($currentRole, [ReportUser::ROLE_ADMIN, ReportUser::ROLE_DIRECTOR], true);
+        }
+
+        // This operational role is intentionally isolated from the role hierarchy.
+        if ($currentRole === ReportUser::ROLE_CONTACT_CENTER_VIEWER) {
+            return $reportKey === 'commercial-commissions';
         }
 
         // This operational role is intentionally isolated from the role hierarchy.
@@ -467,8 +490,11 @@ class ReportUserAccess
             ->all();
 
         foreach ($stored as $reportKey => $minimumRole) {
-            if (array_key_exists($reportKey, self::reportDefinitions()) && self::canonicalRole($minimumRole) !== null) {
-                $defaults[$reportKey] = self::canonicalRole($minimumRole);
+            $canonicalMinimumRole = self::canonicalRole($minimumRole);
+            if ($canonicalMinimumRole !== null
+                && array_key_exists($canonicalMinimumRole, self::reportMinimumRoleOptions())
+                && array_key_exists($reportKey, self::reportDefinitions())) {
+                $defaults[$reportKey] = $canonicalMinimumRole;
             }
         }
 
@@ -543,6 +569,7 @@ class ReportUserAccess
             static fn (string $role): bool => ! in_array($role, [
                 ReportUser::ROLE_COMMISSION_AUDITOR,
                 ReportUser::ROLE_STOCK_ONLY,
+                ReportUser::ROLE_CONTACT_CENTER_VIEWER,
             ], true),
             ARRAY_FILTER_USE_KEY,
         );
@@ -561,6 +588,7 @@ class ReportUserAccess
             ReportUser::ROLE_FINANCIAL => ReportUser::ROLE_FINANCIAL,
             ReportUser::ROLE_COMMERCIAL => ReportUser::ROLE_COMMERCIAL,
             ReportUser::ROLE_STOCK_ONLY => ReportUser::ROLE_STOCK_ONLY,
+            ReportUser::ROLE_CONTACT_CENTER_VIEWER => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
             default => null,
         };
     }

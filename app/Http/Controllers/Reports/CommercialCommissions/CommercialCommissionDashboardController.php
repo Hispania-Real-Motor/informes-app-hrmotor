@@ -12,6 +12,7 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionAuditProjecti
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
+use App\Services\Reports\CommercialCommissions\CommissionMonthResolver;
 use App\Services\Reports\ContactCenterCommissions\ContactCenterCommissionDashboardService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use App\Support\ReportUserAccess;
@@ -34,6 +35,7 @@ class CommercialCommissionDashboardController extends Controller
         AreaRestrictedCommissionScope $areaScope,
         CommercialCommissionClosureService $closureService,
         CommercialCommissionAuditProjectionService $auditProjection,
+        CommissionMonthResolver $monthResolver,
     ) {
         $selectedMonth = $request->query('month');
         $callCenterContractFrom = $request->query('call_center_contract_from');
@@ -53,6 +55,20 @@ class CommercialCommissionDashboardController extends Controller
 
         if (! ReportUserAccess::canViewCommercialCommissions($request)) {
             return redirect()->route('reports.leads.index');
+        }
+
+        if (ReportUserAccess::isContactCenterViewer($request)) {
+            $query = $request->query();
+            if (array_key_exists('tab', $query) && $request->query('tab') !== 'contact-center') {
+                abort(403);
+            }
+
+            return $this->renderContactCenterViewer(
+                $request,
+                $contactCenterDashboard,
+                $closureService,
+                $monthResolver,
+            );
         }
 
         if (ReportUserAccess::isCommissionAuditor($request)) {
@@ -242,6 +258,52 @@ class CommercialCommissionDashboardController extends Controller
             'directorApprovalOverview' => $directorApprovalOverview,
             'isDirectorApprovalView' => ReportUserAccess::isDirector($request),
             'adminPreparationOverview' => $adminPreparationOverview,
+        ]);
+    }
+
+    private function renderContactCenterViewer(
+        Request $request,
+        ContactCenterCommissionDashboardService $contactCenterDashboard,
+        CommercialCommissionClosureService $closureService,
+        CommissionMonthResolver $monthResolver,
+    ) {
+        $requestedMonth = $request->query('month');
+        $monthContext = $monthResolver->resolveWithContext(is_string($requestedMonth) ? $requestedMonth : null);
+        $selectedMonth = $monthContext['month'];
+        $month = $selectedMonth->format('Y-m');
+        $contactCenterPayload = null;
+
+        if (in_array(
+            CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            $closureService->availableScopes($selectedMonth),
+            true,
+        )) {
+            $snapshot = $closureService->candidateOrDefinitiveSnapshot(
+                $month,
+                CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            );
+            $contactCenterPayload = is_array($snapshot)
+                ? data_get($snapshot, 'contact_center')
+                : null;
+        }
+
+        if (! is_array($contactCenterPayload)) {
+            $contactCenterPayload = $contactCenterDashboard->build($month, includeDetails: true);
+        }
+
+        $contactCenterPayload['month'] ??= $month;
+        $contactCenterPayload['month_label'] ??= $selectedMonth->locale('es')->translatedFormat('F Y');
+
+        if ($monthContext['warning'] !== null) {
+            $contactCenterPayload['warnings'] = array_values(array_unique(array_filter([
+                ...($contactCenterPayload['warnings'] ?? []),
+                $monthContext['warning'],
+            ])));
+        }
+
+        return view('reports.commercial-commissions.contact-center-viewer', [
+            'reportUserRole' => ReportUserAccess::role($request),
+            'contactCenterDashboard' => $contactCenterPayload,
         ]);
     }
 
@@ -499,6 +561,7 @@ class CommercialCommissionDashboardController extends Controller
         CommercialCommissionClosureService $closureService,
     ) {
         abort_unless(ReportUserAccess::canViewCommercialCommissions($request), 403);
+        abort_unless(ReportUserAccess::canExportReport($request, 'commercial-commissions'), 403);
         abort_if(ReportUserAccess::isCommissionAuditor($request), 403);
         $role = ReportUserAccess::role($request);
         $isAreaRestricted = ReportUserAccess::isAreaManager($request);
