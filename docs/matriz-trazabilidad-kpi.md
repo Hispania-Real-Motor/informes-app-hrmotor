@@ -904,3 +904,11 @@ corresponde a `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`,
 | Identidad física de Málaga | `Delegacion` ID/nombre → `StoreManagerCommissionTargetService::resolvePhysicalStore` | Ortega, Almacha y Santa Bárbara mantienen claves/IDs independientes; `Malga` es ambiguo y no se remapea automáticamente. |
 | Normalización de leads | `LeadDelegationNormalizer` → alias de nombre visible/grupo/zona | Reconoce los tres nombres nuevos sin cambiar el contrato regional ni fusionar su identidad física con los alias históricos. |
 | Rivas: responsable de cierre | `salesforce_delegation_manager_history` → `DelegationManagerHistoryResolver` | El nombre informado no basta: sin User ID/evidencia el estado es `unresolved`; no se usa Area Manager como sustituto. |
+
+### Continuación posterior a PR #190
+
+| Contrato/KPI | Fuente y transformación | Estado y límites |
+| --- | --- | --- |
+| Identidad económica consolidada de Ernesto | `COMMERCIAL_ECONOMIC_IDENTITY_EQUIVALENCES` + `COMMERCIAL_ECONOMIC_EXCEPTIONS` → representante económico y cuentas originales → reconciliación/Store Manager | Rivas solo para `2026-11`; la cuenta secundaria no crea un segundo componente ni altera la tienda física. La atribución exige destino y roster operativo efectivos. |
+| Equipo económico vacío | Operaciones físicas del establecimiento + excepciones económicas autorizadas → `economic_team_status` / `economic_team_subtotal` | `empty_justified` permite subtotal `0,00` y resultado operativo provisional; nunca certifica. La ausencia de evidencia queda `empty_pending` y bloquea. |
+| Diagnóstico compacto | Filas de dashboard → filtros de delegación, responsable, identidad, propietario, miembro, pendientes y conflictos → conciliación económica proyectada | El modo sin filtros conserva el universo completo. Los modos filtrados no devuelven operaciones, contadores ni incidencias económicas fuera del alcance; el comando no escribe ni consulta Salesforce. |

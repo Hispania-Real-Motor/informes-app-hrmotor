@@ -1542,3 +1542,21 @@ Pruebas:
   de delegación acreditado y el responsable económico confirmado; la cobertura
   temporal continúa sujeta a evidencia verificable y no se inventa una
   adscripción histórica.
+
+Adenda de continuación posterior a PR #190:
+
+- Ernesto Sánchez se calcula bajo una identidad económica consolidada con
+  representante `005Qx00000L0XPhIAN` y cuenta equivalente
+  `005Qx00000IjVTaIAN`. La excepción de destino Rivas solo es válida para
+  `2026-11`; se aplica a la identidad completa, deduplica por Opportunity ID y
+  no mueve la entrega física.
+- Un equipo económico vacío se clasifica como `empty_justified` únicamente
+  cuando la conciliación acredita que todas sus operaciones físicas pertenecen
+  a propietarios con excepción económica autorizada hacia otra delegación.
+  Su subtotal económico es `0,00` y su importe es provisional operativo, nunca
+  certificable. Si no existe esa evidencia, el estado es `empty_pending` y se
+  conserva el bloqueo con su motivo.
+- El diagnóstico compacto reduce también `rows`, `pending_rows`, contadores,
+  estados de propietario, incidencias por tienda y conciliación económica al
+  alcance solicitado. El modo sin filtros no cambia; todas las variantes son
+  read-only y no ejecutan Salesforce.

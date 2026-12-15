@@ -51,6 +51,18 @@ class CommercialCommissionFormulaSettingsTest extends TestCase
         $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000FZT3JIAX', '2026-10'));
         $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000FZT3JIAX', '2026-12'));
 
+        $ernestoPrimary = $config->commercialEconomicExceptionFor('005Qx00000L0XPhIAN', '2026-11');
+        $ernestoEquivalent = $config->commercialEconomicExceptionFor('005Qx00000IjVTaIAN', '2026-11');
+        $this->assertSame('economic_attribution', $ernestoPrimary['type']);
+        $this->assertSame('rivas', $ernestoPrimary['delegation_key']);
+        $this->assertSame('005Qx00000L0XPhIAN', $ernestoPrimary['economic_identity_representative_id']);
+        $this->assertSame(['005Qx00000L0XPhIAN', '005Qx00000IjVTaIAN'], $ernestoPrimary['economic_identity_account_ids']);
+        $this->assertSame('005Qx00000IjVTaIAN', $ernestoEquivalent['salesforce_user_id']);
+        $this->assertSame('005Qx00000L0XPhIAN', $ernestoEquivalent['economic_identity_representative_id']);
+        $this->assertSame('rivas', $ernestoEquivalent['delegation_key']);
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000IjVTaIAN', '2026-10'));
+        $this->assertNull($config->commercialEconomicExceptionFor('005Qx00000IjVTaIAN', '2026-12'));
+
         $antonio = $config->commercialEconomicExceptionFor('005Qx00000CXrufIAD', '2026-12');
         $this->assertSame('eligibility_exclusion', $antonio['type']);
         $this->assertSame('business_function_exclusion', $antonio['code']);

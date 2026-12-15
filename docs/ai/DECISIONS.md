@@ -2356,6 +2356,27 @@ posicionales. Los archivos/directorios de tests atraviesan la comprobación de
 la cadena completa de reparse points, con límite y detección de ciclos, antes
 de ejecutar el proceso hijo.
 
+## 2026-12-15 — continuación PR #190: Ernesto, equipos económicos vacíos y diagnóstico compacto
+
+La excepción económica de Ernesto se registra una sola vez sobre su identidad
+representativa (`005Qx00000L0XPhIAN`) y se resuelve también para la cuenta
+equivalente (`005Qx00000IjVTaIAN`) mediante la equivalencia ID-based vigente
+exclusivamente en noviembre de 2026. El destino autorizado es Rivas. Los
+Opportunity IDs siguen siendo la unidad de deduplicación y la tienda física no
+se reescribe.
+
+Un equipo económico vacío solo se considera justificado cuando todas las
+operaciones físicas de la tienda están cubiertas por una excepción económica
+autorizada hacia otra delegación. En ese caso el subtotal económico es cero y
+el cálculo puede mostrarse como provisional operativo, pero nunca como
+certificable. Sin evidencia suficiente, el equipo permanece pendiente con una
+incidencia explícita. Esta decisión conserva el cierre fail-closed.
+
+Los filtros del diagnóstico compacto proyectan también la conciliación
+económica, no solo las filas de tiendas. `--global-incidents` devuelve las
+incidencias sin repetir el universo económico; el modo sin filtros conserva el
+contrato completo. La proyección es local y de solo lectura.
+
 ## 2026-12-14 — integridad de excepciones económicas e identidad transversal de PR #189
 
 Las excepciones de Comisiones se mantienen en

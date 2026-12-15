@@ -79,9 +79,15 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             }
         }
 
+        $ownerId = trim((string) $this->option('owner'));
+        $hasNonGlobalFilters = $this->hasNonGlobalFilters($ownerId);
+        $hasScopedFilter = $hasNonGlobalFilters || (bool) $this->option('global-incidents');
         $unfilteredRows = $rows;
-        $globalIncidents = $this->globalIncidents($dashboard, $unfilteredRows);
         $rows = $this->filterRows($rows);
+        $globalIncidents = $this->globalIncidents(
+            $dashboard,
+            $hasNonGlobalFilters ? $rows : $unfilteredRows,
+        );
         if ($this->option('global-incidents')) {
             $rows = collect();
         }
@@ -106,7 +112,15 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
         $economicReconciliation = $this->normalizeEconomicReconciliation(
             $dashboard['diagnostics']['store_manager_economic_reconciliation'] ?? [],
         );
-        $ownerId = trim((string) $this->option('owner'));
+        if ($hasScopedFilter) {
+            $economicReconciliation = $this->scopeEconomicReconciliation(
+                $economicReconciliation,
+                $rows,
+                $ownerId,
+                $month,
+                (bool) $this->option('global-incidents'),
+            );
+        }
         $ownerReconciliation = $ownerId === ''
             ? null
             : $this->dashboard->reconcileStoreManagerOwnerDeliveries($month, $ownerId);
@@ -207,6 +221,12 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                     'provisional' => $row['team_provisional_member_count'] ?? 0,
                     'external_shared' => $row['team_external_participant_count'] ?? 0,
                     'unresolved' => $row['team_unresolved_participant_count'] ?? 0,
+                ],
+                'economic_team' => [
+                    'status' => $row['store_manager_economic_team_status'] ?? 'empty_pending',
+                    'label' => $row['store_manager_economic_team_status_label'] ?? null,
+                    'subtotal' => $row['store_manager_economic_team_subtotal'] ?? null,
+                    'empty_reason' => $row['store_manager_economic_team_empty_reason'] ?? null,
                 ],
                 'economic_exceptions' => collect($row['team_components'] ?? [])
                     ->filter(fn (mixed $component): bool => is_array($component) && is_array($component['economic_exception'] ?? null))
@@ -337,6 +357,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
     /** @param Collection<int, array<string, mixed>> $rows */
     private function filterRows(Collection $rows): Collection
     {
+        $ownerId = trim((string) $this->option('owner'));
         $delegations = $this->optionValues('delegation');
         $managers = $this->optionValues('manager');
         $identities = $this->optionValues('identity');
@@ -344,11 +365,17 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
         $pendingEconomic = (bool) $this->option('pending-economic');
         $identityConflicts = (bool) $this->option('identity-conflicts');
 
-        if ($delegations === [] && $managers === [] && $identities === [] && $teamMembers === [] && ! $pendingEconomic && ! $identityConflicts) {
+        if ($ownerId === '' && $delegations === [] && $managers === [] && $identities === [] && $teamMembers === [] && ! $pendingEconomic && ! $identityConflicts) {
             return $rows;
         }
 
-        return $rows->filter(function (array $row) use ($delegations, $managers, $identities, $teamMembers, $pendingEconomic, $identityConflicts): bool {
+        return $rows->filter(function (array $row) use ($ownerId, $delegations, $managers, $identities, $teamMembers, $pendingEconomic, $identityConflicts): bool {
+            if ($ownerId !== '' && ! $this->rowMatchesAny([
+                ...$this->rowIdentityValues($row),
+                ...$this->rowTeamMemberValues($row),
+            ], [$ownerId])) {
+                return false;
+            }
             if ($delegations !== [] && ! $this->rowMatchesDelegation($row, $delegations)) {
                 return false;
             }
@@ -370,6 +397,17 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
 
             return true;
         })->values();
+    }
+
+    private function hasNonGlobalFilters(string $ownerId = ''): bool
+    {
+        return $ownerId !== ''
+            || $this->optionValues('delegation') !== []
+            || $this->optionValues('manager') !== []
+            || $this->optionValues('identity') !== []
+            || $this->optionValues('team-member') !== []
+            || (bool) $this->option('pending-economic')
+            || (bool) $this->option('identity-conflicts');
     }
 
     /** @param array<string, mixed> $row @param array<int, string> $delegations */
@@ -500,6 +538,222 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
             ->filter(fn (mixed $issue): bool => is_string($issue) && trim($issue) !== '')
             ->unique()
             ->values();
+    }
+
+    /**
+     * Restrict the economic reconciliation to the same diagnostic scope as
+     * the selected store rows. Without this projection, a compact diagnostic
+     * could display one filtered store while still returning every economic
+     * operation of the month.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    private function scopeEconomicReconciliation(
+        array $reconciliation,
+        Collection $rows,
+        string $ownerId,
+        string $month,
+        bool $globalIncidents,
+    ): array {
+        if ($globalIncidents || $rows->isEmpty()) {
+            return [
+                ...$reconciliation,
+                'ready' => true,
+                'source_economic_operations_count' => 0,
+                'material_pending_count' => 0,
+                'status_counts' => [],
+                'owner_statuses' => [],
+                'rows' => [],
+                'pending_rows' => [],
+                'unassigned_pending_rows' => [],
+                'issues_by_store' => [],
+                'authorized_exception_owner_ids' => [],
+                'scope_applied' => true,
+                'scope_empty' => true,
+            ];
+        }
+
+        $delegations = $this->optionValues('delegation');
+        $managers = $this->optionValues('manager');
+        $identities = $this->optionValues('identity');
+        $teamMembers = $this->optionValues('team-member');
+        $pendingEconomic = (bool) $this->option('pending-economic');
+        $identityConflicts = (bool) $this->option('identity-conflicts');
+        $delegationKeys = collect($delegations)
+            ->map(fn (string $delegation): string => $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $delegation)
+                ?? $this->formulaConfig->delegationKey($delegation))
+            ->filter()
+            ->unique()
+            ->values();
+
+        $rowStoreKeys = function (array $row): array {
+            $values = array_filter([
+                (string) ($row['store_manager_target_key'] ?? ''),
+                (string) ($row['delegation_name'] ?? ''),
+            ]);
+
+            return collect($values)
+                ->flatMap(fn (string $value): array => array_values(array_filter([
+                    $value,
+                    $this->formulaConfig->canonicalStoreManagerDelegationKey(null, $value),
+                    $this->formulaConfig->delegationKey($value),
+                ])))
+                ->map(fn (string $value): string => $this->formulaConfig->canonicalEconomicDelegationKey($value) ?? $value)
+                ->unique()
+                ->values()
+                ->all();
+        };
+        $selectedRowStoreKeys = $rows
+            ->flatMap(fn (array $row): array => $rowStoreKeys($row))
+            ->unique()
+            ->values();
+        $selectedRowIdentityValues = $rows
+            ->flatMap(fn (array $row): array => [
+                ...$this->rowIdentityValues($row),
+                ...$this->rowTeamMemberValues($row),
+            ])
+            ->filter()
+            ->unique()
+            ->values();
+
+        $matches = function (mixed $candidate) use (
+            $ownerId,
+            $delegationKeys,
+            $managers,
+            $identities,
+            $teamMembers,
+            $pendingEconomic,
+            $identityConflicts,
+            $selectedRowStoreKeys,
+            $selectedRowIdentityValues,
+            $month,
+        ): bool {
+            if (! is_array($candidate)) {
+                return false;
+            }
+
+            $physicalStoreKeys = collect($candidate['physical_store_keys'] ?? [])
+                ->map(fn (mixed $key): string => trim((string) $key))
+                ->filter()
+                ->values();
+            $economicStoreKeys = collect($candidate['economic_team_delegation_keys'] ?? [])
+                ->map(fn (mixed $key): string => trim((string) $key))
+                ->filter()
+                ->values();
+            $storeKeys = $physicalStoreKeys->merge($economicStoreKeys)->unique();
+            $values = [
+                (string) ($candidate['owner_id'] ?? ''),
+                (string) ($candidate['source_owner_id'] ?? ''),
+                (string) ($candidate['economic_identity_representative_id'] ?? ''),
+                ...array_map('strval', $candidate['economic_identity_account_ids'] ?? []),
+                ...$physicalStoreKeys->all(),
+                ...$economicStoreKeys->all(),
+            ];
+            $canonicalIdentityValues = collect($values)
+                ->filter()
+                ->flatMap(fn (string $value): array => [
+                    $value,
+                    $this->formulaConfig->commercialEconomicIdentityId($value, $month),
+                ])
+                ->filter()
+                ->unique()
+                ->all();
+            $identityScoped = $selectedRowIdentityValues->isNotEmpty()
+                && $this->rowMatchesAny($values, $selectedRowIdentityValues->all());
+
+            if ($ownerId !== '' && ! $this->rowMatchesAny($canonicalIdentityValues, [
+                $ownerId,
+                $this->formulaConfig->commercialEconomicIdentityId($ownerId, $month),
+            ])) {
+                return false;
+            }
+            if ($delegationKeys->isNotEmpty()
+                && $delegationKeys->intersect($storeKeys)->isEmpty()
+                && ! $identityScoped) {
+                return false;
+            }
+            if ($identities !== [] && ! $this->rowMatchesAny($canonicalIdentityValues, [
+                ...$identities,
+                ...array_map(fn (string $identity): string => $this->formulaConfig->commercialEconomicIdentityId($identity, $month), $identities),
+            ])) {
+                return false;
+            }
+            if ($teamMembers !== [] && ! $this->rowMatchesAny($canonicalIdentityValues, [
+                ...$teamMembers,
+                ...array_map(fn (string $identity): string => $this->formulaConfig->commercialEconomicIdentityId($identity, $month), $teamMembers),
+            ])) {
+                return false;
+            }
+
+            $storeScoped = $selectedRowStoreKeys->isNotEmpty()
+                && $selectedRowStoreKeys->intersect($storeKeys)->isNotEmpty();
+            if ($managers !== [] && ! $storeScoped && ! $identityScoped) {
+                return false;
+            }
+            if (($pendingEconomic || $identityConflicts) && ! $storeScoped && ! $identityScoped && $ownerId === '') {
+                return false;
+            }
+
+            return true;
+        };
+
+        $allRows = collect($reconciliation['rows'] ?? [])
+            ->filter($matches)
+            ->values();
+        $pendingRows = collect($reconciliation['pending_rows'] ?? [])
+            ->filter($matches)
+            ->concat($allRows->filter(fn (array $row): bool => ($row['material_pending'] ?? false) === true))
+            ->unique(fn (array $row): string => (string) ($row['operation_id'] ?? $row['opportunity_id'] ?? spl_object_id((object) $row)))
+            ->values();
+        $unassignedPendingRows = collect($reconciliation['unassigned_pending_rows'] ?? [])
+            ->filter($matches)
+            ->concat($pendingRows->filter(fn (array $row): bool => ($row['physical_store_keys'] ?? []) === []))
+            ->unique(fn (array $row): string => (string) ($row['operation_id'] ?? $row['opportunity_id'] ?? spl_object_id((object) $row)))
+            ->values();
+        $scopedStoreKeys = $selectedRowStoreKeys
+            ->merge($allRows->flatMap(fn (array $row): array => array_map('strval', $row['physical_store_keys'] ?? [])))
+            ->unique()
+            ->values();
+        $ownerStatuses = $allRows
+            ->groupBy(fn (array $row): string => (string) ($row['owner_id'] ?? ''))
+            ->map(function (Collection $ownerRows, string $scopedOwnerId): array {
+                return [
+                    'owner_id' => $scopedOwnerId !== '' ? $scopedOwnerId : null,
+                    'operation_count' => $ownerRows->count(),
+                    'statuses' => $ownerRows->pluck('status')->unique()->values()->all(),
+                    'material_pending' => $ownerRows->contains(fn (array $row): bool => ($row['material_pending'] ?? false) === true),
+                ];
+            })
+            ->values()
+            ->all();
+        $issuesByStore = collect($reconciliation['issues_by_store'] ?? [])
+            ->filter(fn (mixed $issues, string $storeKey): bool => $scopedStoreKeys->contains($storeKey))
+            ->all();
+        $authorizedOwners = $allRows
+            ->filter(fn (array $row): bool => ($row['economic_exception_authorized'] ?? false) === true)
+            ->pluck('owner_id')
+            ->filter()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        return [
+            ...$reconciliation,
+            'ready' => $pendingRows->isEmpty(),
+            'source_economic_operations_count' => $allRows->count(),
+            'material_pending_count' => $pendingRows->count(),
+            'status_counts' => $allRows->countBy('status')->map(fn (mixed $count): int => (int) $count)->all(),
+            'owner_statuses' => $ownerStatuses,
+            'rows' => $allRows->all(),
+            'pending_rows' => $pendingRows->all(),
+            'unassigned_pending_rows' => $unassignedPendingRows->all(),
+            'issues_by_store' => $issuesByStore,
+            'authorized_exception_owner_ids' => $authorizedOwners,
+            'scope_applied' => true,
+            'scope_empty' => false,
+        ];
     }
 
     /** @param array<string, mixed> $reconciliation @return array<string, mixed> */

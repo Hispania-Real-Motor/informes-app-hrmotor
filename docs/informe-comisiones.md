@@ -1849,3 +1849,23 @@ administrativa verificable pueden cerrar el diagnóstico. La sincronización
 posterior debe ejecutarse, previa autorización, con
 `salesforce:sync-monthly-commercial` y
 `salesforce:sync-delegation-managers`; esta PR no ejecuta ninguno de los dos.
+
+### Continuación posterior a PR #190 — Ernesto y equipos económicos vacíos
+
+La identidad económica de Ernesto se consolida por el representante
+`005Qx00000L0XPhIAN` y la cuenta equivalente `005Qx00000IjVTaIAN`. La
+atribución autorizada a Rivas solo está activa para noviembre de 2026 y se
+resuelve para toda la identidad consolidada. Las operaciones se deduplican por
+`Opportunity.Id`; las tiendas físicas y la exención del jefe acreditado no se
+alteran.
+
+Si una tienda queda sin miembros económicos porque todas sus operaciones
+físicas están atribuidas por una excepción autorizada a otra delegación, el
+estado es `empty_justified`, el subtotal económico es `0,00` y el resultado es
+solo operativo provisional. El cierre no puede certificarlo. Un equipo vacío
+sin evidencia equivalente permanece `empty_pending` con incidencia explícita.
+
+El diagnóstico compacto filtra conjuntamente las filas y su conciliación
+económica para los modos de delegación, responsable, identidad, miembro,
+pendientes, conflictos y propietario. `--global-incidents` no devuelve el
+universo económico completo y el modo sin filtros conserva el contrato íntegro.

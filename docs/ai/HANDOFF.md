@@ -1,5 +1,88 @@
 # Handoff para agentes
 
+## 2026-12-15 — nueva PR de cierre de responsables y conciliación económica
+
+### Resultado y alcance
+
+La PR #190 ya está integrada en `main` (`e9c22b82156900af7334fccf4a59f21295920a34`).
+La continuación se prepara en la rama `codex/november-store-manager-settlement`,
+creada desde ese `main`, conservando los dos commits del contrato de importación
+mensual de responsables sin duplicar cambios integrados. Esta entrega completa
+únicamente la atribución económica autorizada de Ernesto, el tratamiento
+provisional de equipos económicos vacíos y el filtrado real del diagnóstico
+compacto.
+
+Ernesto se consolida por la identidad representativa
+`005Qx00000L0XPhIAN` y la cuenta equivalente `005Qx00000IjVTaIAN`; la
+excepción de atribución a Rivas está limitada a `2026-11` y se aplica a ambas
+cuentas sin duplicar oportunidades ni modificar la tienda física. La exención
+del jefe acreditado se conserva.
+
+Cuando todas las operaciones físicas de una tienda están cubiertas por una
+excepción económica autorizada hacia otra delegación, un roster económico vacío
+se marca `empty_justified`, expone subtotal económico `0,00` y permite solo un
+resultado operativo provisional. No puede convertirse en resultado certificable.
+Un equipo vacío sin esa evidencia conserva estado pendiente y motivo explícito.
+
+El diagnóstico `commissions:diagnose-store-manager` aplica el mismo alcance a
+filas y conciliación económica para `--global-incidents`, `--pending-economic`,
+`--identity-conflicts`, `--identity`, `--owner`, `--delegation` y
+`--team-member`. El modo sin filtros conserva el contrato completo; el comando
+sigue siendo read-only y no realiza consultas Salesforce.
+
+### Archivos modificados en esta continuación
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `tests/Feature/CommercialCommissionFormulaSettingsTest.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `tests/Feature/DiagnoseStoreManagerCommissionsCommandTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Seguridad, rendimiento y límites
+
+No se modifican fórmulas, cierres definitivos, objetivos productivos, Salesforce,
+sincronizaciones, migraciones, dependencias ni permisos. La excepción se
+resuelve por ID y periodo, exige el resultado de conciliación autorizado y no
+convierte una adscripción desconocida en pertenencia económica. El diagnóstico
+reutiliza el payload ya materializado y limita en memoria sus filas; no añade
+N+1 ni llamadas remotas.
+
+El CSV `jefes-tienda-2026-11.csv` permanece fuera de Git y no se importa. El
+procedimiento autorizado sigue siendo: sustituir el marcador de `recorded_by`
+en una copia externa, ejecutar el dry-run con
+`--contract=store-manager-2026-11`, revisar la previsualización, persistir solo
+con autorización independiente y validar después con el comando read-only. No
+se ejecuta ninguno de esos pasos productivos en esta PR.
+
+### Validación de esta continuación
+
+El preflight aislado terminó en `PREFLIGHT_STATUS=READY`; no existe `.env`, no
+se heredaron credenciales, y la auditoría `composer audit --locked --no-dev`
+no encontró avisos de seguridad. Las pruebas focalizadas finales del diagnóstico
+pasaron 7 tests y 38 assertions, incluyendo `--owner`, `--delegation`,
+`--identity`, `--pending-economic`, `--identity-conflicts`, `--team-member` y
+`--global-incidents`. También pasó el caso combinado de miembro e identidad
+conflictiva (1 test, 5 assertions).
+
+Antes de esta última regresión ya habían pasado las suites afectadas: Store
+Manager (102 tests, 659 assertions), dashboard (63, 538), configuración de
+fórmulas (14, 98), readiness (31, 90), cierres (24, 202), evolución de
+gobierno (21, 87) e importación de responsables (8, 32). Pint, lint PHP y
+`git diff --check` pasaron. No se requiere build de frontend porque no cambian
+fuentes ni assets.
+
+Las pruebas locales de Documentation Integrity no pudieron ejecutarse porque el
+worktree no dispone de Python; solo está presente el alias de Microsoft Store.
+El agente `report_docs_maintainer` tampoco está expuesto en esta sesión, por lo
+que la actualización documental se realizó manualmente como fallback y queda
+sujeta al check remoto `docs-integrity`.
+
 ## 2026-12-15 — contrato externo de responsables de noviembre de PR #190
 
 ### Resultado y alcance

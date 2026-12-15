@@ -1857,6 +1857,10 @@ class CommercialCommissionDashboardService
                 'team_unresolved_participant_count' => $team['unresolved_participant_count'],
                 'team_external_participants' => $team['external_participants'],
                 'team_unresolved_participants' => $team['unresolved_participants'],
+                'store_manager_economic_team_status' => $team['economic_team_status'],
+                'store_manager_economic_team_status_label' => $team['economic_team_status_label'],
+                'store_manager_economic_team_subtotal' => $team['economic_team_subtotal'],
+                'store_manager_economic_team_empty_reason' => $team['economic_team_empty_reason'],
                 'store_manager_salesforce_user_id' => $manager['store_manager_salesforce_user_id'] ?? null,
                 'store_manager_name' => $manager['store_manager_name'] ?? null,
                 'store_manager_identity_status' => $manager['store_manager_identity_status'] ?? 'unresolved',
@@ -2351,6 +2355,36 @@ class CommercialCommissionDashboardService
             ];
         }
 
+        $economicTeamEmptyJustified = false;
+        $economicTeamEmptyReason = null;
+        $economicTeamStatus = 'populated';
+        if ($memberIds->isEmpty()) {
+            $economicTeamEmptyJustified = $operations->isNotEmpty()
+                && $operations->every(function (SalesforceOpportunity $operation) use ($month, $physicalDelegationKey, $authorizedEconomicExceptionOwnerIds): bool {
+                    $ownerId = $this->economicIdentityId((string) $operation->owner_id, $month);
+                    $exception = $this->formulaConfig->commercialEconomicExceptionFor($ownerId, $month);
+                    $destinationKey = $this->formulaConfig->canonicalEconomicDelegationKey($exception['delegation_key'] ?? null);
+
+                    return $ownerId !== ''
+                        && isset($authorizedEconomicExceptionOwnerIds[$ownerId])
+                        && ($exception['type'] ?? null) === 'economic_attribution'
+                        && $destinationKey !== null
+                        && $destinationKey !== $physicalDelegationKey;
+                });
+            $economicTeamStatus = $economicTeamEmptyJustified ? 'empty_justified' : 'empty_pending';
+            $economicTeamEmptyReason = $economicTeamEmptyJustified
+                ? 'Equipo económico vacío justificado: todas las operaciones físicas del periodo pertenecen a propietarios con atribución económica autorizada a otra delegación.'
+                : 'Equipo económico vacío pendiente: no existe evidencia suficiente para justificar la ausencia de miembros económicos en el periodo.';
+            if (! $economicTeamEmptyJustified) {
+                $economicIssues[] = $economicTeamEmptyReason;
+            }
+        }
+
+        $economicTeamSubtotal = $economicTeamEmptyJustified
+            ? 0.0
+            : ($subtotals !== [] && collect($subtotals)->every(fn (mixed $subtotal): bool => is_numeric($subtotal))
+                ? round((float) collect($subtotals)->sum(), 2)
+                : null);
         $economicIssues = array_values(array_unique($economicIssues));
         $uncertaintyIssues = array_values(array_unique($uncertaintyIssues));
         $allIssues = array_values(array_unique([
@@ -2359,12 +2393,17 @@ class CommercialCommissionDashboardService
             ...$membershipIssues,
             ...$uncertaintyIssues,
         ]));
-        $allSubtotalsKnown = $memberIds->isNotEmpty()
-            && count($subtotals) === $memberIds->count()
-            && collect($subtotals)->every(fn (mixed $subtotal): bool => is_numeric($subtotal));
+        $allSubtotalsKnown = $economicTeamEmptyJustified
+            || ($memberIds->isNotEmpty()
+                && count($subtotals) === $memberIds->count()
+                && collect($subtotals)->every(fn (mixed $subtotal): bool => is_numeric($subtotal)));
+        $economicTeamResolved = $memberIds->isNotEmpty()
+            || $economicTeamEmptyJustified
+            || ($operations->isEmpty() && (int) ($roster['operational_member_count'] ?? 0) > 0);
         $operationalComplete = ($economicIssues === [] && $blockingUncertaintyIssues === [] && $allSubtotalsKnown)
-            && ($memberIds->isNotEmpty() || ($operations->isEmpty() && (int) ($roster['operational_member_count'] ?? 0) > 0));
+            && $economicTeamResolved;
         $certifiableComplete = $operationalComplete
+            && ! $economicTeamEmptyJustified
             && ($roster['status'] ?? 'pending') === 'verified'
             && $uncertaintyIssues === []
             && $operationalMembers->every(fn (array $member): bool => ($member['operational_provisional'] ?? true) === false);
@@ -2384,6 +2423,14 @@ class CommercialCommissionDashboardService
             'economic_data_diagnostics' => $economicDataDiagnostics,
             'subtotal_pending_causes' => $subtotalPendingCauses,
             'subtotals' => $subtotals,
+            'economic_team_status' => $economicTeamStatus,
+            'economic_team_status_label' => match ($economicTeamStatus) {
+                'empty_justified' => 'Equipo económico vacío justificado',
+                'empty_pending' => 'Equipo económico vacío pendiente',
+                default => 'Equipo económico con miembros',
+            },
+            'economic_team_subtotal' => $economicTeamSubtotal,
+            'economic_team_empty_reason' => $economicTeamEmptyReason,
             'components' => $components,
             'external_participants' => $externalParticipants,
             'unresolved_participants' => $unresolvedParticipants,
