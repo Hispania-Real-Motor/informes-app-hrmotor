@@ -1431,6 +1431,23 @@ Pruebas:
   histórico único o la última observación actual inequívoca como provisional,
   sin promover `history_verified`; varios candidatos dejan el responsable
   ambiguo.
+- El contrato empresarial de responsables de noviembre se valida con
+  `commissions:import-delegation-manager-evidence <csv> --contract=store-manager-2026-11 --dry-run`.
+  Exige 34 filas del mes, 30 `month_end`, 4 `provisional_month_end`, 26
+  responsables distintos, IDs de delegación únicos y `source=it_confirmation`;
+  el CSV permanece fuera de Git y no contiene asignaciones hardcodeadas en la
+  aplicación. `recorded_by=REEMPLAZAR_POR_RESPONSABLE` se rechaza hasta que el
+  operador lo sustituya. `month_end` selecciona el cierre operativo sin
+  acreditar toda la cobertura, y `provisional_month_end` solo se admite para
+  noviembre de 2026; ambos mantienen `history_verified=false` y no permiten
+  certificar. Badajoz queda fuera del contrato y no se modifica.
+- Después de una persistencia autorizada, la validación es read-only mediante
+  `commissions:diagnose-store-manager 2026-11 --global-incidents`. La orden
+  muestra anterior/nuevo, tipo, procedencia, provisionalidad, conflictos,
+  estado de cierre y responsables; una protección de cierre definitivo aborta
+  el lote y la transacción es idempotente. No se ejecutan Salesforce,
+  sincronizaciones ni conciliaciones físicas de Málaga como parte del
+  procedimiento.
 - Antes de noviembre de 2026, las fechas históricas de alta/reingreso pueden
   proceder de `ImportHrEmploymentDates`, que valida un CSV contra
   `SalesforceUser`, persiste `hr_employment_dates` y exige `--imported-by`.

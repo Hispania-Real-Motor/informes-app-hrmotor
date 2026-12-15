@@ -164,6 +164,9 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'store' => $row['delegation_name'] ?? null,
                 'manager' => [
                     'name' => $row['store_manager_name'] ?? null,
+                    'history_status' => $row['store_manager_history_status'] ?? 'unverified',
+                    'closing_status' => $row['store_manager_closing_status'] ?? 'unverified',
+                    'closing_evidence_type' => $row['store_manager_closing_evidence_type'] ?? null,
                     'status' => $row['store_manager_manager_operational_status'] ?? 'unresolved',
                     'source' => $row['store_manager_operational_source'] ?? null,
                     'provisional' => (bool) ($row['store_manager_operational_provisional'] ?? true),

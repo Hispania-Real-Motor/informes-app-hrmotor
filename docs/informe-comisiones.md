@@ -1316,6 +1316,59 @@ solicitada queda activa y que no aparece el estado visual de bloqueado.
 - Backfill unitario en validación: `php artisan commissions:record-delegation-manager-evidence <delegation-id> "<delegación>" <manager-id> "<jefe>" 2026-07 --source=it_confirmation --reference=<referencia> --recorded-by=<usuario> --evidence-type=month_end --dry-run`.
 - Backfill por lote: `php artisan commissions:import-delegation-manager-evidence <csv> --dry-run`. El CSV requiere `delegation_id,delegation_name,manager_id,manager_name,month,source,reference,recorded_by,evidence_type`. No usar `full_month` salvo evidencia real de cobertura completa.
 
+#### Contrato de responsables de noviembre de 2026
+
+El listado mensual autorizado se conserva fuera del repositorio y no se
+hardcodea en servicios ni en documentación. El contrato estructural
+`store-manager-2026-11` valida 34 filas de `2026-11`, 30 evidencias
+`month_end`, 4 `provisional_month_end`, 26 responsables Salesforce distintos,
+IDs de delegación no duplicados y `source=it_confirmation`. El contrato no
+incluye Badajoz: su identidad, responsable, operaciones y evidencias se
+mantienen sin cambios. `provisional_month_end` solo está autorizado para
+noviembre de 2026.
+
+`month_end` selecciona el responsable confirmado al cierre para la atribución
+operativa, pero conserva `history_verified=false` cuando no acredita todo el
+mes. `provisional_month_end` se selecciona como asignación operativa
+provisional. Ninguno de los dos tipos fabrica cobertura histórica, habilita una
+exención ficticia ni permite certificar un cierre; `full_month` sigue siendo el
+único tipo de este importador que acredita cobertura mensual completa.
+
+El procedimiento autorizado, siempre sobre una réplica/local de trabajo y con
+el CSV recibido fuera de Git, es:
+
+1. Sustituir `REEMPLAZAR_POR_RESPONSABLE` en una copia controlada por la
+   identidad real del operador. No persistir esa copia ni sus datos productivos
+   en el repositorio.
+2. Ejecutar el dry-run, que no escribe y muestra por fila la asignación
+   anterior, la nueva, el tipo de evidencia y si se trata de alta, sustitución,
+   conservación o conflicto:
+
+   ```text
+   php artisan commissions:import-delegation-manager-evidence <csv> --contract=store-manager-2026-11 --dry-run
+   ```
+
+   Deben revisarse las 34 filas, el reparto 30/4, los 26 IDs distintos, la
+   ausencia de duplicados, la ausencia de Badajoz y cualquier periodo protegido
+   por cierre definitivo. Un error cancela el lote completo.
+3. Solo tras la revisión independiente del dry-run y autorización explícita,
+   ejecutar la misma orden sin `--dry-run`. La persistencia es transaccional,
+   idempotente por delegación/mes/tipo, no llama a Salesforce y rechaza el lote
+   si el periodo tiene un cierre definitivo.
+4. Validar en lectura después de la persistencia:
+
+   ```text
+   php artisan commissions:diagnose-store-manager 2026-11 --global-incidents
+   ```
+
+   El JSON debe permitir contrastar cada responsable, `history_status`,
+   `closing_status`, `closing_evidence_type`, procedencia operativa,
+   provisionalidad, incidencias y estado del cierre. Deben conservarse las
+   operaciones físicas y objetivos existentes, Badajoz sin cambios, Málaga
+   Santa Bárbara como identidad independiente y cualquier cierre/snapshot
+   definitivo intacto. Este diagnóstico es read-only; no sustituye la
+   aprobación ni ejecuta sincronizaciones.
+
 ### Interacción compacta de preparación, aprobación y Contact Center
 
 Las tablas de Comisiones se presentan sin reservar altura cuando el contenido es

@@ -89,6 +89,7 @@ class DelegationManagerHistoryResolver
                 'store_manager_name' => $closingVerified ? $closing->manager_name : null,
                 'store_manager_history_status' => $closingVerified ? 'verified' : 'unverified',
                 'store_manager_closing_status' => $closingVerified ? 'verified' : 'unverified',
+                'store_manager_closing_evidence_type' => $closing !== null ? $this->evidenceType($closing) : null,
                 // The selected closing manager owns the monthly economic
                 // attribution. Rotation coverage remains auditable but is no
                 // longer a blocker when the closing identity is evidenced.
@@ -158,6 +159,69 @@ class DelegationManagerHistoryResolver
                     'store_manager_operational_issues' => $delegationIdentityIssues,
                 ]];
             }
+
+            $timeline = $rows->get($key, collect());
+            $monthEnd = $month->addMonth();
+            $closingInstant = $monthEnd->subSecond();
+            $inMonth = $timeline->filter(fn (SalesforceDelegationManagerHistory $row): bool => $row->coverage_from !== null
+                && $row->coverage_from->lt($monthEnd)
+                && ($row->coverage_to === null || $row->coverage_to->gt($month))
+                && filled($row->manager_salesforce_user_id));
+            $businessClosing = $inMonth
+                ->filter(fn (SalesforceDelegationManagerHistory $row): bool => in_array($this->evidenceType($row), [
+                    DelegationManagerEvidenceService::TYPE_MONTH_END,
+                    DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
+                ], true)
+                    && $row->coverage_from->lte($closingInstant)
+                    && ($row->coverage_to === null || $row->coverage_to->gt($closingInstant)))
+                ->sortByDesc('effective_at')
+                ->values();
+            $businessClosingIds = $businessClosing->pluck('manager_salesforce_user_id')->unique()->values();
+            $strictManagerId = (string) ($base['store_manager_salesforce_user_id'] ?? '');
+
+            if ($businessClosingIds->count() > 1) {
+                return [$key => [
+                    ...$base,
+                    'store_manager_salesforce_user_id' => null,
+                    'store_manager_name' => null,
+                    'store_manager_history_status' => 'unverified',
+                    'store_manager_closing_status' => 'ambiguous',
+                    'store_manager_closing_evidence_type' => null,
+                    'store_manager_operational_status' => 'ambiguous',
+                    'store_manager_operational_source' => null,
+                    'store_manager_operational_provisional' => true,
+                    'store_manager_operational_issues' => ['Existen varias confirmaciones de cierre de negocio con responsables distintos para el mismo periodo.'],
+                ]];
+            }
+
+            if ($businessClosingIds->count() === 1
+                && ($strictManagerId === '' || $strictManagerId !== (string) $businessClosingIds->first())) {
+                $candidate = $businessClosing->first();
+                $evidenceType = $this->evidenceType($candidate);
+                $isProvisional = $evidenceType === DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END;
+
+                return [$key => [
+                    ...$base,
+                    'store_manager_salesforce_user_id' => (string) $candidate->manager_salesforce_user_id,
+                    'store_manager_name' => $candidate->manager_name ?: $names->get((string) $candidate->manager_salesforce_user_id),
+                    // A closing confirmation selects the economic manager for
+                    // the operational report, but it does not fabricate full
+                    // monthly history or make the row certifiable.
+                    'store_manager_history_status' => 'unverified',
+                    'store_manager_closing_status' => $isProvisional ? 'provisional' : 'confirmed',
+                    'store_manager_closing_evidence_type' => $evidenceType,
+                    'store_manager_rotation_history_status' => 'unverified',
+                    'store_manager_operational_status' => $isProvisional ? 'provisional_closing' : 'confirmed_closing',
+                    'store_manager_operational_source' => $isProvisional
+                        ? 'business_provisional_closing_confirmation'
+                        : 'business_closing_confirmation',
+                    'store_manager_operational_provisional' => true,
+                    'store_manager_operational_issues' => [$isProvisional
+                        ? 'La asignacion provisional de cierre no acredita retrospectivamente la cobertura completa del mes.'
+                        : 'La confirmacion de cierre no acredita retrospectivamente la cobertura completa del mes.'],
+                ]];
+            }
+
             if (($base['store_manager_history_status'] ?? null) === 'verified'
                 && filled($base['store_manager_salesforce_user_id'] ?? null)) {
                 return [$key => [
@@ -169,12 +233,6 @@ class DelegationManagerHistoryResolver
                 ]];
             }
 
-            $timeline = $rows->get($key, collect());
-            $monthEnd = $month->addMonth();
-            $inMonth = $timeline->filter(fn (SalesforceDelegationManagerHistory $row): bool => $row->coverage_from !== null
-                && $row->coverage_from->lt($monthEnd)
-                && ($row->coverage_to === null || $row->coverage_to->gt($month))
-                && filled($row->manager_salesforce_user_id));
             $historicalInMonth = $inMonth->reject(
                 fn (SalesforceDelegationManagerHistory $row): bool => in_array($row->source, ['daily_observation', 'current_observation'], true)
             );
@@ -396,6 +454,7 @@ class DelegationManagerHistoryResolver
                 'store_manager_name' => null,
                 'store_manager_history_status' => 'unverified',
                 'store_manager_closing_status' => 'unverified',
+                'store_manager_closing_evidence_type' => null,
                 'store_manager_rotation_history_status' => 'unverified',
                 'store_manager_distinct_count' => null,
                 'store_manager_alert' => null,
@@ -414,6 +473,7 @@ class DelegationManagerHistoryResolver
             'store_manager_name' => null,
             'store_manager_history_status' => 'unverified',
             'store_manager_closing_status' => 'unverified',
+            'store_manager_closing_evidence_type' => null,
             'store_manager_rotation_history_status' => 'unverified',
             'store_manager_distinct_count' => 0,
             'store_manager_alert' => null,
@@ -446,5 +506,17 @@ class DelegationManagerHistoryResolver
         }
 
         return true;
+    }
+
+    private function evidenceType(SalesforceDelegationManagerHistory $row): ?string
+    {
+        $sourceKey = (string) $row->source_key;
+
+        return match (true) {
+            str_starts_with($sourceKey, 'confirmed-full:') => DelegationManagerEvidenceService::TYPE_FULL_MONTH,
+            str_starts_with($sourceKey, 'confirmed-close:') => DelegationManagerEvidenceService::TYPE_MONTH_END,
+            str_starts_with($sourceKey, 'provisional-close:') => DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
+            default => null,
+        };
     }
 }

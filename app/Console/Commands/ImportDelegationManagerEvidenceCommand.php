@@ -12,7 +12,8 @@ class ImportDelegationManagerEvidenceCommand extends Command
 {
     protected $signature = 'commissions:import-delegation-manager-evidence
         {file : CSV UTF-8 con cabeceras de evidencia}
-        {--dry-run : Valida todas las filas sin persistir}';
+        {--dry-run : Valida todas las filas sin persistir}
+        {--contract= : Contrato empresarial opcional, por ejemplo store-manager-2026-11}';
 
     protected $description = 'Importa en lote evidencia auditada de jefes de tienda';
 
@@ -20,14 +21,11 @@ class ImportDelegationManagerEvidenceCommand extends Command
     {
         try {
             $rows = $this->readCsv((string) $this->argument('file'));
-            $validated = [];
-            foreach ($rows as $index => $row) {
-                try {
-                    $validated[] = $evidence->validate($row);
-                } catch (ValidationException $exception) {
-                    foreach ($exception->errors()['evidence'] ?? ['Evidencia no valida.'] as $error) {
-                        $this->error('Fila '.($index + 2).': '.$error);
-                    }
+            $validation = $evidence->validateBatch($rows);
+            $validated = $validation['validated'];
+            foreach ($validation['errors'] as $index => $errors) {
+                foreach ($errors as $error) {
+                    $this->error('Fila '.($index + 2).': '.$error);
                 }
             }
         } catch (RuntimeException $exception) {
@@ -42,16 +40,58 @@ class ImportDelegationManagerEvidenceCommand extends Command
             return self::FAILURE;
         }
 
+        if ($this->option('contract') !== null) {
+            try {
+                $evidence->validateBusinessContract(array_values($validated), (string) $this->option('contract'));
+            } catch (ValidationException $exception) {
+                foreach ($exception->errors()['evidence'] ?? ['Contrato de importacion no valido.'] as $error) {
+                    $this->error('Contrato: '.$error);
+                }
+                $this->error('Import cancelado: ninguna fila ha sido persistida.');
+
+                return self::FAILURE;
+            }
+        }
+
         if ($this->option('dry-run')) {
+            $this->writePreview($evidence->preview($validated));
             $this->info('Dry-run correcto: '.count($validated).' filas validas.');
 
             return self::SUCCESS;
         }
 
-        DB::transaction(fn () => collect($validated)->each(fn (array $row) => $evidence->record($row)));
+        try {
+            DB::transaction(fn () => $evidence->recordBatch($validated));
+        } catch (ValidationException $exception) {
+            foreach ($exception->errors()['evidence'] ?? ['Evidencia no valida.'] as $error) {
+                $this->error($error);
+            }
+            $this->error('Import cancelado: ninguna fila ha sido persistida.');
+
+            return self::FAILURE;
+        }
         $this->info('Import completado: '.count($validated).' evidencias registradas.');
 
         return self::SUCCESS;
+    }
+
+    /** @param array<int, array<string, mixed>> $preview */
+    private function writePreview(array $preview): void
+    {
+        foreach ($preview as $row) {
+            $previous = $row['previous_manager_id'] === null
+                ? 'sin evidencia previa'
+                : $row['previous_manager_id'].' ('.$row['previous_manager_name'].')';
+            $this->line(sprintf(
+                '%s | anterior: %s | nuevo: %s (%s) | %s | %s',
+                $row['delegation_name'],
+                $previous,
+                $row['manager_id'],
+                $row['manager_name'],
+                $row['evidence_type'],
+                $row['change'],
+            ));
+        }
     }
 
     /** @return array<int, array<string, string>> */
