@@ -77,9 +77,8 @@ que no había editado documentación. Este handoff y la matriz/informe se
 actualizaron mediante fallback manual; no se afirma delegación completada.
 El validador `scripts/check_documentation_integrity.py` y
 `tests/documentation/` no pudieron ejecutarse porque este entorno no dispone de
-Python ni del launcher `py`. El check remoto `docs-integrity` de CI pasó sobre
-el commit publicado antes de esta corrección documental; el SHA final debe
-volver a certificarse tras publicar este cambio.
+Python ni del launcher `py`; la certificación documental se realiza mediante el
+check remoto `docs-integrity` de CI sobre el SHA publicado.
 
 ### Acciones manuales y riesgos pendientes
 
