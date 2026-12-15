@@ -1,10 +1,29 @@
 # Decisiones de negocio pendientes
 
-Actualizado: 2026-12-14.
+Actualizado: 2026-12-15.
 
 Este documento contiene exclusivamente decisiones que el código no puede tomar
 sin una definición funcional o una validación externa. Las decisiones ya
 implantadas se resumen al final y no deben volver a tratarse como pendientes.
+
+## 2026-12-15 — contrato confirmado de responsables de noviembre
+
+El archivo externo de responsables de noviembre queda confirmado como contrato
+de importación, pero sus asignaciones no se incorporan al repositorio ni se
+hardcodean. El contrato contiene 34 delegaciones, 30 asignaciones confirmadas
+de cierre, 4 provisionales, 26 responsables distintos, IDs Salesforce
+resueltos y ninguna delegación duplicada. Badajoz permanece sin modificaciones
+y la conciliación física de Málaga no forma parte de este alcance.
+
+La herramienta exige sustituir el marcador `REEMPLAZAR_POR_RESPONSABLE` por la
+identidad real del operador antes de importar. `month_end` sirve para la
+atribución operativa del responsable al cierre sin fabricar cobertura histórica;
+`provisional_month_end` solo se autoriza para noviembre de 2026 y no es
+certificable. El dry-run obligatorio muestra sustituciones, altas,
+conservaciones, provisionalidad y conflictos. La persistencia posterior es
+transaccional, idempotente y está bloqueada para cierres definitivos; la
+validación posterior se realiza con el diagnóstico read-only. No se ejecuta la
+importación productiva en esta PR.
 
 ## 2026-12-14 — excepciones cerradas por Dirección Comercial
 
