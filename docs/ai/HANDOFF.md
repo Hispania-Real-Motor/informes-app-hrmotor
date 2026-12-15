@@ -113,12 +113,24 @@ otro commit.
 
 ### Acciones manuales y pendientes
 
-Publicar el commit en la misma rama y actualizar la descripción de la PR con
-el contrato `Docs-Impact` y la evidencia documental. La PR debe permanecer
-abierta y sin merge. Las nuevas cuentas incorporadas después de un mes cerrado
-no tienen cobertura histórica hasta un snapshot futuro independientemente
-certificado o el procedimiento autorizado de cierre; el bloqueo visible es
-intencionado y evita aparentar cobertura completa.
+`origin/main` (`497cef79299826eee842883e9c18683750f132a1`) se integró en la
+rama de la PR con el merge commit `11040001880631513bb40bcd1e0e42d4e0f80f21`.
+Se resolvieron únicamente los conflictos de `docs/ai/DECISIONS.md`,
+`docs/ai/HANDOFF.md` y `docs/matriz-trazabilidad-kpi.md`, conservando los
+bloques de Campañas y de main. No se fusionó la PR, no se desplegó y no se
+modificaron Comisiones en el diff efectivo contra main.
+
+Tras la integración pasaron las suites focales de Campañas, la prueba
+documental local (`unittest`: 59 tests, 58 correctos y 1 omitido por symlink
+en Windows), Pint, build, assets, JavaScript y `git diff --check`. La PR debe
+permanecer abierta y sin merge hasta que GitHub confirme `test`,
+`october-provisional-mariadb` y `docs-integrity` para el SHA final.
+
+Las nuevas cuentas incorporadas después de un mes cerrado no tienen cobertura
+histórica hasta un snapshot futuro independientemente certificado o el
+procedimiento autorizado de cierre; el bloqueo visible es intencionado y evita
+aparentar cobertura completa.
+
 ## 2026-12-14 — excepciones autorizadas de adscripción económica y elegibilidad
 
 La rama parte de `main` en `e638f772dbc1b7c0b43c22a086fb4365e623a251` y mantiene
