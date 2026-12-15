@@ -6,6 +6,8 @@ La rama `codex/campaigns-multibusiness-2026-12` integra mediante merge normal
 `origin/main` en `e9c22b82156900af7334fccf4a59f21295920a34` (merge local
 `bf5e7aa0`). La PR sigue abierta y sin merge, despliegue, sincronización,
 backfill, reapertura de cierres o cambios en Comisiones.
+El SHA final de esta revisión antes de actualizar este HANDOFF es
+`3f08d8578c812fe4ba457b678afc70372ecfad07`.
 
 ### Correcciones
 
@@ -70,16 +72,18 @@ backfill, reapertura de cierres o cambios en Comisiones.
 El preflight del worktree quedó en `READY`. Las nuevas cuentas incorporadas en
 meses cerrados siguen sin cobertura histórica hasta un snapshot independiente;
 el bloqueo visible es intencionado. La verificación remota de CI y
-`docs-integrity` se ejecutará contra el SHA final después de publicar este
-handoff y los assets.
+`docs-integrity` pasó sobre el SHA `3f08d857`: `test`,
+`october-provisional-mysql`, `october-provisional-mariadb`, `stock-mysql-8-0`,
+`stock-mariadb-10-6` y `docs-integrity` quedaron en verde.
 
 La primera ejecución remota sobre `65abfa0b` pasó PHP, Pint y el build de
 Campañas, pero falló únicamente en la comparación de `public/build`: el build
 estable de CI conserva `app-nsHzapZ0.css`, mientras el build local había
 producido un hash CSS distinto sin cambios en `resources/css/app.css`. Se
 restauró el asset canónico y su referencia en el manifest en el commit
-`0c97f53a`; el verificador local de assets vuelve a pasar. Debe revisarse CI
-de nuevo sobre ese SHA, sin cambiar código funcional.
+`0c97f53a`; el verificador local de assets vuelve a pasar. El commit
+`3f08d857` ajustó únicamente el salto de línea final del manifest generado y
+la tanda remota posterior quedó verde, sin cambiar código funcional.
 
 ## 2026-12-14 — corrección de revisión sénior de PR #188
 
