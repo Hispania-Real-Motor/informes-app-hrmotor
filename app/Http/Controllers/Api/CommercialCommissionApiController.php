@@ -74,7 +74,7 @@ class CommercialCommissionApiController extends Controller
             return $this->unavailableResponse();
         }
 
-        if ($result['row'] === null && ! $this->dashboard->hasEligibleCommercial($commercialId)) {
+        if ($result['row'] === null && ! $this->dashboard->hasEligibleCommercial($commercialId, $selectedMonth)) {
             return response()->json(['message' => 'Comercial no encontrado.'], 404);
         }
 

@@ -1,5 +1,13 @@
 # Matriz de trazabilidad de KPIs
 
+## Actualización de excepciones económicas autorizadas — 2026-12-14
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Atribución económica mensual excepcional | `CommercialCommissionFormulaConfigService::commercialEconomicExceptionFor()` resuelve por Salesforce ID y mes. `005Qx00000FZT3JIAX` se atribuye económicamente a `malaga-santa-barbara` solo en `2026-11`; el roster observado en Almacha no se modifica ni se verifica. | La excepción no cambia `delivery_store`, no mueve entregas físicas, no crea una segunda componente en Almacha y no se hereda a octubre/diciembre. La falta de roster histórico estricto puede mantener el resultado no certificable. |
+| Exclusión por función comercial | El mismo contrato identifica `005Qx00000CXrufIAD` como `eligibility_exclusion` desde `2026-11`. Resumen, roster operativo, incentivos y penalización lo excluyen; conciliación y diagnóstico conservan `owner_not_eligible` y el motivo `Formador`. | Es una excepción por ID, no por nombre ni perfil genérico. Las operaciones físicas permanecen y octubre no cambia; usuarios formadores no incluidos en la allowlist no se excluyen. |
+| Auditoría y cierre | `economic_attribution_exception`, `economic_exception`, `owner_not_eligible` y sus razones viajan en dashboard, desglose XLSX y `commissions:diagnose-store-manager`. | La excepción no marca `history_verified`, no cambia fórmulas, objetivos, Sevilla, readiness general ni snapshots definitivos. |
+
 ## Actualización final de Comisiones → Delegaciones — 2026-12-11
 
 Esta ficha prevalece sobre las filas históricas de la revisión del 2026-12-10.
@@ -874,3 +882,13 @@ corresponde a `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`,
 | Disponibilidad por cuenta y cierres | platformAvailability() contrasta cada cuenta configurada con filas de métricas por segmento abierto y con snapshot_accounts_by_platform en meses cerrados. | Una ejecución de Meta/Google de HR Motor no acredita New Cars o Renting. Si una cuenta nueva no existe en el snapshot cerrado, el histórico queda bloqueado con aviso explícito; no se reabre ni se reescribe. |
 | Presentación y limpieza | applyBusinessScopeCapabilities(), charts(), rankings, CampaignDashboardDataController y resetFilters() preservan el ámbito seleccionado. | New Cars, Renting y Consolidado ocultan resultados comerciales no aplicables y los serializan como null/blanco, no cero, en gráficos, funnels, rankings y CSV. Limpiar filtros no cambia el negocio. |
 | Operativa, auditoría y exportación | operationalPayload() conserva isAdmin() || isDirector() y limita la proyección operativa publicada a HR Motor; CampaignDashboardDataController sanitiza todos los CSV. | Dirección conserva el acceso operacional existente. Los ámbitos nuevos usan fallback oficial con avisos importantes; no se cambian permisos, fórmulas económicas ni Comisiones, y no se ejecutan sincronizaciones. |
+### PR #189 — conciliación económica, entregas compartidas e identidad física
+
+| Contrato/KPI | Fuente y transformación | Estado y límites |
+|---|---|---|
+| Store Manager: entregas propias | `salesforce_opportunities` elegibles → `monthlyOpportunities(..., false)` + `isDelivery` + `OwnerId` → componente económico | `owner_total_deliveries`, `computable_individual_deliveries` y `own_shared_deliveries` se derivan sin tasaciones ni participantes secundarios; las compartidas no incrementan el mínimo individual. |
+| Store Manager: financiación/garantías compartidas | `financial_commission` (`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`) de operaciones cuyo `OwnerId` es el propietario | La operación compartida pertenece económicamente al propietario; el secundario recibe 0 %. `NULL` de garantía Salesforce equivale a cero; financiación desconocida no se convierte en cero. |
+| Excepciones económicas | `COMMERCIAL_ECONOMIC_EXCEPTIONS` → roster operativo efectivo → reconciliación por Opportunity → cierre | La excepción exige identidad, destino, incorporación efectiva y ausencia de doble atribución. Marian está excluido desde 2026-10; Omar permanece pendiente de periodo. |
+| Identidad física de Málaga | `Delegacion` ID/nombre → `StoreManagerCommissionTargetService::resolvePhysicalStore` | Ortega, Almacha y Santa Bárbara mantienen claves/IDs independientes; `Malga` es ambiguo y no se remapea automáticamente. |
+| Normalización de leads | `LeadDelegationNormalizer` → alias de nombre visible/grupo/zona | Reconoce los tres nombres nuevos sin cambiar el contrato regional ni fusionar su identidad física con los alias históricos. |
+| Rivas: responsable de cierre | `salesforce_delegation_manager_history` → `DelegationManagerHistoryResolver` | El nombre informado no basta: sin User ID/evidencia el estado es `unresolved`; no se usa Area Manager como sustituto. |

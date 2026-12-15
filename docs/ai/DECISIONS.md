@@ -21,6 +21,27 @@ que no contiene una cuenta nueva queda bloqueado y se explica al usuario; no se
 reabre ni se reescribe el histórico certificado. La operación publicada sigue
 restringida funcionalmente a HR Motor, mientras el control de acceso de
 Dirección permanece sin cambios. No se modifica Comisiones.
+## 2026-12-14 — excepciones económicas identificadas por Salesforce ID
+
+- Las excepciones de adscripción económica y elegibilidad comercial se
+  centralizan en `CommercialCommissionFormulaConfigService` con `effective_from`,
+  `effective_until`, código, destino y referencia de decisión. No se usa el
+  nombre de la persona ni la delegación actual como identificador.
+- Juan Pablo Vasquez (`005Qx00000FZT3JIAX`) se atribuye económicamente a Málaga
+  Santa Bárbara solo en noviembre de 2026. La evidencia de roster observada en
+  Málaga Almacha permanece intacta y no verificada; la atribución física sigue
+  usando `delivery_store`, y solo se crea un componente económico en el destino
+  autorizado. El estado especial no es una prueba histórica de roster ni
+  permite aprobar un cierre sin el resto de controles.
+- Antonio Luis Domínguez (`005Qx00000CXrufIAD`) se excluye por función de negocio
+  `Formador` desde noviembre de 2026. La exclusión se aplica a resumen, roster
+  operativo, incentivos y penalización; la conciliación conserva las operaciones
+  con `owner_not_eligible` y las entregas físicas no se eliminan.
+- La configuración no incrementa la versión de fórmula: cambiarla invalidaría
+  snapshots existentes. No hay migraciones, escrituras Salesforce,
+  sincronizaciones ni cambios de objetivos. El agente `report_docs_maintainer`
+  no está disponible en esta sesión; la revisión documental se realiza como
+  fallback manual y se valida con el procedimiento del repositorio.
 
 ## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
 
@@ -2295,3 +2316,36 @@ de bootstrap/configuración, destinos de cobertura o logs externos y rutas
 posicionales. Los archivos/directorios de tests atraviesan la comprobación de
 la cadena completa de reparse points, con límite y detección de ciclos, antes
 de ejecutar el proceso hijo.
+
+## 2026-12-14 — integridad de excepciones económicas e identidad transversal de PR #189
+
+Las excepciones de Comisiones se mantienen en
+`CommercialCommissionFormulaConfigService` y se aplican solo después de
+contrastar el roster operativo efectivo. La atribución económica autorizada
+requiere propietario resuelto, destino presente, incorporación efectiva y una
+sola adscripción económica; una configuración no puede convertir por sí sola
+una operación en conciliada. El cierre valida el componente, la delegación,
+la vigencia y la presencia obligatoria; los usuarios con exclusión económica
+no pueden aparecer en componentes.
+
+Se incorpora la baja confirmada de Marian.comunidad Andrei Turdean
+(`005Qx00000HnPLGIA3`) desde octubre de 2026. La exclusión afecta a
+Comerciales y equipos económicos de Store Manager, no al universo físico ni a
+la evidencia. El segundo usuario Marian (`005Qx00000IRQQfIAP`) no se agrupa.
+Las cuentas de Omar Pitarch se dejan como candidatos pendientes sin periodo
+activo hasta confirmación del operador; no se inventa una fecha ni se
+consolidan nombres.
+
+La identidad física de Málaga se conserva en las claves independientes
+`malaga-ortega`, `malaga-almacha` y `malaga-santa-barbara`, con sus tres IDs
+Salesforce autorizados. El catálogo de Comisiones y el resolver físico acotan
+estos alias al plan; el normalizador de Leads reconoce los nombres nuevos sin
+remapear `Malga`, que sigue ambiguo. Esto mantiene una identidad común de
+referencia sin confundir finalidad física, económica, propietario, lead o
+agrupación regional. La normalización amplia de los demás informes queda para
+una migración por fases y no se ejecuta una sincronización paralela.
+
+Rivas no recibe un jefe por nombre confirmado solamente: la resolución requiere
+User ID y evidencia histórica/administrativa. Los comandos de sincronización
+mensual y de responsables son el procedimiento futuro, pero no se ejecutan en
+esta PR ni sobrescriben históricos cerrados.

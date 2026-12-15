@@ -296,6 +296,9 @@ class StoreManagerTeamRosterService
             };
 
             foreach ($base['members'] ?? [] as $userId => $member) {
+                if (! $this->operationalAssignmentAllowedByEconomicException((string) $userId, $key, $month)) {
+                    continue;
+                }
                 if (($member['coverage_conflict'] ?? false) === true
                     || in_array($member['verification_status'] ?? null, ['conflict', 'invalid_identity'], true)) {
                     continue;
@@ -316,6 +319,9 @@ class StoreManagerTeamRosterService
 
             foreach ($base['observed_members'] ?? [] as $userId => $member) {
                 $userId = (string) $userId;
+                if (! $this->operationalAssignmentAllowedByEconomicException($userId, $key, $month)) {
+                    continue;
+                }
                 if ($operationalMembers->has($userId)
                     || ($member['identity_verified'] ?? false) !== true
                     || ($member['coverage_conflict'] ?? false) === true) {
@@ -367,6 +373,12 @@ class StoreManagerTeamRosterService
                 if ($recordTemporalExclusion($userId, $user, $observedDelegations !== [])) {
                     continue;
                 }
+                // An authorized economic attribution is injected below at its
+                // destination. It must not be reintroduced as a provisional
+                // current assignment at the observed historical delegation.
+                if ($this->formulaConfig->commercialEconomicExceptionFor($userId, $month) !== null) {
+                    continue;
+                }
                 if ($operationalMembers->has($userId)
                     || $conflictingUserIds->contains($userId)
                     || ($observedDelegations !== [] && $observedDelegations !== [$key])) {
@@ -386,6 +398,46 @@ class StoreManagerTeamRosterService
                     'operational_source' => 'current_salesforce_assignment',
                     'operational_provisional' => true,
                     'operational_observed_at' => now()->toIso8601String(),
+                    'is_operational_member' => true,
+                ]);
+            }
+
+            // This member is an explicit monthly economic decision, not new
+            // historical roster evidence. It is usable by the economic
+            // calculation only in the configured destination delegation.
+            foreach ($currentUsers as $user) {
+                $userId = (string) $user->salesforce_id;
+                $exception = $this->formulaConfig->commercialEconomicExceptionFor($userId, $month);
+                if (($exception['type'] ?? null) !== 'economic_attribution'
+                    || (string) ($exception['delegation_key'] ?? '') !== $key) {
+                    continue;
+                }
+                if ($recordTemporalExclusion($userId, $user, ($observedDelegationKeysByUser[$userId] ?? []) !== [])) {
+                    continue;
+                }
+
+                $existingMember = $operationalMembers->get($userId, []);
+                $operationalMembers->put($userId, [
+                    ...$existingMember,
+                    'salesforce_user_id' => $userId,
+                    'member_name' => $user->name,
+                    'verification_status' => 'authorized_exception',
+                    'is_verified' => false,
+                    'identity_verified' => true,
+                    'coverage_conflict' => false,
+                    'coverage_verified' => false,
+                    'temporal_transfer' => false,
+                    'coverage_scope' => 'economic_exception',
+                    'coverage_intervals' => [],
+                    'operational_status' => 'authorized_economic_exception',
+                    'operational_source' => 'commercial_economic_exception',
+                    'operational_provisional' => false,
+                    'operational_exception' => true,
+                    'economic_exception' => $exception,
+                    'sources' => array_values(array_unique([
+                        ...($existingMember['sources'] ?? []),
+                        'commercial_economic_exception',
+                    ])),
                     'is_operational_member' => true,
                 ]);
             }
@@ -447,6 +499,24 @@ class StoreManagerTeamRosterService
         return $key !== '' && $this->formulaConfig->shouldIncludeDelegationLabel($label)
             ? $key
             : null;
+    }
+
+    private function operationalAssignmentAllowedByEconomicException(
+        string $userId,
+        string $delegationKey,
+        CarbonImmutable $month,
+    ): bool {
+        $exception = $this->formulaConfig->commercialEconomicExceptionFor($userId, $month);
+
+        if ($exception === null) {
+            return true;
+        }
+
+        return match ($exception['type'] ?? null) {
+            'eligibility_exclusion' => false,
+            'economic_attribution' => (string) ($exception['delegation_key'] ?? '') === $delegationKey,
+            default => true,
+        };
     }
 
     private function approvedCreatedDate(?SalesforceUser $user): ?CarbonImmutable

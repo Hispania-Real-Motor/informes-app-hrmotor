@@ -1,5 +1,14 @@
 # Informe de Comisiones
 
+## 2026-12-14 — excepciones económicas autorizadas por adscripción y elegibilidad
+
+La configuración central `CommercialCommissionFormulaConfigService::commercialEconomicExceptionFor()` contiene dos decisiones identificadas por Salesforce ID y limitadas por periodo. No se resuelven por nombre, delegación viva ni coincidencia aproximada.
+
+- `005Qx00000FZT3JIAX` (Juan Pablo Vasquez) conserva la observación histórica de noviembre en Málaga Almacha, sin modificarla ni marcarla como verificada. Para `2026-11`, sus operaciones económicas elegibles —entregas individuales y entregas compartidas de las que es propietario, financiación, garantías, incentivos y penalización ordinaria— se evalúan conjuntamente en Málaga Santa Bárbara. La entrega física continúa resolviéndose únicamente desde `delivery_store`; puede seguir contabilizada en Norte, Málaga Almacha u otra tienda sin moverla. La componente económica aparece en Santa Bárbara con `economic_attribution_exception`, `economic_attribution_pending=false` y la excepción identificada en el desglose, exportación y diagnóstico. No se crea una segunda componente en Almacha. Octubre permanece bajo las reglas normales y diciembre no hereda esta excepción.
+- `005Qx00000CXrufIAD` (Antonio Luis Domínguez) queda excluido por función de negocio (`Formador`) desde `2026-11`. No aparece en el informe individual, en equipos económicos ni genera incentivos o penalización ordinaria. Sus Opportunities siguen en el universo físico y la conciliación las clasifica como `owner_not_eligible` con motivo de negocio, no como propietario técnico o identidad desconocida. Octubre conserva las reglas ordinarias y la exclusión se aplica a los meses posteriores sin alterar el usuario Salesforce ni su histórico.
+
+La excepción de Juan no convierte una decisión comercial en evidencia histórica de roster: el equipo puede seguir siendo no certificable si falta la cobertura estricta del periodo. La de Antonio tampoco borra evidencia observada o verificada. Readiness y cierre consumen los estados y metadatos de la conciliación; no se crean objetivos, no se reasignan compras, no se cambia Sevilla ni se modifican snapshots definitivos. La cuenta física de Sevilla y sus miembros permanecen en el universo físico, aunque el universo económico pueda contener operaciones de propietarios con atribución separada.
+
 ## 2026-12-11 — separación físico/económica, penalización ordinaria y alta transitoria de Santa Bárbara
 
 Esta adenda supersede las reglas económicas de entregas compartidas y de
@@ -1692,3 +1701,44 @@ El resumen mensual no cambia fórmulas, importes, cierres, snapshots,
 autorización ni exportaciones de Comisiones. La resolución operativa de
 Call/Contact Center en Intereses se limita a lectura del informe de Intereses y
 no altera la evidencia económica de estas pestañas.
+
+### Adenda PR #189 — conciliación económica y normalización de delegaciones
+
+Las excepciones económicas se validan contra el roster operativo efectivo: la
+configuración por Salesforce User ID no basta. Una atribución autorizada exige
+identidad resuelta, destino existente, incorporación efectiva al equipo y
+ausencia de doble adscripción económica; si falla cualquiera de estas
+condiciones, la operación queda pendiente con incidencia explícita. El cierre
+rechaza payloads omitidos, destinos incorrectos, usuarios excluidos presentes
+en componentes o excepciones fuera de vigencia.
+
+Marian.comunidad Andrei Turdean (`005Qx00000HnPLGIA3`) está excluido del
+universo económico desde `2026-10`; sus entregas físicas permanecen en el
+universo de tienda y su evidencia histórica no se modifica. El segundo usuario
+`005Qx00000IRQQfIAP` no se agrupa ni se excluye. Las dos identidades de Omar
+Pitarch están preparadas como candidatos pendientes de periodo: no se activan
+ni se aplican penalizaciones retroactivamente hasta confirmación expresa.
+
+El desglose económico muestra por propietario el total de entregas propias,
+las entregas individuales computables y las compartidas propias. Se deriva del
+mismo universo de entregas económicas elegibles, excluye tasaciones y
+participaciones secundarias y conserva financiación, garantías, penalización,
+subtotal, fecha laboral y antigüedad. Las compartidas propias pueden aportar
+financiación y garantías del propietario, pero no incrementan el contador de
+entregas individuales ni su incentivo.
+
+La identidad física de Málaga se mantiene separada: `malaga-ortega`
+(`a00Qx00000L8Pv7IAN`), `malaga-almacha` (`a00Qx00000L8GpIIAR`) y
+`malaga-santa-barbara` (`a00Qx00000O8EqQIAM`). Los alias de reseñas son una
+correspondencia de localización, no una fusión económica. `Malga` permanece
+ambiguo y no se remapea automáticamente. Leads incorpora los nuevos nombres
+explícitos, pero conserva su contrato de agrupación regional; cada consumidor
+debe distinguir identidad física, adscripción económica, propietario y
+procedencia del lead.
+
+La ausencia de responsable de Rivas no se resuelve por nombre ni por Area
+Manager: únicamente una identidad Salesforce y evidencia histórica o
+administrativa verificable pueden cerrar el diagnóstico. La sincronización
+posterior debe ejecutarse, previa autorización, con
+`salesforce:sync-monthly-commercial` y
+`salesforce:sync-delegation-managers`; esta PR no ejecuta ninguno de los dos.
