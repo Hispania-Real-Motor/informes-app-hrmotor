@@ -4,8 +4,11 @@
 
 ### Resultado y alcance
 
-Se mantiene la rama `codex/delegation-identity-unification` y la PR #190 en
-draft. El CSV `jefes-tienda-2026-11.csv` se revisó únicamente desde su ruta
+Se mantiene la rama `codex/delegation-identity-unification`. La PR #190 ya
+había sido integrada y cerrada por GitHub sobre `9526a501` antes de publicar
+este ajuste; GitHub no permite reabrir una PR integrada. El commit de esta
+tarea queda publicado en la rama, sin abrir otra PR ni alterar la integración
+anterior. El CSV `jefes-tienda-2026-11.csv` se revisó únicamente desde su ruta
 externa como contrato de forma: 34 delegaciones, 30 `month_end`, 4
 `provisional_month_end`, 26 responsables distintos, IDs completos y ninguna
 delegación duplicada. No se copió, versionó ni importó ninguna asignación
