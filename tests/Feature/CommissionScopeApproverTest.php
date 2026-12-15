@@ -73,6 +73,30 @@ class CommissionScopeApproverTest extends TestCase
         }
     }
 
+    public function test_contact_center_viewer_no_puede_aprobar_aunque_este_asignado_ni_consultar_otros_bloques(): void
+    {
+        $viewer = $this->user(ReportUser::ROLE_CONTACT_CENTER_VIEWER);
+        $this->assign('contact_center', $viewer);
+        $closure = $this->candidate('contact_center');
+
+        $this->approve($viewer, 'contact_center')->assertForbidden();
+
+        foreach (['summary', 'financials', 'delegations', 'call-center', 'area-manager'] as $tab) {
+            $this->login($viewer)
+                ->get('/informes/comisiones-comerciales?month=2026-07&tab='.$tab)
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseHas('commercial_commission_approvers', [
+            'closure_scope' => 'contact_center',
+            'report_user_id' => $viewer->id,
+        ]);
+        $this->assertDatabaseHas('commercial_commission_closures', [
+            'id' => $closure->id,
+            'status' => 'pending_approval',
+        ]);
+    }
+
     public function test_specific_assignment_overrides_admin_director_and_other_users(): void
     {
         $this->assign('financials', $this->user());

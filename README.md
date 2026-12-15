@@ -79,6 +79,7 @@ Principios:
 | Financiero | Comisiones, limitado a la vista financiera autorizada. |
 | Comercial | Leads, Llamadas y Comisiones, limitado a su Salesforce User ID. |
 | Auditor de comisiones | Comisiones y carga de Penalizaciones financieras; sin usuarios, fórmulas ni cierres. |
+| Contact Center - Solo lectura | Únicamente Comisiones → Contact Center, incluidos agentes y Responsable Contact Center; sin exportaciones, auditorías, cierres, fórmulas, penalizaciones ni administración. |
 
 Los mínimos configurables de cada informe se almacenan en
 `report_access_settings`. Los roles funcionales explícitos y sus ámbitos no se

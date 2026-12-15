@@ -15,6 +15,7 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureServic
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDelegationReviewsService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
+use App\Services\Reports\ContactCenterCommissions\ContactCenterCommissionDashboardService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,6 +101,190 @@ class CommercialCommissionDashboardTest extends TestCase
             ->assertSee('Mes del informe')
             ->assertSee('Exportar comisiones')
             ->assertSee('Diagnostico de datos base');
+    }
+
+    public function test_contact_center_viewer_solo_recibe_contact_center_y_no_puede_exportar_ni_cerrar(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        $viewer = ReportUser::query()->create([
+            'name' => 'Lectura Contact Center',
+            'email' => 'contact-center-only@example.test',
+            'password' => Hash::make('dashboard-test-password'),
+            'role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+            'permissions' => [ReportUser::PERMISSION_STOCK_CATALOG_ALIASES_APPROVE],
+            'is_active' => true,
+        ]);
+        $session = [
+            'informes_authenticated' => true,
+            'report_user_id' => $viewer->id,
+            'report_user_role' => $viewer->role,
+            'report_user_email' => $viewer->email,
+        ];
+
+        $commercials = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $commercials->shouldNotReceive('build');
+        $this->app->instance(CommercialCommissionDashboardService::class, $commercials);
+
+        $contactCenter = \Mockery::mock(ContactCenterCommissionDashboardService::class);
+        $contactCenter->shouldReceive('build')
+            ->once()
+            ->with('2026-05', true)
+            ->andReturn([
+                'ready' => true,
+                'month' => '2026-05',
+                'month_label' => 'mayo 2026',
+                'issues' => [],
+                'warnings' => [],
+                'diagnostics' => [],
+                'summary_rows' => [],
+                'responsible_contact_center' => null,
+                'global_incidents' => [],
+            ]);
+        $this->app->instance(ContactCenterCommissionDashboardService::class, $contactCenter);
+
+        $response = $this->withSession($session)
+            ->get('/informes/comisiones-comerciales?month=2026-05');
+
+        $response->assertOk()
+            ->assertSee('Comisiones Contact Center')
+            ->assertSee('Citas concertadas')
+            ->assertSee('Acceso de solo lectura')
+            ->assertSee('Contact Center')
+            ->assertDontSee('>Comerciales<', false)
+            ->assertDontSee('>Delegaciones<', false)
+            ->assertDontSee('>Call Center<', false)
+            ->assertDontSee('>Área Manager<', false)
+            ->assertDontSee('>Financieros<', false)
+            ->assertDontSee('Exportar comisiones')
+            ->assertDontSee('Conciliacion del universo')
+            ->assertDontSee('Prima ajustada')
+            ->assertDontSee('Penalizaciones')
+            ->assertDontSee('Margen')
+            ->assertDontSee('data-commission-tab-trigger', false);
+
+        foreach (['summary', 'financials', 'call-center', 'delegations', 'area-manager'] as $tab) {
+            $this->withSession($session)
+                ->get('/informes/comisiones-comerciales?month=2026-05&tab='.$tab)
+                ->assertForbidden();
+        }
+
+        $this->withSession($session)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-05')
+            ->assertForbidden();
+
+        foreach ([
+            '/informes/comisiones-comerciales/export/call-center-missing-captador.csv?month=2026-05',
+            '/informes/comisiones-comerciales/export/delegation-deliveries.csv?month=2026-05',
+            '/informes/comisiones-comerciales/export/reviews-audit.csv?month=2026-05',
+        ] as $exportUrl) {
+            $this->withSession($session)
+                ->get($exportUrl)
+                ->assertForbidden();
+        }
+
+        $this->withSession($session)
+            ->get('/informes/comisiones-comerciales/data/closure?month=2026-05')
+            ->assertForbidden();
+
+        $this->withSession($session)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-05',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            ])
+            ->assertForbidden();
+
+        $this->withSession($session)
+            ->post('/informes/comisiones-comerciales/closure/approve', [
+                'month' => '2026-05',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            ])
+            ->assertForbidden();
+
+        $this->withSession($session)
+            ->post('/informes/comisiones-comerciales/closure/reopen', [
+                'month' => '2026-05',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+                'reason' => 'No autorizado para este rol.',
+            ])
+            ->assertForbidden();
+
+        $this->withSession($session)
+            ->post('/informes/comisiones-comerciales/adjustments', [
+                'operation_id' => 'OP-READONLY',
+                'month' => '2026-05',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+                'reason' => 'No autorizado para este rol.',
+            ])
+            ->assertForbidden();
+
+        foreach ([
+            '/informes/usuarios',
+            '/informes/permisos-informes',
+            '/informes/configuracion-comisiones',
+            '/informes/configuracion-comisiones/contact-center-roster',
+            '/informes/penalizaciones-financiacion',
+        ] as $administrationUrl) {
+            $this->withSession($session)
+                ->get($administrationUrl)
+                ->assertForbidden();
+        }
+    }
+
+    public function test_contact_center_viewer_reutiliza_snapshot_sin_construir_otros_datasets(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        $viewer = ReportUser::query()->create([
+            'name' => 'Lectura Contact Center Snapshot',
+            'email' => 'contact-center-snapshot@example.test',
+            'password' => Hash::make('dashboard-test-password'),
+            'role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+            'is_active' => true,
+        ]);
+        $session = [
+            'informes_authenticated' => true,
+            'report_user_id' => $viewer->id,
+            'report_user_role' => $viewer->role,
+            'report_user_email' => $viewer->email,
+        ];
+
+        $commercials = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $commercials->shouldNotReceive('build');
+        $this->app->instance(CommercialCommissionDashboardService::class, $commercials);
+
+        $contactCenter = \Mockery::mock(ContactCenterCommissionDashboardService::class);
+        $contactCenter->shouldNotReceive('build');
+        $this->app->instance(ContactCenterCommissionDashboardService::class, $contactCenter);
+
+        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('availableScopes')
+            ->once()
+            ->withArgs(fn (mixed $month): bool => $month instanceof CarbonImmutable)
+            ->andReturn(CommercialCommissionClosure::CLOSABLE_SCOPES);
+        $closure->shouldReceive('candidateOrDefinitiveSnapshot')
+            ->once()
+            ->with('2026-09', CommercialCommissionClosure::SCOPE_CONTACT_CENTER)
+            ->andReturn([
+                'contact_center' => [
+                    'ready' => true,
+                    'plan' => 'roster_evidence',
+                    'month' => '2026-09',
+                    'month_label' => 'septiembre 2026',
+                    'issues' => [],
+                    'warnings' => ['SNAPSHOT_CONTACT_CENTER'],
+                    'diagnostics' => [],
+                    'summary_rows' => [],
+                    'responsible_contact_center' => null,
+                    'global_incidents' => [],
+                ],
+            ]);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $this->withSession($session)
+            ->get('/informes/comisiones-comerciales?month=2026-09&tab=contact-center')
+            ->assertOk()
+            ->assertSee('SNAPSHOT_CONTACT_CENTER');
     }
 
     public function test_october_link_keeps_the_selected_commission_scope_without_approving_it(): void

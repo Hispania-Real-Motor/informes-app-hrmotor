@@ -364,4 +364,94 @@ class ReportAccessManagementTest extends TestCase
             'minimum_role' => ReportUser::ROLE_STOCK_ONLY,
         ]);
     }
+
+    public function test_contact_center_viewer_es_exclusivo_y_no_es_un_rol_minimo_configurable(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        $admin = ReportUser::query()->create([
+            'email' => 'admin-contact-center-access@hrmotor.com',
+            'password' => 'synthetic-password-12',
+            'role' => ReportUser::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+
+        $viewer = ReportUser::query()->create([
+            'email' => 'contact-center-viewer-access@hrmotor.com',
+            'password' => 'synthetic-password-12',
+            'role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+            'permissions' => [ReportUser::PERMISSION_STOCK_CATALOG_ALIASES_APPROVE],
+            'is_active' => true,
+        ]);
+
+        $adminSession = [
+            'informes_authenticated' => true,
+            'report_user_id' => $admin->id,
+            'report_user_role' => $admin->role,
+            'report_user_email' => $admin->email,
+        ];
+        $viewerSession = [
+            'informes_authenticated' => true,
+            'report_user_id' => $viewer->id,
+            'report_user_role' => $viewer->role,
+            'report_user_email' => $viewer->email,
+        ];
+
+        $this->withSession($adminSession)
+            ->get('/informes/permisos-informes')
+            ->assertOk()
+            ->assertDontSee('value="'.ReportUser::ROLE_CONTACT_CENTER_VIEWER.'"', false);
+
+        $this->withSession($adminSession)
+            ->put('/informes/permisos-informes', [
+                'minimum_roles' => [
+                    'leads' => ReportUser::ROLE_CONTACT_CENTER_VIEWER,
+                    'reservations-sales' => ReportUser::ROLE_VIEWER,
+                    'calls' => ReportUser::ROLE_VIEWER,
+                    'campaigns' => ReportUser::ROLE_DIRECTOR,
+                    'commercial-commissions' => ReportUser::ROLE_DIRECTOR,
+                    'stock' => ReportUser::ROLE_ADMIN,
+                ],
+            ])
+            ->assertSessionHasErrors('minimum_roles.leads');
+
+        $this->withSession($viewerSession)
+            ->get('/informes')
+            ->assertRedirect('/informes/comisiones-comerciales');
+
+        foreach (['/informes/leads', '/informes/reservas-ventas', '/informes/llamadas', '/informes/campanas', '/informes/stock'] as $url) {
+            $this->withSession($viewerSession)
+                ->get($url)
+                ->assertRedirect('/informes/comisiones-comerciales');
+        }
+
+    }
+
+    public function test_contact_center_viewer_ignora_un_rol_superior_conservado_en_la_sesion(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        $user = ReportUser::query()->create([
+            'email' => 'contact-center-session-role@hrmotor.com',
+            'password' => 'synthetic-password-12',
+            'role' => ReportUser::ROLE_DIRECTOR,
+            'is_active' => true,
+        ]);
+        $session = [
+            'informes_authenticated' => true,
+            'report_user_id' => $user->id,
+            'report_user_role' => ReportUser::ROLE_DIRECTOR,
+            'report_user_email' => $user->email,
+        ];
+
+        $user->update(['role' => ReportUser::ROLE_CONTACT_CENTER_VIEWER]);
+
+        $this->withSession($session)
+            ->get('/informes')
+            ->assertRedirect('/informes/comisiones-comerciales');
+
+        $this->withSession($session)
+            ->get('/informes/comisiones-comerciales?tab=summary')
+            ->assertForbidden();
+    }
 }

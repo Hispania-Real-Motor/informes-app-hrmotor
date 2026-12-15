@@ -1,5 +1,16 @@
 # Matriz de trazabilidad de KPIs
 
+## Acceso de Contact Center de solo lectura — 2026-12-15
+
+Este cambio es de autorización y presentación; no promueve una ficha KPI a
+verificada ni modifica las fórmulas, fuentes, universos, snapshots o cierres
+descritos en las filas de Contact Center.
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Rol operativo Contact Center de solo lectura | `ReportUser::ROLE_CONTACT_CENTER_VIEWER` y `ReportUserAccess::canViewReport()` conceden únicamente `commercial-commissions`; `CommercialCommissionDashboardController::renderContactCenterViewer()` sirve `contact-center-viewer.blade.php`. `CommercialCommissionDashboardTest`, `ReportAccessManagementTest` y `ReportUserManagementTest` cubren acceso, navegación y asignación sin campos de ámbito. | La autorización es explícita e independiente de jerarquía. El parámetro `tab` distinto de `contact-center`, las exportaciones XLSX/CSV, cierres, ajustes, auditorías y rutas administrativas responden `403`; el rol no es opción de mínimo configurable. No hay cambio de KPI, fórmula, fuente, universo o cierre. |
+| Fuente visible y coste de lectura | La vista reutiliza `CommercialCommissionClosureService::candidateOrDefinitiveSnapshot()` para `contact_center` cuando el scope está disponible y usa `ContactCenterCommissionDashboardService::build()` como fallback; no llama a los builders de las otras pestañas. | Se conserva el contrato vigente de agentes, Responsable Contact Center y selector mensual. La lectura no escribe, no consulta Salesforce durante el render y no cambia la certificación de snapshots. |
+
 ## Corrección de universo comercial y consulta por identidad económica — 2026-12-14
 
 | Contrato | Implementación y evidencia | Límite vigente |

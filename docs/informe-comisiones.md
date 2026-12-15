@@ -1,5 +1,31 @@
 # Informe de Comisiones
 
+## 2026-12-15 — rol Contact Center de solo lectura
+
+Se incorpora el rol reutilizable `contact_center_viewer`, etiquetado como
+«Contact Center - Solo lectura». Su autorización es explícita e independiente
+de la jerarquía: solo puede abrir Comisiones Comerciales y siempre recibe la
+vista especializada de la pestaña Contact Center. La entrada `/informes` y la
+navegación operativa lo llevan a ese informe; Intereses, Reservas/Ventas,
+Llamadas, Campañas y Stock no se habilitan.
+
+La vista especializada conserva el selector mensual, la tabla de agentes, el
+bloque de Responsable Contact Center y la evidencia económica disponible. Para
+meses con snapshot candidato o definitivo reutiliza el payload de Contact
+Center del snapshot; si no existe, construye únicamente ese dashboard. No
+construye Comerciales, Delegaciones, Call Center, Área Manager ni Financieros.
+Si se recibe `tab`, el único valor admitido es `contact-center`; cualquier otro
+valor responde `403`.
+
+El rol no puede exportar XLSX/CSV, consultar estados de cierre, preparar,
+aprobar, reabrir o ajustar cierres, acceder a auditorías, fórmulas,
+penalizaciones, roster administrativo, permisos ni gestión de usuarios. Estos
+controles se aplican en servidor, además de no mostrar enlaces administrativos
+en la vista. El rol queda fuera de las opciones de rol mínimo configurable y
+puede asignarse sin zona, delegación ni Salesforce User ID. No requiere
+migración, no modifica usuarios productivos, fuentes Salesforce, snapshots,
+fórmulas, KPI ni cierres.
+
 ## 2026-12-14 — identidad canónica de delegaciones y equivalencias económicas confirmadas
 
 La identidad física de Store Manager se resuelve mediante el catálogo estable
@@ -1079,6 +1105,10 @@ cierre de Comerciales, Delegaciones o Área Manager.
   obligatoria al asignar el rol.
 - Financiero: pestaña Financieros y datos permitidos.
 - Comercial: únicamente su Salesforce User ID.
+- Contact Center - Solo lectura: únicamente la pestaña Contact Center de
+  Comisiones, con agentes, Responsable Contact Center, selector mensual y
+  snapshots disponibles; sin otras pestañas, exportaciones, auditorías,
+  fórmulas, penalizaciones, cierres ni administración.
 - Auditor de comisiones: proyección de solo lectura con entidad, comisión final,
   estado, aprobador, fecha y alertas permitidas de jefe de tienda. Si además es
   el aprobador activo asignado a `financials`, al seleccionar exclusivamente
