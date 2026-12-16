@@ -14965,8 +14965,35 @@ Documentación:
   `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
   `docs/informe-stock.md` y `docs/informe-comisiones-financieras.md`; no se
   alteran sus fuentes, fórmulas, cierres ni exportaciones.
-- `test` llegó al audit de runtime y rechazó las versiones bloqueadas de
-  Symfony `8.2.1` por avisos de seguridad publicados el 2026-12-16. No se
-  desactivó ni exceptuó el control. La actualización parcheada de Composer
-  queda pendiente de autorización explícita por ser una modificación de
-  dependencias fuera del alcance funcional de esta PR.
+- `test` llegó inicialmente al audit de runtime y rechazó las versiones
+  bloqueadas de Symfony `8.2.1` por avisos de seguridad publicados el
+  2026-12-16. No se desactivó ni exceptuó el control; tras la autorización
+  expresa se aplicó la actualización parcheada descrita a continuación.
+
+### Actualización de seguridad de dependencias — 2026-12-16
+
+Con autorización expresa para resolver el bloqueo de CI, Composer actualizó
+únicamente en `composer.lock` estos seis paquetes de `v8.2.1` a `v8.2.2`:
+
+- `symfony/http-foundation`
+- `symfony/http-kernel`
+- `symfony/mime`
+- `symfony/routing`
+- `symfony/mailer`
+- `symfony/error-handler`
+
+No se modificó `composer.json`, no hubo instalaciones adicionales y
+`composer audit --locked --no-dev --format=json` devuelve `advisories: []`.
+La suite completa local terminó con 2.105 tests: 2.075 pasaron, 16 fallaron,
+13 produjeron errores, 1 quedó omitido y 17 fueron riesgosos. Los fallos se
+concentran en pruebas de scheduler que el wrapper local aísla desactivando
+`OPERATIONS_SCHEDULED_TASK_KEYS`, en el transporte de correo sintético y en
+un umbral de rendimiento; no afectan a Comisiones ni fueron causados por el
+lock de Symfony. La validación remota CI se mantiene obligatoria para el
+entorno de integración del proyecto.
+
+Las regresiones focalizadas posteriores al upgrade pasaron: filtro de
+Comisiones, 141 tests y 987 assertions; filtro de Store Manager, 145 tests y
+891 assertions; filtro de evidencias de responsables, 10 tests y 43
+assertions. `composer validate --strict --no-check-publish` también terminó
+correctamente.
