@@ -301,6 +301,22 @@ class ReportUserAccess
         return self::isExplicitFunctionalRole($request) && self::canViewReport($request, $reportKey);
     }
 
+    public static function canExportFinancialCommissions(Request $request): bool
+    {
+        if (! self::canViewCommercialCommissions($request)) {
+            return false;
+        }
+
+        // The auditor exception is deliberately tied to the active approver
+        // assignment. It must not turn the generic report export permission
+        // into access to other commission scopes or CSV exports.
+        if (self::isCommissionAuditor($request)) {
+            return in_array(CommercialCommissionClosure::SCOPE_FINANCIALS, self::commissionApprovalScopes($request), true);
+        }
+
+        return self::canExportReport($request, 'commercial-commissions');
+    }
+
     public static function canAuditReport(Request $request, string $reportKey): bool
     {
         return self::canExportReport($request, $reportKey);

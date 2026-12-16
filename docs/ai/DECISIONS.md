@@ -72,6 +72,47 @@ acredita la cuenta publicitaria exacta de HR Renting. Las cuentas de HR Motor,
 desconocidas o ausentes permanecen excluidas. Esta excepción depende de la
 precedencia de identificadores publicitarios y no permite que el nombre asigne
 negocio.
+## 2026-12-15 — segmentación financiera VN/VO y atribución temporal cerrada
+
+- Desde `2026-12-01`, Financieros mantiene el cálculo histórico anterior al
+  corte y, para los meses nuevos, exige dos valores canónicos locales:
+  `financial_vehicle_segment` (`vn`/`vo`) y
+  `financial_financing_status` (`financed`/`not_financed`). La ausencia de un
+  contrato Salesforce/API verificado mantiene
+  `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` y bloquea la
+  publicación definitiva. No se infiere el segmento por nombre, matrícula,
+  delegación, tipo de oportunidad, owner o importe positivo.
+- VN financiada y VO de Zona Cristina se representan como carteras distintas
+  en `commercial_commission_financial_attributions`; ambas apuntan inicialmente
+  a la identidad local `denisse_aguirre` y conservan la cartera/responsable
+  original de VO. La fila efectiva incluye un contacto configurado localmente,
+  sin crear ni activar un `ReportUser` real.
+  Las vigencias son `[effective_from, effective_until)`, sin retornos
+  automáticos ni solapamientos, y las transiciones futuras deben ser
+  transaccionales y auditadas por actor/motivo.
+- VN y VO ejecutan independientemente los tramos, ratios, bloques y redondeos
+  existentes. La consolidación de Denisse suma resultados segmentados y no
+  vuelve a seleccionar un tramo sobre un ratio combinado. La atribución de VN
+  es transversal a delegación; las demás zonas VO y las reglas especiales de
+  Irene/Nuria permanecen vigentes.
+- La vigencia se resuelve por la fecha de firma de cada Opportunity usando una
+  carga única por mes; no se aproxima una transición futura al primer día del
+  mes. La aprobación y publicación de un candidato de diciembre o posterior
+  exigen evidencia VN/VO, contrato verificado, desglose segmentado y cero
+  revisiones. Un snapshot definitivo histórico se conserva aunque use el
+  payload anterior.
+- La pantalla y el XLSX exponen consolidado, segmentos, delegaciones y
+  Opportunities desde la misma proyección de snapshot/live. Un aprobador
+  activo con scope `financials` puede descargar únicamente el XLSX financiero;
+  no se amplían scopes, CSV ni acciones administrativas. Snapshots definitivos
+  e identidades históricas se conservan; la política de cancelaciones y
+  regularizaciones queda pendiente de decisión de negocio y no se cambia.
+- El cierre financiero conserva las componentes `sales` e `incentives`; no se
+  incorporan `cancellations` ni `adjustments` a las atribuciones VN/VO. Las
+  migraciones son aditivas y el rollback local probado retira únicamente la
+  tabla, columnas e índices nuevos, preservando la tabla de oportunidades y
+  los cierres/snapshots compartidos.
+
 ## 2026-12-15 — contrato externo de responsables de noviembre
 
 - El CSV mensual de responsables se trata como evidencia externa de negocio:

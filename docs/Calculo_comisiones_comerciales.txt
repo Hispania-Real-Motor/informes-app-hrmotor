@@ -1,7 +1,7 @@
 ESPECIFICACIÓN FUNCIONAL Y TÉCNICA DE COMISIONES COMERCIALES
 ============================================================
 
-Fecha de revisión: 2026-12-14
+Fecha de revisión: 2026-12-15
 Proyecto: informes-app-hrmotor
 
 Este documento describe la lógica que está implementada en el proyecto. No es
@@ -1061,8 +1061,9 @@ desde 2026-06.
 Una operación sin interés o con interés 3,99/4,99/5,99 solo queda fuera del
 bloque 2. Continúa en los importes y bases de los bloques 1 y 3.
 
-Financieros es un bloque operativo/provisional. Se calcula sobre los datos
-locales actuales y no dispone de snapshot económico definitivo propio.
+Financieros puede servirse desde un snapshot candidato o definitivo de su
+scope de cierre; en provisional/reabierto calcula sobre los datos locales
+actuales. Un snapshot definitivo histórico se conserva sin reinterpretarse.
 
 Conciliación julio 2026: 680 operaciones, 718.638,40 EUR de comisión financiera
 y 27.086,00 EUR de descuento. Los 29 casos Sin Zona/General aportan cero a ambos
@@ -1073,6 +1074,39 @@ los sumatorios coinciden con el report, cuya metadata/lista interna de IDs no se
 pudo exportar. El detalle usa Owner.USR_SEL_Delegacion__c y solo si falta usa
 Delegacion_del_propietario__c. Una zona explícita desconocida con comisión o
 descuento deja el dataset no conciliado y bloquea la exportación.
+
+9.7 Segmentos VN/VO y atribución temporal desde diciembre de 2026
+-------------------------------------------------------------------
+
+Desde `2026-12-01`, el servicio local separa las operaciones por
+`financial_vehicle_segment` (`vn`/`vo`) y por `financial_financing_status`
+(`financed`/`not_financed`) cuando esas columnas de staging están disponibles.
+VN financiada con importe financiado positivo usa la cartera transversal
+`vn_financiado`; VN no financiada con importe no positivo queda fuera; una
+clasificación o estado ausente/contradictorio queda en revisión y nunca se
+convierte automáticamente en VO. VO de Zona Cristina usa la cartera original
+`zona_cristina` y la atribución local inicial la asigna a Denisse desde
+`2026-12-01`; el resto de zonas conocidas conserva su responsable original.
+
+Cada segmento aplica por separado los bloques configurables anteriores y el
+total consolidado por responsable suma sus subtotales. No se crean tramos
+económicos nuevos por el nombre VN/VO ni se selecciona un coeficiente a partir
+de un ratio combinado. La atribución local se guarda en
+`commercial_commission_financial_attributions` con intervalos semiabiertos y
+motivo; una vigencia ausente, inválida o solapada bloquea el dataset. La
+vigencia se resuelve por la fecha de firma de cada Opportunity, no por el
+inicio del mes, y VN conserva una atribución independiente de VO. No se
+define aquí una política nueva de cancelaciones o regularizaciones.
+El cierre del scope `financials` continúa exigiendo las componentes `sales` e
+`incentives`; `cancellations` y `adjustments` pertenecen al cierre de
+Comerciales y no se aplican automáticamente a estas atribuciones.
+
+El contrato Salesforce/API del indicador canónico de VN/VO y financiación sigue
+pendiente. `SalesforceOpportunitySyncService` no selecciona ni persiste esos
+campos nuevos, por lo que este bloque describe staging local y no una fuente
+externa certificada. `contract_verified` permanece cerrado por defecto y no se
+puede activar por inferencia de `RecordType`, `OwnerId`, delegación o nombre.
+Una prueba sintética con el flag abierto no acredita datos productivos.
 
 
 10. PENALIZACIONES DE FINANCIACIÓN
@@ -1145,8 +1179,9 @@ Para roles con visión global, las seis hojas corresponden a:
 5. Area Manager
 6. Financieros
 
-Para el rol Financiero, la exportación contiene únicamente la hoja Financieros
-con responsable/zona y comisión final; el detalle auditable permanece en pantalla.
+Para el rol Financiero, la exportación contiene el consolidado Financieros, el
+desglose Financieros detalle y, cuando hay filas, Detalle financieros con la
+trazabilidad de Opportunity. El consolidado y el desglose no se suman entre sí.
 
 Para validar una cifra:
 

@@ -1,5 +1,7 @@
 @php
     $financialSummaryRows = collect($financialDashboard['summary_rows'] ?? []);
+    $financialSegmentRows = collect($financialDashboard['segment_summary_rows'] ?? []);
+    $financialHasSegments = $financialSegmentRows->isNotEmpty();
     $financialStandardRows = $financialSummaryRows->where('commission_mode', 'standard_blocks');
     $financialSpecialRows = $financialSummaryRows->where('commission_mode', 'net_percentage');
     $financialDelegationRows = collect($financialDashboard['delegation_rows'] ?? []);
@@ -46,6 +48,12 @@
             <div class="diagnostic-item"><span>Com. excluida</span><strong>{{ number_format((float) ($financialDiagnostics['financial_commission_excluded'] ?? 0), 2, ',', '.') }} EUR</strong></div>
             <div class="diagnostic-item"><span>Desc. incluido</span><strong>{{ number_format((float) ($financialDiagnostics['financial_discount_included'] ?? 0), 2, ',', '.') }} EUR</strong></div>
             <div class="diagnostic-item"><span>Desc. excluido</span><strong>{{ number_format((float) ($financialDiagnostics['financial_discount_excluded'] ?? 0), 2, ',', '.') }} EUR</strong></div>
+            @if ($financialHasSegments)
+                <div class="diagnostic-item"><span>VN clasificadas</span><strong>{{ number_format((int) ($financialDiagnostics['classified_vn_operations_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                <div class="diagnostic-item"><span>VN financiadas</span><strong>{{ number_format((int) ($financialDiagnostics['financed_vn_operations_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                <div class="diagnostic-item"><span>VN no financiadas</span><strong>{{ number_format((int) ($financialDiagnostics['vn_not_financed_operations_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                <div class="diagnostic-item"><span>En revisión VN/VO</span><strong>{{ number_format((int) ($financialDiagnostics['vehicle_classification_review_operations_count'] ?? 0), 0, ',', '.') }}</strong></div>
+            @endif
         </div>
 
         @if ($financialUnknownZones->isNotEmpty())
@@ -73,11 +81,92 @@
     </section>
 @endif
 
+@if ($financialHasSegments)
+    <section class="card panel">
+        <div class="panel-title">
+            <div>
+                <h2>Desglose financiero por segmento</h2>
+                <div class="small">VN y VO seleccionan sus propios ratios y tramos. El total consolidado se muestra aparte y no debe sumarse con este desglose.</div>
+            </div>
+        </div>
+        <div class="table-shell area-manager-summary-shell">
+            <table data-sortable-table="financial-segment-summary">
+                <thead><tr>
+                    <th data-sortable="true">Responsable</th><th data-sortable="true">Segmento</th>
+                    <th class="num" data-sortable="true">Total segmento</th><th class="num" data-sortable="true">Ops.</th>
+                    <th class="num" data-sortable="true">Imp. total</th><th class="num" data-sortable="true">Imp. financiado</th>
+                    <th class="num" data-sortable="true">% financiado</th><th class="num" data-sortable="true">Com. neta</th>
+                    <th class="num" data-sortable="true">Rentabilidad</th><th class="num" data-sortable="true">Incentivo B1</th>
+                    <th class="num" data-sortable="true">Bloque 1</th><th class="num" data-sortable="true">Incentivo B2</th>
+                    <th class="num" data-sortable="true">Bloque 2</th><th class="num" data-sortable="true">% garantias</th>
+                    <th class="num" data-sortable="true">Incentivo B3</th><th class="num" data-sortable="true">Bloque 3</th>
+                </tr></thead>
+                <tbody data-sort-body="financial-segment-summary">
+                @foreach ($financialSegmentRows as $row)
+                    <tr>
+                        <td>{{ $row['summary_label'] }}</td>
+                        <td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td>
+                        <td class="num"><strong>{{ number_format((float) ($row['final_commission'] ?? 0), 2, ',', '.') }}</strong></td>
+                        <td class="num">{{ number_format((int) ($row['operations_count'] ?? 0), 0, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['amount_total'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['amount_financed'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['financed_percentage'] ?? 0), 2, ',', '.') }}%</td>
+                        <td class="num">{{ number_format((float) ($row['net_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['profitability_percentage'] ?? 0), 2, ',', '.') }}%</td>
+                        <td class="num">{{ $row['financed_incentive'] === null ? '-' : number_format((float) $row['financed_incentive'] * 100, 4, ',', '.') . '%' }}</td>
+                        <td class="num">{{ number_format((float) ($row['block_1_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ $row['profitability_incentive'] === null ? '-' : number_format((float) $row['profitability_incentive'] * 100, 4, ',', '.') . '%' }}</td>
+                        <td class="num">{{ number_format((float) ($row['block_2_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['guarantee_percentage'] ?? 0), 2, ',', '.') }}%</td>
+                        <td class="num">{{ $row['guarantee_incentive'] === null ? '-' : number_format((float) $row['guarantee_incentive'] * 100, 4, ',', '.') . '%' }}</td>
+                        <td class="num">{{ number_format((float) ($row['block_3_commission'] ?? 0), 2, ',', '.') }}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card panel">
+        <div class="panel-title">
+            <div>
+                <h2>Total consolidado por responsable</h2>
+                <div class="small">Una fila por persona beneficiaria. No sumar esta tabla con la tabla de segmentos.</div>
+            </div>
+        </div>
+        <div class="table-shell area-manager-summary-shell">
+            <table data-sortable-table="financial-consolidated-summary">
+                <thead><tr>
+                    <th>Responsable</th><th class="num">Ops.</th><th class="num">Imp. total</th>
+                    <th class="num">Imp. financiado</th><th class="num">% financiado informativo</th>
+                    <th class="num">Bloque 1</th><th class="num">Bloque 2</th><th class="num">Bloque 3</th>
+                    <th class="num">Total consolidado</th>
+                </tr></thead>
+                <tbody data-sort-body="financial-consolidated-summary">
+                @foreach ($financialSummaryRows->filter(fn (array $row): bool => ($row['commission_mode'] ?? null) === 'segmented') as $row)
+                    <tr>
+                        <td>{{ $row['summary_label'] }}</td>
+                        <td class="num">{{ number_format((int) ($row['operations_count'] ?? 0), 0, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['amount_total'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['amount_financed'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['financed_percentage'] ?? 0), 2, ',', '.') }}%</td>
+                        <td class="num">{{ number_format((float) ($row['block_1_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['block_2_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['block_3_commission'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num"><strong>{{ number_format((float) ($row['final_commission'] ?? 0), 2, ',', '.') }}</strong></td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+@endif
+
 @if ($financialStandardRows->isNotEmpty())
     <section class="card panel">
         <div class="panel-title">
             <div>
-                <h2>Carlos y Cristina</h2>
+                <h2>{{ $financialHasSegments ? 'Responsables con regla estándar' : 'Carlos y Cristina' }}</h2>
                 <div class="small">Regla estandar: bloques de porcentaje financiado, rentabilidad y garantias.</div>
             </div>
         </div>
@@ -171,7 +260,7 @@
         <div class="table-shell area-manager-summary-shell">
             <table data-sortable-table="financial-delegations">
                 <thead><tr>
-                    <th data-sortable="true">Responsable</th><th data-sortable="true">Delegacion</th>
+                    <th data-sortable="true">Responsable</th>@if ($financialHasSegments)<th data-sortable="true">Segmento</th><th data-sortable="true">Cartera original</th>@endif<th data-sortable="true">Delegacion</th>
                     <th class="num" data-sortable="true">Ops.</th><th class="num" data-sortable="true">Imp. total</th>
                     <th class="num" data-sortable="true">Imp. financiado</th><th class="num" data-sortable="true">% financiado</th>
                     <th class="num" data-sortable="true">Com. financiera</th><th class="num" data-sortable="true">Desc. financiera</th>
@@ -181,7 +270,7 @@
                 <tbody data-sort-body="financial-delegations">
                 @foreach ($financialDelegationRows as $row)
                     <tr>
-                        <td>{{ $row['summary_label'] }}</td><td>{{ $row['delegation_name'] }}</td>
+                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ ($row['portfolio_key'] ?? null) === 'vn_financiado' ? 'VN financiada (transversal)' : ($row['original_responsible_label'] ?? $row['zone_name'] ?? '-') }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
                         <td class="num">{{ number_format((int) $row['operations_count'], 0, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) $row['amount_total'], 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) $row['amount_financed'], 2, ',', '.') }}</td>
@@ -213,7 +302,7 @@
         <div class="table-shell area-manager-summary-shell">
             <table data-sortable-table="financial-detail">
                 <thead><tr>
-                    <th data-sortable="true">Responsable</th><th data-sortable="true">Delegacion</th>
+                    <th data-sortable="true">Responsable</th>@if ($financialHasSegments)<th data-sortable="true">Segmento</th><th data-sortable="true">Cartera original</th>@endif<th data-sortable="true">Delegacion</th>
                     <th data-sortable="true">Opportunity ID</th><th data-sortable="true">Opportunity</th>
                     <th data-sortable="true">Tipo interes</th><th data-sortable="true">Estado bloque 2</th>
                     <th class="num" data-sortable="true">Imp. financiado</th>
@@ -222,7 +311,7 @@
                 <tbody data-sort-body="financial-detail">
                 @foreach ($financialDetailRows as $row)
                     <tr>
-                        <td>{{ $row['summary_label'] }}</td><td>{{ $row['delegation_name'] }}</td>
+                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ ($row['portfolio_key'] ?? null) === 'vn_financiado' ? 'VN financiada (transversal)' : ($row['original_responsible_label'] ?? $row['zone_name'] ?? '-') }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
                         <td>{{ $row['opportunity_id'] }}</td><td>{{ $row['opportunity_name'] }}</td>
                         <td>{{ $row['interest_rate'] !== '' ? $row['interest_rate'] : '-' }}</td>
                         <td>{{ $row['profitability_reason'] }}</td>

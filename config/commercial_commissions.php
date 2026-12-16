@@ -25,4 +25,13 @@ return [
             'percent' => 0.005,
         ],
     ],
+    // The local fields are deliberately not populated by the Salesforce sync
+    // until Finance provides a verified report/metadata contract. Keeping this
+    // flag closed by default prevents a heuristic from becoming definitive.
+    'financial_vehicle_classification' => [
+        'effective_from' => '2026-12-01',
+        'contract_verified' => (bool) env('SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED', false),
+        'allowed_segments' => ['vn', 'vo'],
+        'allowed_financing_statuses' => ['financed', 'not_financed'],
+    ],
 ];

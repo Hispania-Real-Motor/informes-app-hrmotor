@@ -6,6 +6,7 @@ use App\Models\CommercialCommissionApprover;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportUser;
+use App\Models\SalesforceOpportunity;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
@@ -17,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
+use ZipArchive;
 
 class CommissionScopeApproverTest extends TestCase
 {
@@ -256,6 +258,116 @@ class CommissionScopeApproverTest extends TestCase
             ->assertOk()
             ->assertViewHas('financialApprovalDashboard', null)
             ->assertDontSee('SNAPSHOT-OPP');
+    }
+
+    public function test_assigned_financial_auditor_can_export_only_the_financial_snapshot(): void
+    {
+        $auditor = $this->user(ReportUser::ROLE_COMMISSION_AUDITOR);
+        $this->assign('financials', $auditor);
+        $this->candidate('financials', $this->financialApprovalDashboard('EXPORT-SNAPSHOT-OPP', 903.31));
+
+        $response = $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07&scope=commercials');
+
+        $response->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $summarySheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $detailSheet = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Financieros', $workbook);
+        $this->assertStringNotContainsString('Comerciales', $workbook);
+        $this->assertStringContainsString('903.31', $summarySheet);
+        $this->assertStringContainsString('EXPORT-SNAPSHOT-OPP', $detailSheet);
+        $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/reviews-audit.csv?month=2026-07')
+            ->assertForbidden();
+    }
+
+    public function test_stale_pending_december_financial_snapshot_fails_closed_for_export(): void
+    {
+        $auditor = $this->user(ReportUser::ROLE_COMMISSION_AUDITOR);
+        $this->assign('financials', $auditor);
+        $closure = CommercialCommissionClosure::create([
+            'month' => '2026-12',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            'component_statuses' => array_fill_keys(['sales', 'incentives'], true),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::create([
+            'closure_id' => $closure->id,
+            'month' => '2026-12',
+            'version' => 1,
+            'formula_version' => 'stale',
+            'data_cutoff_at' => now(),
+            'payload' => ['financials' => $this->financialApprovalDashboard('STALE-DECEMBER', 903.31)],
+            'created_at' => now(),
+        ]);
+
+        $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-12')
+            ->assertStatus(409);
+
+        $closure->update(['status' => CommercialCommissionClosure::STATUS_DEFINITIVE]);
+        $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-12')
+            ->assertOk();
+    }
+
+    public function test_assigned_financial_auditor_export_contains_consolidated_segment_and_detail_sheets(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+        $auditor = $this->user(ReportUser::ROLE_COMMISSION_AUDITOR);
+        $this->assign('financials', $auditor);
+
+        foreach ([
+            ['id' => 'XLSX-VN-DENISSE', 'segment' => 'vn', 'status' => 'financed', 'financed' => 5000],
+            ['id' => 'XLSX-VO-DENISSE', 'segment' => 'vo', 'status' => null, 'financed' => 4000],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'opportunity_record_type_formula' => 'Venta',
+                'owner_delegation' => 'Bilbao',
+                'financial_zone' => 'Zona Cristina',
+                'financial_vehicle_segment' => $operation['segment'],
+                'financial_financing_status' => $operation['status'],
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => $operation['financed'],
+                'financial_commission' => 100,
+                'financial_discount' => 0,
+                'garantia_total' => 0,
+                'interest_rate' => '6,99%',
+                'cv_signed_date' => '2026-12-15',
+            ]);
+        }
+
+        $response = $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-12');
+
+        $response->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $summarySheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $segmentSheet = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $detailSheet = (string) $zip->getFromName('xl/worksheets/sheet3.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Financieros', $workbook);
+        $this->assertStringContainsString('Financieros detalle', $workbook);
+        $this->assertStringContainsString('Detalle financieros', $workbook);
+        $this->assertStringNotContainsString('Comerciales', $workbook);
+        $this->assertStringContainsString('Denisse Aguirre', $summarySheet);
+        $this->assertStringContainsString('VN', $segmentSheet);
+        $this->assertStringContainsString('VO', $segmentSheet);
+        $this->assertStringContainsString('XLSX-VN-DENISSE', $detailSheet);
+        $this->assertStringContainsString('XLSX-VO-DENISSE', $detailSheet);
     }
 
     public function test_assigned_financial_auditor_uses_live_detail_after_reopening_instead_of_historical_snapshot(): void

@@ -284,6 +284,51 @@ class CommissionMonthClosureTest extends TestCase
         $this->assertSame('candidate-v2', data_get($service->candidateOrDefinitiveSnapshot('2026-07', CommercialCommissionClosure::SCOPE_FINANCIALS), 'financials.snapshot_marker'));
     }
 
+    public function test_december_financial_candidate_without_vn_vo_evidence_cannot_be_approved(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $closure = $this->closureWithSnapshot(
+            '2026-12',
+            CommercialCommissionClosure::SCOPE_FINANCIALS,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-12', 100.0, 'stale-before-audit')],
+        );
+        $closure->update([
+            'component_statuses' => array_fill_keys(
+                array_keys(app(CommercialCommissionClosureService::class)->requiredComponents(CommercialCommissionClosure::SCOPE_FINANCIALS, '2026-12')),
+                true,
+            ),
+        ]);
+
+        try {
+            app(CommercialCommissionClosureService::class)->approve(
+                '2026-12',
+                CommercialCommissionClosure::SCOPE_FINANCIALS,
+                $admin,
+            );
+            $this->fail('El candidato financiero obsoleto no debe aprobarse.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('debe prepararse de nuevo', $exception->getMessage());
+        }
+
+        $this->assertSame(
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            $closure->fresh()->status,
+        );
+        $this->assertNull($closure->fresh()->approved_by);
+        $this->assertDatabaseMissing('commercial_commission_closure_events', [
+            'closure_id' => $closure->id,
+            'action' => 'approved',
+        ]);
+
+        $this->actingAsReportUser($admin)
+            ->get('/informes/comisiones-comerciales?month=2026-12&tab=financials')
+            ->assertOk()
+            ->assertViewHas('financialDashboard', fn (array $dashboard): bool => ($dashboard['ready'] ?? null) === false
+                && collect($dashboard['issues'] ?? [])->contains(fn (string $issue): bool => str_contains($issue, 'prepararse de nuevo')));
+    }
+
     public function test_reopen_rejects_invalid_states_and_short_reason_without_mutating_the_closure(): void
     {
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');

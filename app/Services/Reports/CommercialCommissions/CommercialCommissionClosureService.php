@@ -271,6 +271,62 @@ class CommercialCommissionClosureService
             : $snapshot->payload;
     }
 
+    /**
+     * Returns publication blockers for a financial candidate created from
+     * December 2026 onwards. Historical snapshots deliberately remain
+     * readable/exportable with their legacy payload shape.
+     *
+     * @param  array<string, mixed>  $dashboard
+     * @return array<int, string>
+     */
+    public function financialDashboardIntegrityIssues(array $dashboard, string $month): array
+    {
+        if (CarbonImmutable::parse($month.'-01')->lt(CarbonImmutable::parse('2026-12-01'))) {
+            return [];
+        }
+
+        $issues = [];
+        $diagnostics = $dashboard['diagnostics'] ?? null;
+        if (($dashboard['ready'] ?? false) !== true) {
+            $issues[] = 'El candidato financiero no está listo para publicarse.';
+        }
+        if (! is_array($dashboard['issues'] ?? null) || $dashboard['issues'] !== []) {
+            $issues[] = 'El candidato financiero conserva incidencias de integridad pendientes.';
+        }
+        if (! is_array($dashboard['summary_rows'] ?? null)) {
+            $issues[] = 'El candidato financiero no contiene un resumen económico íntegro.';
+        }
+        if (! is_array($dashboard['segment_summary_rows'] ?? null)) {
+            $issues[] = 'El candidato financiero no contiene el desglose VN/VO exigido desde diciembre de 2026.';
+        }
+        if (! is_array($diagnostics)
+            || ($diagnostics['vehicle_classification_required'] ?? false) !== true
+            || ($diagnostics['vehicle_classification_contract_verified'] ?? false) !== true) {
+            $issues[] = 'El candidato financiero no acredita el contrato verificado de clasificación VN/VO.';
+        }
+        $classificationReviewCount = is_array($diagnostics)
+            ? $diagnostics['vehicle_classification_review_operations_count'] ?? null
+            : null;
+        $attributionReviewCount = is_array($diagnostics)
+            ? $diagnostics['attribution_review_operations_count'] ?? null
+            : null;
+        if (! is_numeric($classificationReviewCount)
+            || ! is_numeric($attributionReviewCount)
+            || (int) $classificationReviewCount < 0
+            || (int) $attributionReviewCount < 0) {
+            $issues[] = 'El candidato financiero no contiene los contadores de revisión VN/VO y atribución temporal.';
+        } elseif ((int) $classificationReviewCount > 0 || (int) $attributionReviewCount > 0) {
+            $issues[] = 'El candidato financiero contiene operaciones aún pendientes de revisión VN/VO o atribución.';
+        }
+
+        return $issues === []
+            ? []
+            : array_values(array_unique([
+                'El candidato financiero debe prepararse de nuevo antes de aprobarse o publicarse.',
+                ...$issues,
+            ]));
+    }
+
     /** @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
@@ -553,6 +609,20 @@ class CommercialCommissionClosureService
 
     private function assertCandidateEconomicIntegrity(CommercialCommissionSnapshot $candidate, string $month, string $scope): void
     {
+        if ($scope === CommercialCommissionClosure::SCOPE_FINANCIALS) {
+            $issues = $this->financialDashboardIntegrityIssues(
+                $this->dashboardFromSnapshot($candidate->payload, $scope),
+                $month,
+            );
+            if ($issues !== []) {
+                throw ValidationException::withMessages([
+                    'snapshot' => 'El candidato financiero debe prepararse de nuevo antes de aprobarse: '.implode(' ', $issues),
+                ]);
+            }
+
+            return;
+        }
+
         if ($scope === CommercialCommissionClosure::SCOPE_COMMERCIALS) {
             $this->assertCommercialDashboardEconomicIntegrity(
                 $this->dashboardFromSnapshot($candidate->payload, $scope),
