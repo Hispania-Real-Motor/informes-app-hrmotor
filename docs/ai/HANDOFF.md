@@ -14851,3 +14851,101 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Matrix-Reason: La adenda cambia la trazabilidad del desglose económico, la validación de excepciones y el contrato de identidad física de Comisiones.
 Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php", "docs/matriz-trazabilidad-kpi.md"]
+
+## 2026-12-16 — corrección integral de Campañas multinegocio y revisión de cierres
+
+### Resumen y decisiones
+
+Se corrigió la cobertura por cuenta y por segmento de Campañas. El backend
+normaliza el ámbito omitido a HR Motor y solo admite Consolidado cuando se
+solicita explícitamente. Las filas publicitarias válidas permanecen visibles
+sin resultados comerciales; New Cars, Renting y Consolidado mantienen nulas o
+ausentes las métricas no aplicables. La lectura operativa prepara un run común
+con ámbito Consolidado y vuelve a filtrar por la cuenta/negocio seleccionado,
+conservando la autorización existente para Administración y Dirección.
+
+Se añadió una vía administrativa aditiva para corregir evidencia económica de
+meses cerrados. Las revisiones `prepared`/`approved` guardan versiones y filas
+por identidad completa, conservan `previous_row`, invalidan caché solo tras la
+aprobación y nunca reabren ni sobrescriben el snapshot certificado. El builder
+oficial continúa protegido contra reconstrucciones directas sobre cierres; la
+atribución histórica debe pasar por staging versionado.
+
+### Archivos modificados
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/CampaignOperationalAttributionBuilder.php`
+- `app/Services/Campaigns/CampaignInvestmentClosureService.php`
+- `app/Http/Controllers/Reports/Campaigns/CampaignInvestmentClosureController.php`
+- `database/migrations/2026_12_16_120000_create_campaign_investment_closure_reviews.php`
+- `routes/web.php`
+- `resources/js/reports/campaign-presentation.js`
+- `resources/js/reports/campaigns-dashboard.js`
+- `public/build/manifest.json` y bundles generados de Campañas/CSS
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/js/campaign-presentation.test.mjs`
+- `docs/informe-campanas.md`, `docs/operaciones-produccion.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y este handoff
+
+### Base de datos, seguridad y rendimiento
+
+La migración es aditiva y no se ejecutó sobre producción. Las rutas de revisión
+son exclusivas de Administración; Dirección conserva lectura operacional pero
+recibe 403 en preparación/aprobación. La identidad de revisión incluye
+plataforma, cuenta y campaña, y la disponibilidad no acredita cuentas ausentes
+ni convierte una ausencia en cero. No se modificaron permisos generales,
+Comisiones, credenciales, fórmulas, cierres certificados ni fuentes externas.
+Las consultas nuevas leen la última revisión aprobada por cierre y reutilizan
+la evidencia local; los índices de identidad se mantienen dentro del límite de
+MariaDB/MySQL para utf8mb4.
+
+### Validación ejecutada
+
+- `CampaignDashboardTest.php`: 91 tests, 900 aserciones, correcto.
+- `CampaignOperationalAttributionTest.php`: 16 tests, 139 aserciones, correcto.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 aserciones, correcto.
+- `CampaignCommandsTest.php`: 25 tests, 499 aserciones, correcto.
+- `OperationalInterestMonthlySyncTest.php`: 23 tests, 144 aserciones, correcto.
+- `OperationalInterestCurrentAutomationTest.php`: 3 tests, 8 aserciones, correcto.
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 aserciones, correcto.
+- JavaScript focalizado: 72/72 correcto.
+- `php vendor/bin/pint --test` sobre los PHP afectados: correcto; `php -l` y
+  `git diff --check`: correctos.
+- `npm run build`: correcto con Node 22.12.0. Tras incluir los bundles nuevos y
+  las bajas de hashes anteriores en el commit, `npm run verify:assets` terminó
+  con `Compiled asset consistency check passed`.
+- Suite PHP completa mediante el wrapper: 2.101 tests, 2.072 pasaron, 15
+  fallos y 13 errores en suites no relacionadas de scheduler/operaciones y
+  correo. Los fallos de scheduler muestran `Tarea no habilitada para el
+  scheduler`/ausencia de configuración de tareas permitidas; el error de correo
+  es `Unsupported mail transport []`. No se modificó ese código ni se
+  relajaron pruebas. Las suites focalizadas de Campañas y sus dependencias
+  enumeradas arriba sí pasan completamente.
+- `python scripts/check_documentation_integrity.py`: no ejecutable localmente;
+  el alias de Microsoft Store no proporciona un intérprete Python. Debe quedar
+  certificado por `docs-integrity` en CI.
+
+### Acciones manuales y riesgos pendientes
+
+El commit final es `4c11e4d90b5464f682c4acd630fcdde61cd97fc0`.
+
+No se ejecutaron migraciones, sincronizaciones, backfills, llamadas a Meta,
+Google o Salesforce, despliegues ni merge. Antes de usar la revisión económica
+en una ventana autorizada, aplicar únicamente la migración indicada, preparar
+la evidencia, revisar cobertura/cutoff/diferencias y aprobarla con el rol
+administrativo. Si la cobertura de una cuenta cerrada no puede acreditarse,
+mantener el estado parcial/bloqueado. Tras una aprobación económica, preparar
+de nuevo la atribución operativa mensual si su fingerprint cambia; conservar la
+versión activa hasta validar y activar la nueva.
+
+El agente `report_docs_maintainer` fue invocado, pero no devolvió resultado tras
+varias esperas y se cerró; la documentación se actualizó mediante fallback
+manual y debe revisarse con `docs-integrity`. No se modifica
+`docs/ai/PROJECT_CONTEXT.md` porque no cambia una convención general del
+repositorio.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La corrección cambia la fuente operativa por ámbito, la disponibilidad por cuenta y el modelo aditivo de revisiones de cierres de Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignInvestmentClosureService.php", "tests/Feature/CampaignDashboardTest.php", "docs/matriz-trazabilidad-kpi.md"]

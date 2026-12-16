@@ -315,7 +315,6 @@ function bindResetFilters() {
 
 function bindFilters() {
     [
-        'businessScope',
         'startDate',
         'endDate',
         'platform',
@@ -324,11 +323,27 @@ function bindFilters() {
     ].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', reloadAllData);
     });
-    document.getElementById('businessScope')?.addEventListener('change', (event) => {
+    document.getElementById('businessScope')?.addEventListener('change', async (event) => {
         currentBusinessScope = event.target.value || 'hr_motor';
+        ['platform', 'campaignType', 'leadType', 'campaignStatus', 'campaignSearch'].forEach((id) => {
+            const element = document.getElementById(id);
+            if (element) element.value = id === 'campaignType' ? 'all' : '';
+        });
+        const saleSubcategory = document.getElementById('saleSubcategory');
+        if (saleSubcategory) saleSubcategory.value = 'venta';
+        const campaignDataSource = document.getElementById('campaignDataSource');
+        if (campaignDataSource) campaignDataSource.value = 'official';
+        currentContext = 'all';
+        campaignSourceExplicitlySelected = false;
         monthlyVisibleMetrics = defaultMonthlyMetricKeys(currentContext);
         visibleColumns = defaultVisibleColumnKeys();
+        visibleRankings = defaultRankingKeys(currentContext);
+        syncCampaignTypeSelect();
+        syncSaleSubcategorySelect();
+        syncCampaignOperationalSelector();
+        renderRankingsPopover();
         applyColumnVisibility();
+        await reloadAllData();
     });
 
     document.getElementById('periodPreset')?.addEventListener('change', async (event) => {
@@ -917,11 +932,11 @@ function renderWarnings(warnings, availability = {}) {
     const candidateWarnings = Array.isArray(warnings) ? warnings : [];
     const filteredWarnings = candidateWarnings.filter((warning) => !isGenericOperationalProvisionalWarning(warning));
 
-    const blockedPlatformWarnings = Object.entries(availability?.platforms || {})
-        .filter(([, state]) => state?.status === 'blocked' && state?.reason)
+    const platformWarnings = Object.entries(availability?.platforms || {})
+        .filter(([, state]) => ['blocked', 'partial'].includes(state?.status) && state?.reason)
         .map(([platform, state]) => `${platform === 'google_ads' ? 'Google Ads' : 'Meta Ads'}: ${state.reason}`);
-    const visibleWarnings = blockedPlatformWarnings.length
-        ? blockedPlatformWarnings
+    const visibleWarnings = platformWarnings.length
+        ? platformWarnings
         : filteredWarnings.filter((warning) => !String(warning).startsWith('Modo de recuperación:'));
 
     visibleWarnings.forEach((warning) => {
@@ -3490,7 +3505,7 @@ function renderCampaignTables(rows, emptyMessage = null) {
     const [title, subtitle] = titleMap[context] || titleMap.all;
 
     const detail = advertisingDetailRows(rows || []);
-    const visibleRows = commercialResultDetailRows(detail.rows);
+    const visibleRows = detail.rows;
     root.innerHTML = renderCampaignTable(context, title, subtitle, visibleRows, emptyMessage);
     scheduleCurrentStatusExpiry();
     renderColumnsPopover();

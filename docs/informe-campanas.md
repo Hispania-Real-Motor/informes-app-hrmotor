@@ -1,5 +1,47 @@
 # Informe de Campañas
 
+## Corrección integral de cobertura multinegocio y revisiones económicas — 2026-12-16
+
+La lectura del ámbito es fail-closed en backend: si `business_scope` falta, se
+normaliza a `hr_motor`; solo `business_scope=consolidated` explícito combina
+HR Motor, HR New Cars y HR Renting. Cambiar o limpiar filtros no puede ampliar
+el ámbito por accidente. Las filas publicitarias con inversión numérica válida
+siguen visibles aunque no tengan resultados comerciales; las métricas no
+aplicables de New Cars, Renting y Consolidado son `null`/ausentes en payload,
+gráficos, funnels, rankings y exportaciones, no ceros fabricados.
+
+La disponibilidad se verifica por `platform + account_id` y por cada segmento
+del período. Un run que solo declara HR Motor no acredita New Cars ni Renting.
+En un cierre con cobertura parcial se muestran únicamente las cuentas con
+evidencia y un aviso de cuentas faltantes; no se presenta la ausencia como
+inversión cero. En Consolidado cada fila mantiene su negocio real derivado de
+la pareja de plataforma y cuenta, también en el CSV.
+
+La fuente mensual operativa se prepara y activa mediante runs versionados y
+se construye con el ámbito Consolidado para que una misma preparación pueda
+contener las tres cuentas. La lectura vuelve a filtrar por el ámbito solicitado,
+sin duplicar Interests ni mezclar campañas con el mismo ID en cuentas distintas.
+Administración y Dirección conservan el acceso operacional existente; los
+permisos no se modifican y las vistas siguen fallando de forma segura ante
+fuentes incoherentes.
+
+Para corregir una fuente económica de un mes cerrado existe una revisión
+aditiva y versionada: Administración prepara filas con motivo, cutoff e
+identidad `(platform, account_id, campaign_id, campaign_name)` y otra aprobación
+explícita las hace efectivas. Hasta la aprobación se lee el snapshot certificado
+anterior; después se combina la última revisión aprobada en una lectura derivada.
+El cierre, su `snapshot_version`, sus filas certificadas y su auditoría original
+no se reabren, sobrescriben ni eliminan. La migración
+`2026_12_16_120000_create_campaign_investment_closure_reviews.php` y las rutas
+de revisión son aditivas y administrativas; no autorizan sincronizaciones,
+backfills ni cambios de Comisiones. Si la cobertura de una cuenta histórica no
+puede reconstruirse con evidencia, el informe lo declara como bloqueado o
+parcial.
+
+La evidencia es sintética y local: esta corrección no consulta Salesforce,
+Meta ni Google, no ejecuta sincronizaciones y no certifica por sí sola la
+cobertura productiva.
+
 ## Corrección de identidad de matching y admisión operativa — 2026-12-15
 
 Esta corrección deja vigente una identidad de campaña acotada por plataforma y

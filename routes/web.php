@@ -137,6 +137,8 @@ Route::middleware('reports.auth')->group(function () {
             Route::get('/data/investment-closure', [CampaignInvestmentClosureController::class, 'status'])->name('investment-closure.status');
             Route::post('/investment-closure', [CampaignInvestmentClosureController::class, 'close'])->name('investment-closure.close');
             Route::post('/investment-closure/reopen', [CampaignInvestmentClosureController::class, 'reopen'])->name('investment-closure.reopen');
+            Route::post('/investment-closure/review', [CampaignInvestmentClosureController::class, 'prepareReview'])->name('investment-closure.review.prepare');
+            Route::post('/investment-closure/review/approve', [CampaignInvestmentClosureController::class, 'approveReview'])->name('investment-closure.review.approve');
             Route::get('/export/campaigns.csv', [CampaignDashboardDataController::class, 'exportCampaignsCsv'])->name('export.campaigns');
             Route::get('/export/kpi-audit.csv', [CampaignDashboardDataController::class, 'exportKpiAuditCsv'])->name('export.kpi-audit');
             Route::get('/export/attributions.csv', [CampaignDashboardDataController::class, 'exportAttributionsCsv'])->name('export.attributions');

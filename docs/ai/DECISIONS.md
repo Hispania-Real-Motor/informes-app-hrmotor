@@ -1,5 +1,25 @@
 # Decisiones técnicas
 
+## 2026-12-16 — revisión aditiva de cierres y cobertura operacional por cuenta
+
+Los meses económicos cerrados no se reabren para corregir una cuenta o una
+campaña. La corrección se prepara en
+`campaign_investment_closure_reviews` y sus filas, con versión, motivo, cutoff,
+identidad completa y aprobación administrativa. La lectura aplica únicamente la
+última versión aprobada sobre una copia derivada del snapshot; el snapshot
+certificado, su versión y sus eventos originales permanecen inmutables. La
+invalidación de caché ocurre al aprobar, no al preparar, para conservar el
+resultado anterior hasta que la nueva evidencia esté lista.
+
+La atribución operativa mensual usa el ámbito Consolidado para preparar una
+versión común y vuelve a aplicar el ámbito seleccionado al leer. Así se evita
+construir un run por negocio con duplicados y se conserva la identidad real por
+plataforma/cuenta. La disponibilidad abierta y cerrada se intersecta por
+cuenta; un run de otra cuenta no acredita cobertura y una cuenta faltante se
+expone como parcial/bloqueada, nunca como cero. Esta decisión no altera el
+builder oficial protegido para reconstrucciones directas en meses cerrados:
+las actualizaciones históricas deben pasar por staging versionado y aprobación.
+
 ## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
 
 La identidad de una campaña no se considera global dentro de una plataforma.
@@ -62,9 +82,11 @@ funnels, rankings o CSV. La disponibilidad se comprueba por cuenta y por
 segmento; el fallback canónico de atribuciones antiguas es de lectura,
 uno-a-uno y acotado por plataforma, con índice específico. Un snapshot cerrado
 que no contiene una cuenta nueva queda bloqueado y se explica al usuario; no se
-reabre ni se reescribe el histórico certificado. La operación publicada sigue
-restringida funcionalmente a HR Motor, mientras el control de acceso de
-Dirección permanece sin cambios. No se modifica Comisiones.
+reabre ni se reescribe el histórico certificado. Esa revisión documentaba la
+limitación entonces vigente de la operación publicada a HR Motor; la corrección
+del 2026-12-16 la sustituye por una preparación versionada para los tres
+ámbitos y un filtro de lectura por cuenta. El control de acceso de Dirección
+permanece sin cambios. No se modifica Comisiones.
 
 La compatibilidad con exclusiones históricas no se resuelve por nombre:
 `hrrenting` y `ren2click` solo dejan de estar excluidas cuando el matching

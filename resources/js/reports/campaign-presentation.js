@@ -128,7 +128,7 @@ export function advertisingEligibility(row) {
     if (row.spend === null || row.spend === undefined) return { eligible: false, reason: 'unknown_spend' };
     const spend = finiteAdvertisingNumber(row.spend);
     if (spend === null) return { eligible: false, reason: 'invalid_spend' };
-    if (spend <= 0) return { eligible: false, reason: spend < 0 ? 'negative_spend' : 'zero_spend' };
+    if (spend < 0) return { eligible: false, reason: 'negative_spend' };
     return { eligible: true, reason: null };
 }
 

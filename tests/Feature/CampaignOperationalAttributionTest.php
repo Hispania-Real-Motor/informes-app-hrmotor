@@ -143,6 +143,63 @@ class CampaignOperationalAttributionTest extends TestCase
             ->assertJsonPath('kpis.interests_salesforce', null);
     }
 
+    public function test_operational_attribution_isolated_for_each_business_and_consolidated_without_duplicates(): void
+    {
+        $sourceRun = $this->operationalMonth('2026-10', 2, 3);
+        $campaigns = [
+            ['campaign' => 'Campaña HR Motor', 'id' => 'campaign-motor', 'account' => '404401023373564'],
+            ['campaign' => 'Campaña New Cars', 'id' => 'campaign-new-cars', 'account' => '3255621857981389'],
+            ['campaign' => 'Campaña Renting', 'id' => 'campaign-renting', 'account' => '3623386994636303'],
+        ];
+        foreach ($campaigns as $index => $campaign) {
+            DB::table('salesforce_interest_operational_rows')
+                ->where('run_id', $sourceRun)
+                ->where('salesforce_id', sprintf('a01%015d', $index + 1))
+                ->update([
+                    'utm_campaign_ciphertext' => Crypt::encryptString($campaign['campaign']),
+                    'utm_id_ciphertext' => Crypt::encryptString($campaign['id']),
+                ]);
+        }
+        $this->closedOctoberForRows(array_map(static fn (array $campaign): array => [
+            'platform' => 'meta',
+            'account_id' => $campaign['account'],
+            'campaign_id' => $campaign['id'],
+            'campaign_name' => $campaign['campaign'],
+            'spend' => 100,
+            'impressions' => 1000,
+            'clicks' => 100,
+            'platform_leads' => 1,
+            'platform_leads_rows' => 1,
+            'platform_conversions' => 0,
+        ], $campaigns));
+
+        $built = $this->buildAndActivate(2026, 10);
+        $this->assertSame(3, $built['attributions_count']);
+        $admin = $this->reportUser(ReportUser::ROLE_ADMIN);
+
+        foreach ([
+            ['scope' => 'hr_motor', 'campaign' => 'campaign-motor', 'label' => 'HR Motor'],
+            ['scope' => 'hr_new_cars', 'campaign' => 'campaign-new-cars', 'label' => 'HR New Cars'],
+            ['scope' => 'hr_renting', 'campaign' => 'campaign-renting', 'label' => 'HR Renting'],
+        ] as $case) {
+            $summary = $this->withSession($this->sessionFor($admin))
+                ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-10-01&end_date=2026-10-31&campaign_status=&business_scope='.$case['scope'])
+                ->assertOk()
+                ->assertJsonPath('availability.mode', 'operational_provisional')
+                ->json();
+            $this->assertSame([$case['campaign']], array_column($summary['campaigns'], 'campaign_id'));
+            $this->assertSame([$case['label']], array_column($summary['campaigns'], 'business_scope_label'));
+            $this->assertSame(1, $summary['kpis']['interests_salesforce']);
+        }
+
+        $consolidated = $this->withSession($this->sessionFor($admin))
+            ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-10-01&end_date=2026-10-31&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->json();
+        $this->assertEqualsCanonicalizing(['campaign-motor', 'campaign-new-cars', 'campaign-renting'], array_column($consolidated['campaigns'], 'campaign_id'));
+        $this->assertSame(3, $consolidated['kpis']['interests_salesforce']);
+    }
+
     public function test_prepared_run_cannot_activate_after_closed_snapshot_content_changes(): void
     {
         $this->operationalMonth('2026-10', 2);
@@ -484,10 +541,6 @@ class CampaignOperationalAttributionTest extends TestCase
 
     private function closedOctober(bool $withGoogle = false): void
     {
-        $closure = DB::table('campaign_investment_closures')->insertGetId([
-            'month' => '2026-10-01', 'status' => 'closed', 'snapshot_version' => 1,
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
         $rows = [[
             'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'campaign-1',
             'campaign_name' => 'Campaña sintética', 'spend' => 100, 'impressions' => 1000,
@@ -502,6 +555,15 @@ class CampaignOperationalAttributionTest extends TestCase
                 'platform_conversions' => 0,
             ];
         }
+        $this->closedOctoberForRows($rows);
+    }
+
+    private function closedOctoberForRows(array $rows): void
+    {
+        $closure = DB::table('campaign_investment_closures')->insertGetId([
+            'month' => '2026-10-01', 'status' => 'closed', 'snapshot_version' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         DB::table('campaign_investment_closure_snapshots')->insert([
             'closure_id' => $closure, 'version' => 1, 'source_cutoff_at' => '2026-11-01 00:00:00',
             'rule_version' => 'test', 'economic_rows' => json_encode($rows, JSON_THROW_ON_ERROR),
