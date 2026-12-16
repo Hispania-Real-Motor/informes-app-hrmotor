@@ -14928,7 +14928,7 @@ MariaDB/MySQL para utf8mb4.
 
 ### Acciones manuales y riesgos pendientes
 
-El commit final es `4c11e4d90b5464f682c4acd630fcdde61cd97fc0`.
+El commit funcional publicado es `81e3429a969cf02df4bed07082a5552177f7ae34`.
 
 No se ejecutaron migraciones, sincronizaciones, backfills, llamadas a Meta,
 Google o Salesforce, despliegues ni merge. Antes de usar la revisión económica
