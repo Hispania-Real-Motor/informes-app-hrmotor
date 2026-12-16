@@ -200,6 +200,60 @@ class CampaignOperationalAttributionTest extends TestCase
         $this->assertSame(3, $consolidated['kpis']['interests_salesforce']);
     }
 
+    public function test_open_november_keeps_monthly_interest_coverage_isolated_for_three_businesses(): void
+    {
+        $sourceRun = $this->operationalMonth('2026-11', 2, 3);
+        config()->set('campaign_operational.november_2026_enabled', true);
+        $campaigns = [
+            ['campaign' => 'Noviembre HR Motor', 'id' => 'november-motor', 'account' => '404401023373564'],
+            ['campaign' => 'Noviembre New Cars', 'id' => 'november-new-cars', 'account' => '3255621857981389'],
+            ['campaign' => 'Noviembre Renting', 'id' => 'november-renting', 'account' => '3623386994636303'],
+        ];
+        foreach ($campaigns as $index => $campaign) {
+            DB::table('salesforce_interest_operational_rows')
+                ->where('run_id', $sourceRun)->where('salesforce_id', sprintf('a01%015d', $index + 1))
+                ->update([
+                    'utm_campaign_ciphertext' => Crypt::encryptString($campaign['campaign']),
+                    'utm_id_ciphertext' => Crypt::encryptString($campaign['id']),
+                ]);
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'november-'.$campaign['id']), 'platform' => 'meta',
+                'metric_date' => '2026-11-05', 'account_id' => $campaign['account'],
+                'campaign_id' => $campaign['id'], 'campaign_name' => $campaign['campaign'],
+                'spend' => 75, 'impressions' => 500, 'clicks' => 40, 'platform_leads' => 2,
+                'platform_conversions' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        DB::table('report_sync_runs')->insert([
+            'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
+            'period_start_at' => '2026-10-31 23:00:00', 'period_end_at' => '2026-11-13 00:00:00',
+            'source_cutoff_at' => '2026-11-13 01:00:00', 'started_at' => '2026-11-13 01:00:00',
+            'completed_at' => '2026-11-13 01:01:00', 'timezone' => 'Europe/Madrid',
+            'stats' => json_encode(['account_ids' => array_column($campaigns, 'account'), 'range_start' => '2026-11-01', 'range_end_exclusive' => '2026-11-13'], JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $built = $this->buildAndActivate(2026, 11);
+        $this->assertSame(3, $built['attributions_count']);
+        $admin = $this->reportUser(ReportUser::ROLE_ADMIN);
+        foreach ([
+            ['scope' => 'hr_motor', 'campaign' => 'november-motor'],
+            ['scope' => 'hr_new_cars', 'campaign' => 'november-new-cars'],
+            ['scope' => 'hr_renting', 'campaign' => 'november-renting'],
+        ] as $case) {
+            $summary = $this->withSession($this->sessionFor($admin))
+                ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-11-01&end_date=2026-11-30&campaign_status=&business_scope='.$case['scope'])
+                ->assertOk()->assertJsonPath('availability.mode', 'operational_provisional')->json();
+            $this->assertSame([$case['campaign']], array_column($summary['campaigns'], 'campaign_id'));
+            $this->assertSame(1, $summary['kpis']['interests_salesforce']);
+        }
+        $consolidated = $this->withSession($this->sessionFor($admin))
+            ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-11-01&end_date=2026-11-30&campaign_status=&business_scope=consolidated')
+            ->assertOk()->json();
+        $this->assertEqualsCanonicalizing(array_column($campaigns, 'id'), array_column($consolidated['campaigns'], 'campaign_id'));
+        $this->assertSame(3, $consolidated['kpis']['interests_salesforce']);
+    }
+
     public function test_prepared_run_cannot_activate_after_closed_snapshot_content_changes(): void
     {
         $this->operationalMonth('2026-10', 2);

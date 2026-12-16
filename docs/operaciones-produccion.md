@@ -198,23 +198,29 @@ económico sí la cambia, incluso sin alterar el número de filas.
 Esta vía tampoco se ejecuta por el despliegue. Sirve para incorporar evidencia
 corregida sin reabrir el cierre. En una ventana autorizada, comprobar primero
 el commit, backups, permisos, esquema y migración
-`2026_12_16_120000_create_campaign_investment_closure_reviews.php`. Aplicarla
+`2026_12_16_120000_create_campaign_investment_closure_reviews.php` y
+`2026_12_16_130000_harden_campaign_investment_closure_reviews.php`. Aplicarlas
 solo mediante el procedimiento normal de migraciones; no usar `down()`, borrar
 revisiones ni modificar el snapshot certificado.
 
 La Administración prepara una revisión mediante la ruta administrativa
 `POST /informes/campanas/investment-closure/review`, indicando mes cerrado,
-motivo, `source_cutoff_at` y filas económicas. Cada fila debe conservar
-`platform`, `account_id`, `campaign_id` y `campaign_name`, además de sus métricas
-numéricas. El backend valida la identidad completa, guarda la versión como
-`prepared` y conserva `previous_row`; Dirección y cualquier otro rol reciben
-403. La preparación no cambia lo que ve el dashboard.
+motivo, `source_cutoff_at`, `base_version`, `source_type` y filas económicas.
+Para `provider` se deben indicar `source_run_ids`; para
+`manual_adjustment`, `authorization_reference`. Cada fila debe conservar
+`platform`, `account_id`, `campaign_id` y `campaign_name`, además de métricas
+numéricas no negativas. El backend valida la identidad canónica, las cuentas
+configuradas, la cobertura de runs y la igualdad de las métricas locales para
+proveedor; guarda la versión como `prepared` y conserva `previous_row`.
+Dirección y cualquier otro rol reciben 403. La preparación no cambia lo que ve
+el dashboard.
 
 Después de contrastar cobertura por cuenta, cutoff, duplicados y diferencias
 contra el snapshot, la Administración aprueba exactamente la versión revisada
-con `POST /informes/campanas/investment-closure/review/approve`. Solo entonces
-la lectura combina la última revisión aprobada con el snapshot y se invalida la
-caché del dashboard. El cierre sigue `closed`, su `snapshot_version` y su JSON
+con `POST /informes/campanas/investment-closure/review/approve`. La aprobación
+vuelve a validar la evidencia y rechaza una `base_version` obsoleta. Solo
+entonces la lectura aplica, en orden, todas las revisiones aprobadas sobre el
+snapshot y se invalida la caché del dashboard. El cierre sigue `closed`, su `snapshot_version` y su JSON
 certificado permanecen iguales y los eventos de preparación/aprobación quedan
 auditados. Si una cuenta nueva no tiene evidencia suficiente, debe permanecer
 parcial o bloqueada con aviso explícito; no se añade una fila cero para aparentar

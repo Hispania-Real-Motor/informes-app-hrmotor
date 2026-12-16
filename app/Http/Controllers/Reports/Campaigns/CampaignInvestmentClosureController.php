@@ -41,6 +41,11 @@ class CampaignInvestmentClosureController extends Controller
             'month' => ['required', 'date_format:Y-m-d'],
             'reason' => ['required', 'string', 'min:10', 'max:2000'],
             'source_cutoff_at' => ['required', 'date'],
+            'base_version' => ['required', 'integer', 'min:0'],
+            'source_type' => ['required', 'in:provider,manual_adjustment'],
+            'source_run_ids' => ['required_if:source_type,provider', 'array', 'min:1'],
+            'source_run_ids.*' => ['integer', 'min:1'],
+            'authorization_reference' => ['required_if:source_type,manual_adjustment', 'string', 'min:10', 'max:255'],
             'rows' => ['required', 'array', 'min:1'],
             'rows.*.platform' => ['required', 'in:meta,google_ads'],
             'rows.*.account_id' => ['required', 'string', 'max:128'],
@@ -55,7 +60,8 @@ class CampaignInvestmentClosureController extends Controller
         ]);
 
         return $this->runClosureAction(fn (): array => $closures->prepareReview(
-            $data['month'], $data['rows'], $this->reportUser($request), $data['reason'], $data['source_cutoff_at']
+            $data['month'], $data['rows'], $this->reportUser($request), $data['reason'], $data['source_cutoff_at'],
+            (int) $data['base_version'], $data['source_type'], $data['source_run_ids'] ?? [], $data['authorization_reference'] ?? null,
         ));
     }
 

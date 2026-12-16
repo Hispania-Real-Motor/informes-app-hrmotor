@@ -26,13 +26,18 @@ permisos no se modifican y las vistas siguen fallando de forma segura ante
 fuentes incoherentes.
 
 Para corregir una fuente económica de un mes cerrado existe una revisión
-aditiva y versionada: Administración prepara filas con motivo, cutoff e
-identidad `(platform, account_id, campaign_id, campaign_name)` y otra aprobación
-explícita las hace efectivas. Hasta la aprobación se lee el snapshot certificado
-anterior; después se combina la última revisión aprobada en una lectura derivada.
+aditiva y versionada: Administración prepara filas con motivo, cutoff,
+`base_version`, `source_type` y evidencia de origen. La identidad canónica es
+`(platform, account_id, campaign_id)`; el nombre es descriptivo y no crea otra
+fila cuando la campaña cambia de nombre. Una revisión de proveedor exige runs
+completados, cuenta/plataforma/mes cubiertos y métricas iguales al histórico
+local; un ajuste manual exige una referencia de autorización y queda etiquetado
+como `manual_adjustment`, nunca como Meta/Google. Cada revisión aprobada parte
+de la anterior y todas se aplican en orden en una lectura derivada.
 El cierre, su `snapshot_version`, sus filas certificadas y su auditoría original
 no se reabren, sobrescriben ni eliminan. La migración
-`2026_12_16_120000_create_campaign_investment_closure_reviews.php` y las rutas
+`2026_12_16_120000_create_campaign_investment_closure_reviews.php` junto con
+`2026_12_16_130000_harden_campaign_investment_closure_reviews.php` y las rutas
 de revisión son aditivas y administrativas; no autorizan sincronizaciones,
 backfills ni cambios de Comisiones. Si la cobertura de una cuenta histórica no
 puede reconstruirse con evidencia, el informe lo declara como bloqueado o
