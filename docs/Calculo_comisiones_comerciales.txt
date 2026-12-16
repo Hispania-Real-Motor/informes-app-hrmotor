@@ -54,8 +54,10 @@ Las excepciones económicas se centralizan por Salesforce ID y periodo en
 `CommercialCommissionFormulaConfigService`; no se aplican por nombre. Para
 noviembre de 2026, `005Qx00000FZT3JIAX` mantiene intacta su observación
 histórica en Málaga Almacha, pero toda su atribución económica elegible se
-evalúa en Málaga Santa Bárbara. La operación física no cambia de tienda y las
-entregas compartidas siguen fuera del contador individual; solo las compartidas
+evalúa en Málaga Santa Bárbara. La operación física no cambia de tienda. Desde
+noviembre de 2026, las entregas compartidas propias también entran en el
+contador computable, el incentivo y el KPI mínimo del propietario; octubre y
+periodos anteriores conservan la exclusión histórica. Solo las compartidas
 propiedad del usuario aportan sus bases financieras y de garantía. El estado de
 auditoría es `economic_attribution_exception` y la excepción se expone en
 componentes, exportación, diagnóstico y conciliación sin fabricar evidencia de
@@ -73,8 +75,10 @@ ADENDA VIGENTE — REGLAS ECONÓMICAS COMPARTIDAS Y EXCEPCIÓN DE BADAJOZ (2026-
 ====================================================================================
 
 Desde octubre de 2026 una entrega compartida se cuenta una sola vez para la
-tienda física y queda fuera del contador individual de entregas. La financiación
-y la garantía de esa Opportunity se incluyen una sola vez, íntegramente en el
+tienda física. Hasta octubre queda fuera del contador económico no compartido;
+desde noviembre de 2026 la compartida propia entra una sola vez en el contador
+computable del propietario, el incentivo y el KPI mínimo. La financiación y la
+garantía de esa Opportunity se incluyen una sola vez, íntegramente en el
 conjunto económico del propietario (`OwnerId`), usando `financial_commission`
 (`Comisi_n_Financiera__c`) y `garantia_total` (`Garant_a_Total__c`). El
 participante secundario recibe cero de ambos conceptos y conserva su propia
@@ -1567,14 +1571,26 @@ objetivo histórico protegido ni snapshot. `CommercialCommissionOrganizationServ
 solo compone una lectura por zona y ofrece una frontera transaccional para
 persistir configuración ya soportada por los servicios existentes.
 
-Los Area Manager seleccionables proceden de `ReportUser` activo y se
-identifican por `report-user-{id}`; las claves legacy y las referencias
-históricas no se eliminan. La asignación de zona es mensual y no altera roles,
-permisos ni `area_zone`. Los objetivos compartidos anteriores a octubre usan
-los objetivos de Area Manager; desde octubre se sincronizan con las filas y
-eventos auditables de Store Manager. La interfaz expone divergencias y
-ausencias sin convertirlas en cero, y mantiene separados beneficio y garantía
-premium.
+Los Area Manager seleccionables proceden de `ReportUser` activo con rol
+efectivo y una identidad Salesforce local activa acreditada; su clave estable
+es `report-user-{id}`. Las claves legacy y las referencias históricas,
+incluidos usuarios inactivos o con cambio de rol, no se eliminan, no se fusionan
+por nombre y no se pueden usar para una nueva asignación sin procedimiento
+acreditado. La asignación de zona es mensual y no altera roles, permisos ni
+`area_zone`. Los objetivos compartidos anteriores a octubre usan los objetivos
+de Area Manager; desde octubre se sincronizan con las filas y eventos
+auditables de Store Manager. La interfaz expone por separado los valores de
+ambas fuentes, divergencias, ausencias, ceros y objetivos no aplicables sin
+convertirlos en cero, y mantiene separados beneficio y garantía premium.
+
+La persistencia del panel es por cambios efectivos: guardar solo un
+responsable, solo una zona o solo un KPI no reescribe otras secciones de la
+configuración mensual; un guardado sin cambios no produce eventos. La
+conciliación de entregas/compras desde octubre requiere confirmación explícita
+y ambas fuentes materializadas. Las zonas se presentan como asignadas,
+parciales, mixtas o sin asignar; una extensión de zona requiere una selección
+confirmada. Los cierres económicos afectados (`legacy`, `commercials`,
+`delegations` y `area_manager`) se comprueban en servidor y en transacción.
 
 La selección manual de un responsable reutiliza la evidencia local y no
 fabrica Salesforce IDs. La recuperación automática se registra como marcador
@@ -1584,3 +1600,24 @@ historia completa ni cambia la certificación. Los alcances de cierre afectados
 se comprueban en servidor y en transacción; los cierres independientes de
 Financieros/Call Center/Contact Center no bloquean este componente. No se
 ejecutaron importaciones, sincronizaciones ni cambios productivos.
+
+Adenda vigente — cómputo de entregas propias de Store Manager (2026-12-16):
+
+Desde `2026-11`, el conjunto económico de cada miembro deduplica por
+`Opportunity.Id` las entregas elegibles cuyo propietario es la identidad
+económica evaluada, incluyendo las compartidas propias. El participante
+secundario puede aparecer en auditoría, pero nunca recibe una segunda entrega
+económica ni financiación, garantía, incentivo o penalización por esa fila.
+
+`individual_deliveries` y `primary_deliveries` siguen representando entregas
+propias no compartidas. `owner_total_deliveries` separa el total del propietario
+y `computable_individual_deliveries` representa el conjunto vigente para el
+incentivo y el mínimo de diez. El incentivo teórico mensual de un traslado usa
+el mismo contador; la revisión manual de distribución interdelegación no se
+resuelve automáticamente. La vista, el XLSX y el diagnóstico exponen también
+las entregas no compartidas, compartidas propias y la semántica temporal.
+
+Los tramos de `individualDeliveryIncentive()` y los importes de financiación,
+garantías y penalización no cambian. La regla no altera entregas físicas,
+objetivos, el informe individual de comerciales, cierres definitivos ni
+snapshots históricos; octubre queda bajo el contrato anterior.

@@ -33,6 +33,12 @@ class StoreManagerCommissionTargetService
 
     private const MAX_MATERIALIZATION_MONTHS = 120;
 
+    /** @var array<int, string> */
+    private const TARGET_CLOSURE_SCOPES = [
+        CommercialCommissionClosure::SCOPE_DELEGATIONS,
+        CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+    ];
+
     private const STORE_MANAGER_ZONES = [
         'Levante',
         'Norte',
@@ -127,27 +133,41 @@ class StoreManagerCommissionTargetService
 
             $normalized = $this->normalizeEditableValues($values, $targets);
             $changes = $targets->filter(function (StoreManagerCommissionTarget $target) use ($normalized): bool {
-                $incoming = $normalized[$target->store_key];
+                $incoming = $normalized[$target->store_key] ?? null;
 
-                return $target->delivery_target === null
-                    || $target->purchase_target === null
-                    || (int) $target->delivery_target !== $incoming['delivery_target']
-                    || (int) $target->purchase_target !== $incoming['purchase_target'];
+                if ($incoming === null) {
+                    return false;
+                }
+
+                foreach ($incoming['provided'] as $field) {
+                    $current = $target->{$field};
+                    if ($current === null || (int) $current !== $incoming[$field]) {
+                        return true;
+                    }
+                }
+
+                return false;
             });
 
             if ($changes->isEmpty()) {
                 return 0;
             }
 
+            if ($changes->contains(fn (StoreManagerCommissionTarget $target): bool => ($target->source_type ?? null) === self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE)) {
+                throw ValidationException::withMessages([
+                    'targets' => 'El objetivo transitorio no aplicable no puede convertirse en un objetivo económico desde este formulario.',
+                ]);
+            }
+
             $closure = $this->delegationClosure($selected->format('Y-m'), true);
             if ($closure?->status === CommercialCommissionClosure::STATUS_DEFINITIVE) {
                 throw ValidationException::withMessages([
-                    'month' => 'El bloque de Delegaciones es definitivo. Debe reabrirse antes de modificar objetivos.',
+                    'month' => 'El bloque de '.$this->closureScopeLabel($closure).' es definitivo. Debe reabrirse antes de modificar objetivos.',
                 ]);
             }
             if ($closure?->status === CommercialCommissionClosure::STATUS_PENDING_APPROVAL) {
                 throw ValidationException::withMessages([
-                    'month' => 'El candidato de Delegaciones está pendiente de aprobación. Debe prepararse de nuevo antes de modificar objetivos.',
+                    'month' => 'El candidato de '.$this->closureScopeLabel($closure).' está pendiente de aprobación. Debe prepararse de nuevo antes de modificar objetivos.',
                 ]);
             }
 
@@ -256,12 +276,12 @@ class StoreManagerCommissionTargetService
             $closure = $this->delegationClosure($monthKey, true);
             if ($closure?->status === CommercialCommissionClosure::STATUS_DEFINITIVE) {
                 throw ValidationException::withMessages([
-                    'month' => 'El bloque de Delegaciones es definitivo. Debe reabrirse antes de añadir una tienda.',
+                    'month' => 'El bloque de '.$this->closureScopeLabel($closure).' es definitivo. Debe reabrirse antes de añadir una tienda.',
                 ]);
             }
             if ($closure?->status === CommercialCommissionClosure::STATUS_PENDING_APPROVAL) {
                 throw ValidationException::withMessages([
-                    'month' => 'El candidato de Delegaciones está pendiente de aprobación. Debe prepararse de nuevo antes de añadir una tienda.',
+                    'month' => 'El candidato de '.$this->closureScopeLabel($closure).' está pendiente de aprobación. Debe prepararse de nuevo antes de añadir una tienda.',
                 ]);
             }
 
@@ -765,24 +785,50 @@ class StoreManagerCommissionTargetService
         sort($knownKeys);
         sort($incomingKeys);
 
-        if ($knownKeys !== $incomingKeys) {
+        if (array_diff($incomingKeys, $knownKeys) !== []) {
             throw ValidationException::withMessages([
-                'targets' => 'El formulario debe conservar exactamente las tiendas materializadas del mes.',
+                'targets' => 'La solicitud contiene una tienda no materializada del mes.',
             ]);
         }
 
-        return collect($values)->mapWithKeys(function (mixed $value, string $storeKey): array {
-            if (! is_array($value)
-                || ! $this->isNonNegativeInteger($value['delivery_target'] ?? null)
-                || ! $this->isNonNegativeInteger($value['purchase_target'] ?? null)) {
+        $targetsByKey = $targets->keyBy('store_key');
+
+        return collect($values)->mapWithKeys(function (mixed $value, string $storeKey) use ($targetsByKey): array {
+            if (! is_array($value)) {
                 throw ValidationException::withMessages([
-                    'targets' => 'Los objetivos de cada tienda deben ser enteros no negativos.',
+                    'targets' => 'Los objetivos de cada tienda deben enviarse como un objeto válido.',
                 ]);
             }
 
+            $target = $targetsByKey->get($storeKey);
+            if ($target === null) {
+                throw ValidationException::withMessages([
+                    'targets' => 'La solicitud contiene una tienda no materializada del mes.',
+                ]);
+            }
+
+            $provided = [];
+            $normalized = [
+                'delivery_target' => $target->delivery_target === null ? null : (int) $target->delivery_target,
+                'purchase_target' => $target->purchase_target === null ? null : (int) $target->purchase_target,
+            ];
+            foreach (['delivery_target', 'purchase_target'] as $field) {
+                if (! array_key_exists($field, $value) || $value[$field] === null || $value[$field] === '') {
+                    continue;
+                }
+                if (! $this->isNonNegativeInteger($value[$field])) {
+                    throw ValidationException::withMessages([
+                        'targets' => 'Los objetivos de cada tienda deben ser enteros no negativos.',
+                    ]);
+                }
+
+                $normalized[$field] = (int) $value[$field];
+                $provided[] = $field;
+            }
+
             return [$storeKey => [
-                'delivery_target' => (int) $value['delivery_target'],
-                'purchase_target' => (int) $value['purchase_target'],
+                ...$normalized,
+                'provided' => $provided,
             ]];
         })->all();
     }
@@ -863,16 +909,23 @@ class StoreManagerCommissionTargetService
             return null;
         }
 
-        $query = CommercialCommissionClosure::query()->where([
-            'month' => $month,
-            'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
-        ]);
+        $query = CommercialCommissionClosure::query()
+            ->where('month', $month)
+            ->whereIn('closure_scope', self::TARGET_CLOSURE_SCOPES);
 
         if ($lock) {
             $query->lockForUpdate();
         }
 
         return $query->first();
+    }
+
+    private function closureScopeLabel(?CommercialCommissionClosure $closure): string
+    {
+        return match ($closure?->closure_scope) {
+            CommercialCommissionClosure::SCOPE_AREA_MANAGER => 'Área Manager',
+            default => 'Delegaciones',
+        };
     }
 
     /** @param array<int, array<string, mixed>> $events */
@@ -890,6 +943,8 @@ class StoreManagerCommissionTargetService
     ): string {
         if ($month->format('Y-m') === '2026-11'
             && $this->normalizeKey($storeKey) === 'malaga-santa-barbara'
+            && $deliveryTarget !== null
+            && $purchaseTarget !== null
             && (int) $deliveryTarget === 0
             && (int) $purchaseTarget === 0) {
             return self::SOURCE_TYPE_TRANSIENT_NOT_APPLICABLE;

@@ -154,7 +154,7 @@ negocio.
   no está disponible en esta sesión; la revisión documental se realiza como
   fallback manual y se valida con el procedimiento del repositorio.
 
-## 2026-12-11 — adenda final: economía compartida, penalización y Santa Bárbara
+## 2026-12-11 — adenda histórica: economía compartida, penalización y Santa Bárbara
 
 - Una entrega compartida se atribuye físicamente una sola vez a la tienda de
   entrega y queda fuera del contador individual de entregas. La financiación y
@@ -2522,3 +2522,25 @@ independiente y no bloquean la evidencia de responsables.
 Las confirmaciones mensuales no verificadas o provisionales no cuentan como
 rotaciones históricas demostradas. Las filas de evidencia originales no se
 eliminan y las coberturas verificadas continúan determinando la certificación.
+
+## 2026-12-16 — entregas propias compartidas computables desde noviembre
+
+La decisión empresarial vigente para el plan de jefes de tienda cambia, desde
+`2026-11`, el conjunto de entregas que alimenta el componente económico de un
+miembro: toda entrega elegible cuyo `OwnerId` resuelva a esa identidad cuenta
+una sola vez, sea individual o compartida. La participación secundaria sigue
+siendo informativa y nunca crea una segunda entrega ni adscripción económica.
+
+La implementación conserva `individual_deliveries` y `primary_deliveries` como
+contadores no compartidos, y separa `own_non_shared_deliveries`,
+`own_shared_deliveries`, `owner_total_deliveries` y
+`computable_individual_deliveries`. Este último, deduplicado por
+`Opportunity.Id`, es la única entrada del incentivo por entregas, del mínimo de
+diez y de la penalización ordinaria desde noviembre. El incentivo teórico de
+traslados reutiliza el mismo contador sin resolver automáticamente el reparto
+interdelegación.
+
+Octubre y periodos anteriores conservan la semántica anterior; snapshots
+definitivos no se reinterpretan. No cambian los tramos del calculador,
+financiación/garantías, entregas físicas, objetivos, el informe individual de
+comerciales, permisos, cierres ni datos de Salesforce.

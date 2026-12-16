@@ -21,6 +21,8 @@ class CommercialCommissionDashboardService
 
     private const STORE_MANAGER_PENALTY_RULE_EFFECTIVE_FROM = '2026-10-01';
 
+    private const STORE_MANAGER_OWNER_SHARED_DELIVERY_EFFECTIVE_FROM = '2026-11-01';
+
     private const PURCHASE_DATE_CUTOFF = '2026-05-01';
 
     private const ALLOWED_PURCHASE_SOURCES = [
@@ -2119,6 +2121,19 @@ class CommercialCommissionDashboardService
                 ->filter(fn (SalesforceOpportunity $row): bool => filled($row->shared_delivery_id)
                     && $this->economicIdentityId((string) $row->owner_id, $month) === $ownerId)
                 ->values();
+            $ownerDeliveryRows = $primaryRows
+                ->concat($ownerSharedRows)
+                ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
+                    ? 'salesforce:'.(string) $row->salesforce_id
+                    : 'row:'.spl_object_id($row))
+                ->values();
+            $ownerSharedDeliveryCreditEnabled = $month->greaterThanOrEqualTo(
+                CarbonImmutable::parse(self::STORE_MANAGER_OWNER_SHARED_DELIVERY_EFFECTIVE_FROM)
+            );
+            $computableDeliveryRows = $ownerSharedDeliveryCreditEnabled
+                ? $ownerDeliveryRows
+                : $primaryRows;
+            $computableDeliveryCount = $computableDeliveryRows->count();
             $economicIssues = [...$economicIssues, ...$memberIssues];
             $hasMissingFinancial = $economicRows->isNotEmpty()
                 && $economicRows->contains(fn (SalesforceOpportunity $row): bool => $row->financial_commission === null);
@@ -2176,7 +2191,7 @@ class CommercialCommissionDashboardService
                 $economicIssues[] = $transferReviewReason;
             }
             $penaltyKpiStatus = [
-                'individual_deliveries' => $primaryRows->count() >= 10 ? 'fulfilled' : 'failed',
+                'individual_deliveries' => $computableDeliveryCount >= 10 ? 'fulfilled' : 'failed',
                 'financing' => $minimums === null || $financing === null
                     ? 'unknown'
                     : ($financing >= $minimums[0] ? 'fulfilled' : 'failed'),
@@ -2225,7 +2240,7 @@ class CommercialCommissionDashboardService
                 } else {
                     $penalty = 100.0;
                 }
-            } elseif ($primaryRows->count() < 10) {
+            } elseif ($computableDeliveryCount < 10) {
                 if ($transferManualReview) {
                     $employmentPending = true;
                     $penaltyPendingReason = 'La penalización mensual de '.$ownerId.' queda pendiente: existe una transferencia temporal entre delegaciones y falta la decisión de distribución económica.';
@@ -2256,7 +2271,7 @@ class CommercialCommissionDashboardService
                     $penalty = 0.0;
                 }
             }
-            $delivery = $calculator->individualDeliveryIncentive($primaryRows->count());
+            $delivery = $calculator->individualDeliveryIncentive($computableDeliveryCount);
             $financingIncentive = $calculator->thresholdIncentive($financing, $minimums[0] ?? null, 100.0);
             $guaranteeIncentive = $calculator->thresholdIncentive($guarantee, $minimums[1] ?? null, 60.0);
             if ($hasMissingFinancial) {
@@ -2300,16 +2315,23 @@ class CommercialCommissionDashboardService
                 'is_roster_verified' => ! $isProvisional && ! $isAuthorizedEconomicAttribution,
                 'observed_individual_deliveries' => $isProvisional ? $rawIndividualRows->count() : 0,
                 'observed_shared_deliveries' => $isProvisional ? $sharedRows->count() : 0,
-                'deliveries' => $primaryRows->count(),
+                'deliveries' => $computableDeliveryCount,
                 'individual_deliveries' => $primaryRows->count(),
-                'owner_total_deliveries' => $primaryRows->count() + $ownerSharedRows->count(),
-                'computable_individual_deliveries' => $primaryRows->count(),
+                'owner_total_deliveries' => $ownerDeliveryRows->count(),
+                'own_non_shared_deliveries' => $primaryRows->count(),
+                'computable_individual_deliveries' => $computableDeliveryCount,
                 'own_shared_deliveries' => $ownerSharedRows->count(),
                 'monthly_individual_deliveries' => $rawIndividualRows->count(),
-                'theoretical_monthly_delivery_incentive' => $calculator->individualDeliveryIncentive($rawIndividualRows->count()),
+                'monthly_computable_deliveries' => $computableDeliveryCount,
+                'theoretical_monthly_delivery_incentive' => $calculator->individualDeliveryIncentive($computableDeliveryCount),
                 'primary_deliveries' => $primaryRows->count(),
                 'shared_deliveries' => $sharedRows->count(),
                 'owner_shared_deliveries' => $ownerSharedRows->count(),
+                'owner_shared_delivery_credit_enabled' => $ownerSharedDeliveryCreditEnabled,
+                'computable_delivery_semantics' => $ownerSharedDeliveryCreditEnabled
+                    ? 'owner_deliveries_including_shared'
+                    : 'owner_non_shared_deliveries',
+                'shared_deliveries_excluded_from_individual_counter' => ! $ownerSharedDeliveryCreditEnabled,
                 'economic_operations' => $economicRows->count(),
                 'economic_operation_ids' => $economicRows
                     ->map(fn (SalesforceOpportunity $row): string => (string) ($row->salesforce_id ?: 'sin Salesforce ID'))

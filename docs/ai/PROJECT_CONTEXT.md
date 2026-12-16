@@ -1389,3 +1389,21 @@ Los alcances de cierre se comprueban antes de modificar objetivos, asignaciones
 o evidencia. La vista precarga candidatos locales y no consulta Salesforce ni
 llama a APIs externas. Octubre, snapshots definitivos y datos importados
 existentes permanecen protegidos.
+
+## Entregas propias computables de Store Manager — desde 2026-11
+
+`CommercialCommissionDashboardService::storeManagerTeamComponents()` conserva
+los conjuntos físicos y económicos separados. Para cada identidad económica,
+`primary_deliveries`/`individual_deliveries` son las entregas propias no
+compartidas; `owner_shared_deliveries` son las compartidas cuyo propietario es
+esa identidad. Desde noviembre, la unión deduplicada por `Opportunity.Id` se
+expone como `computable_individual_deliveries` y alimenta el incentivo por
+entregas, el KPI mínimo y la penalización. En octubre y meses anteriores la
+entrada computable sigue siendo solo `primary_deliveries`.
+
+El payload añade `own_non_shared_deliveries`,
+`monthly_computable_deliveries`, `computable_delivery_semantics` y la marca de
+vigencia de compartidas propias. La vista, la hoja XLSX y
+`commissions:diagnose-store-manager` conservan la distinción entre propietario
+y participante secundario. El informe individual de comerciales y el volumen
+físico de cada tienda no consumen esta regla.

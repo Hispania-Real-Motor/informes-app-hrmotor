@@ -23,6 +23,8 @@
         'Tramo 5 (>= 3501)',
         'Tramo 6 (>= 1)',
     ];
+    $canEditOrganizationObjectives = ($canEditOrganization ?? false)
+        && ($canEditOrganizationObjectives ?? true);
 @endphp
 <div class="wrap">
     <main>
@@ -313,15 +315,15 @@
                     <details class="card report-access-card" open>
                         <summary>
                             <strong>{{ $zone['label'] }}</strong>
-                            <span class="small">{{ $zone['delegation_count'] }} delegaciones · {{ $zone['assignment_state'] === 'mixed' ? 'asignación mixta' : ($zone['area_manager_label'] ?: 'sin Area Manager') }}</span>
+                            <span class="small">{{ $zone['delegation_count'] }} delegaciones · {{ $zone['assignment_state'] === 'mixed' ? 'asignación mixta' : ($zone['assignment_state'] === 'partial' ? 'asignación parcial' : ($zone['area_manager_label'] ?: 'sin Area Manager')) }}</span>
                         </summary>
                         <div class="filter-group" style="margin-top: .75rem;">
                             <label for="zone_manager_{{ $zone['key'] }}">Area Manager de la zona</label>
                             <select id="zone_manager_{{ $zone['key'] }}" name="organization[zone_managers][{{ $zone['key'] }}]" @disabled(! ($canEditOrganization ?? false))>
-                                <option value="">{{ $zone['assignment_state'] === 'mixed' ? 'Mixta — conservar asignaciones' : 'Sin asignar' }}</option>
+                                <option value="">{{ in_array($zone['assignment_state'], ['mixed', 'partial'], true) ? ucfirst($zone['assignment_state']).' — conservar asignaciones' : 'Sin asignar' }}</option>
                                 @foreach (($organization['area_manager_definitions'] ?? []) as $manager)
                                     @if (($manager['selectable'] ?? false) || ($manager['key'] ?? '') === ($zone['area_manager_key'] ?? ''))
-                                        <option value="{{ $manager['key'] }}" @selected(($zone['assignment_state'] ?? '') !== 'mixed' && ($zone['area_manager_key'] ?? '') === $manager['key'])>{{ $manager['label'] }}{{ ! ($manager['active'] ?? true) ? ' (histórico)' : '' }}</option>
+                                        <option value="{{ $manager['key'] }}" @selected(! in_array($zone['assignment_state'], ['mixed', 'partial'], true) && ($zone['area_manager_key'] ?? '') === $manager['key'])>{{ $manager['label'] }}{{ ! ($manager['active'] ?? true) ? ' (histórico)' : '' }}</option>
                                     @endif
                                 @endforeach
                             </select>
@@ -387,11 +389,19 @@
                                             </td>
                                             <td>
                                                 @if (($organization['shared_targets'] ?? false) && $target !== null)
-                                                    <input name="organization[targets][{{ $target['store_key'] }}][delivery_target]" type="number" step="1" min="0" value="{{ $row['delivery_target'] }}" @disabled(! ($canEditOrganization ?? false))>
-                                                    <div class="small">{{ $row['delivery_reconciliation']['status'] }}</div>
+                                                    @if (($target['target_status'] ?? null) === 'not_applicable')
+                                                        <span class="small">No aplicable</span>
+                                                    @else
+                                                        <input name="organization[targets][{{ $target['store_key'] }}][delivery_target]" type="number" step="1" min="0" value="{{ $target['target_deliveries'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                        <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][delivery_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    @endif
+                                                    <div class="small">Store Manager: {{ $target['target_deliveries'] ?? '—' }} · Area Manager: {{ $row['area_manager_objectives']['deliveries'] ?? '—' }} · {{ $row['delivery_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false) && ! ($organization['store_manager_target_plan'] ?? false))
+                                                    <input name="organization[shared_goals][{{ $rowKey }}][delivery_target]" type="number" step="1" min="0" value="{{ $row['area_manager_objectives']['deliveries'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $rowKey }}][delivery_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Area Manager: {{ $row['area_manager_objectives']['deliveries'] ?? '—' }} · Store Manager: no materializado · {{ $row['delivery_reconciliation']['status'] }}</div>
                                                 @elseif (($organization['shared_targets'] ?? false))
-                                                    <input name="organization[shared_goals][{{ $rowKey }}][delivery_target]" type="number" step="1" min="0" value="{{ $row['delivery_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))>
-                                                    <div class="small">Fuente compartida Area Manager — {{ $row['delivery_reconciliation']['status'] }}</div>
+                                                    <span class="small">Pendiente de objetivo Store Manager materializado</span>
                                                 @elseif (! ($organization['shared_targets'] ?? false))
                                                     <input type="hidden" name="organization[legacy_goals][{{ $rowKey }}][label]" value="{{ $row['delegation_label'] }}">
                                                     <input name="organization[legacy_goals][{{ $rowKey }}][target_deliveries]" type="number" step="1" min="0" value="{{ $row['legacy_delivery_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))>
@@ -402,14 +412,23 @@
                                             </td>
                                             <td>
                                                 @if (($organization['shared_targets'] ?? false) && $target !== null)
-                                                    <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $row['purchase_target'] }}" @disabled(! ($canEditOrganization ?? false))>
-                                                    <div class="small">{{ $row['purchase_reconciliation']['status'] }}</div>
+                                                    @if (($target['target_status'] ?? null) === 'not_applicable')
+                                                        <span class="small">No aplicable</span>
+                                                    @else
+                                                        <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $target['target_purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                        <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    @endif
+                                                    <div class="small">Store Manager: {{ $target['target_purchases'] ?? '—' }} · Area Manager: {{ $row['area_manager_objectives']['purchases'] ?? '—' }} · {{ $row['purchase_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false) && ! ($organization['store_manager_target_plan'] ?? false))
+                                                    <input name="organization[shared_goals][{{ $rowKey }}][purchase_target]" type="number" step="1" min="0" value="{{ $row['area_manager_objectives']['purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $rowKey }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Area Manager: {{ $row['area_manager_objectives']['purchases'] ?? '—' }} · Store Manager: no materializado · {{ $row['purchase_reconciliation']['status'] }}</div>
                                                 @elseif (($organization['shared_targets'] ?? false))
-                                                    <input name="organization[shared_goals][{{ $rowKey }}][purchase_target]" type="number" step="1" min="0" value="{{ $row['purchase_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))>
-                                                    <div class="small">Fuente compartida Area Manager — {{ $row['purchase_reconciliation']['status'] }}</div>
+                                                    <span class="small">Pendiente de objetivo Store Manager materializado</span>
                                                 @elseif ($target !== null)
-                                                    <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $row['purchase_target'] }}" @disabled(! ($canEditOrganization ?? false))>
-                                                    <div class="small">{{ $row['purchase_reconciliation']['status'] }}</div>
+                                                    <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $target['target_purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Store Manager: {{ $target['target_purchases'] ?? '—' }} · {{ $row['purchase_reconciliation']['status'] }}</div>
                                                 @else
                                                     <span class="small">Pendiente de objetivo</span>
                                                 @endif

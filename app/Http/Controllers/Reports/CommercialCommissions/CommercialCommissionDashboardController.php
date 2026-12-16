@@ -836,8 +836,15 @@ class CommercialCommissionDashboardController extends Controller
                             'condition' => $component['exemption_reason'] ?? null,
                             'employment_status' => $component['employment_status'] ?? null,
                             'owner_total_deliveries' => $component['owner_total_deliveries'] ?? 0,
+                            'own_non_shared_deliveries' => $component['own_non_shared_deliveries']
+                                ?? ($component['primary_deliveries'] ?? ($component['individual_deliveries'] ?? 0)),
                             'computable_individual_deliveries' => $component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0),
                             'own_shared_deliveries' => $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0),
+                            'monthly_computable_deliveries' => $component['monthly_computable_deliveries']
+                                ?? ($component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0)),
+                            'computable_delivery_semantics' => $component['computable_delivery_semantics'] ?? 'owner_non_shared_deliveries',
+                            'owner_shared_delivery_credit_enabled' => ($component['owner_shared_delivery_credit_enabled'] ?? false) === true,
+                            'shared_deliveries_excluded_from_individual_counter' => ($component['shared_deliveries_excluded_from_individual_counter'] ?? true) === true,
                             'individual_deliveries' => $component['individual_deliveries'] ?? 0,
                             'shared_deliveries' => $component['shared_deliveries'] ?? 0,
                             'owner_shared_deliveries' => $component['owner_shared_deliveries'] ?? 0,

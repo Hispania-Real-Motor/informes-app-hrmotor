@@ -49,9 +49,10 @@ class CommercialCommissionOrganizationService
     {
         $selected = $this->month($month);
         $settings = $this->formulaConfig->forMonth($selected);
-        $targetRows = $selected->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
-            ? $this->storeManagerTargets->materializeForMonth($selected)
-            : $this->storeManagerTargets->forMonth($selected);
+        // Reading the organization panel must not materialize inherited target
+        // rows. Materialization is an explicit administrative write, not a
+        // side effect of rendering or saving an unrelated field.
+        $targetRows = $this->storeManagerTargets->forMonth($selected);
         $definitions = collect($this->formulaConfig->areaManagerDefinitions($settings))->keyBy('key');
         $assignments = collect($settings['area_manager']['assignments'] ?? []);
         $labels = collect($this->formulaConfig->availableAreaManagerDelegations($settings))
@@ -131,8 +132,20 @@ class CommercialCommissionOrganizationService
                     'guarantee' => $this->objectiveValue($objectives, 'guarantee'),
                     'purchases' => $amPurchase,
                 ],
-                'delivery_reconciliation' => $this->reconcileTarget($amDelivery, $displayDelivery, $target),
-                'purchase_reconciliation' => $this->reconcileTarget($amPurchase, $displayPurchase, $target),
+                'store_manager_objectives' => [
+                    'deliveries' => $targetDelivery,
+                    'purchases' => $targetPurchase,
+                ],
+                'delivery_reconciliation' => $this->reconcileTarget(
+                    $amDelivery,
+                    $target !== null ? $targetDelivery : null,
+                    $target,
+                ),
+                'purchase_reconciliation' => $this->reconcileTarget(
+                    $amPurchase,
+                    $target !== null ? $targetPurchase : null,
+                    $target,
+                ),
                 'assignment_provenance' => $this->assignmentProvenance($assignment, $manager),
                 'store_manager' => [
                     'salesforce_user_id' => $operational['store_manager_salesforce_user_id'] ?? null,
@@ -193,16 +206,32 @@ class CommercialCommissionOrganizationService
             $originalAssignments = $currentSettings['area_manager']['assignments'] ?? [];
             $assignments = $originalAssignments;
             $definitions = collect($this->formulaConfig->areaManagerDefinitions($currentSettings))->keyBy('key');
-            $targetRows = $selected->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
-                ? $this->storeManagerTargets->materializeForMonth($selected)
-                : $this->storeManagerTargets->forMonth($selected);
-            $targetValues = $this->normalizeTargetValues($organization['targets'] ?? [], $targetRows);
-            $sharedGoalValues = $this->normalizeSharedGoalValues($organization['shared_goals'] ?? [], $assignments, $targetRows);
+            $targetRows = $this->storeManagerTargets->forMonth($selected);
+            $targetValues = $this->normalizeTargetValues(
+                $organization['targets'] ?? [],
+                $targetRows,
+                $organization['target_confirmations'] ?? [],
+            );
+            $sharedGoalValues = $this->normalizeSharedGoalValues(
+                $organization['shared_goals'] ?? [],
+                $assignments,
+                $targetRows,
+                $organization['target_confirmations'] ?? [],
+                $selected,
+            );
             $zoneAssignments = $this->normalizeZoneAssignments($organization['zone_managers'] ?? [], $definitions, $assignments);
             $this->ensureAssignmentsForExplicitZones($assignments, $currentSettings, $targetRows, $zoneAssignments);
             $confirmZones = (bool) ($organization['confirm_zone_managers'] ?? false);
             $zoneChanges = $this->applyZoneAssignments($assignments, $zoneAssignments, $confirmZones);
-            $this->applyObjectiveValues($assignments, $organization, $targetRows, $targetValues, $sharedGoalValues, $selected);
+            $areaManagerObjectiveValues = $this->normalizeAreaManagerObjectiveValues($organization, $assignments);
+            $this->applyObjectiveValues(
+                $assignments,
+                $targetRows,
+                $targetValues,
+                $sharedGoalValues,
+                $areaManagerObjectiveValues,
+                $selected,
+            );
             $legacyGoalsChanged = false;
             if (! $this->formulaConfig->usesSharedDelegationDeliveryGoals($selected)) {
                 [$currentSettings['delegations']['goals'], $legacyGoalsChanged] = $this->normalizeLegacyGoals(
@@ -211,8 +240,15 @@ class CommercialCommissionOrganizationService
                     $this->formulaConfig->availableAreaManagerDelegations($currentSettings),
                 );
             }
-            $currentSettings['area_manager']['assignments'] = $assignments;
-            $this->formulaConfig->saveForMonth($monthKey, $currentSettings);
+            $areaManagerChanged = $zoneChanges > 0
+                || $this->hasObjectiveChanges($originalAssignments, $assignments);
+            if ($areaManagerChanged || $legacyGoalsChanged) {
+                $this->formulaConfig->saveOrganizationForMonth(
+                    $monthKey,
+                    $areaManagerChanged ? $assignments : null,
+                    $legacyGoalsChanged ? ($currentSettings['delegations']['goals'] ?? []) : null,
+                );
+            }
 
             $targetsUpdated = $targetValues === []
                 ? 0
@@ -228,9 +264,7 @@ class CommercialCommissionOrganizationService
                 'targets_updated' => $targetsUpdated,
                 'targets_added' => $targetsAdded,
                 'evidence_recorded' => $evidenceRecorded,
-                'area_manager_changed' => $zoneChanges > 0
-                    || $this->hasObjectiveChanges($originalAssignments, $assignments)
-                    || $legacyGoalsChanged,
+                'area_manager_changed' => $areaManagerChanged || $legacyGoalsChanged,
             ];
         });
     }
@@ -239,24 +273,31 @@ class CommercialCommissionOrganizationService
     public function storeManagerCandidates(): array
     {
         $candidates = collect();
+        $accreditedSalesforceIds = collect();
+        $economicSalesforceIds = collect();
 
         if (Schema::hasTable('salesforce_users')) {
             SalesforceUser::query()
                 ->where('is_active', true)
-                ->where(function ($query): void {
-                    $query->where('commission_appraiser', true)
-                        ->orWhereIn('profile_name', ['Compra/Venta', 'Comerciales Partner Community']);
-                })
                 ->orderBy('name')
                 ->get(['salesforce_id', 'name', 'profile_name', 'commission_appraiser'])
-                ->each(function (SalesforceUser $user) use ($candidates): void {
+                ->each(function (SalesforceUser $user) use ($candidates, $accreditedSalesforceIds, $economicSalesforceIds): void {
                     if (! $this->validSalesforceUserId((string) $user->salesforce_id)) {
                         return;
                     }
 
-                    $candidates->put((string) $user->salesforce_id, [
-                        'id' => (string) $user->salesforce_id,
-                        'name' => (string) ($user->name ?: $user->salesforce_id),
+                    $id = (string) $user->salesforce_id;
+                    $accreditedSalesforceIds->put($id, true);
+                    $isEconomicIdentity = (bool) $user->commission_appraiser
+                        || in_array((string) $user->profile_name, ['Compra/Venta', 'Comerciales Partner Community'], true);
+                    if (! $isEconomicIdentity) {
+                        return;
+                    }
+                    $economicSalesforceIds->put($id, true);
+
+                    $candidates->put($id, [
+                        'id' => $id,
+                        'name' => (string) ($user->name ?: $id),
                         'kind' => $user->commission_appraiser ? 'tasador' : 'comercial',
                         'economic_assignment_allowed' => true,
                     ]);
@@ -275,9 +316,18 @@ class CommercialCommissionOrganizationService
                 ->whereNotNull('salesforce_user_id')
                 ->orderBy('name')
                 ->get(['name', 'role', 'salesforce_user_id'])
-                ->each(function (ReportUser $user) use ($candidates): void {
+                ->each(function (ReportUser $user) use ($candidates, $accreditedSalesforceIds, $economicSalesforceIds): void {
                     $id = (string) $user->salesforce_user_id;
-                    if (! $this->validSalesforceUserId($id)) {
+                    if (! $this->validSalesforceUserId($id)
+                        || ! $accreditedSalesforceIds->has($id)) {
+                        return;
+                    }
+
+                    $requiresEconomicCriterion = in_array($user->role, [
+                        ReportUser::ROLE_DIRECTOR,
+                        ReportUser::ROLE_ADMIN,
+                    ], true);
+                    if ($requiresEconomicCriterion && ! $economicSalesforceIds->has($id)) {
                         return;
                     }
 
@@ -297,6 +347,28 @@ class CommercialCommissionOrganizationService
         return $candidates->sortBy(fn (array $candidate): string => Str::of($candidate['name'])->ascii()->lower()->toString())
             ->values()
             ->all();
+    }
+
+    public function canEditObjectives(CarbonImmutable|string $month): bool
+    {
+        if (! Schema::hasTable('commercial_commission_closures')) {
+            return true;
+        }
+
+        $monthKey = $this->month($month)->format('Y-m');
+
+        return ! CommercialCommissionClosure::query()
+            ->where('month', $monthKey)
+            ->whereIn('closure_scope', [
+                CommercialCommissionClosure::SCOPE_LEGACY,
+                CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+            ])
+            ->whereIn('status', [
+                CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                CommercialCommissionClosure::STATUS_DEFINITIVE,
+            ])
+            ->exists();
     }
 
     /** @param array<string, mixed> $target */
@@ -360,8 +432,17 @@ class CommercialCommissionOrganizationService
 
         return $ordered->map(function (string $zone) use ($zones, $definitions): array {
             $zoneRows = $zones->get($zone, collect());
-            $managerKeys = $zoneRows->pluck('area_manager_key')->filter()->unique()->values();
+            $allManagerKeys = $zoneRows->pluck('area_manager_key');
+            $managerKeys = $allManagerKeys->filter(fn (mixed $key): bool => trim((string) $key) !== '')
+                ->unique()
+                ->values();
+            $hasUnassigned = $allManagerKeys->contains(fn (mixed $key): bool => trim((string) $key) === '');
             $managerKey = $managerKeys->count() === 1 ? (string) $managerKeys->first() : null;
+            $assignmentState = $managerKeys->count() > 1
+                ? 'mixed'
+                : ($managerKeys->count() === 1
+                    ? ($hasUnassigned ? 'partial' : 'assigned')
+                    : 'unassigned');
 
             return [
                 'key' => $this->zoneKey($zone),
@@ -372,9 +453,7 @@ class CommercialCommissionOrganizationService
                 'area_manager_label' => $managerKey === null
                     ? null
                     : ($definitions->get($managerKey)['label'] ?? $managerKey),
-                'assignment_state' => $managerKeys->count() > 1
-                    ? 'mixed'
-                    : ($managerKeys->count() === 1 ? 'assigned' : 'unassigned'),
+                'assignment_state' => $assignmentState,
                 'delivery_target_total' => $zoneRows->pluck('delivery_target')->filter(fn (mixed $value): bool => $value !== null)->sum(),
                 'purchase_target_total' => $zoneRows->pluck('purchase_target')->filter(fn (mixed $value): bool => $value !== null)->sum(),
             ];
@@ -443,9 +522,22 @@ class CommercialCommissionOrganizationService
         return [$normalized, $normalized !== $existing];
     }
 
-    /** @param array<string, mixed> $organization */
-    private function normalizeTargetValues(array $values, array $targetRows): array
-    {
+    /**
+     * Return only effective Store Manager target changes. A complete form may
+     * submit every visible input, but unchanged fields and fields left blank
+     * are deliberately omitted so they cannot reconcile another source or
+     * convert null/not-applicable into zero.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  array<int, array<string, mixed>>  $targetRows
+     * @param  array<string, mixed>  $confirmations
+     * @return array<string, array<string, int>>
+     */
+    private function normalizeTargetValues(
+        array $values,
+        array $targetRows,
+        array $confirmations,
+    ): array {
         if ($values === []) {
             return [];
         }
@@ -457,18 +549,43 @@ class CommercialCommissionOrganizationService
                 throw ValidationException::withMessages(['organization.targets' => 'La solicitud contiene una tienda no materializada.']);
             }
 
-            $normalized[(string) $storeKey] = [
-                'delivery_target' => (int) $value['delivery_target'],
-                'purchase_target' => (int) $value['purchase_target'],
-            ];
-        }
+            $target = $known[(string) $storeKey];
+            $changes = [];
+            foreach ([
+                'delivery_target' => 'target_deliveries',
+                'purchase_target' => 'target_purchases',
+            ] as $field => $persistedField) {
+                if (! array_key_exists($field, $value) || $value[$field] === null || $value[$field] === '') {
+                    continue;
+                }
+                if (! $this->isNonNegativeInteger($value[$field])) {
+                    throw ValidationException::withMessages(['organization.targets' => 'Los objetivos deben ser enteros no negativos.']);
+                }
 
-        $knownKeys = array_keys($known);
-        $incomingKeys = array_keys($normalized);
-        sort($knownKeys);
-        sort($incomingKeys);
-        if ($knownKeys !== $incomingKeys) {
-            throw ValidationException::withMessages(['organization.targets' => 'El panel debe conservar todas las tiendas materializadas del mes.']);
+                $incoming = (int) $value[$field];
+                $persisted = $target[$persistedField] ?? null;
+                if ($persisted !== null && (int) $persisted === $incoming) {
+                    continue;
+                }
+
+                if (! $this->isConfirmedObjective($confirmations, (string) $storeKey, $field)) {
+                    throw ValidationException::withMessages([
+                        'organization.target_confirmations' => 'Confirma expresamente el objetivo común de '.($target['store_name'] ?? $storeKey).' antes de conciliar las dos fuentes.',
+                    ]);
+                }
+
+                $changes[$field] = $incoming;
+            }
+
+            if ($changes !== []) {
+                if (($target['target_status'] ?? null) === 'not_applicable') {
+                    throw ValidationException::withMessages([
+                        'organization.targets' => 'El objetivo no aplicable de '.($target['store_name'] ?? $storeKey).' no se puede convertir en un objetivo económico.',
+                    ]);
+                }
+
+                $normalized[(string) $storeKey] = $changes;
+            }
         }
 
         return $normalized;
@@ -483,10 +600,15 @@ class CommercialCommissionOrganizationService
      * @param  array<string, mixed>  $values
      * @param  array<string, array<string, mixed>>  $assignments
      * @param  array<int, array<string, mixed>>  $targetRows
-     * @return array<string, array{delivery_target: int, purchase_target: int}>
+     * @return array<string, array<string, int>>
      */
-    private function normalizeSharedGoalValues(array $values, array $assignments, array $targetRows): array
-    {
+    private function normalizeSharedGoalValues(
+        array $values,
+        array $assignments,
+        array $targetRows,
+        array $confirmations,
+        CarbonImmutable $month,
+    ): array {
         if ($values === []) {
             return [];
         }
@@ -499,17 +621,51 @@ class CommercialCommissionOrganizationService
             ->merge($targetKeys)
             ->unique()
             ->flip();
+        $targetKeysByDelegation = $this->targetRowsByDelegationKey($targetRows);
         $normalized = [];
 
         foreach ($values as $delegationKey => $value) {
             if (! is_array($value) || ! $knownKeys->has((string) $delegationKey)) {
                 throw ValidationException::withMessages(['organization.shared_goals' => 'El objetivo compartido no pertenece al catálogo mensual acreditado.']);
             }
+            if ($month->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
+                && ! array_key_exists((string) $delegationKey, $targetKeysByDelegation)) {
+                throw ValidationException::withMessages([
+                    'organization.shared_goals' => 'La tienda no tiene objetivo de Store Manager materializado para este mes; no se puede actualizar una sola fuente.',
+                ]);
+            }
 
-            $normalized[(string) $delegationKey] = [
-                'delivery_target' => max(0, (int) ($value['delivery_target'] ?? 0)),
-                'purchase_target' => max(0, (int) ($value['purchase_target'] ?? 0)),
-            ];
+            $currentObjectives = $assignments[(string) $delegationKey]['objectives'] ?? [];
+            $changes = [];
+            foreach ([
+                'delivery_target' => 'deliveries',
+                'purchase_target' => 'purchases',
+            ] as $field => $objectiveField) {
+                if (! array_key_exists($field, $value) || $value[$field] === null || $value[$field] === '') {
+                    continue;
+                }
+                if (! $this->isNonNegativeInteger($value[$field])) {
+                    throw ValidationException::withMessages(['organization.shared_goals' => 'Los objetivos compartidos deben ser enteros no negativos.']);
+                }
+
+                $incoming = (int) $value[$field];
+                $current = $currentObjectives[$objectiveField] ?? null;
+                if ($current !== null && abs((float) $current - $incoming) < 0.00001) {
+                    continue;
+                }
+                if ($month->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))
+                    && ! $this->isConfirmedObjective($confirmations, (string) $delegationKey, $field)) {
+                    throw ValidationException::withMessages([
+                        'organization.target_confirmations' => 'Confirma expresamente el objetivo común de '.$delegationKey.' antes de guardarlo.',
+                    ]);
+                }
+
+                $changes[$field] = $incoming;
+            }
+
+            if ($changes !== []) {
+                $normalized[(string) $delegationKey] = $changes;
+            }
         }
 
         return $normalized;
@@ -567,22 +723,33 @@ class CommercialCommissionOrganizationService
     private function normalizeZoneAssignments(array $values, Collection $definitions, array $assignments): array
     {
         $normalized = [];
-        $historicalKeys = collect($assignments)
-            ->pluck('manager_key')
-            ->map(fn (mixed $key): string => trim((string) $key))
-            ->filter()
-            ->unique();
+        $currentKeysByZone = collect($assignments)
+            ->groupBy(function (array $assignment): string {
+                $label = $this->formulaConfig->normalizeDelegationLabel($assignment['label'] ?? '');
+
+                return $this->zoneKey($this->delegationNormalizer->normalize($label)['zone'] ?? LeadDelegationNormalizer::UNCLASSIFIED);
+            })
+            ->map(fn (Collection $rows): Collection => $rows
+                ->pluck('manager_key')
+                ->map(fn (mixed $key): string => trim((string) $key))
+                ->filter()
+                ->unique()
+                ->values())
+            ->all();
         foreach ($values as $zoneKey => $managerKey) {
             $managerKey = trim((string) $managerKey);
             if ($managerKey === '') {
                 continue;
             }
-            if (! $definitions->has($managerKey)
-                || (! ($definitions->get($managerKey)['selectable'] ?? false) && ! $historicalKeys->contains($managerKey))) {
+            $definition = $definitions->get($managerKey);
+            $zoneKey = (string) $zoneKey;
+            $isCurrentHistoricalAssignment = ($currentKeysByZone[$zoneKey] ?? collect())->contains($managerKey);
+            if ($definition === null
+                || (! ($definition['selectable'] ?? false) && ! $isCurrentHistoricalAssignment)) {
                 throw ValidationException::withMessages(['organization.zone_managers' => 'El Area Manager seleccionado no está activo o no está acreditado.']);
             }
 
-            $normalized[(string) $zoneKey] = $managerKey;
+            $normalized[$zoneKey] = $managerKey;
         }
 
         return $normalized;
@@ -624,18 +791,19 @@ class CommercialCommissionOrganizationService
     }
 
     /** @param array<string, array<string, mixed>> $assignments */
-    private function applyObjectiveValues(array &$assignments, array $organization, array $targetRows, array $targetValues, array $sharedGoalValues, CarbonImmutable $month): void
-    {
-        $benefits = is_array($organization['benefit_targets'] ?? null) ? $organization['benefit_targets'] : [];
-        $guarantees = is_array($organization['guarantee_targets'] ?? null) ? $organization['guarantee_targets'] : [];
+    private function applyObjectiveValues(
+        array &$assignments,
+        array $targetRows,
+        array $targetValues,
+        array $sharedGoalValues,
+        array $areaManagerObjectiveValues,
+        CarbonImmutable $month,
+    ): void {
         $targetKeysByDelegation = $this->targetRowsByDelegationKey($targetRows);
 
         foreach ($assignments as $key => &$assignment) {
-            if (array_key_exists($key, $benefits)) {
-                $assignment['objectives']['benefit'] = $this->nullableInputValue($benefits[$key]);
-            }
-            if (array_key_exists($key, $guarantees)) {
-                $assignment['objectives']['guarantee'] = $this->nullableInputValue($guarantees[$key]);
+            foreach ($areaManagerObjectiveValues[$key] ?? [] as $objectiveField => $value) {
+                $assignment['objectives'][$objectiveField] = $value;
             }
 
             if (! $this->formulaConfig->usesSharedDelegationDeliveryGoals($month)) {
@@ -643,15 +811,81 @@ class CommercialCommissionOrganizationService
             }
 
             $target = $targetKeysByDelegation[$key] ?? null;
-            if ($target !== null && isset($targetValues[(string) $target['store_key']])) {
-                $assignment['objectives']['deliveries'] = (float) $targetValues[(string) $target['store_key']]['delivery_target'];
-                $assignment['objectives']['purchases'] = (float) $targetValues[(string) $target['store_key']]['purchase_target'];
-            } elseif (isset($sharedGoalValues[$key])) {
-                $assignment['objectives']['deliveries'] = (float) $sharedGoalValues[$key]['delivery_target'];
-                $assignment['objectives']['purchases'] = (float) $sharedGoalValues[$key]['purchase_target'];
+            if ($target !== null && array_key_exists((string) $target['store_key'], $targetValues)) {
+                foreach ($targetValues[(string) $target['store_key']] as $field => $value) {
+                    $objectiveField = match ($field) {
+                        'delivery_target' => 'deliveries',
+                        'purchase_target' => 'purchases',
+                        default => null,
+                    };
+                    if ($objectiveField !== null) {
+                        $assignment['objectives'][$objectiveField] = (float) $value;
+                    }
+                }
+            } elseif (array_key_exists($key, $sharedGoalValues)) {
+                foreach ($sharedGoalValues[$key] as $field => $value) {
+                    $objectiveField = match ($field) {
+                        'delivery_target' => 'deliveries',
+                        'purchase_target' => 'purchases',
+                        default => null,
+                    };
+                    if ($objectiveField !== null) {
+                        $assignment['objectives'][$objectiveField] = (float) $value;
+                    }
+                }
             }
         }
         unset($assignment);
+    }
+
+    /**
+     * Return only effective Area Manager benefit/guarantee edits.
+     *
+     * The browser normally submits every visible input. Comparing with the
+     * persisted assignment on the server prevents a full form post, a blank
+     * disabled value, or a stale display value from clearing an unrelated
+     * objective while another field is being edited.
+     *
+     * @return array<string, array<string, float>>
+     */
+    private function normalizeAreaManagerObjectiveValues(array $organization, array $assignments): array
+    {
+        $changes = [];
+
+        foreach ([
+            'benefit_targets' => 'benefit',
+            'guarantee_targets' => 'guarantee',
+        ] as $inputKey => $objectiveKey) {
+            $values = $organization[$inputKey] ?? null;
+            if (! is_array($values)) {
+                continue;
+            }
+
+            foreach ($values as $delegationKey => $value) {
+                $delegationKey = (string) $delegationKey;
+                if (! array_key_exists($delegationKey, $assignments)
+                    || $value === null
+                    || $value === '') {
+                    continue;
+                }
+
+                if (! is_numeric($value) || (float) $value < 0) {
+                    throw ValidationException::withMessages([
+                        'organization.'.$inputKey => 'Los objetivos económicos deben ser numéricos y no negativos.',
+                    ]);
+                }
+
+                $incoming = (float) $value;
+                $current = $assignments[$delegationKey]['objectives'][$objectiveKey] ?? null;
+                if ($current !== null && abs((float) $current - $incoming) < 0.00001) {
+                    continue;
+                }
+
+                $changes[$delegationKey][$objectiveKey] = $incoming;
+            }
+        }
+
+        return $changes;
     }
 
     /** @param array<string, array<string, mixed>> $before */
@@ -661,9 +895,18 @@ class CommercialCommissionOrganizationService
         return $before !== $after;
     }
 
-    private function nullableInputValue(mixed $value): ?float
+    private function isConfirmedObjective(array $confirmations, string $key, string $field): bool
     {
-        return $value === null || $value === '' ? null : (float) $value;
+        return filter_var(data_get($confirmations, $key.'.'.$field, false), FILTER_VALIDATE_BOOLEAN) === true;
+    }
+
+    private function isNonNegativeInteger(mixed $value): bool
+    {
+        if (is_int($value)) {
+            return $value >= 0;
+        }
+
+        return is_string($value) && preg_match('/^\d+$/D', $value) === 1;
     }
 
     private function nonEmptyNewTargets(mixed $values): array

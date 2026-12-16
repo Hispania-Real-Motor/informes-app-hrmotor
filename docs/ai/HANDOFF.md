@@ -14997,3 +14997,98 @@ Comisiones, 141 tests y 987 assertions; filtro de Store Manager, 145 tests y
 891 assertions; filtro de evidencias de responsables, 10 tests y 43
 assertions. `composer validate --strict --no-check-publish` también terminó
 correctamente.
+
+### Adenda — entregas propias computables de Store Manager desde 2026-11
+
+#### Resumen
+
+Se incorporó la decisión empresarial confirmada el 2026-12-16: desde noviembre
+de 2026, las entregas elegibles cuyo propietario sea la identidad económica del
+miembro cuentan una sola vez para su incentivo por entregas, KPI mínimo de diez
+y penalización ordinaria, tanto si son individuales como si son compartidas.
+Las participaciones secundarias siguen siendo informativas y no generan una
+segunda entrega, adscripción económica, incentivo, financiación, garantía ni
+penalización. Octubre y periodos anteriores conservan la regla histórica.
+
+#### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Console/Commands/DiagnoseStoreManagerCommissionsCommand.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/StoreManagerSettlementIntegrationTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- este `docs/ai/HANDOFF.md`
+
+Los cambios previos de organización mensual, identidad Area Manager, cierres y
+seguridad de Symfony se conservan en la misma rama; no se modificó
+`composer.json`/`composer.lock` en esta adenda.
+
+#### Decisiones y contrato
+
+- `individual_deliveries` y `primary_deliveries` siguen significando entregas
+  propias no compartidas.
+- `own_non_shared_deliveries`, `own_shared_deliveries` y
+  `owner_total_deliveries` se exponen por separado.
+- `computable_individual_deliveries` es la unión deduplicada por
+  `Opportunity.Id` desde `2026-11`; `deliveries` y el incentivo económico usan
+  ese contador vigente. En meses anteriores usa únicamente las no compartidas.
+- La financiación y las garantías continúan al 100 % del propietario, con la
+  misma elegibilidad, equivalencia de cuentas y separación física/económica.
+- El incentivo teórico de un traslado incluye compartidas propias, pero una
+  revisión `transfer_manual_review` y su distribución interdelegación siguen
+  pendientes; no se fabrican atribuciones.
+
+#### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de configuración, escrituras Salesforce,
+sincronizaciones productivas ni alteraciones de cierres/snapshots. La fuente
+económica existente se deduplica por Salesforce Opportunity ID y no se añadió
+ninguna consulta remota ni recorrido N+1. Los controles de roster, elegibilidad,
+identidad económica y revisión manual permanecen intactos; el participante
+secundario no se incorpora al equipo físico.
+
+#### Verificaciones ejecutadas
+
+- `scripts/test-preflight.ps1 -NoDependencyInstall`: `PREFLIGHT_STATUS=READY`
+  (dos avisos informativos sobre frontend no requerido y caché aislada).
+- Pint sobre los PHP y tests afectados: correcto.
+- `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions,
+  correcto.
+- `CommercialCommissionDashboardTest`: 65 tests, 581 assertions, correcto.
+- `DiagnoseStoreManagerCommissionsCommandTest`: 7 tests, 38 assertions,
+  correcto.
+- `CommercialCommissionOrganizationTest`: 20 tests, 80 assertions, correcto.
+- `CommercialCommissionFormulaSettingsTest`: 14 tests, 98 assertions,
+  correcto.
+- `StoreManagerCommissionTargetInheritanceTest`: 12 tests, 72 assertions,
+  correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions, correcto.
+- `CommissionGovernanceEvolutionTest`: 24 tests, 97 assertions, correcto.
+- `StoreManagerCommissionPlanCalculatorTest`: 11 tests, 30 assertions,
+  correcto.
+- `CommercialCommissionSourceReadinessTest`: 31 tests, 90 assertions,
+  correcto.
+- `git diff --check`: correcto sobre el diff final.
+- `scripts/check_documentation_integrity.py` y sus pruebas Python no pudieron
+  ejecutarse localmente porque el worktree no dispone de `python`/`py`; el
+  check remoto `Documentation integrity` queda como validación obligatoria del
+  SHA final.
+
+#### Documentación y acciones manuales
+
+El agente personalizado `report_docs_maintainer` no estuvo disponible en esta
+sesión; se aplicó el fallback manual, revisando implementación, pruebas y
+`docs/matriz-trazabilidad-kpi.md`. Mantener la PR #194 en draft y ejecutar los
+seis checks remotos contra el SHA final. No hacer merge, desplegar, importar
+responsables, sincronizar producción ni ejecutar Salesforce.
+
+#### Riesgos y pendientes
+
+La evidencia productiva del roster, los importes reales y la revisión manual de
+traslados siguen dependiendo de sus controles de fuente y cierre. Los snapshots
+definitivos anteriores no se reinterpretan.

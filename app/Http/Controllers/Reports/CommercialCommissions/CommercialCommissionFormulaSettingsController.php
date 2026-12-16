@@ -7,10 +7,12 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfig
 use App\Services\Reports\CommercialCommissions\CommercialCommissionOrganizationService;
 use App\Services\Reports\CommercialCommissions\StoreManagerCommissionTargetService;
 use App\Support\ReportUserAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class CommercialCommissionFormulaSettingsController extends Controller
@@ -28,7 +30,7 @@ class CommercialCommissionFormulaSettingsController extends Controller
         $selectedMonth = $this->formulaConfig->resolveSelectedMonth($request->query('month'));
         $isEditableMonth = $this->formulaConfig->isEditableMonth($selectedMonth, $request);
         $settings = $this->formulaConfig->forMonth($selectedMonth);
-        $storeManagerTargetRows = $this->storeManagerTargets->materializeForMonth($selectedMonth);
+        $storeManagerTargetRows = $this->storeManagerTargets->forMonth($selectedMonth);
         $organization = $this->organization->forMonth($selectedMonth);
 
         return view('reports.commercial-commissions.settings', [
@@ -53,6 +55,9 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'organization' => $organization,
             'canEditOrganization' => $isEditableMonth
                 && $this->storeManagerTargets->isEditableTargetMonth($selectedMonth),
+            'canEditOrganizationObjectives' => $isEditableMonth
+                && $this->storeManagerTargets->isEditableTargetMonth($selectedMonth)
+                && $this->organization->canEditObjectives($selectedMonth),
         ]);
     }
 
@@ -69,8 +74,8 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'month' => ['required', 'date_format:Y-m'],
             'targets' => ['required', 'array', 'min:1'],
             'targets.*' => ['required', 'array'],
-            'targets.*.delivery_target' => ['required', 'integer', 'min:0'],
-            'targets.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'targets.*.delivery_target' => ['nullable', 'integer', 'min:0'],
+            'targets.*.purchase_target' => ['nullable', 'integer', 'min:0'],
             'new_targets' => ['nullable', 'array', 'max:1'],
             'new_targets.*' => ['nullable', 'array'],
             'new_targets.*.zone' => ['nullable', 'string', 'max:80'],
@@ -188,6 +193,11 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'financials.excluded_interest_rates.*' => ['nullable', 'string', 'max:50'],
         ] + $this->productBracketRules('financing_product_brackets', 8) + $this->productBracketRules('guarantee_product_brackets', 6));
 
+        $this->assertAreaManagerAssignmentsAreSelectable(
+            $data['area_manager']['assignments'] ?? [],
+            $selectedMonth,
+        );
+
         $settings = [
             'company_delivery_target' => array_key_exists('company_delivery_target', $data) && $data['company_delivery_target'] !== null
                 ? (int) $data['company_delivery_target']
@@ -281,12 +291,16 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'organization' => ['required', 'array'],
             'organization.targets' => ['nullable', 'array'],
             'organization.targets.*' => ['required', 'array'],
-            'organization.targets.*.delivery_target' => ['required', 'integer', 'min:0'],
-            'organization.targets.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'organization.targets.*.delivery_target' => ['nullable', 'integer', 'min:0'],
+            'organization.targets.*.purchase_target' => ['nullable', 'integer', 'min:0'],
             'organization.shared_goals' => ['nullable', 'array'],
             'organization.shared_goals.*' => ['required', 'array'],
-            'organization.shared_goals.*.delivery_target' => ['required', 'integer', 'min:0'],
-            'organization.shared_goals.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'organization.shared_goals.*.delivery_target' => ['nullable', 'integer', 'min:0'],
+            'organization.shared_goals.*.purchase_target' => ['nullable', 'integer', 'min:0'],
+            'organization.target_confirmations' => ['nullable', 'array'],
+            'organization.target_confirmations.*' => ['nullable', 'array'],
+            'organization.target_confirmations.*.delivery_target' => ['nullable', 'boolean'],
+            'organization.target_confirmations.*.purchase_target' => ['nullable', 'boolean'],
             'organization.new_targets' => ['nullable', 'array', 'max:1'],
             'organization.new_targets.*' => ['nullable', 'array'],
             'organization.new_targets.*.zone' => ['nullable', 'string', 'max:80'],
@@ -415,5 +429,43 @@ class CommercialCommissionFormulaSettingsController extends Controller
             ->sortByDesc('min_percent')
             ->values()
             ->all();
+    }
+
+    /**
+     * A legacy or role-changed Area Manager may remain in an existing month
+     * for auditability, but it cannot be introduced into a new assignment by
+     * forging the HTTP payload. New assignments require an active, accredited
+     * dynamic identity; the existing key is the only compatibility exception.
+     *
+     * @param  array<string, mixed>  $assignments
+     */
+    private function assertAreaManagerAssignmentsAreSelectable(array $assignments, CarbonImmutable $month): void
+    {
+        $settings = $this->formulaConfig->forMonth($month);
+        $definitions = collect($this->formulaConfig->areaManagerDefinitions($settings))->keyBy('key');
+        $existingKeys = collect($settings['area_manager']['assignments'] ?? [])
+            ->pluck('manager_key')
+            ->map(fn (mixed $key): string => trim((string) $key))
+            ->filter()
+            ->flip();
+
+        foreach ($assignments as $assignment) {
+            if (! is_array($assignment)) {
+                continue;
+            }
+
+            $managerKey = trim((string) ($assignment['manager_key'] ?? ''));
+            if ($managerKey === '') {
+                continue;
+            }
+
+            $definition = $definitions->get($managerKey);
+            if ($definition === null
+                || (! ($definition['selectable'] ?? false) && ! $existingKeys->has($managerKey))) {
+                throw ValidationException::withMessages([
+                    'area_manager.assignments' => 'El Area Manager seleccionado no está activo o no está acreditado para una nueva asignación.',
+                ]);
+            }
+        }
     }
 }
