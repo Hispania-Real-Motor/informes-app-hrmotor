@@ -34,7 +34,26 @@ HR Renting y Consolidado sin publicar ni reconstruir F2/F5.
 - `tests/Feature/CampaignDashboardTest.php`
 - `tests/Feature/CampaignOperationalAttributionTest.php`
 - `docs/informe-campanas.md`, `docs/operaciones-produccion.md`,
-  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y este handoff
+  `docs/matriz-trazabilidad-kpi.md`, `docs/reglas-negocio-leads.md`,
+  `docs/informe-reservas-ventas.md`, `docs/informe-llamadas.md`,
+  `docs/informe-comisiones.md`, `docs/informe-stock.md`,
+  `docs/ai/DECISIONS.md` y este handoff
+
+### Corrección posterior de CI
+
+La primera ejecución remota sobre el SHA funcional detectó que MariaDB/MySQL
+no podía eliminar `campaign_closure_review_identity_unique`: era el único
+índice utilizable por la FK de `review_id`. La migración ahora crea primero un
+índice independiente de `review_id`, sustituye después la unicidad por la
+identidad canónica y lo retira únicamente durante el rollback, después de
+restaurar la unicidad histórica. No se alteran datos ni lógica de producción.
+
+El mismo workflow confirmó que el contrato documental de la PR debía reflejar
+el carácter transversal de `routes/web.php`. Se añadieron notas de aislamiento
+de rutas a los cinco informes exigidos, se mantuvo el alcance funcional de
+Campañas y se corrigieron las listas `Docs-*-Evidence` de la descripción para
+usar JSON válido. La actualización del lockfile de Composer sigue fuera de
+esta corrección.
 
 ### Base de datos, seguridad y rendimiento
 

@@ -2,6 +2,13 @@
 
 Actualizado: 2026-11-30.
 
+## Aislamiento del registro central de rutas — 2026-12-16
+
+El registro compartido `routes/web.php` mantiene las rutas de cada informe
+aisladas por su prefijo y middleware de acceso. La ampliación de esta entrega
+solo añade endpoints de revisión de cierres bajo `/informes/campanas`; no
+habilita acceso a Stock ni cambia sus permisos, filtros o exportaciones.
+
 ## Metadatos de sincronización compartidos — 2026-12-10
 
 `ReportSyncRunService` mantiene el comportamiento previo por defecto y solo

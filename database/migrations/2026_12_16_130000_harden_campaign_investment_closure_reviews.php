@@ -18,6 +18,13 @@ return new class extends Migration
             $table->string('authorization_reference', 255)->nullable()->after('source_run_ids');
         });
 
+        // The original composite unique index is also the only child index
+        // MariaDB/MySQL can use for the review_id foreign key. Add a narrow
+        // replacement first so the identity index can be replaced safely.
+        Schema::table('campaign_investment_closure_review_rows', function (Blueprint $table): void {
+            $table->index('review_id', 'campaign_closure_review_review_idx');
+        });
+
         Schema::table('campaign_investment_closure_review_rows', function (Blueprint $table): void {
             $table->dropUnique('campaign_closure_review_identity_unique');
             $table->unique(
@@ -35,6 +42,10 @@ return new class extends Migration
                 ['review_id', 'platform', 'account_id', 'campaign_id', 'campaign_name'],
                 'campaign_closure_review_identity_unique',
             );
+        });
+
+        Schema::table('campaign_investment_closure_review_rows', function (Blueprint $table): void {
+            $table->dropIndex('campaign_closure_review_review_idx');
         });
 
         Schema::table('campaign_investment_closure_reviews', function (Blueprint $table): void {
