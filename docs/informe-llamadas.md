@@ -337,3 +337,11 @@ modifica la fuente, filtros, cálculos, cierres ni exportaciones de Llamadas.
 El cambio de presentación del Resumen Ejecutivo no consume ni modifica datos,
 filtros, cálculos, contratos o cierres del informe de Llamadas. Las reglas de
 identidad operativa reutilizadas por Intereses no alteran este informe.
+
+### Revisión transversal de organización de comisiones — 2026-12-16
+
+La reorganización mensual de responsables y objetivos de Comisiones utiliza
+una ruta compartida únicamente para exponer la configuración administrativa
+del informe de Comisiones. No incorpora datos de Llamadas, no cambia su
+fuente, filtros, cálculos, cierres ni exportaciones, y sus evidencias de
+cierre permanecen fuera del bloqueo de la configuración de responsables.

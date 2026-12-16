@@ -14954,3 +14954,19 @@ Documentación:
 - Riesgo pendiente: la asignación automática solo puede resolver a la
   evidencia local disponible; la ausencia o ambigüedad real mantiene el estado
   provisional y no habilita certificación.
+
+### Diagnóstico de checks remotos — 2026-12-16
+
+- `docs-integrity` ejecutó sus 59 pruebas correctamente, pero el contrato de
+  la PR detectó que `routes/web.php` afecta transversalmente a los seis
+  informes y que `CommercialCommissionFormulaConfigService.php` requiere
+  revisar el documento financiero. Se añadieron notas funcionales acotadas en
+  `docs/informe-llamadas.md`, `docs/informe-campanas.md`,
+  `docs/reglas-negocio-leads.md`, `docs/informe-reservas-ventas.md`,
+  `docs/informe-stock.md` y `docs/informe-comisiones-financieras.md`; no se
+  alteran sus fuentes, fórmulas, cierres ni exportaciones.
+- `test` llegó al audit de runtime y rechazó las versiones bloqueadas de
+  Symfony `8.2.1` por avisos de seguridad publicados el 2026-12-16. No se
+  desactivó ni exceptuó el control. La actualización parcheada de Composer
+  queda pendiente de autorización explícita por ser una modificación de
+  dependencias fuera del alcance funcional de esta PR.
