@@ -14945,6 +14945,13 @@ manual y debe revisarse con `docs-integrity`. No se modifica
 `docs/ai/PROJECT_CONTEXT.md` porque no cambia una convención general del
 repositorio.
 
+No se creó la PR desde este host: `gh` no está instalado y el navegador
+automatizado no pudo iniciar proceso. GitHub confirmó que `CI` y
+`docs-integrity` se disparan con `pull_request`, `main` o ejecución manual, por
+lo que el push de esta rama no tiene todavía una ejecución de CI asociada.
+Enlace para crear la PR hacia `main`:
+`https://github.com/Hispania-Real-Motor/informes-app-hrmotor/compare/main...codex/campaigns-integral-2026-12?expand=1`.
+
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Matrix-Reason: La corrección cambia la fuente operativa por ámbito, la disponibilidad por cuenta y el modelo aditivo de revisiones de cierres de Campañas.
