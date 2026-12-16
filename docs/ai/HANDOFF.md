@@ -14851,3 +14851,106 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Matrix-Reason: La adenda cambia la trazabilidad del desglose económico, la validación de excepciones y el contrato de identidad física de Comisiones.
 Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php", "docs/matriz-trazabilidad-kpi.md"]
+
+## 2026-12-16 — Reorganización de coeficientes y responsables mensuales
+
+### Resumen
+
+- Rama de trabajo: `codex/commission-coefficients-organization`.
+- Base contrastada: `origin/main` en `8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`.
+- Se incorporó un único panel mensual de «Organización y objetivos por delegación».
+- El catálogo de Area Manager se descubre desde `ReportUser` activo mediante la
+  clave estable `report-user-{id}`; las claves legacy y las asignaciones
+  históricas se conservan para lectura y auditoría.
+- Las zonas se asignan por mes, con vista de estado mixto y confirmación
+  explícita antes de reasignar delegaciones.
+- Los objetivos compartidos de julio–septiembre usan la fuente Area Manager;
+  desde octubre se sincronizan transaccionalmente con los objetivos
+  materializados de Store Manager. Las divergencias, ausencias, ceros y
+  objetivos no aplicables permanecen diferenciados.
+- El selector de responsable usa identidades Salesforce locales elegibles y
+  reutiliza el histórico de responsables. La recuperación automática se
+  registra en el mismo histórico como marcador auditable, sin borrar la
+  decisión manual anterior.
+- Los cierres de Financieros, Call Center y Contact Center no bloquean esta
+  evidencia; los alcances `legacy`, `commercials`, `delegations` y
+  `area_manager` sí protegen la edición cuando están pendientes o definitivos.
+- Las confirmaciones mensuales no verificadas/provisionales no crean falsas
+  rotaciones; las coberturas históricas verificadas siguen siendo auditables.
+
+### Archivos modificados
+
+Código y presentación:
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionFormulaSettingsController.php`
+- `app/Services/Reports/AreaManagerCommissions/AreaManagerCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionOrganizationService.php`
+- `app/Services/Reports/CommercialCommissions/DelegationManagerEvidenceService.php`
+- `app/Services/Reports/CommercialCommissions/DelegationManagerHistoryResolver.php`
+- `resources/views/reports/commercial-commissions/settings.blade.php`
+- `routes/web.php`
+
+Pruebas:
+
+- `tests/Feature/CommercialCommissionOrganizationTest.php`
+- `tests/Feature/CommissionGovernanceEvolutionTest.php`
+
+Documentación:
+
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/decisiones-negocio-pendientes.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/PROJECT_CONTEXT.md`
+- `docs/ai/HANDOFF.md`
+
+### Persistencia, seguridad y rendimiento
+
+- No se añadieron migraciones, tablas, dependencias ni variables de entorno.
+- Se reutilizan `commercial_commission_month_settings`,
+  `store_manager_commission_targets`, sus eventos y
+  `salesforce_delegation_manager_history`; las escrituras del panel y la
+  evidencia se ejecutan en una transacción y comprueban cierres en servidor.
+- No se aceptan IDs Salesforce fabricados ni claves Area Manager no activas o
+  no acreditadas; no se modifican roles, permisos, Salesforce, snapshots ni
+  cierres definitivos.
+- El catálogo se carga en lote y la vista no realiza consultas Salesforce ni
+  llamadas remotas. La operación de recuperación automática conserva los
+  registros anteriores y no duplica el responsable operativo.
+- El cambio no toca entradas de Vite, `resources/js` ni `public/build`; no era
+  necesario ejecutar el build frontend.
+
+### Validación ejecutada
+
+- `scripts/test-preflight.ps1 -NoDependencyInstall`: correcto; worktree
+  aislado y sin `.env`.
+- Lint PHP de los seis archivos PHP modificados: correcto.
+- `CommercialCommissionOrganizationTest`: 5 tests, 5 passed, 27 assertions.
+- `CommissionGovernanceEvolutionTest`: 24 tests, 24 passed, 97 assertions.
+- `CommercialCommissionFormulaSettingsTest`: 14 tests, 14 passed, 98 assertions.
+- `CommercialCommissionDashboardTest`: 65 tests, 65 passed, 581 assertions.
+- `DelegationManagerEvidenceImportTest`: 8 tests, 8 passed, 32 assertions.
+- `StoreManagerCommissionTargetImportTest`: 6 tests, 6 passed, 29 assertions.
+- `StoreManagerSettlementIntegrationTest`: 102 tests, 102 passed, 659 assertions.
+- `git diff --check` se ejecutó antes del cierre documental y debe repetirse
+  después de aplicar este bloque.
+
+### Documentación y acciones pendientes
+
+- `report_docs_maintainer` fue solicitado, pero no pudo iniciar por el error
+  de entorno `CreateProcessWithLogonW failed: 32`; se aplicó el procedimiento
+  fallback por el agente principal, revisando código, pruebas, documentos y
+  matriz. No se afirma delegación efectiva.
+- `Docs-Impact: updated` y `Docs-Matrix-Impact: updated`.
+- No ejecutar la importación de noviembre, sincronizaciones productivas,
+  Salesforce, despliegue ni merge. La PR debe permanecer en draft para revisión
+  independiente.
+- Tras publicar, comprobar que los seis checks correspondan al SHA final:
+  `CI / test`, `october-provisional-mysql`, `october-provisional-mariadb`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0` y `Documentation integrity /
+  docs-integrity`.
+- Riesgo pendiente: la asignación automática solo puede resolver a la
+  evidencia local disponible; la ausencia o ambigüedad real mantiene el estado
+  provisional y no habilita certificación.

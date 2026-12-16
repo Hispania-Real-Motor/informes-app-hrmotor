@@ -1360,3 +1360,32 @@ de salida y no ejecutan setup completo antes de cada test.
 La actualización de `main` incorpora Laravel `v13.45.0` y los assets/lockfiles
 vigentes; no se ejecuta `composer update` ni se modifica la lógica funcional.
 La matriz de trazabilidad de los seis informes no cambia por esta integración.
+
+## Organización mensual de Comisiones — 2026-12-16
+
+La administración de coeficientes expone un único panel servido por
+`CommercialCommissionOrganizationService`. Es un read model que agrupa las
+delegaciones por zona canónica y combina, sin calcular comisiones, la
+configuración mensual de Area Manager, los objetivos materializados de Store
+Manager y la resolución local de responsables. La ruta de escritura del panel
+mantiene la autorización existente del controlador y delega la persistencia
+transaccional en el servicio.
+
+Las identidades nuevas de Area Manager se derivan de `ReportUser.id`; el nombre
+solo es presentación. Las asignaciones legacy y las referencias históricas
+desconocidas se conservan en `commercial_commission_month_settings`. Las zonas
+son decisiones mensuales y no sincronizan los campos de autorización de
+`ReportUser`.
+
+La fuente compartida anterior a octubre se mantiene en los objetivos del
+Area Manager. Desde octubre, `StoreManagerCommissionTargetService` proporciona
+filas materializadas y eventos auditables; el servicio de organización
+sincroniza los objetivos de entregas/compras con la configuración Area Manager
+en una transacción. No se crea una tabla paralela de responsables: la
+recuperación automática se audita con un marcador en
+`salesforce_delegation_manager_history`.
+
+Los alcances de cierre se comprueban antes de modificar objetivos, asignaciones
+o evidencia. La vista precarga candidatos locales y no consulta Salesforce ni
+llama a APIs externas. Octubre, snapshots definitivos y datos importados
+existentes permanecen protegidos.

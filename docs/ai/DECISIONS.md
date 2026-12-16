@@ -2484,3 +2484,41 @@ la confirmación posterior acredita el ID de la delegación y a Ernesto como
 responsable económico. Los controles de cobertura temporal siguen requiriendo
 evidencia histórica/administrativa; los comandos de sincronización mensual y
 de responsables no se ejecutan en esta PR ni sobrescriben históricos cerrados.
+
+## 2026-12-16 — organización mensual de coeficientes
+
+El catálogo actual de Area Manager se obtiene de `ReportUser` con rol efectivo
+de Area Manager y cuenta activa. La clave nueva es `report-user-{id}` y no
+depende del nombre visible. Las claves legacy y las claves históricas cuyo
+usuario está inactivo o ya no existe se mantienen como solo lectura para que
+la herencia y los informes antiguos sigan siendo auditables; no se fusionan por
+similitud de nombre.
+
+La asignación de zona pertenece al mes seleccionado y se guarda en la
+configuración mensual. No modifica `ReportUser.area_zone`, roles, permisos ni
+autorizaciones. Una zona con asignaciones mixtas se conserva hasta que el
+operador selecciona explícitamente una nueva asignación y confirma el alcance.
+
+Desde julio de 2026 el objetivo compartido de entregas/compras se proyecta en
+los objetivos del Area Manager. Desde octubre, las filas materializadas de
+Store Manager son la fuente editable común y el servicio actualiza ambas
+proyecciones dentro de una transacción. La lectura distingue `missing`, cero,
+`not_applicable`, coherente y divergente; no convierte una ausencia en cero ni
+sobrescribe divergencias históricas fuera del mes editable. Beneficio y
+garantía premium siguen siendo objetivos independientes del Area Manager.
+
+La edición manual de responsables reutiliza el histórico existente y solo
+acepta Salesforce IDs locales elegibles. La vuelta al modo automático crea un
+marcador `automatic-recovery` en ese mismo histórico: conserva la decisión
+manual y permite que la siguiente observación local de Salesforce vuelva a ser
+la fuente operativa. Ningún marcador convierte una cobertura provisional en
+historia verificada.
+
+Los cierres que protegen esta configuración son únicamente `legacy`,
+`commercials`, `delegations` y `area_manager`, en estado candidato pendiente o
+definitivo. Financieros, Call Center y Contact Center mantienen su cierre
+independiente y no bloquean la evidencia de responsables.
+
+Las confirmaciones mensuales no verificadas o provisionales no cuentan como
+rotaciones históricas demostradas. Las filas de evidencia originales no se
+eliminan y las coberturas verificadas continúan determinando la certificación.

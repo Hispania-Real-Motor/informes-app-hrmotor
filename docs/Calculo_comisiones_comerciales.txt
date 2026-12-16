@@ -1560,3 +1560,27 @@ Adenda de continuación posterior a PR #190:
   estados de propietario, incidencias por tienda y conciliación económica al
   alcance solicitado. El modo sin filtros no cambia; todas las variantes son
   read-only y no ejecutan Salesforce.
+
+Configuración mensual de coeficientes (diciembre de 2026): la nueva pantalla
+de administración no modifica ninguna fórmula, tramo, base KPI, penalización,
+objetivo histórico protegido ni snapshot. `CommercialCommissionOrganizationService`
+solo compone una lectura por zona y ofrece una frontera transaccional para
+persistir configuración ya soportada por los servicios existentes.
+
+Los Area Manager seleccionables proceden de `ReportUser` activo y se
+identifican por `report-user-{id}`; las claves legacy y las referencias
+históricas no se eliminan. La asignación de zona es mensual y no altera roles,
+permisos ni `area_zone`. Los objetivos compartidos anteriores a octubre usan
+los objetivos de Area Manager; desde octubre se sincronizan con las filas y
+eventos auditables de Store Manager. La interfaz expone divergencias y
+ausencias sin convertirlas en cero, y mantiene separados beneficio y garantía
+premium.
+
+La selección manual de un responsable reutiliza la evidencia local y no
+fabrica Salesforce IDs. La recuperación automática se registra como marcador
+en `salesforce_delegation_manager_history`, conserva la decisión anterior y
+permite al resolver operativo usar observaciones posteriores; no acredita
+historia completa ni cambia la certificación. Los alcances de cierre afectados
+se comprueban en servidor y en transacción; los cierres independientes de
+Financieros/Call Center/Contact Center no bloquean este componente. No se
+ejecutaron importaciones, sincronizaciones ni cambios productivos.

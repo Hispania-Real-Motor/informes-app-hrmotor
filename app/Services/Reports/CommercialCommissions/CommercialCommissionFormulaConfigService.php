@@ -3,6 +3,7 @@
 namespace App\Services\Reports\CommercialCommissions;
 
 use App\Models\CommercialCommissionMonthSetting;
+use App\Models\ReportUser;
 use App\Models\SalesforceOpportunity;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -13,6 +14,11 @@ class CommercialCommissionFormulaConfigService
 {
     public const VERSION = '2026-12-14.1';
 
+    /**
+     * Legacy keys are kept as an immutable compatibility catalogue. New
+     * Area Managers use a stable ReportUser identity (report-user-{id}); the
+     * visible name is never used as an identity or merge key.
+     */
     private const AREA_MANAGER_DEFINITIONS = [
         'david-baeza' => 'David Baeza',
         'nicolas-fernandez' => 'Nicolas Fernandez',
@@ -620,15 +626,104 @@ class CommercialCommissionFormulaConfigService
             ->all();
     }
 
-    public function areaManagerDefinitions(): array
+    /**
+     * Return the Area Manager catalogue used by configuration and reports.
+     *
+     * Active ReportUser accounts are selectable without a code change. An
+     * inactive account remains visible only when the selected historical
+     * settings still reference its stable key, so old assignments remain
+     * auditable and cannot be silently replaced by a name match.
+     *
+     * @return array<int, array{key: string, label: string, active: bool, selectable: bool, source: string, report_user_id: int|null}>
+     */
+    public function areaManagerDefinitions(?array $settings = null): array
     {
-        return collect(self::AREA_MANAGER_DEFINITIONS)
+        $hasReportUsers = Schema::hasTable('report_users');
+        $definitions = collect(self::AREA_MANAGER_DEFINITIONS)
             ->map(fn (string $label, string $key) => [
                 'key' => $key,
                 'label' => $label,
+                // Legacy keys remain readable for historical calculations. In
+                // a current schema they are not selectable identities: new
+                // assignments must point to an active ReportUser key.
+                'active' => ! $hasReportUsers,
+                'selectable' => ! $hasReportUsers,
+                'source' => 'legacy',
+                'report_user_id' => null,
             ])
+            ->keyBy('key');
+
+        $referencedKeys = collect($settings['area_manager']['assignments'] ?? [])
+            ->pluck('manager_key')
+            ->map(fn (mixed $key): string => trim((string) $key))
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($hasReportUsers) {
+            ReportUser::query()
+                ->whereIn('role', [ReportUser::ROLE_AREA_MANAGER, ReportUser::LEGACY_ROLE_AREA_MANAGER_OWN_AREA])
+                ->orderBy('name')
+                ->get(['id', 'name', 'is_active'])
+                ->each(function (ReportUser $user) use ($definitions, $referencedKeys): void {
+                    $key = $this->areaManagerKeyForReportUser((int) $user->getKey());
+                    $isActive = (bool) $user->is_active;
+
+                    if (! $isActive && ! $referencedKeys->contains($key)) {
+                        return;
+                    }
+
+                    $definitions->put($key, [
+                        'key' => $key,
+                        'label' => trim((string) $user->name) !== ''
+                            ? trim((string) $user->name)
+                            : 'Area Manager #'.$user->getKey(),
+                        'active' => $isActive,
+                        'selectable' => $isActive,
+                        'source' => 'report_user',
+                        'report_user_id' => (int) $user->getKey(),
+                    ]);
+                });
+        }
+
+        // A deleted/legacy record must not be erased merely because its
+        // ReportUser row is no longer available. New values are still
+        // restricted by the controller's server-side allow-list.
+        foreach ($referencedKeys as $key) {
+            if ($definitions->has($key)) {
+                continue;
+            }
+
+            $definitions->put($key, [
+                'key' => $key,
+                'label' => 'Responsable histórico ('.$key.')',
+                'active' => false,
+                'selectable' => false,
+                'source' => 'historical_unknown',
+                'report_user_id' => $this->reportUserIdForAreaManagerKey($key),
+            ]);
+        }
+
+        return $definitions
+            ->sortBy(fn (array $definition): string => Str::of($definition['label'])->ascii()->lower()->toString())
             ->values()
             ->all();
+    }
+
+    public function areaManagerKeyForReportUser(int $reportUserId): string
+    {
+        return 'report-user-'.$reportUserId;
+    }
+
+    public function reportUserIdForAreaManagerKey(?string $managerKey): ?int
+    {
+        $managerKey = trim((string) $managerKey);
+
+        if (preg_match('/^report-user-(\d+)$/D', $managerKey, $matches) !== 1) {
+            return null;
+        }
+
+        return (int) $matches[1];
     }
 
     public function availableAreaManagerDelegations(array $settings = []): array
@@ -1168,7 +1263,11 @@ class CommercialCommissionFormulaConfigService
 
             $candidate = [
                 'label' => $label,
-                'target_deliveries' => max(0, (int) ($goal['target_deliveries'] ?? 0)),
+                'target_deliveries' => array_key_exists('target_deliveries', $goal)
+                    && $goal['target_deliveries'] !== null
+                    && $goal['target_deliveries'] !== ''
+                    ? max(0, (int) $goal['target_deliveries'])
+                    : null,
             ];
 
             if (! array_key_exists($key, $goals) || $candidate['target_deliveries'] > 0) {
@@ -1206,19 +1305,21 @@ class CommercialCommissionFormulaConfigService
 
             $managerKey = (string) ($assignment['manager_key'] ?? '');
 
-            if ($managerKey !== '' && ! array_key_exists($managerKey, self::AREA_MANAGER_DEFINITIONS)) {
-                $managerKey = '';
-            }
+            // Do not erase a historical assignment when the ReportUser is
+            // inactive, renamed or no longer present in the local catalogue.
+            // The HTTP controller validates new values against the active
+            // catalogue; normalization must remain lossless for snapshots and
+            // inherited monthly settings.
 
             $candidate = [
                 'label' => $label,
                 'manager_key' => $managerKey,
                 'active' => (bool) ($assignment['active'] ?? true),
                 'objectives' => [
-                    'deliveries' => max(0, (float) ($assignment['objectives']['deliveries'] ?? 0)),
-                    'benefit' => max(0, (float) ($assignment['objectives']['benefit'] ?? 0)),
-                    'guarantee' => max(0, (float) ($assignment['objectives']['guarantee'] ?? 0)),
-                    'purchases' => max(0, (float) ($assignment['objectives']['purchases'] ?? 0)),
+                    'deliveries' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'deliveries'),
+                    'benefit' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'benefit'),
+                    'guarantee' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'guarantee'),
+                    'purchases' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'purchases'),
                 ],
             ];
 
@@ -1279,7 +1380,9 @@ class CommercialCommissionFormulaConfigService
 
                 return [$delegationKey => [
                     'label' => $label,
-                    'target_deliveries' => max(0, (int) round((float) data_get($assignment, 'objectives.deliveries', 0))),
+                    'target_deliveries' => data_get($assignment, 'objectives.deliveries') === null
+                        ? null
+                        : max(0, (int) round((float) data_get($assignment, 'objectives.deliveries'))),
                 ]];
             })
             ->sortBy('label')
@@ -1322,6 +1425,18 @@ class CommercialCommissionFormulaConfigService
         return (float) collect($assignment['objectives'] ?? [])->sum(
             fn (mixed $objective): float => max(0, (float) $objective)
         );
+    }
+
+    /** @param array<string, mixed> $objectives */
+    private function nullableNonNegativeFloat(array $objectives, string $key): ?float
+    {
+        if (! array_key_exists($key, $objectives)
+            || $objectives[$key] === null
+            || $objectives[$key] === '') {
+            return null;
+        }
+
+        return max(0, (float) $objectives[$key]);
     }
 
     public function canTemporarilyUnlockMonth(CarbonImmutable|string $month): bool

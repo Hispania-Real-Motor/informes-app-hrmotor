@@ -1899,3 +1899,30 @@ El diagnóstico compacto filtra conjuntamente las filas y su conciliación
 económica para los modos de delegación, responsable, identidad, miembro,
 pendientes, conflictos y propietario. `--global-incidents` no devuelve el
 universo económico completo y el modo sin filtros conserva el contrato íntegro.
+
+### Organización mensual de coeficientes — 2026-12-16
+
+La página de Coeficientes contiene un único panel de «Organización y objetivos
+por delegación». El panel agrupa por zona canónica, selecciona el Area Manager
+de cada zona, conserva el estado mixto cuando existe y permite confirmar el
+responsable mensual de cada tienda mediante las identidades locales elegibles.
+No modifica permisos, roles, `area_zone`, Salesforce, cierres ni fórmulas.
+
+Los Area Manager nuevos se descubren desde `ReportUser` activo con la clave
+estable `report-user-{id}`. Las claves legacy y los responsables históricos
+inactivos permanecen visibles para los meses que los referencian. Los objetivos
+de beneficio y garantía premium siguen su fuente actual. Para objetivos
+compartidos, julio–septiembre conserva la configuración Area Manager y desde
+octubre el objetivo materializado de Store Manager se sincroniza con ella en
+una transacción, manteniendo eventos y procedencias. La lectura diferencia
+ausencia, cero, no aplicable y divergencia; no se usa un valor ausente como
+cero ni se cambia octubre o un snapshot definitivo.
+
+La evidencia manual usa `DelegationManagerEvidenceService` y el histórico
+existente. «Recuperar automático» deja un marcador auditable y vuelve a
+priorizar la observación local posterior sin borrar la decisión manual. Una
+confirmación mensual o provisional no prueba cobertura histórica completa.
+Los cierres de Financieros, Call Center y Contact Center no bloquean esta
+evidencia; sí lo hacen los alcances económicos afectados cuando están
+pendientes o definitivos. Estas reglas solo cambian la administración y la
+trazabilidad; las fórmulas e importes del informe permanecen intactos.

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports\CommercialCommissions;
 
 use App\Http\Controllers\Controller;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionOrganizationService;
 use App\Services\Reports\CommercialCommissions\StoreManagerCommissionTargetService;
 use App\Support\ReportUserAccess;
 use Illuminate\Http\RedirectResponse;
@@ -17,6 +18,7 @@ class CommercialCommissionFormulaSettingsController extends Controller
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
         private readonly StoreManagerCommissionTargetService $storeManagerTargets,
+        private readonly CommercialCommissionOrganizationService $organization,
     ) {}
 
     public function index(Request $request): View|RedirectResponse
@@ -25,7 +27,9 @@ class CommercialCommissionFormulaSettingsController extends Controller
 
         $selectedMonth = $this->formulaConfig->resolveSelectedMonth($request->query('month'));
         $isEditableMonth = $this->formulaConfig->isEditableMonth($selectedMonth, $request);
+        $settings = $this->formulaConfig->forMonth($selectedMonth);
         $storeManagerTargetRows = $this->storeManagerTargets->materializeForMonth($selectedMonth);
+        $organization = $this->organization->forMonth($selectedMonth);
 
         return view('reports.commercial-commissions.settings', [
             'reportUserRole' => ReportUserAccess::role($request),
@@ -35,16 +39,19 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'canTemporarilyUnlockMonth' => $this->formulaConfig->canTemporarilyUnlockMonth($selectedMonth),
             'isTemporarilyUnlocked' => $this->formulaConfig->isTemporarilyUnlocked($request, $selectedMonth),
             'usesSharedDelegationDeliveryGoals' => $this->formulaConfig->usesSharedDelegationDeliveryGoals($selectedMonth),
-            'settings' => $this->formulaConfig->forMonth($selectedMonth),
+            'settings' => $settings,
             'availableDelegations' => $this->formulaConfig->availableDelegations(
-                $this->formulaConfig->forMonth($selectedMonth)
+                $settings
             ),
-            'areaManagerDefinitions' => $this->formulaConfig->areaManagerDefinitions(),
+            'areaManagerDefinitions' => $this->formulaConfig->areaManagerDefinitions($settings),
             'availableAreaManagerDelegations' => $this->formulaConfig->availableAreaManagerDelegations(
-                $this->formulaConfig->forMonth($selectedMonth)
+                $settings
             ),
             'storeManagerTargetRows' => $storeManagerTargetRows,
             'canEditStoreManagerTargets' => $isEditableMonth
+                && $this->storeManagerTargets->isEditableTargetMonth($selectedMonth),
+            'organization' => $organization,
+            'canEditOrganization' => $isEditableMonth
                 && $this->storeManagerTargets->isEditableTargetMonth($selectedMonth),
         ]);
     }
@@ -105,6 +112,10 @@ class CommercialCommissionFormulaSettingsController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
+        if ($request->boolean('organization_update')) {
+            return $this->updateOrganization($request);
+        }
+
         if ($request->boolean('store_manager_targets')) {
             return $this->updateTargets($request);
         }
@@ -116,6 +127,11 @@ class CommercialCommissionFormulaSettingsController extends Controller
         if (! $this->formulaConfig->isEditableMonth($selectedMonth, $request)) {
             return back()->withErrors(['month' => 'Solo se puede editar el mes abierto.'])->withInput();
         }
+
+        $allowedAreaManagerKeys = array_column(
+            $this->formulaConfig->areaManagerDefinitions($this->formulaConfig->forMonth($selectedMonth)),
+            'key'
+        );
 
         $data = $request->validate([
             'month' => ['required', 'date_format:Y-m'],
@@ -153,7 +169,7 @@ class CommercialCommissionFormulaSettingsController extends Controller
             'area_manager.zone_keys.*.multiplier' => ['nullable', 'numeric', 'min:0'],
             'area_manager.assignments' => ['nullable', 'array'],
             'area_manager.assignments.*.label' => ['required', 'string', 'max:255'],
-            'area_manager.assignments.*.manager_key' => ['nullable', 'string', Rule::in(array_column($this->formulaConfig->areaManagerDefinitions(), 'key'))],
+            'area_manager.assignments.*.manager_key' => ['nullable', 'string', Rule::in($allowedAreaManagerKeys)],
             'area_manager.assignments.*.active' => ['nullable'],
             'area_manager.assignments.*.objectives.deliveries' => ['nullable', 'numeric', 'min:0'],
             'area_manager.assignments.*.objectives.benefit' => ['nullable', 'numeric', 'min:0'],
@@ -247,6 +263,77 @@ class CommercialCommissionFormulaSettingsController extends Controller
                 $selectedMonth->format('Y-m') === $this->formulaConfig->openMonth()->format('Y-m')
                     ? 'Coeficientes de comisiones actualizados correctamente.'
                     : 'Coeficientes de comisiones actualizados correctamente. El mes se ha vuelto a cerrar.'
+            );
+    }
+
+    public function updateOrganization(Request $request): RedirectResponse
+    {
+        abort_unless(ReportUserAccess::canManageReportUsers($request), 403);
+
+        $selectedMonth = $this->formulaConfig->resolveSelectedMonth($request->input('month'));
+        if (! $this->formulaConfig->isEditableMonth($selectedMonth, $request)) {
+            return back()->withErrors(['month' => 'Solo se puede editar el mes abierto.'])->withInput();
+        }
+
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m'],
+            'organization_update' => ['required', 'boolean'],
+            'organization' => ['required', 'array'],
+            'organization.targets' => ['nullable', 'array'],
+            'organization.targets.*' => ['required', 'array'],
+            'organization.targets.*.delivery_target' => ['required', 'integer', 'min:0'],
+            'organization.targets.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'organization.shared_goals' => ['nullable', 'array'],
+            'organization.shared_goals.*' => ['required', 'array'],
+            'organization.shared_goals.*.delivery_target' => ['required', 'integer', 'min:0'],
+            'organization.shared_goals.*.purchase_target' => ['required', 'integer', 'min:0'],
+            'organization.new_targets' => ['nullable', 'array', 'max:1'],
+            'organization.new_targets.*' => ['nullable', 'array'],
+            'organization.new_targets.*.zone' => ['nullable', 'string', 'max:80'],
+            'organization.new_targets.*.store_name' => ['nullable', 'string', 'max:120'],
+            'organization.new_targets.*.delivery_target' => ['nullable', 'integer', 'min:0'],
+            'organization.new_targets.*.purchase_target' => ['nullable', 'integer', 'min:0'],
+            'organization.legacy_goals' => ['nullable', 'array'],
+            'organization.legacy_goals.*' => ['required', 'array'],
+            'organization.legacy_goals.*.label' => ['required', 'string', 'max:255'],
+            'organization.legacy_goals.*.target_deliveries' => ['nullable', 'integer', 'min:0'],
+            'organization.zone_managers' => ['nullable', 'array'],
+            'organization.zone_managers.*' => ['nullable', 'string', 'max:80'],
+            'organization.confirm_zone_managers' => ['nullable', 'boolean'],
+            'organization.benefit_targets' => ['nullable', 'array'],
+            'organization.benefit_targets.*' => ['nullable', 'numeric', 'min:0'],
+            'organization.guarantee_targets' => ['nullable', 'array'],
+            'organization.guarantee_targets.*' => ['nullable', 'numeric', 'min:0'],
+            'organization.store_manager' => ['nullable', 'array'],
+            'organization.store_manager.*' => ['nullable', 'array'],
+            'organization.store_manager.*.manager_id' => ['nullable', 'string', 'max:18'],
+            'organization.store_manager.*.mode' => ['nullable', Rule::in(['manual', 'automatic'])],
+            'organization.store_manager.*.evidence_type' => ['nullable', Rule::in([
+                'month_end',
+                'provisional_month_end',
+            ])],
+            'organization.store_manager.*.reference' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $reportUser = ReportUserAccess::reportUser($request);
+        abort_unless($reportUser !== null, 403);
+
+        $result = $this->organization->saveForMonth(
+            $selectedMonth,
+            $data['organization'],
+            $reportUser,
+        );
+
+        return redirect()
+            ->route('reports.commission-settings.index', ['month' => $selectedMonth->format('Y-m')])
+            ->with(
+                'status',
+                sprintf(
+                    'Organización del mes guardada. Objetivos actualizados: %d; altas de objetivos: %d; evidencias manuales registradas: %d.',
+                    $result['targets_updated'],
+                    $result['targets_added'],
+                    $result['evidence_recorded'],
+                )
             );
     }
 
