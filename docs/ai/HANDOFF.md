@@ -14902,7 +14902,7 @@ MariaDB/MySQL para utf8mb4.
 
 ### Validación ejecutada
 
-- `CampaignDashboardTest.php`: 91 tests, 900 aserciones, correcto.
+- `CampaignDashboardTest.php`: 91 tests, 906 aserciones, correcto.
 - `CampaignOperationalAttributionTest.php`: 16 tests, 139 aserciones, correcto.
 - `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 aserciones, correcto.
 - `CampaignCommandsTest.php`: 25 tests, 499 aserciones, correcto.
