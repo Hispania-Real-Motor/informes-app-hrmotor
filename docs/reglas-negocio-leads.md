@@ -829,3 +829,11 @@ Los selectores de delegación y zona observadas se construyen sobre el alias
 seleccionado de la expresión efectiva antes de aplicar `DISTINCT` y ordenar.
 Esta forma mantiene los filtros y la exclusión de propietarios técnicos y es
 compatible con los modos SQL estrictos de producción.
+
+### Revisión transversal de organización de comisiones — 2026-12-16
+
+La nueva configuración mensual de Comisiones no utiliza el universo de Leads,
+no altera la identificación de propietarios ni los filtros de Intereses y no
+convierte ausencia de datos en cero. Sus confirmaciones de responsables y
+objetivos se almacenan en los mecanismos ya existentes de Comisiones, sin
+modificar fuentes, cierres, exportaciones o fórmulas de este informe.

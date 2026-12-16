@@ -373,3 +373,28 @@ La validación futura de datos autorizados debe usar, sin ejecutar en esta PR,
 `salesforce:sync-monthly-commercial` y
 `salesforce:sync-delegation-managers`, seguida de diagnóstico read-only de
 Rivas, Alicante y Málaga antes de cualquier aprobación.
+
+## 2026-12-16 — reorganización mensual de coeficientes
+
+La decisión implementada es de administración mensual, no de fórmula: las
+delegaciones se agrupan por zona canónica, el Area Manager se selecciona con
+identidad `ReportUser` estable y el responsable de tienda se puede confirmar
+con evidencia local. Las zonas no cambian la autorización del usuario.
+
+Los objetivos compartidos conservan las fuentes históricas. Julio–septiembre
+usa la configuración de Area Manager; octubre en adelante usa las filas de
+objetivos de Store Manager como fuente editable sincronizada. Las diferencias
+anteriores quedan visibles y no se corrigen por hipótesis. Los objetivos
+transitorios no aplicables siguen siendo administrativos y neutros; no se
+convierten en objetivos alcanzados.
+
+La recuperación automática de un responsable es una decisión explícita y
+auditable en el histórico existente. No borra la confirmación manual anterior
+ni crea cobertura histórica. Las confirmaciones provisionales y los cierres
+de ámbitos independientes no cambian las reglas de certificación.
+
+Siguen pendientes para una decisión operativa posterior cualquier nueva
+identidad física no acreditada, objetivos de delegaciones no autorizados y la
+ejecución de sincronizaciones o importaciones productivas. Esta PR no modifica
+Salesforce, no repite la importación de noviembre y no altera cierres
+definitivos.

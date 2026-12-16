@@ -43,8 +43,9 @@ Para noviembre de 2026 quedan vigentes estas decisiones por Salesforce ID:
 - `005Qx00000IwzFHIAZ` (Jimmy Alvarado) tiene atribución económica íntegra a
   Villarreal (`villarreal`, resuelta internamente a `villareal`) solo en
   noviembre. Sus operaciones físicas conservan su tienda real; las compartidas
-  siguen fuera del contador individual y sus bases financieras/garantías solo
-  pertenecen al propietario.
+  siguen fuera del contador físico no compartido, pero desde noviembre las
+  compartidas propias también entran en el contador económico computable del
+  propietario; sus bases financieras/garantías solo pertenecen al propietario.
 - `005Qx00000L0XPhIAN` y `005Qx00000IjVTaIAN` son una única identidad económica
   acreditada de Ernesto Sánchez solo para noviembre. La cuenta activa es la
   representante; se consolidan operaciones, KPI e IDs de ambas cuentas y se
@@ -1856,13 +1857,18 @@ Estas reglas fueron confirmadas el 2026-12-14 y superseden la preparación
 pendiente descrita en este bloque histórico; no se aplican retroactivamente a
 octubre de Omar ni a septiembre de Marian.
 
-El desglose económico muestra por propietario el total de entregas propias,
-las entregas individuales computables y las compartidas propias. Se deriva del
-mismo universo de entregas económicas elegibles, excluye tasaciones y
-participaciones secundarias y conserva financiación, garantías, penalización,
-subtotal, fecha laboral y antigüedad. Las compartidas propias pueden aportar
-financiación y garantías del propietario, pero no incrementan el contador de
-entregas individuales ni su incentivo.
+El desglose económico muestra por propietario las entregas propias no
+compartidas, las compartidas propias, el total como propietario y las entregas
+propias computables. Se deriva del mismo universo de entregas económicas
+elegibles, deduplica por `Opportunity.Id`, excluye tasaciones y participaciones
+secundarias y conserva financiación, garantías, penalización, subtotal, fecha
+laboral y antigüedad. Desde `2026-11`, las compartidas propias entran también
+en el contador computable, el incentivo por entregas y el KPI mínimo de diez;
+octubre y periodos anteriores conservan la exclusión histórica. Los campos
+`individual_deliveries` y `primary_deliveries` mantienen su semántica de
+entregas no compartidas, mientras `computable_individual_deliveries` y el
+incentivo usan la regla vigente del periodo. El secundario nunca recibe una
+segunda entrega económica.
 
 La identidad física de Málaga se mantiene separada: `malaga-ortega`
 (`a00Qx00000L8Pv7IAN`), `malaga-almacha` (`a00Qx00000L8GpIIAR`) y
@@ -1899,3 +1905,64 @@ El diagnóstico compacto filtra conjuntamente las filas y su conciliación
 económica para los modos de delegación, responsable, identidad, miembro,
 pendientes, conflictos y propietario. `--global-incidents` no devuelve el
 universo económico completo y el modo sin filtros conserva el contrato íntegro.
+
+### Organización mensual de coeficientes — 2026-12-16
+
+La página de Coeficientes contiene un único panel de «Organización y objetivos
+por delegación». El panel agrupa por zona canónica, selecciona el Area Manager
+de cada zona, conserva el estado mixto cuando existe y permite confirmar el
+responsable mensual de cada tienda mediante las identidades locales elegibles.
+No modifica permisos, roles, `area_zone`, Salesforce, cierres ni fórmulas.
+
+Los Area Manager nuevos se descubren desde `ReportUser` activo con la clave
+estable `report-user-{id}` y solo son seleccionables cuando existe una
+identidad Salesforce local activa y acreditada. Las claves legacy, los usuarios
+inactivos, los cambios de rol y los responsables históricos desconocidos
+permanecen visibles para los meses que los referencian, pero no se fusionan por
+nombre ni se pueden introducir como una asignación nueva. Los objetivos de
+beneficio y garantía premium siguen su fuente actual. Para objetivos
+compartidos, julio–septiembre conserva la configuración Area Manager y desde
+octubre el objetivo materializado de Store Manager se sincroniza con ella en
+una transacción, manteniendo eventos y procedencias. La lectura diferencia
+valor mostrado, valor persistido en cada fuente, ausencia, cero, no aplicable y
+divergencia; no se usa un valor ausente como cero ni se cambia octubre o un
+snapshot definitivo.
+
+La edición es selectiva: un responsable de tienda, un Area Manager o un
+objetivo solo persiste su sección efectiva; un POST sin cambios no reescribe la
+configuración mensual ni genera eventos. Las divergencias no editadas se
+conservan. Desde octubre una conciliación común exige confirmación expresa por
+KPI y no se permite editar una fuente aislada si falta la fila materializada de
+Store Manager. Una zona puede estar `assigned`, `partial`, `mixed` o
+`unassigned`; elegir un responsable para extender una asignación parcial o
+mixta exige confirmación explícita. Los cierres `legacy`, `commercials`,
+`delegations` y `area_manager` protegen las operaciones afectadas; Financieros,
+Call Center y Contact Center siguen siendo independientes.
+
+La evidencia manual usa `DelegationManagerEvidenceService` y el histórico
+existente. «Recuperar automático» deja un marcador auditable y vuelve a
+priorizar la observación local posterior sin borrar la decisión manual. Una
+confirmación mensual o provisional no prueba cobertura histórica completa.
+Los cierres de Financieros, Call Center y Contact Center no bloquean esta
+evidencia; sí lo hacen los alcances económicos afectados cuando están
+pendientes o definitivos. Estas reglas solo cambian la administración y la
+trazabilidad; las fórmulas e importes del informe permanecen intactos.
+
+### Adenda vigente — entregas propias computables en Store Manager — 2026-12-16
+
+Desde noviembre de 2026, una Opportunity de entrega elegible cuenta una sola
+vez para el propietario económico, tanto si es individual como si es una
+entrega compartida. La participación secundaria es informativa y no crea una
+segunda entrega, financiación, garantía, incentivo ni penalización. La regla
+solo cambia el conjunto de entregas propias computables del equipo de jefes de
+tienda; no modifica el informe individual de comerciales, la atribución física,
+los tramos del calculador, financiación/garantías ni objetivos de tienda.
+
+El dashboard, la exportación XLSX y `commissions:diagnose-store-manager`
+exponen por componente entregas propias no compartidas, compartidas propias,
+total como propietario, contador computable y la semántica temporal aplicada.
+La misma cuenta computable alimenta el incentivo por entregas y el KPI mínimo
+de diez. El incentivo teórico de un traslado también incluye las compartidas
+propias elegibles, pero la distribución interdelegación sigue pendiente cuando
+la atribución mensual requiere revisión manual. Octubre y snapshots definitivos
+anteriores no se reinterpretan.

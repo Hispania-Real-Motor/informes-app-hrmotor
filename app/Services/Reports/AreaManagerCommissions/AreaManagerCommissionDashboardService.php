@@ -69,7 +69,11 @@ class AreaManagerCommissionDashboardService
         $purchaseOperations = $this->monthlyPurchaseOperations($periodStart, $periodEnd)->get();
         $ownerDelegations = $this->ownerDelegationsByOwnerId($deliveryOperations->merge($purchaseOperations));
         $assignmentMap = collect($settings['area_manager']['assignments'] ?? []);
-        $managerDefinitions = collect($this->formulaConfig->areaManagerDefinitions())->keyBy('key');
+        // Pass the selected month's settings so an inactive ReportUser that
+        // is still referenced by a historical assignment remains visible and
+        // auditable. Active users are discovered dynamically by the formula
+        // configuration service; this does not change any KPI formula.
+        $managerDefinitions = collect($this->formulaConfig->areaManagerDefinitions($settings))->keyBy('key');
 
         $deliveryStats = $this->buildDeliveryStatsByDelegation($deliveryOperations, $ownerDelegations);
         $purchaseStats = $this->buildPurchaseStatsByDelegation($purchaseOperations, $ownerDelegations);

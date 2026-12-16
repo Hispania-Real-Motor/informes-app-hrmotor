@@ -192,6 +192,10 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                 'economic_delivery_breakdown' => [
                     'owner_total_deliveries' => collect($row['team_components'] ?? [])
                         ->sum(fn (mixed $component): int => is_array($component) ? (int) ($component['owner_total_deliveries'] ?? 0) : 0),
+                    'own_non_shared_deliveries' => collect($row['team_components'] ?? [])
+                        ->sum(fn (mixed $component): int => is_array($component)
+                            ? (int) ($component['own_non_shared_deliveries'] ?? ($component['primary_deliveries'] ?? ($component['individual_deliveries'] ?? 0)))
+                            : 0),
                     'computable_individual_deliveries' => collect($row['team_components'] ?? [])
                         ->sum(fn (mixed $component): int => is_array($component)
                             ? (int) ($component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0))
@@ -200,6 +204,14 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                         ->sum(fn (mixed $component): int => is_array($component)
                             ? (int) ($component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0))
                             : 0),
+                    'owner_shared_delivery_credit_enabled' => collect($row['team_components'] ?? [])
+                        ->contains(fn (mixed $component): bool => is_array($component) && ($component['owner_shared_delivery_credit_enabled'] ?? false) === true),
+                    'computable_delivery_semantics' => collect($row['team_components'] ?? [])
+                        ->map(fn (mixed $component): mixed => is_array($component) ? ($component['computable_delivery_semantics'] ?? null) : null)
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all(),
                 ],
                 'objective' => [
                     'status' => $row['objective_status'] ?? (($row['store_manager_target_status'] ?? null) === 'not_applicable'
@@ -255,10 +267,16 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                             'user_id' => (string) $userId,
                             'name' => $component['member_name'] ?? null,
                             'owner_total_deliveries' => $component['owner_total_deliveries'] ?? 0,
+                            'own_non_shared_deliveries' => $component['own_non_shared_deliveries']
+                                ?? ($component['primary_deliveries'] ?? ($component['individual_deliveries'] ?? 0)),
                             'computable_individual_deliveries' => $component['computable_individual_deliveries']
                                 ?? ($component['individual_deliveries'] ?? 0),
                             'own_shared_deliveries' => $component['own_shared_deliveries']
                                 ?? ($component['owner_shared_deliveries'] ?? 0),
+                            'monthly_computable_deliveries' => $component['monthly_computable_deliveries']
+                                ?? ($component['computable_individual_deliveries'] ?? ($component['individual_deliveries'] ?? 0)),
+                            'computable_delivery_semantics' => $component['computable_delivery_semantics'] ?? 'owner_non_shared_deliveries',
+                            'owner_shared_delivery_credit_enabled' => (bool) ($component['owner_shared_delivery_credit_enabled'] ?? false),
                             'economic_operations' => $component['economic_operations'] ?? 0,
                             'delivery_incentive' => $component['delivery_incentive'] ?? null,
                             'financial_commission_base' => $component['financial_commission_base'] ?? null,
@@ -267,7 +285,7 @@ class DiagnoseStoreManagerCommissionsCommand extends Command
                             'subtotal' => $component['subtotal'] ?? null,
                             'employment_date' => $component['employment_date'] ?? null,
                             'employment_age_months' => $component['employment_age_months'] ?? null,
-                            'shared_deliveries_excluded_from_individual_counter' => true,
+                            'shared_deliveries_excluded_from_individual_counter' => (bool) ($component['shared_deliveries_excluded_from_individual_counter'] ?? true),
                         ];
                     })
                     ->values()

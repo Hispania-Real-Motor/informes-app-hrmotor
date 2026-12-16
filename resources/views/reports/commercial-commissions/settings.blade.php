@@ -23,6 +23,8 @@
         'Tramo 5 (>= 3501)',
         'Tramo 6 (>= 1)',
     ];
+    $canEditOrganizationObjectives = ($canEditOrganization ?? false)
+        && ($canEditOrganizationObjectives ?? true);
 @endphp
 <div class="wrap">
     <main>
@@ -262,61 +264,17 @@
                 </div>
             </section>
 
-            @unless ($usesSharedDelegationDeliveryGoals ?? false)
-            <section class="card panel">
+            <section class="card panel commission-organization-panel">
                 <div class="panel-title">
                     <div>
-                        <h2>Metas por delegacion</h2>
-                        <div class="small">Estas metas afectan al cuadro de delegaciones. Si el mes no tiene metas propias, hereda automaticamente las del mes anterior hasta que se guarde una configuracion nueva.</div>
-                    </div>
-                </div>
-
-                <div class="report-settings-brackets-grid">
-                    @forelse ($availableDelegations as $delegation)
-                        @php
-                            $delegationGoal = $settings['delegations']['goals'][$delegation['key']]['target_deliveries'] ?? 0;
-                        @endphp
-                        <article class="card report-access-card">
-                            <strong>{{ $delegation['label'] }}</strong>
-                            <input type="hidden" name="delegations[goals][{{ $delegation['key'] }}][label]" value="{{ $delegation['label'] }}">
-                            <div class="filter-group">
-                                <label for="delegation_goal_{{ $delegation['key'] }}">Meta entregas</label>
-                                <input
-                                    id="delegation_goal_{{ $delegation['key'] }}"
-                                    name="delegations[goals][{{ $delegation['key'] }}][target_deliveries]"
-                                    type="number"
-                                    step="1"
-                                    min="0"
-                                    value="{{ old("delegations.goals.{$delegation['key']}.target_deliveries", $delegationGoal) }}"
-                                    @disabled(! $isEditableMonth)
-                                >
-                            </div>
-                        </article>
-                    @empty
-                        <article class="card report-access-card">
-                            <strong>Sin delegaciones detectadas</strong>
-                            <div class="small">Todavia no hay valores de `owner_delegation` disponibles en `salesforce_opportunities` para generar metas editables.</div>
-                        </article>
-                    @endforelse
-                </div>
-            </section>
-            @else
-                <div class="notice">
-                    Desde julio de 2026 la meta de entregas de Delegaciones se edita una sola vez en los objetivos de Area Manager.
-                </div>
-            @endunless
-
-            <section class="card panel">
-                <div class="panel-title">
-                    <div>
-                        <h2>Area Manager</h2>
-                        <div class="small">Bases por KPI, llaves de zona y objetivos editables por delegacion. Si un mes no tiene configuracion propia, hereda automaticamente la ultima disponible.</div>
+                        <h2>Organización y objetivos por delegación</h2>
+                        <div class="small">Panel mensual único: cada zona tiene un Area Manager, cada delegación conserva su responsable de tienda y las metas compartidas se editan una sola vez. Las divergencias históricas se muestran, no se sobrescriben automáticamente.</div>
                     </div>
                 </div>
 
                 <div class="report-user-form-grid">
                     <div class="filter-group">
-                        <label for="area_manager_base_deliveries">Base entregas</label>
+                        <label for="area_manager_base_deliveries">Base entregas Area Manager</label>
                         <input id="area_manager_base_deliveries" name="area_manager[kpi_bases][deliveries]" type="number" step="0.01" min="0" value="{{ old('area_manager.kpi_bases.deliveries', $settings['area_manager']['kpi_bases']['deliveries'] ?? 150) }}" @disabled(! $isEditableMonth)>
                     </div>
                     <div class="filter-group">
@@ -324,7 +282,7 @@
                         <input id="area_manager_base_benefit" name="area_manager[kpi_bases][benefit]" type="number" step="0.01" min="0" value="{{ old('area_manager.kpi_bases.benefit', $settings['area_manager']['kpi_bases']['benefit'] ?? 150) }}" @disabled(! $isEditableMonth)>
                     </div>
                     <div class="filter-group">
-                        <label for="area_manager_base_guarantee">Base garantia premium</label>
+                        <label for="area_manager_base_guarantee">Base garantía premium</label>
                         <input id="area_manager_base_guarantee" name="area_manager[kpi_bases][guarantee]" type="number" step="0.01" min="0" value="{{ old('area_manager.kpi_bases.guarantee', $settings['area_manager']['kpi_bases']['guarantee'] ?? 100) }}" @disabled(! $isEditableMonth)>
                     </div>
                     <div class="filter-group">
@@ -338,7 +296,7 @@
                         <article class="card report-access-card">
                             <strong>Llave zona {{ $index + 1 }}</strong>
                             <div class="filter-group">
-                                <label for="area_manager_zone_{{ $index }}_min">Cumplimiento minimo %</label>
+                                <label for="area_manager_zone_{{ $index }}_min">Cumplimiento mínimo %</label>
                                 <input id="area_manager_zone_{{ $index }}_min" name="area_manager[zone_keys][{{ $index }}][min_percent]" type="number" step="0.01" min="0" value="{{ old("area_manager.zone_keys.$index.min_percent", $zoneKey['min_percent'] ?? 0) }}" @disabled(! $isEditableMonth)>
                             </div>
                             <div class="filter-group">
@@ -349,57 +307,188 @@
                     @endforeach
                 </div>
 
-                <div class="report-settings-brackets-grid">
-                    @forelse ($availableAreaManagerDelegations as $delegation)
-                        @php
-                            $assignment = $settings['area_manager']['assignments'][$delegation['key']] ?? null;
-                            $objectives = $assignment['objectives'] ?? [];
-                        @endphp
-                        <article class="card report-access-card">
-                            <strong>{{ $delegation['label'] }}</strong>
-                            <input type="hidden" name="area_manager[assignments][{{ $delegation['key'] }}][label]" value="{{ $delegation['label'] }}">
-                            <div class="filter-group">
-                                <label for="area_manager_manager_{{ $delegation['key'] }}">Manager</label>
-                                <select id="area_manager_manager_{{ $delegation['key'] }}" name="area_manager[assignments][{{ $delegation['key'] }}][manager_key]" @disabled(! $isEditableMonth)>
-                                    <option value="">Sin asignar</option>
-                                    @foreach ($areaManagerDefinitions as $manager)
-                                        <option value="{{ $manager['key'] }}" @selected(old("area_manager.assignments.{$delegation['key']}.manager_key", $assignment['manager_key'] ?? '') === $manager['key'])>
-                                            {{ $manager['label'] }}
-                                        </option>
+                @if (($organization['target_reconciliation']['divergent_count'] ?? 0) > 0)
+                    <div class="notice">Hay {{ $organization['target_reconciliation']['divergent_count'] }} divergencias históricas entre objetivos. Se conservan para auditoría; solo se sincronizan al guardar el mes editable.</div>
+                @endif
+
+                @forelse (($organization['zones'] ?? []) as $zone)
+                    <details class="card report-access-card" open>
+                        <summary>
+                            <strong>{{ $zone['label'] }}</strong>
+                            <span class="small">{{ $zone['delegation_count'] }} delegaciones · {{ $zone['assignment_state'] === 'mixed' ? 'asignación mixta' : ($zone['assignment_state'] === 'partial' ? 'asignación parcial' : ($zone['area_manager_label'] ?: 'sin Area Manager')) }}</span>
+                        </summary>
+                        <div class="filter-group" style="margin-top: .75rem;">
+                            <label for="zone_manager_{{ $zone['key'] }}">Area Manager de la zona</label>
+                            <select id="zone_manager_{{ $zone['key'] }}" name="organization[zone_managers][{{ $zone['key'] }}]" @disabled(! ($canEditOrganization ?? false))>
+                                <option value="">{{ in_array($zone['assignment_state'], ['mixed', 'partial'], true) ? ucfirst($zone['assignment_state']).' — conservar asignaciones' : 'Sin asignar' }}</option>
+                                @foreach (($organization['area_manager_definitions'] ?? []) as $manager)
+                                    @if (($manager['selectable'] ?? false) || ($manager['key'] ?? '') === ($zone['area_manager_key'] ?? ''))
+                                        <option value="{{ $manager['key'] }}" @selected(! in_array($zone['assignment_state'], ['mixed', 'partial'], true) && ($zone['area_manager_key'] ?? '') === $manager['key'])>{{ $manager['label'] }}{{ ! ($manager['active'] ?? true) ? ' (histórico)' : '' }}</option>
+                                    @endif
+                                @endforeach
+                            </select>
+                            <div class="small">La selección se aplicará a {{ $zone['delegation_count'] }} delegaciones al confirmar el guardado mensual.</div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="report-table">
+                                <thead>
+                                    <tr>
+                                        <th>Delegación</th>
+                                        <th>Area Manager</th>
+                                        <th>Store Manager</th>
+                                        <th>{{ ($organization['shared_targets'] ?? false) ? 'Entrega compartida' : 'Meta entregas' }}</th>
+                                        <th>Compra compartida</th>
+                                        <th>Beneficio</th>
+                                        <th>Garantía premium</th>
+                                        <th>Origen / estado</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($zone['delegations'] as $row)
+                                        @php
+                                            $rowKey = $row['delegation_key'];
+                                            $target = $row['target'];
+                                            $currentStoreManagerId = $row['store_manager']['salesforce_user_id'] ?? '';
+                                            $hasCurrentStoreManagerCandidate = collect($organization['store_manager_candidates'] ?? [])->contains('id', $currentStoreManagerId);
+                                        @endphp
+                                        <tr>
+                                            <td>
+                                                <strong>{{ $row['delegation_label'] }}</strong>
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][label]" value="{{ $row['delegation_label'] }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][manager_key]" value="{{ $row['area_manager_key'] }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][active]" value="{{ $row['area_manager_active'] ? 1 : 0 }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][objectives][deliveries]" value="{{ $row['area_manager_objectives']['deliveries'] ?? '' }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][objectives][benefit]" value="{{ $row['area_manager_objectives']['benefit'] ?? '' }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][objectives][guarantee]" value="{{ $row['area_manager_objectives']['guarantee'] ?? '' }}">
+                                                <input type="hidden" name="area_manager[assignments][{{ $rowKey }}][objectives][purchases]" value="{{ $row['area_manager_objectives']['purchases'] ?? '' }}">
+                                            </td>
+                                            <td>
+                                                {{ $row['area_manager_label'] ?: 'Sin asignar' }}
+                                                <div class="small">{{ $row['assignment_provenance'] }} · {{ $row['area_manager_inclusion_state'] }}</div>
+                                            </td>
+                                            <td>
+                                                <select name="organization[store_manager][{{ $rowKey }}][manager_id]" @disabled(! ($canEditOrganization ?? false))>
+                                                    <option value="" selected>Sin cambio{{ $currentStoreManagerId !== '' ? ' (actual: '.($row['store_manager']['name'] ?: $currentStoreManagerId).')' : '' }}</option>
+                                                    @if ($currentStoreManagerId !== '' && ! $hasCurrentStoreManagerCandidate)
+                                                        <option value="{{ $currentStoreManagerId }}">{{ $row['store_manager']['name'] ?: $currentStoreManagerId }} (actual)</option>
+                                                    @endif
+                                                    @foreach (($organization['store_manager_candidates'] ?? []) as $candidate)
+                                                        <option value="{{ $candidate['id'] }}">{{ $candidate['name'] }} — {{ $candidate['kind'] }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <select name="organization[store_manager][{{ $rowKey }}][mode]" @disabled(! ($canEditOrganization ?? false))>
+                                                    <option value="manual">Confirmación manual</option>
+                                                    <option value="automatic">Recuperar automático</option>
+                                                </select>
+                                                <select name="organization[store_manager][{{ $rowKey }}][evidence_type]" @disabled(! ($canEditOrganization ?? false))>
+                                                    <option value="month_end">Cierre mensual confirmado</option>
+                                                    <option value="provisional_month_end">Cierre provisional (solo noviembre 2026)</option>
+                                                </select>
+                                                <input name="organization[store_manager][{{ $rowKey }}][reference]" type="text" maxlength="255" placeholder="Referencia / motivo" @disabled(! ($canEditOrganization ?? false))>
+                                            </td>
+                                            <td>
+                                                @if (($organization['shared_targets'] ?? false) && $target !== null)
+                                                    @if (($target['target_status'] ?? null) === 'not_applicable')
+                                                        <span class="small">No aplicable</span>
+                                                    @else
+                                                        <input name="organization[targets][{{ $target['store_key'] }}][delivery_target]" type="number" step="1" min="0" value="{{ $target['target_deliveries'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                        <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][delivery_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    @endif
+                                                    <div class="small">Store Manager: {{ $target['target_deliveries'] ?? '—' }} · Area Manager: {{ $row['area_manager_objectives']['deliveries'] ?? '—' }} · {{ $row['delivery_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false) && ! ($organization['store_manager_target_plan'] ?? false))
+                                                    <input name="organization[shared_goals][{{ $rowKey }}][delivery_target]" type="number" step="1" min="0" value="{{ $row['area_manager_objectives']['deliveries'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $rowKey }}][delivery_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Area Manager: {{ $row['area_manager_objectives']['deliveries'] ?? '—' }} · Store Manager: no materializado · {{ $row['delivery_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false))
+                                                    <span class="small">Pendiente de objetivo Store Manager materializado</span>
+                                                @elseif (! ($organization['shared_targets'] ?? false))
+                                                    <input type="hidden" name="organization[legacy_goals][{{ $rowKey }}][label]" value="{{ $row['delegation_label'] }}">
+                                                    <input name="organization[legacy_goals][{{ $rowKey }}][target_deliveries]" type="number" step="1" min="0" value="{{ $row['legacy_delivery_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))>
+                                                    <div class="small">{{ $row['legacy_goal_exists'] ? 'Fuente legacy' : 'missing — configurar explícitamente' }}</div>
+                                                @else
+                                                    <span class="small">Pendiente de objetivo</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if (($organization['shared_targets'] ?? false) && $target !== null)
+                                                    @if (($target['target_status'] ?? null) === 'not_applicable')
+                                                        <span class="small">No aplicable</span>
+                                                    @else
+                                                        <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $target['target_purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                        <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    @endif
+                                                    <div class="small">Store Manager: {{ $target['target_purchases'] ?? '—' }} · Area Manager: {{ $row['area_manager_objectives']['purchases'] ?? '—' }} · {{ $row['purchase_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false) && ! ($organization['store_manager_target_plan'] ?? false))
+                                                    <input name="organization[shared_goals][{{ $rowKey }}][purchase_target]" type="number" step="1" min="0" value="{{ $row['area_manager_objectives']['purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $rowKey }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Area Manager: {{ $row['area_manager_objectives']['purchases'] ?? '—' }} · Store Manager: no materializado · {{ $row['purchase_reconciliation']['status'] }}</div>
+                                                @elseif (($organization['shared_targets'] ?? false))
+                                                    <span class="small">Pendiente de objetivo Store Manager materializado</span>
+                                                @elseif ($target !== null)
+                                                    <input name="organization[targets][{{ $target['store_key'] }}][purchase_target]" type="number" step="1" min="0" value="{{ $target['target_purchases'] ?? '' }}" @disabled(! $canEditOrganizationObjectives)>
+                                                    <label class="small"><input name="organization[target_confirmations][{{ $target['store_key'] }}][purchase_target]" type="checkbox" value="1" @disabled(! $canEditOrganizationObjectives)> Confirmar objetivo común</label>
+                                                    <div class="small">Store Manager: {{ $target['target_purchases'] ?? '—' }} · {{ $row['purchase_reconciliation']['status'] }}</div>
+                                                @else
+                                                    <span class="small">Pendiente de objetivo</span>
+                                                @endif
+                                            </td>
+                                            <td><input name="organization[benefit_targets][{{ $rowKey }}]" type="number" step="0.01" min="0" value="{{ $row['benefit_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))></td>
+                                            <td><input name="organization[guarantee_targets][{{ $rowKey }}]" type="number" step="0.01" min="0" value="{{ $row['premium_guarantee_target'] ?? '' }}" @disabled(! ($canEditOrganization ?? false))></td>
+                                            <td>
+                                                {{ $target['origin_label'] ?? 'Sin objetivo materializado' }}
+                                                <div class="small">{{ $row['store_manager']['status'] }}{{ $row['store_manager']['provisional'] ? ' · provisional' : '' }}</div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                @empty
+                    <div class="notice">No hay delegaciones materializadas para organizar en el mes seleccionado.</div>
+                @endforelse
+
+                <label class="switch-option" style="margin-top: 1rem;">
+                    <input type="checkbox" name="organization[confirm_zone_managers]" value="1" @disabled(! ($canEditOrganization ?? false))>
+                    <span>Confirmo las reasignaciones mensuales de zona mostradas arriba.</span>
+                </label>
+
+                @if (($canEditOrganization ?? false) && ($organization['store_manager_target_plan'] ?? false))
+                    <details class="card report-access-card" style="margin-top: 1rem;">
+                        <summary><strong>Alta administrativa de una tienda física</strong></summary>
+                        <div class="small" style="margin-top: .75rem;">Solo se incorporará cuando se indiquen expresamente zona, identidad física y ambos objetivos. No se asignan valores por defecto.</div>
+                        <div class="report-user-form-grid" style="margin-top: .75rem;">
+                            <label>
+                                Nombre de la tienda
+                                <input name="organization[new_targets][0][store_name]" type="text" maxlength="120" value="{{ old('organization.new_targets.0.store_name') }}">
+                            </label>
+                            <label>
+                                Zona
+                                <select name="organization[new_targets][0][zone]">
+                                    <option value="">Seleccionar…</option>
+                                    @foreach (['Levante', 'Norte', 'Cataluña', 'Sur', 'Madrid'] as $zone)
+                                        <option value="{{ $zone }}" @selected(old('organization.new_targets.0.zone') === $zone)>{{ $zone }}</option>
                                     @endforeach
                                 </select>
-                            </div>
-                            <div class="filter-group">
-                                <input type="hidden" name="area_manager[assignments][{{ $delegation['key'] }}][active]" value="0">
-                                <label class="switch-option">
-                                    <input type="checkbox" name="area_manager[assignments][{{ $delegation['key'] }}][active]" value="1" @checked(old("area_manager.assignments.{$delegation['key']}.active", $assignment['active'] ?? true)) @disabled(! $isEditableMonth)>
-                                    <span>Delegacion activa</span>
-                                </label>
-                            </div>
-                            <div class="filter-group">
-                                <label for="area_manager_deliveries_{{ $delegation['key'] }}">Objetivo entregas</label>
-                                <input id="area_manager_deliveries_{{ $delegation['key'] }}" name="area_manager[assignments][{{ $delegation['key'] }}][objectives][deliveries]" type="number" step="0.01" min="0" value="{{ old("area_manager.assignments.{$delegation['key']}.objectives.deliveries", $objectives['deliveries'] ?? 0) }}" @disabled(! $isEditableMonth)>
-                            </div>
-                            <div class="filter-group">
-                                <label for="area_manager_benefit_{{ $delegation['key'] }}">Objetivo beneficio</label>
-                                <input id="area_manager_benefit_{{ $delegation['key'] }}" name="area_manager[assignments][{{ $delegation['key'] }}][objectives][benefit]" type="number" step="0.01" min="0" value="{{ old("area_manager.assignments.{$delegation['key']}.objectives.benefit", $objectives['benefit'] ?? 0) }}" @disabled(! $isEditableMonth)>
-                            </div>
-                            <div class="filter-group">
-                                <label for="area_manager_guarantee_{{ $delegation['key'] }}">Objetivo garantia premium</label>
-                                <input id="area_manager_guarantee_{{ $delegation['key'] }}" name="area_manager[assignments][{{ $delegation['key'] }}][objectives][guarantee]" type="number" step="0.01" min="0" value="{{ old("area_manager.assignments.{$delegation['key']}.objectives.guarantee", $objectives['guarantee'] ?? 0) }}" @disabled(! $isEditableMonth)>
-                            </div>
-                            <div class="filter-group">
-                                <label for="area_manager_purchases_{{ $delegation['key'] }}">Objetivo compras</label>
-                                <input id="area_manager_purchases_{{ $delegation['key'] }}" name="area_manager[assignments][{{ $delegation['key'] }}][objectives][purchases]" type="number" step="0.01" min="0" value="{{ old("area_manager.assignments.{$delegation['key']}.objectives.purchases", $objectives['purchases'] ?? 0) }}" @disabled(! $isEditableMonth)>
-                            </div>
-                        </article>
-                    @empty
-                        <article class="card report-access-card">
-                            <strong>Sin delegaciones detectadas</strong>
-                            <div class="small">No hay delegaciones suficientes para configurar Area Manager todavia.</div>
-                        </article>
-                    @endforelse
-                </div>
+                            </label>
+                            <label>
+                                Objetivo entregas
+                                <input name="organization[new_targets][0][delivery_target]" type="number" step="1" min="0" value="{{ old('organization.new_targets.0.delivery_target') }}">
+                            </label>
+                            <label>
+                                Objetivo compras
+                                <input name="organization[new_targets][0][purchase_target]" type="number" step="1" min="0" value="{{ old('organization.new_targets.0.purchase_target') }}">
+                            </label>
+                        </div>
+                    </details>
+                @endif
+
+                @if (($canEditOrganization ?? false))
+                    <div class="report-user-form-actions">
+                        <button type="submit" class="main-tab active" name="organization_update" value="1" formaction="{{ route('reports.commission-settings.organization.update') }}">Guardar organización y objetivos</button>
+                    </div>
+                @endif
             </section>
 
             <section class="card panel">
@@ -481,109 +570,6 @@
             @endif
         </form>
 
-        <section class="card panel">
-            <div class="panel-title">
-                <div>
-                    <h2>Objetivos de jefes de tienda</h2>
-                    <div class="small">Objetivos mensuales independientes de Area Manager y del plan histórico de Delegaciones. Los meses sin configuración propia heredan la versión materializada anterior.</div>
-                </div>
-            </div>
-
-            @if (($storeManagerTargetRows ?? []) !== [])
-                <form method="POST" action="{{ route('reports.commission-settings.update') }}">
-                    @csrf
-                    @method('PUT')
-                    <input type="hidden" name="month" value="{{ $selectedMonthKey }}">
-                    <input type="hidden" name="store_manager_targets" value="1">
-                    <div class="table-responsive">
-                        <table class="report-table">
-                            <thead>
-                                <tr>
-                                    <th>Delegación / tienda</th>
-                                    <th>Zona</th>
-                                    <th>Objetivo entregas</th>
-                                    <th>Objetivo compras</th>
-                                    <th>Origen</th>
-                                    <th>Mes heredado</th>
-                                    <th>Estado</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($storeManagerTargetRows as $target)
-                                    @php($targetKey = $target['store_key'])
-                                    <tr>
-                                        <td>{{ $target['store_name'] }}</td>
-                                        <td>{{ $target['zone'] }}</td>
-                                        <td>
-                                            <input
-                                                name="targets[{{ $targetKey }}][delivery_target]"
-                                                type="number"
-                                                step="1"
-                                                min="0"
-                                                value="{{ old("targets.{$targetKey}.delivery_target", $target['target_deliveries']) }}"
-                                                @disabled(! ($canEditStoreManagerTargets ?? false))
-                                            >
-                                        </td>
-                                        <td>
-                                            <input
-                                                name="targets[{{ $targetKey }}][purchase_target]"
-                                                type="number"
-                                                step="1"
-                                                min="0"
-                                                value="{{ old("targets.{$targetKey}.purchase_target", $target['target_purchases']) }}"
-                                                @disabled(! ($canEditStoreManagerTargets ?? false))
-                                            >
-                                        </td>
-                                        <td>{{ $target['origin_label'] }}</td>
-                                        <td>{{ $target['source_month'] ?: '—' }}</td>
-                                        <td>{{ ($canEditStoreManagerTargets ?? false) ? 'Editable' : 'Solo lectura' }}</td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-
-                    @if ($canEditStoreManagerTargets ?? false)
-                        <div class="notice" style="margin-top: 1rem;">
-                            <strong>Alta de tienda autorizada (opcional)</strong>
-                            <div class="small">Solo se incorporará cuando se indiquen expresamente zona y objetivos. No se asignan valores por defecto.</div>
-                            <div class="report-user-form-grid" style="margin-top: .75rem;">
-                                <label>
-                                    Nombre de la tienda
-                                    <input name="new_targets[0][store_name]" type="text" maxlength="120" value="{{ old('new_targets.0.store_name') }}">
-                                </label>
-                                <label>
-                                    Zona
-                                    <select name="new_targets[0][zone]">
-                                        <option value="">Seleccionar…</option>
-                                        @foreach (['Levante', 'Norte', 'Cataluña', 'Sur', 'Madrid'] as $zone)
-                                            <option value="{{ $zone }}" @selected(old('new_targets.0.zone') === $zone)>{{ $zone }}</option>
-                                        @endforeach
-                                    </select>
-                                </label>
-                                <label>
-                                    Objetivo entregas
-                                    <input name="new_targets[0][delivery_target]" type="number" step="1" min="0" value="{{ old('new_targets.0.delivery_target') }}">
-                                </label>
-                                <label>
-                                    Objetivo compras
-                                    <input name="new_targets[0][purchase_target]" type="number" step="1" min="0" value="{{ old('new_targets.0.purchase_target') }}">
-                                </label>
-                            </div>
-                        </div>
-                        <div class="report-user-form-actions">
-                            <button type="submit" class="main-tab active">Guardar objetivos del mes</button>
-                        </div>
-                    @elseif ($selectedMonthKey === '2026-10')
-                        <div class="notice">Los objetivos originales de octubre de 2026 son una referencia inmutable.</div>
-                    @else
-                        <div class="notice">Este mes solo puede consultarse porque está cerrado o no es el mes abierto.</div>
-                    @endif
-                </form>
-            @else
-                <div class="notice">No hay objetivos materializados para este mes. Se necesita una referencia previa válida y un estado de Delegaciones que permita la inicialización.</div>
-            @endif
-        </section>
     </main>
 </div>
 </x-reports.app-shell>

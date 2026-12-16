@@ -1297,3 +1297,11 @@ ratio explícitamente nulo, la ausencia de actividad no demostrable en parcial y
 la conservación de incidencias con filtros en completo. La auditoría no cambia
 en esta corrección: mantiene el contrato de HEAD, omite eventos Interest solo
 en parcial y conserva los eventos locales auditables.
+
+### Revisión transversal de organización de comisiones — 2026-12-16
+
+La reorganización de responsables y objetivos de Comisiones no reinterpreta
+Opportunity, no cambia la atribución de Reservas/Ventas ni reabre snapshots o
+cierres. La ruta administrativa compartida solo entrega configuración del
+informe de Comisiones; los objetivos y evidencias de jefes de tienda no
+alimentan este informe ni sustituyen sus reglas de disponibilidad.

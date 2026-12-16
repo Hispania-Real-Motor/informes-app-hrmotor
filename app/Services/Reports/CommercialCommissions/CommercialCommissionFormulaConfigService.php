@@ -3,7 +3,9 @@
 namespace App\Services\Reports\CommercialCommissions;
 
 use App\Models\CommercialCommissionMonthSetting;
+use App\Models\ReportUser;
 use App\Models\SalesforceOpportunity;
+use App\Models\SalesforceUser;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -13,6 +15,11 @@ class CommercialCommissionFormulaConfigService
 {
     public const VERSION = '2026-12-14.1';
 
+    /**
+     * Legacy keys are kept as an immutable compatibility catalogue. New
+     * Area Managers use a stable ReportUser identity (report-user-{id}); the
+     * visible name is never used as an identity or merge key.
+     */
     private const AREA_MANAGER_DEFINITIONS = [
         'david-baeza' => 'David Baeza',
         'nicolas-fernandez' => 'Nicolas Fernandez',
@@ -563,6 +570,60 @@ class CommercialCommissionFormulaConfigService
         );
     }
 
+    /**
+     * Persist only the organization sections that were actually changed.
+     *
+     * The effective monthly configuration contains inherited financials,
+     * brackets and KPI settings. Saving that read model back after changing a
+     * Store Manager or one Area Manager would turn inherited values into
+     * month-local configuration and would also create a settings write for a
+     * no-op. Keep this boundary deliberately narrower than saveForMonth().
+     * A null argument means "do not touch this section"; an empty array is a
+     * valid explicit value for a section that was changed.
+     */
+    public function saveOrganizationForMonth(
+        string $month,
+        ?array $assignments = null,
+        ?array $legacyGoals = null,
+    ): void {
+        if (! Schema::hasTable('commercial_commission_month_settings')
+            || ($assignments === null && $legacyGoals === null)) {
+            return;
+        }
+
+        $monthKey = CarbonImmutable::createFromFormat('!Y-m', $month)->format('Y-m');
+        $stored = CommercialCommissionMonthSetting::query()
+            ->where('month', $monthKey)
+            ->first();
+        $settings = is_array($stored?->settings) ? $stored->settings : [];
+        $changed = false;
+
+        if ($assignments !== null) {
+            $normalizedAssignments = $this->normalizeAreaManagerAssignments($assignments);
+            if (($settings['area_manager']['assignments'] ?? null) !== $normalizedAssignments) {
+                $settings['area_manager']['assignments'] = $normalizedAssignments;
+                $changed = true;
+            }
+        }
+
+        if ($legacyGoals !== null && ! $this->usesSharedDelegationDeliveryGoals($monthKey)) {
+            $normalizedGoals = $this->normalizeDelegationGoals($legacyGoals);
+            if (($settings['delegations']['goals'] ?? null) !== $normalizedGoals) {
+                $settings['delegations']['goals'] = $normalizedGoals;
+                $changed = true;
+            }
+        }
+
+        if (! $changed) {
+            return;
+        }
+
+        CommercialCommissionMonthSetting::query()->updateOrCreate(
+            ['month' => $monthKey],
+            ['settings' => $settings],
+        );
+    }
+
     public function usesSharedDelegationDeliveryGoals(CarbonImmutable|string $month): bool
     {
         $selectedMonth = $month instanceof CarbonImmutable
@@ -620,15 +681,137 @@ class CommercialCommissionFormulaConfigService
             ->all();
     }
 
-    public function areaManagerDefinitions(): array
+    /**
+     * Return the Area Manager catalogue used by configuration and reports.
+     *
+     * Active ReportUser accounts are selectable without a code change. An
+     * inactive account remains visible only when the selected historical
+     * settings still reference its stable key, so old assignments remain
+     * auditable and cannot be silently replaced by a name match.
+     *
+     * @return array<int, array{key: string, label: string, active: bool, selectable: bool, source: string, report_user_id: int|null}>
+     */
+    public function areaManagerDefinitions(?array $settings = null): array
     {
-        return collect(self::AREA_MANAGER_DEFINITIONS)
+        $hasReportUsers = Schema::hasTable('report_users');
+        $definitions = collect(self::AREA_MANAGER_DEFINITIONS)
             ->map(fn (string $label, string $key) => [
                 'key' => $key,
                 'label' => $label,
+                // Legacy keys remain readable for historical calculations. In
+                // a current schema they are not selectable identities: new
+                // assignments must point to an active ReportUser key.
+                'active' => ! $hasReportUsers,
+                'selectable' => ! $hasReportUsers,
+                'source' => 'legacy',
+                'report_user_id' => null,
+                'identity_status' => 'legacy_historical',
             ])
+            ->keyBy('key');
+
+        $referencedKeys = collect($settings['area_manager']['assignments'] ?? [])
+            ->pluck('manager_key')
+            ->map(fn (mixed $key): string => trim((string) $key))
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($hasReportUsers) {
+            $hasSalesforceIdentityColumn = Schema::hasColumn('report_users', 'salesforce_user_id');
+            $accreditedSalesforceIds = collect();
+            if ($hasSalesforceIdentityColumn && Schema::hasTable('salesforce_users')) {
+                SalesforceUser::query()
+                    ->where('is_active', true)
+                    ->get(['salesforce_id'])
+                    ->each(function (SalesforceUser $salesforceUser) use ($accreditedSalesforceIds): void {
+                        $salesforceId = trim((string) $salesforceUser->salesforce_id);
+                        if ($this->validSalesforceUserId($salesforceId)) {
+                            $accreditedSalesforceIds->put($salesforceId, true);
+                        }
+                    });
+            }
+
+            $areaManagerRoles = [ReportUser::ROLE_AREA_MANAGER, ReportUser::LEGACY_ROLE_AREA_MANAGER_OWN_AREA];
+            $referencedReportUserIds = $referencedKeys
+                ->map(fn (string $key): ?int => $this->reportUserIdForAreaManagerKey($key))
+                ->filter()
+                ->values();
+            ReportUser::query()
+                ->where(function ($query) use ($areaManagerRoles, $referencedReportUserIds): void {
+                    $query->whereIn('role', $areaManagerRoles);
+                    if ($referencedReportUserIds->isNotEmpty()) {
+                        $query->orWhereIn('id', $referencedReportUserIds->all());
+                    }
+                })
+                ->orderBy('name')
+                ->get(array_values(array_filter(['id', 'name', 'role', 'is_active', $hasSalesforceIdentityColumn ? 'salesforce_user_id' : null])))
+                ->each(function (ReportUser $user) use ($definitions, $referencedKeys, $areaManagerRoles, $hasSalesforceIdentityColumn, $accreditedSalesforceIds): void {
+                    $key = $this->areaManagerKeyForReportUser((int) $user->getKey());
+                    $isActive = (bool) $user->is_active;
+                    $roleAllowsAssignment = in_array($user->role, $areaManagerRoles, true);
+                    $salesforceId = $hasSalesforceIdentityColumn ? trim((string) $user->salesforce_user_id) : '';
+                    $identityAccredited = $salesforceId !== '' && $accreditedSalesforceIds->has($salesforceId);
+
+                    if (! $isActive && ! $referencedKeys->contains($key)) {
+                        return;
+                    }
+
+                    $definitions->put($key, [
+                        'key' => $key,
+                        'label' => trim((string) $user->name) !== ''
+                            ? trim((string) $user->name)
+                            : 'Area Manager #'.$user->getKey(),
+                        'active' => $isActive,
+                        'selectable' => $isActive && $roleAllowsAssignment && $identityAccredited,
+                        'source' => 'report_user',
+                        'report_user_id' => (int) $user->getKey(),
+                        'salesforce_user_id' => $salesforceId !== '' ? $salesforceId : null,
+                        'identity_status' => ! $roleAllowsAssignment
+                            ? 'historical_role_changed'
+                            : ($identityAccredited ? 'accredited' : 'pending_salesforce_identity'),
+                    ]);
+                });
+        }
+
+        // A deleted/legacy record must not be erased merely because its
+        // ReportUser row is no longer available. New values are still
+        // restricted by the controller's server-side allow-list.
+        foreach ($referencedKeys as $key) {
+            if ($definitions->has($key)) {
+                continue;
+            }
+
+            $definitions->put($key, [
+                'key' => $key,
+                'label' => 'Responsable histórico ('.$key.')',
+                'active' => false,
+                'selectable' => false,
+                'source' => 'historical_unknown',
+                'report_user_id' => $this->reportUserIdForAreaManagerKey($key),
+                'identity_status' => 'historical_unknown',
+            ]);
+        }
+
+        return $definitions
+            ->sortBy(fn (array $definition): string => Str::of($definition['label'])->ascii()->lower()->toString())
             ->values()
             ->all();
+    }
+
+    public function areaManagerKeyForReportUser(int $reportUserId): string
+    {
+        return 'report-user-'.$reportUserId;
+    }
+
+    public function reportUserIdForAreaManagerKey(?string $managerKey): ?int
+    {
+        $managerKey = trim((string) $managerKey);
+
+        if (preg_match('/^report-user-(\d+)$/D', $managerKey, $matches) !== 1) {
+            return null;
+        }
+
+        return (int) $matches[1];
     }
 
     public function availableAreaManagerDelegations(array $settings = []): array
@@ -1156,27 +1339,9 @@ class CommercialCommissionFormulaConfigService
             ['options' => ['min_range' => 1]]
         ) ?: null;
 
-        $goals = [];
-
-        foreach (($settings['delegations']['goals'] ?? []) as $goalKey => $goal) {
-            $label = $this->normalizeDelegationLabel($goal['label'] ?? $goalKey);
-            $key = $this->delegationKey($label);
-
-            if ($key === '' || ! $this->shouldIncludeDelegationLabel($label)) {
-                continue;
-            }
-
-            $candidate = [
-                'label' => $label,
-                'target_deliveries' => max(0, (int) ($goal['target_deliveries'] ?? 0)),
-            ];
-
-            if (! array_key_exists($key, $goals) || $candidate['target_deliveries'] > 0) {
-                $goals[$key] = $candidate;
-            }
-        }
-
-        $settings['delegations']['goals'] = $goals;
+        $settings['delegations']['goals'] = $this->normalizeDelegationGoals(
+            $settings['delegations']['goals'] ?? []
+        );
 
         $settings['area_manager']['kpi_bases'] = [
             'deliveries' => max(0, (float) ($settings['area_manager']['kpi_bases']['deliveries'] ?? 150)),
@@ -1194,47 +1359,9 @@ class CommercialCommissionFormulaConfigService
             ->values()
             ->all();
 
-        $assignments = [];
-
-        foreach (($settings['area_manager']['assignments'] ?? []) as $assignmentKey => $assignment) {
-            $label = $this->normalizeDelegationLabel($assignment['label'] ?? $assignmentKey);
-            $key = $this->delegationKey($label);
-
-            if ($key === '' || ! $this->shouldIncludeDelegationLabel($label)) {
-                continue;
-            }
-
-            $managerKey = (string) ($assignment['manager_key'] ?? '');
-
-            if ($managerKey !== '' && ! array_key_exists($managerKey, self::AREA_MANAGER_DEFINITIONS)) {
-                $managerKey = '';
-            }
-
-            $candidate = [
-                'label' => $label,
-                'manager_key' => $managerKey,
-                'active' => (bool) ($assignment['active'] ?? true),
-                'objectives' => [
-                    'deliveries' => max(0, (float) ($assignment['objectives']['deliveries'] ?? 0)),
-                    'benefit' => max(0, (float) ($assignment['objectives']['benefit'] ?? 0)),
-                    'guarantee' => max(0, (float) ($assignment['objectives']['guarantee'] ?? 0)),
-                    'purchases' => max(0, (float) ($assignment['objectives']['purchases'] ?? 0)),
-                ],
-            ];
-
-            // Accents and case must not create a second area-manager centre.
-            // Keep the configured entry that actually carries the monthly goals.
-            if (
-                ! array_key_exists($key, $assignments)
-                || $this->areaManagerAssignmentObjectiveTotal($candidate) >= $this->areaManagerAssignmentObjectiveTotal($assignments[$key])
-            ) {
-                $assignments[$key] = $candidate;
-            }
-        }
-
-        $settings['area_manager']['assignments'] = collect($assignments)
-            ->sortBy(fn (array $assignment) => $assignment['label'])
-            ->all();
+        $settings['area_manager']['assignments'] = $this->normalizeAreaManagerAssignments(
+            $settings['area_manager']['assignments'] ?? []
+        );
 
         $financialDefaults = $this->defaults()['financials'];
         $settings['financials']['financed_percentage_brackets'] = $this->normalizeFinancialBrackets(
@@ -1262,6 +1389,85 @@ class CommercialCommissionFormulaConfigService
         return $settings;
     }
 
+    /** @param array<string, mixed> $goals */
+    private function normalizeDelegationGoals(array $goals): array
+    {
+        $normalized = [];
+
+        foreach ($goals as $goalKey => $goal) {
+            if (! is_array($goal)) {
+                continue;
+            }
+
+            $label = $this->normalizeDelegationLabel($goal['label'] ?? $goalKey);
+            $key = $this->delegationKey($label);
+
+            if ($key === '' || ! $this->shouldIncludeDelegationLabel($label)) {
+                continue;
+            }
+
+            $candidate = [
+                'label' => $label,
+                'target_deliveries' => array_key_exists('target_deliveries', $goal)
+                    && $goal['target_deliveries'] !== null
+                    && $goal['target_deliveries'] !== ''
+                    ? max(0, (int) $goal['target_deliveries'])
+                    : null,
+            ];
+
+            if (! array_key_exists($key, $normalized) || $candidate['target_deliveries'] > 0) {
+                $normalized[$key] = $candidate;
+            }
+        }
+
+        return $normalized;
+    }
+
+    /** @param array<string, mixed> $assignments */
+    private function normalizeAreaManagerAssignments(array $assignments): array
+    {
+        $normalized = [];
+
+        foreach ($assignments as $assignmentKey => $assignment) {
+            if (! is_array($assignment)) {
+                continue;
+            }
+
+            $label = $this->normalizeDelegationLabel($assignment['label'] ?? $assignmentKey);
+            $key = $this->delegationKey($label);
+
+            if ($key === '' || ! $this->shouldIncludeDelegationLabel($label)) {
+                continue;
+            }
+
+            $candidate = [
+                'label' => $label,
+                'manager_key' => (string) ($assignment['manager_key'] ?? ''),
+                'active' => (bool) ($assignment['active'] ?? true),
+                'objectives' => [
+                    'deliveries' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'deliveries'),
+                    'benefit' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'benefit'),
+                    'guarantee' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'guarantee'),
+                    'purchases' => $this->nullableNonNegativeFloat($assignment['objectives'] ?? [], 'purchases'),
+                ],
+            ];
+
+            // Accents and case must not create a second delegation assignment.
+            // Do not merge Area Manager identities: manager_key remains the
+            // stable economic key and name similarity is never a relation.
+            if (
+                ! array_key_exists($key, $normalized)
+                || $this->areaManagerAssignmentObjectiveTotal($candidate) >= $this->areaManagerAssignmentObjectiveTotal($normalized[$key])
+            ) {
+                $normalized[$key] = $candidate;
+            }
+        }
+
+        return collect($normalized)
+            ->sortBy(fn (array $assignment): string => $assignment['label'])
+            ->all();
+    }
+
     private function withSharedDelegationDeliveryGoals(array $settings, CarbonImmutable $month): array
     {
         if (! $this->usesSharedDelegationDeliveryGoals($month)) {
@@ -1279,13 +1485,26 @@ class CommercialCommissionFormulaConfigService
 
                 return [$delegationKey => [
                     'label' => $label,
-                    'target_deliveries' => max(0, (int) round((float) data_get($assignment, 'objectives.deliveries', 0))),
+                    'target_deliveries' => data_get($assignment, 'objectives.deliveries') === null
+                        ? null
+                        : $this->preserveNumericTarget(data_get($assignment, 'objectives.deliveries')),
                 ]];
             })
             ->sortBy('label')
             ->all();
 
         return $settings;
+    }
+
+    private function preserveNumericTarget(mixed $value): int|float|null
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $number = max(0, (float) $value);
+
+        return fmod($number, 1.0) === 0.0 ? (int) $number : $number;
     }
 
     private function withSpecialFinancialResponsibleRules(array $settings, CarbonImmutable $month): array
@@ -1322,6 +1541,18 @@ class CommercialCommissionFormulaConfigService
         return (float) collect($assignment['objectives'] ?? [])->sum(
             fn (mixed $objective): float => max(0, (float) $objective)
         );
+    }
+
+    /** @param array<string, mixed> $objectives */
+    private function nullableNonNegativeFloat(array $objectives, string $key): ?float
+    {
+        if (! array_key_exists($key, $objectives)
+            || $objectives[$key] === null
+            || $objectives[$key] === '') {
+            return null;
+        }
+
+        return max(0, (float) $objectives[$key]);
     }
 
     public function canTemporarilyUnlockMonth(CarbonImmutable|string $month): bool
@@ -1478,5 +1709,11 @@ class CommercialCommissionFormulaConfigService
         }
 
         return $normalized === [] ? $defaults : $normalized;
+    }
+
+    private function validSalesforceUserId(string $value): bool
+    {
+        return str_starts_with($value, '005')
+            && preg_match('/^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/', $value) === 1;
     }
 }

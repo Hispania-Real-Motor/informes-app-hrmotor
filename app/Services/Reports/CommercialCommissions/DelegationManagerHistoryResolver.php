@@ -68,9 +68,25 @@ class DelegationManagerHistoryResolver
                 ->sortByDesc('effective_at')
                 ->first();
             $closingVerified = $closing !== null && $delegationIdentityIssues === [];
+            // Only verified historical coverage can prove a rotation. A
+            // monthly administrative/provisional closing confirmation selects
+            // the operational manager, but it does not turn that confirmation
+            // into a historical rotation event.
+            $verifiedHistorical = $effective
+                ->filter(fn ($row): bool => (bool) $row->history_verified)
+                ->values();
             $rotationVerified = $delegationIdentityIssues === []
-                && $this->coversWholePeriod($effective, $month, $monthEnd);
-            $distinct = $effective->pluck('manager_salesforce_user_id')->filter()->unique()->count();
+                && $this->coversWholePeriod($verifiedHistorical, $month, $monthEnd);
+            $rotationEvidence = $effective
+                ->filter(fn ($row): bool => $row->history_verified || ! in_array(
+                    $this->evidenceType($row),
+                    [
+                        DelegationManagerEvidenceService::TYPE_MONTH_END,
+                        DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
+                    ],
+                    true,
+                ));
+            $distinct = $rotationEvidence->pluck('manager_salesforce_user_id')->filter()->unique()->count();
             $label = $closing?->delegation_name ?? $effective->last()?->delegation_name ?? $key;
             $newPlan = $month->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM));
             $alert = $delegationIdentityIssues !== []
@@ -160,7 +176,7 @@ class DelegationManagerHistoryResolver
                 ]];
             }
 
-            $timeline = $rows->get($key, collect());
+            $timeline = $this->timelineAfterAutomaticRecovery($rows->get($key, collect()), $month);
             $monthEnd = $month->addMonth();
             $closingInstant = $monthEnd->subSecond();
             $inMonth = $timeline->filter(fn (SalesforceDelegationManagerHistory $row): bool => $row->coverage_from !== null
@@ -518,5 +534,56 @@ class DelegationManagerHistoryResolver
             str_starts_with($sourceKey, 'provisional-close:') => DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
             default => null,
         };
+    }
+
+    /**
+     * A recovery marker deactivates only the unverified monthly closing rows
+     * that preceded it. Verified historical coverage remains authoritative and
+     * all original rows stay available to the audit projection.
+     *
+     * @param  Collection<int, SalesforceDelegationManagerHistory>  $timeline
+     * @return Collection<int, SalesforceDelegationManagerHistory>
+     */
+    private function timelineAfterAutomaticRecovery(Collection $timeline, CarbonImmutable $month): Collection
+    {
+        $monthEnd = $month->addMonth();
+        $marker = $timeline
+            ->filter(fn (SalesforceDelegationManagerHistory $row): bool => $this->isAutomaticRecovery($row)
+                && $row->coverage_from !== null
+                && $row->coverage_from->lt($monthEnd)
+                && ($row->coverage_to === null || $row->coverage_to->gt($month)))
+            ->sortByDesc(fn (SalesforceDelegationManagerHistory $row): int => $row->observed_at?->getTimestamp()
+                ?? $row->effective_at?->getTimestamp()
+                ?? 0)
+            ->first();
+
+        if ($marker === null) {
+            return $timeline;
+        }
+
+        return $timeline->reject(function (SalesforceDelegationManagerHistory $row) use ($marker): bool {
+            if ($row->history_verified || ! $this->isMonthlyClosingConfirmation($row)) {
+                return false;
+            }
+
+            $effectiveBeforeMarker = $row->effective_at?->lt($marker->effective_at);
+            $sameEffectiveTime = $row->effective_at?->equalTo($marker->effective_at);
+            $observedBeforeMarker = $row->observed_at?->lessThanOrEqualTo($marker->observed_at);
+
+            return $effectiveBeforeMarker || ($sameEffectiveTime && $observedBeforeMarker);
+        })->values();
+    }
+
+    private function isAutomaticRecovery(SalesforceDelegationManagerHistory $row): bool
+    {
+        return str_starts_with((string) $row->source_key, 'automatic-recovery:');
+    }
+
+    private function isMonthlyClosingConfirmation(SalesforceDelegationManagerHistory $row): bool
+    {
+        return in_array($this->evidenceType($row), [
+            DelegationManagerEvidenceService::TYPE_MONTH_END,
+            DelegationManagerEvidenceService::TYPE_PROVISIONAL_MONTH_END,
+        ], true);
     }
 }
