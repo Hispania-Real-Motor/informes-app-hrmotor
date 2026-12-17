@@ -18,11 +18,33 @@ class DelegationManagerEvidenceService
 
     public const TYPE_PROVISIONAL_MONTH_END = 'provisional_month_end';
 
+    public const SOURCE_AUTOMATIC_RECOVERY = 'automatic_recovery';
+
     public const CONTRACT_STORE_MANAGER_NOVEMBER_2026 = 'store-manager-2026-11';
 
     public const RECORDED_BY_PLACEHOLDER = 'REEMPLAZAR_POR_RESPONSABLE';
 
     private const SOURCES = ['salesforce_export', 'it_confirmation', 'direction_confirmation'];
+
+    /**
+     * Manager evidence is part of the commercial/delegation organization
+     * scopes. Financials and both call-centre scopes have independent
+     * closures and must not freeze this evidence workflow.
+     *
+     * @var array<int, string>
+     */
+    private const MANAGER_EVIDENCE_CLOSURE_SCOPES = [
+        CommercialCommissionClosure::SCOPE_LEGACY,
+        CommercialCommissionClosure::SCOPE_COMMERCIALS,
+        CommercialCommissionClosure::SCOPE_DELEGATIONS,
+        CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+    ];
+
+    /** @var array<int, string> */
+    private const MANAGER_EVIDENCE_PROTECTED_STATUSES = [
+        CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+        CommercialCommissionClosure::STATUS_DEFINITIVE,
+    ];
 
     public function __construct(private readonly CommercialCommissionFormulaConfigService $formulaConfig) {}
 
@@ -78,9 +100,9 @@ class DelegationManagerEvidenceService
             $errors[] = 'delegation_id no existe en el catalogo local observado; sincroniza delegaciones antes del backfill';
         }
         if ($month instanceof CarbonImmutable) {
-            $protectedMonths ??= array_fill_keys(array_keys($this->definitiveClosureScopes([$month])), true);
+            $protectedMonths ??= array_fill_keys(array_keys($this->protectedClosureScopes([$month])), true);
             if (isset($protectedMonths[$month->format('Y-m')])) {
-                $errors[] = 'El periodo '.$month->format('Y-m').' esta protegido por un cierre definitivo; debe reabrirse por el procedimiento autorizado antes de importar evidencia';
+                $errors[] = 'El periodo '.$month->format('Y-m').' esta protegido por un cierre definitivo o un candidato pendiente; debe reabrirse por el procedimiento autorizado antes de importar evidencia';
             }
         }
 
@@ -129,7 +151,7 @@ class DelegationManagerEvidenceService
             ->filter(fn (mixed $month): bool => $month instanceof CarbonImmutable)
             ->values()
             ->all();
-        $protectedMonths = array_fill_keys(array_keys($this->definitiveClosureScopes($months)), true);
+        $protectedMonths = array_fill_keys(array_keys($this->protectedClosureScopes($months)), true);
         $validated = [];
         $errors = [];
 
@@ -264,6 +286,65 @@ class DelegationManagerEvidenceService
     }
 
     /**
+     * Record an explicit return to the Salesforce/automatic resolver without
+     * deleting the preceding manual decision. The nullable manager ID is an
+     * audit marker consumed by DelegationManagerHistoryResolver; the next
+     * automatic observation remains the source of the operational result.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function recordAutomaticRecovery(array $input): SalesforceDelegationManagerHistory
+    {
+        $delegationId = trim((string) ($input['delegation_id'] ?? ''));
+        $delegationName = trim((string) ($input['delegation_name'] ?? ''));
+        $reference = trim((string) ($input['reference'] ?? ''));
+        $recordedBy = trim((string) ($input['recorded_by'] ?? ''));
+        $month = $input['month'] ?? null;
+        $month = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+
+        $errors = [];
+        if (! $this->validSalesforceId($delegationId)) {
+            $errors[] = 'delegation_id no tiene un formato Salesforce valido';
+        }
+        if ($delegationName === '') {
+            $errors[] = 'delegation_name es obligatorio';
+        }
+        if ($reference === '' || mb_strlen($reference) > 255) {
+            $errors[] = 'reference es obligatorio y no puede superar 255 caracteres';
+        }
+        if ($recordedBy === '' || mb_strlen($recordedBy) > 255) {
+            $errors[] = 'recorded_by es obligatorio y no puede superar 255 caracteres';
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages(['evidence' => $errors]);
+        }
+
+        $this->assertWritableMonths([$month], true);
+        $monthKey = $month->format('Y-m');
+
+        return SalesforceDelegationManagerHistory::query()->updateOrCreate(
+            ['source_key' => 'automatic-recovery:'.$delegationId.':'.$monthKey],
+            [
+                'delegation_salesforce_id' => $delegationId,
+                'delegation_name' => $delegationName,
+                'delegation_key' => $this->formulaConfig->delegationKey($delegationName),
+                'manager_salesforce_user_id' => null,
+                'manager_name' => null,
+                'effective_at' => $month->addMonth()->startOfMonth()->subSecond(),
+                'coverage_from' => $month->startOfMonth(),
+                'coverage_to' => $month->addMonth()->startOfMonth(),
+                'observed_at' => now(),
+                'source' => self::SOURCE_AUTOMATIC_RECOVERY,
+                'evidence_reference' => $reference,
+                'recorded_by' => $recordedBy,
+                'history_verified' => false,
+            ],
+        );
+    }
+
+    /**
      * Persist a previously validated batch after checking all protected
      * periods once inside the caller's transaction.
      *
@@ -319,7 +400,7 @@ class DelegationManagerEvidenceService
     /** @param array<int, CarbonImmutable> $months */
     private function assertWritableMonths(array $months, bool $lock): void
     {
-        $scopes = $this->definitiveClosureScopes($months, $lock);
+        $scopes = $this->protectedClosureScopes($months, $lock);
         if ($scopes === []) {
             return;
         }
@@ -328,7 +409,7 @@ class DelegationManagerEvidenceService
             ->map(fn (array $values, string $month): string => $month.' ('.implode(', ', $values).')')
             ->implode('; ');
         throw ValidationException::withMessages([
-            'evidence' => ['El periodo '.$periods.' esta protegido por un cierre definitivo; debe reabrirse por el procedimiento autorizado antes de importar evidencia.'],
+            'evidence' => ['El periodo '.$periods.' esta protegido por un cierre definitivo o un candidato pendiente; debe reabrirse por el procedimiento autorizado antes de importar evidencia.'],
         ]);
     }
 
@@ -336,7 +417,7 @@ class DelegationManagerEvidenceService
      * @param  array<int, CarbonImmutable>  $months
      * @return array<string, array<int, string>>
      */
-    private function definitiveClosureScopes(array $months, bool $lock = false): array
+    private function protectedClosureScopes(array $months, bool $lock = false): array
     {
         if ($months === [] || ! Schema::hasTable('commercial_commission_closures')) {
             return [];
@@ -345,7 +426,8 @@ class DelegationManagerEvidenceService
         $monthKeys = collect($months)->map(fn (CarbonImmutable $month): string => $month->format('Y-m'))->unique()->values();
         $query = CommercialCommissionClosure::query()
             ->whereIn('month', $monthKeys->all())
-            ->where('status', CommercialCommissionClosure::STATUS_DEFINITIVE);
+            ->whereIn('closure_scope', self::MANAGER_EVIDENCE_CLOSURE_SCOPES)
+            ->whereIn('status', self::MANAGER_EVIDENCE_PROTECTED_STATUSES);
         if ($lock) {
             $query->lockForUpdate();
         }

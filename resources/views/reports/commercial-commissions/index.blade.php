@@ -684,7 +684,18 @@
                                               @if (! empty($row['team_components']))
                                                   <details class="commission-team-details">
                                                       <summary>Ver desglose</summary>
-                                                          <small class="commission-team-component-secondary">Las entregas compartidas propias aportan a financiación y garantías del propietario, pero no incrementan el contador individual de entregas.</small>
+                                                          @php
+                                                              $ownerSharedDeliveryCreditEnabled = collect($row['team_components'] ?? [])
+                                                                  ->contains(fn (mixed $teamComponent): bool => is_array($teamComponent)
+                                                                      && ($teamComponent['owner_shared_delivery_credit_enabled'] ?? false) === true);
+                                                          @endphp
+                                                           <small class="commission-team-component-secondary">
+                                                               @if ($ownerSharedDeliveryCreditEnabled)
+                                                                   Las entregas propias compartidas computan para el incentivo y el mínimo de entregas del propietario; las participaciones secundarias no computan.
+                                                               @else
+                                                                   Las entregas propias compartidas aportan a financiación y garantías del propietario, pero no incrementan el contador computable en este periodo; las participaciones secundarias no computan.
+                                                               @endif
+                                                           </small>
                                                        @foreach ($row['team_components'] as $memberId => $component)
                                                            @php
                                                                $componentAgeMonths = $component['employment_age_months'] ?? null;
@@ -704,17 +715,21 @@
                                                                         <strong>Excepción autorizada · {{ $component['economic_exception']['delegation_name'] ?? 'periodo configurado' }}</strong>
                                                                     </div>
                                                                 @endif
+                                                                 <div class="commission-team-component-line">
+                                                                     <span>Entregas propias no compartidas</span>
+                                                                     <strong>{{ $component['own_non_shared_deliveries'] ?? ($component['primary_deliveries'] ?? $componentIndividualDeliveries) }}</strong>
+                                                                 </div>
                                                                 <div class="commission-team-component-line">
-                                                                    <span>Total entregas como propietario</span>
-                                                                    <strong>{{ $component['owner_total_deliveries'] ?? (($component['individual_deliveries'] ?? 0) + ($component['owner_shared_deliveries'] ?? 0)) }}</strong>
+                                                                     <span>Entregas propias compartidas</span>
+                                                                     <strong>{{ $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0) }}</strong>
                                                                 </div>
-                                                                <div class="commission-team-component-line">
-                                                                    <span>Entregas individuales computables</span>
-                                                                    <strong>{{ $component['computable_individual_deliveries'] ?? $componentIndividualDeliveries }}</strong>
-                                                                </div>
-                                                                <div class="commission-team-component-line commission-team-component-secondary">
-                                                                    <span>Entregas compartidas propias</span>
-                                                                    <strong>{{ $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0) }}</strong>
+                                                                 <div class="commission-team-component-line">
+                                                                     <span>Total entregas como propietario</span>
+                                                                     <strong>{{ $component['owner_total_deliveries'] ?? (($component['individual_deliveries'] ?? 0) + ($component['owner_shared_deliveries'] ?? 0)) }}</strong>
+                                                                 </div>
+                                                                 <div class="commission-team-component-line">
+                                                                     <span>Entregas propias computables</span>
+                                                                     <strong>{{ $component['computable_individual_deliveries'] ?? $componentIndividualDeliveries }}</strong>
                                                                 </div>
                                                                 <div class="commission-team-component-line">
                                                                     <span>Entregas</span>

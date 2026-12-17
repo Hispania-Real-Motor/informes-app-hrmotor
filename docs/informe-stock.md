@@ -459,6 +459,13 @@ modifica la fuente, filtros, cálculos, snapshots ni exportaciones de Stock.
 El hotfix no modifica la fuente Opportunity, cálculos, filtros, snapshots,
 cierres ni exportaciones de Stock. La inversión de campañas y las métricas
 mensuales del resumen permanecen separadas del universo de este informe.
+
+### Revisión transversal de organización de comisiones — 2026-12-16
+
+El panel mensual de responsables y objetivos de Comisiones conserva separado
+el universo de Stock. No modifica Opportunity, atribución física, cálculos,
+filtros, snapshots, cierres ni exportaciones, y las confirmaciones
+provisionales de responsables no se presentan como evidencia de Stock.
 ### Alcance de la PR 158
 
 La PR 158 no cambia los cálculos, filtros, atribución, snapshots ni exportaciones de Stock. Las columnas de procedencia física añadidas a Oportunidades solo sirven para trazabilidad de comisiones y no modifican los resultados publicados de este informe.

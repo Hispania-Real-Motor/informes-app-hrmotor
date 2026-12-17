@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CommercialCommissionClosure;
 use App\Models\SalesforceDelegationManagerHistory;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\CommercialCommissions\DelegationManagerEvidenceService;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class CommissionGovernanceEvolutionTest extends TestCase
@@ -254,6 +256,59 @@ class CommissionGovernanceEvolutionTest extends TestCase
         $this->assertTrue($operational['store_manager_operational_provisional']);
     }
 
+    public function test_automatic_recovery_is_audited_without_deleting_the_previous_manual_decision(): void
+    {
+        $service = app(DelegationManagerEvidenceService::class);
+        $service->record([
+            'delegation_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'manager_id' => '005000000000002',
+            'manager_name' => 'Confirmado manual',
+            'month' => CarbonImmutable::parse('2026-07-01'),
+            'source' => 'direction_confirmation',
+            'reference' => 'ACTA-MANUAL',
+            'recorded_by' => 'test',
+            'evidence_type' => DelegationManagerEvidenceService::TYPE_MONTH_END,
+        ]);
+        SalesforceDelegationManagerHistory::query()->create([
+            'source_key' => 'current-observation-after-recovery',
+            'delegation_salesforce_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'delegation_key' => 'alicante',
+            'manager_salesforce_user_id' => '005000000000001',
+            'manager_name' => 'Salesforce automático',
+            'effective_at' => '2026-07-31 23:59:59',
+            'coverage_from' => '2026-07-31 23:59:59',
+            'coverage_to' => '2026-08-01 00:00:00',
+            'observed_at' => '2026-08-01 00:00:00',
+            'source' => 'current_observation',
+            'history_verified' => false,
+        ]);
+
+        $marker = $service->recordAutomaticRecovery([
+            'delegation_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'month' => CarbonImmutable::parse('2026-07-01'),
+            'reference' => 'RECUPERAR-SALESFORCE',
+            'recorded_by' => 'test',
+        ]);
+
+        $operational = app(DelegationManagerHistoryResolver::class)
+            ->resolveOperational(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
+
+        $this->assertSame('automatic_recovery', $marker->source);
+        $this->assertSame('005000000000001', $operational['store_manager_salesforce_user_id']);
+        $this->assertSame('provisional_current', $operational['store_manager_operational_status']);
+        $this->assertDatabaseHas('salesforce_delegation_manager_history', [
+            'source_key' => 'confirmed-close:a01000000000001:2026-07',
+            'manager_salesforce_user_id' => '005000000000002',
+        ]);
+        $this->assertDatabaseHas('salesforce_delegation_manager_history', [
+            'source_key' => 'automatic-recovery:a01000000000001:2026-07',
+            'manager_salesforce_user_id' => null,
+        ]);
+    }
+
     public function test_conflicting_business_closing_confirmations_fail_closed_operationally(): void
     {
         $service = app(DelegationManagerEvidenceService::class);
@@ -376,6 +431,74 @@ class CommissionGovernanceEvolutionTest extends TestCase
         $this->assertSame('005D', $resolved['store_manager_salesforce_user_id']);
         $this->assertSame(4, $resolved['store_manager_distinct_count']);
         $this->assertStringContainsString('4 jefes de tienda demostrados', $resolved['store_manager_alert']);
+    }
+
+    public function test_administrative_and_provisional_closings_do_not_create_false_rotation_warning(): void
+    {
+        $this->managerEvidence('verified-history', '005A', 'Juan', '2026-07-01', '2026-08-01', true);
+        SalesforceDelegationManagerHistory::query()->create([
+            'source_key' => 'provisional-close:a01000000000001:2026-07',
+            'delegation_salesforce_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'delegation_key' => 'alicante',
+            'manager_salesforce_user_id' => '005B',
+            'manager_name' => 'Pedro',
+            'effective_at' => '2026-07-31 23:59:59',
+            'coverage_from' => '2026-07-31 23:59:59',
+            'coverage_to' => '2026-08-01 00:00:00',
+            'observed_at' => '2026-08-01 00:00:00',
+            'source' => 'direction_confirmation',
+            'evidence_reference' => 'ACTA-PROVISIONAL',
+            'recorded_by' => 'test',
+            'history_verified' => false,
+        ]);
+
+        $resolved = app(DelegationManagerHistoryResolver::class)
+            ->resolve(CarbonImmutable::parse('2026-07-01'), ['Alicante'])['alicante'];
+
+        $this->assertSame(1, $resolved['store_manager_distinct_count']);
+        $this->assertNull($resolved['store_manager_alert']);
+        $this->assertSame('verified', $resolved['store_manager_rotation_history_status']);
+    }
+
+    public function test_manager_evidence_ignores_independent_closures_but_blocks_affected_scopes(): void
+    {
+        CommercialCommissionClosure::query()->create([
+            'month' => '2026-07',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+        ]);
+
+        $service = app(DelegationManagerEvidenceService::class);
+        $input = [
+            'delegation_id' => 'a01000000000001',
+            'delegation_name' => 'Alicante',
+            'manager_id' => '005Qx00000ABCDe1AA',
+            'manager_name' => 'Pedro',
+            'month' => '2026-07',
+            'source' => 'it_confirmation',
+            'reference' => 'ACTA-INDEPENDIENTE',
+            'recorded_by' => 'test',
+            'evidence_type' => DelegationManagerEvidenceService::TYPE_MONTH_END,
+        ];
+
+        $validated = $service->validate($input, ['a01000000000001']);
+        $service->record($validated);
+        $this->assertDatabaseHas('salesforce_delegation_manager_history', [
+            'manager_salesforce_user_id' => '005Qx00000ABCDe1AA',
+        ]);
+
+        CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+        ]);
+
+        $blocked = $input;
+        $blocked['month'] = '2026-11';
+
+        $this->expectException(ValidationException::class);
+        $service->validate($blocked, ['a01000000000001']);
     }
 
     private function managerEvidence(string $sourceKey, string $managerId, string $managerName, string $from, string $to, bool $verified): void

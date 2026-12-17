@@ -327,3 +327,12 @@ php artisan salesforce:sync-opportunities --from=2026-07-01 --to=2026-08-01 -vvv
 Validar despues que el diagnostico de julio muestre 680 operaciones y los
 sumatorios anteriores. Si Salesforce cambia desde el corte auditado, comparar de
 nuevo por `Opportunity.Id`; no hardcodear cifras historicas.
+
+### Revisión de configuración organizativa de Comisiones — 2026-12-16
+
+La reorganización mensual de responsables, zonas y objetivos añade procedencia
+administrativa y reconciliación de fuentes, pero no cambia las fórmulas
+financieras, sus coeficientes económicos ni la fuente de importes. Los
+objetivos de beneficio y prima se conservan; una confirmación o evidencia
+provisional no puede aprobar ni alterar cierres financieros previamente
+certificados.

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ReportUser;
 use App\Services\Campaigns\CampaignAttributionBuilderService;
+use App\Services\Campaigns\CampaignBusinessScope;
 use App\Services\Campaigns\CampaignOperationalAttributionBuilder;
 use App\Services\Reports\Leads\ProvisionalInterestSourceUnavailable;
 use Carbon\CarbonImmutable;
@@ -252,6 +253,124 @@ class CampaignOperationalAttributionTest extends TestCase
             ->assertOk()->json();
         $this->assertEqualsCanonicalizing(array_column($campaigns, 'id'), array_column($consolidated['campaigns'], 'campaign_id'));
         $this->assertSame(3, $consolidated['kpis']['interests_salesforce']);
+    }
+
+    public function test_closed_november_keeps_motor_snapshot_and_accepts_verified_new_cars_and_renting_reviews(): void
+    {
+        config()->set('campaign_operational.november_2026_enabled', true);
+        $sourceRun = $this->operationalMonth('2026-11', 2, 3, '2026-12-01 00:00:00');
+        $campaigns = [
+            ['campaign' => 'Noviembre HR Motor', 'id' => 'closed-november-motor', 'account' => '404401023373564'],
+            ['campaign' => 'Noviembre HR New Cars', 'id' => 'closed-november-new-cars', 'account' => '3255621857981389'],
+            ['campaign' => 'Noviembre HR Renting', 'id' => 'closed-november-renting', 'account' => '3623386994636303'],
+        ];
+        foreach ($campaigns as $index => $campaign) {
+            DB::table('salesforce_interest_operational_rows')
+                ->where('run_id', $sourceRun)
+                ->where('salesforce_id', sprintf('a01%015d', $index + 1))
+                ->update([
+                    'utm_campaign_ciphertext' => Crypt::encryptString($campaign['campaign']),
+                    'utm_id_ciphertext' => Crypt::encryptString($campaign['id']),
+                ]);
+        }
+
+        $this->closedNovemberForRows([[
+            'platform' => 'meta', 'account_id' => '404401023373564',
+            'campaign_id' => 'closed-november-motor', 'campaign_name' => 'Noviembre HR Motor',
+            'spend' => 100, 'impressions' => 1000, 'clicks' => 100,
+            'platform_leads' => 3, 'platform_leads_rows' => 1, 'platform_conversions' => 1,
+        ]]);
+        $snapshotBefore = DB::table('campaign_investment_closure_snapshots')->value('economic_rows');
+
+        $providerRows = [
+            [
+                'campaign' => 'Noviembre HR New Cars', 'id' => 'closed-november-new-cars',
+                'account' => '3255621857981389', 'spend' => 70,
+                'impressions' => 700, 'clicks' => 70, 'platform_leads' => 2,
+            ],
+            [
+                'campaign' => 'Noviembre HR Renting', 'id' => 'closed-november-renting',
+                'account' => '3623386994636303', 'spend' => 80,
+                'impressions' => 800, 'clicks' => 80, 'platform_leads' => 4,
+            ],
+        ];
+        $providerRuns = [];
+        foreach ($providerRows as $providerRow) {
+            DB::table('campaign_platform_daily_metrics')->insert([
+                'unique_key' => hash('sha256', 'closed-november-'.$providerRow['id']),
+                'platform' => 'meta', 'metric_date' => '2026-11-05',
+                'account_id' => $providerRow['account'], 'campaign_id' => $providerRow['id'],
+                'campaign_name' => $providerRow['campaign'], 'spend' => $providerRow['spend'],
+                'impressions' => $providerRow['impressions'], 'clicks' => $providerRow['clicks'],
+                'platform_leads' => $providerRow['platform_leads'],
+                'platform_conversions' => 1, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $providerRuns[$providerRow['id']] = DB::table('report_sync_runs')->insertGetId([
+                'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
+                'period_start_at' => '2026-10-31 23:00:00', 'period_end_at' => '2026-12-01 00:00:00',
+                'source_cutoff_at' => '2026-12-01 01:00:00', 'started_at' => '2026-12-01 01:00:00',
+                'completed_at' => '2026-12-01 01:01:00', 'timezone' => 'Europe/Madrid',
+                'stats' => json_encode([
+                    'account_ids' => [$providerRow['account']],
+                    'range_start' => '2026-11-01', 'range_end_exclusive' => '2026-12-01',
+                ], JSON_THROW_ON_ERROR),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $admin = $this->reportUser(ReportUser::ROLE_ADMIN);
+        foreach ($providerRows as $version => $providerRow) {
+            $review = [
+                'month' => '2026-11-01',
+                'reason' => 'Evidencia de proveedor verificable de noviembre cerrado',
+                'source_cutoff_at' => '2026-12-01 00:00:00',
+                'base_version' => $version,
+                'source_type' => 'provider',
+                'source_run_ids' => [$providerRuns[$providerRow['id']]],
+                'rows' => [[
+                    'platform' => 'meta', 'account_id' => $providerRow['account'],
+                    'campaign_id' => $providerRow['id'], 'campaign_name' => $providerRow['campaign'],
+                    'spend' => $providerRow['spend'], 'impressions' => $providerRow['impressions'],
+                    'clicks' => $providerRow['clicks'], 'platform_leads' => $providerRow['platform_leads'],
+                    'platform_leads_rows' => 1, 'platform_conversions' => 1,
+                ]],
+            ];
+            $this->withSession($this->sessionFor($admin))
+                ->postJson('/informes/campanas/investment-closure/review', $review)
+                ->assertOk()->assertJsonPath('status', 'prepared');
+            $this->withSession($this->sessionFor($admin))
+                ->postJson('/informes/campanas/investment-closure/review/approve', [
+                    'month' => '2026-11-01', 'version' => $version + 1,
+                ])->assertOk()->assertJsonPath('status', 'approved');
+        }
+
+        $built = $this->buildAndActivate(2026, 11);
+        $this->assertSame(3, $built['attributions_count']);
+
+        $consolidated = $this->withSession($this->sessionFor($admin))
+            ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-11-01&end_date=2026-11-30&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->assertJsonPath('operational_evidence.economic_state', 'closed')
+            ->assertJsonPath('availability.platforms.meta.status', 'available')
+            ->assertJsonPath('availability.platforms.google_ads.status', 'blocked')
+            ->json();
+        $this->assertEqualsCanonicalizing(array_column($campaigns, 'id'), array_column($consolidated['campaigns'], 'campaign_id'));
+        $this->assertSame(3, $consolidated['kpis']['interests_salesforce']);
+        $this->assertSame(3, count($consolidated['campaigns']));
+
+        foreach ($campaigns as $campaign) {
+            $summary = $this->withSession($this->sessionFor($admin))
+                ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-11-01&end_date=2026-11-30&campaign_status=&business_scope='.CampaignBusinessScope::scopeFor('meta', $campaign['account']))
+                ->assertOk()->json();
+            $this->assertSame([$campaign['id']], array_column($summary['campaigns'], 'campaign_id'));
+            $this->assertSame(1, $summary['kpis']['interests_salesforce']);
+        }
+
+        $this->assertSame($snapshotBefore, DB::table('campaign_investment_closure_snapshots')->value('economic_rows'));
+        $this->assertSame(2, DB::table('campaign_investment_closure_reviews')->where('status', 'approved')->count());
+        $this->assertSame(2, DB::table('campaign_investment_closure_review_rows')->count());
+        $this->assertSame(2, DB::table('campaign_investment_closure_review_rows')
+            ->where('economic_row', 'like', '%provider_verified%')->count());
     }
 
     public function test_prepared_run_cannot_activate_after_closed_snapshot_content_changes(): void
@@ -552,20 +671,24 @@ class CampaignOperationalAttributionTest extends TestCase
         return $result;
     }
 
-    private function operationalMonth(string $month, int $utmVersion, int $count = 2): int
+    private function operationalMonth(string $month, int $utmVersion, int $count = 2, ?string $effectiveCutoffAt = null): int
     {
         $start = $month.'-01 00:00:00';
         $october = $month === '2026-10';
+        $effectiveCutoffAt ??= $october ? '2026-11-01 00:00:00' : '2026-11-12 12:00:00';
+        $completedAt = $october
+            ? '2026-11-02 00:00:00'
+            : CarbonImmutable::parse($effectiveCutoffAt)->addMinutes(30)->toDateTimeString();
         $key = (string) Str::uuid();
         $run = DB::table('salesforce_interest_operational_runs')->insertGetId([
             'run_identifier' => (string) Str::uuid(), 'month_key' => $month,
             'functional_start_at' => $start, 'functional_end_at' => $october ? '2026-11-01 00:00:00' : '2026-12-01 00:00:00',
-            'effective_cutoff_at' => $october ? '2026-11-01 00:00:00' : '2026-11-12 12:00:00',
+            'effective_cutoff_at' => $effectiveCutoffAt,
             'status' => 'completed', 'phase' => 'completed',
             'projection_key' => $key, 'utm_contract_version' => $utmVersion,
             'overview' => json_encode(['coverage' => ['eligible_active_matching' => $count],
                 'classification' => [], 'functional_kpis' => []], JSON_THROW_ON_ERROR),
-            'completed_at' => $october ? '2026-11-02 00:00:00' : '2026-11-12 12:30:00',
+            'completed_at' => $completedAt,
             'created_at' => now(), 'updated_at' => now(),
         ]);
         DB::table('salesforce_interest_operational_months')->insert([
@@ -578,7 +701,7 @@ class CampaignOperationalAttributionTest extends TestCase
                 'run_id' => $run, 'salesforce_id' => sprintf('a01%015d', $n),
                 'content_hash' => hash('sha256', (string) $n), 'field_fingerprints' => '{}',
                 'functional_created_at' => $october ? '2026-10-05 10:00:00' : '2026-11-05 10:00:00',
-                'observed_at' => $october ? '2026-11-02 00:00:00' : '2026-11-12 12:30:00',
+                'observed_at' => $completedAt,
                 'is_deleted' => false, 'status' => 'Potencial', 'type' => 'Venta',
                 'utm_campaign_ciphertext' => $utmVersion >= 2 ? Crypt::encryptString('Campaña sintética') : null,
                 'utm_id_ciphertext' => $utmVersion >= 2 ? Crypt::encryptString('campaign-1') : null,
@@ -620,6 +743,19 @@ class CampaignOperationalAttributionTest extends TestCase
         ]);
         DB::table('campaign_investment_closure_snapshots')->insert([
             'closure_id' => $closure, 'version' => 1, 'source_cutoff_at' => '2026-11-01 00:00:00',
+            'rule_version' => 'test', 'economic_rows' => json_encode($rows, JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function closedNovemberForRows(array $rows): void
+    {
+        $closure = DB::table('campaign_investment_closures')->insertGetId([
+            'month' => '2026-11-01', 'status' => 'closed', 'snapshot_version' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('campaign_investment_closure_snapshots')->insert([
+            'closure_id' => $closure, 'version' => 1, 'source_cutoff_at' => '2026-12-01 00:00:00',
             'rule_version' => 'test', 'economic_rows' => json_encode($rows, JSON_THROW_ON_ERROR),
             'created_at' => now(), 'updated_at' => now(),
         ]);

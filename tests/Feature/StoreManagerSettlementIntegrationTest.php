@@ -1954,6 +1954,106 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame('failed', data_get($norte, 'team_components.TEAM-1.penalty_kpi_status.individual_deliveries'));
     }
 
+    public function test_november_owner_shared_deliveries_are_computable_for_the_owner_without_crediting_the_secondary(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        $this->addSecondRosterMember();
+        CommercialCommissionRosterMember::query()->where('salesforce_user_id', 'TEAM-2')->update([
+            'month' => '2026-11',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+        ]);
+
+        foreach (range(1, 7) as $index) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'NOV-SHARED-OWNER-'.$index,
+                'name' => 'Entrega propia compartida '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => 'TEAM-1',
+                'owner_name' => 'Comercial fixture',
+                'owner_is_active' => true,
+                'shared_delivery_id' => 'TEAM-2',
+                'shared_delivery_name' => 'Comercial compartido',
+                'delivery_store' => 'HR Motor Norte Test',
+                'garantia_total' => 350.0,
+                'financial_commission' => 900.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $owner = data_get($row, 'team_components.TEAM-1');
+        $secondary = data_get($row, 'team_components.TEAM-2');
+
+        $this->assertSame(17, $row['deliveries_count']);
+        $this->assertSame(10, $row['individual_deliveries_count']);
+        $this->assertSame(7, $row['shared_deliveries_count']);
+        $this->assertSame(10, $owner['own_non_shared_deliveries']);
+        $this->assertSame(7, $owner['own_shared_deliveries']);
+        $this->assertSame(17, $owner['owner_total_deliveries']);
+        $this->assertSame(17, $owner['computable_individual_deliveries']);
+        $this->assertSame(17, $owner['monthly_computable_deliveries']);
+        $this->assertSame(300.0, $owner['delivery_incentive']);
+        $this->assertSame('fulfilled', $owner['penalty_kpi_status']['individual_deliveries']);
+        $this->assertTrue($owner['owner_shared_delivery_credit_enabled']);
+        $this->assertFalse($owner['shared_deliveries_excluded_from_individual_counter']);
+        $this->assertSame(0, $secondary['computable_individual_deliveries']);
+        $this->assertSame(0.0, $secondary['delivery_incentive']);
+    }
+
+    public function test_november_shared_owner_deliveries_can_complete_the_eleven_delivery_kpi(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        $this->addSecondRosterMember();
+        CommercialCommissionRosterMember::query()->where('salesforce_user_id', 'TEAM-2')->update([
+            'month' => '2026-11',
+            'coverage_from' => '2026-11-01 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+        ]);
+        SalesforceOpportunity::query()->whereIn('salesforce_id', ['DELIVERY-9', 'DELIVERY-10'])->delete();
+
+        foreach (range(1, 3) as $index) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'NOV-SHARED-KPI-'.$index,
+                'name' => 'Entrega compartida KPI '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => 'TEAM-1',
+                'owner_name' => 'Comercial fixture',
+                'owner_is_active' => true,
+                'shared_delivery_id' => 'TEAM-2',
+                'shared_delivery_name' => 'Comercial compartido',
+                'delivery_store' => 'HR Motor Norte Test',
+                'garantia_total' => 350.0,
+                'financial_commission' => 900.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $owner = data_get($row, 'team_components.TEAM-1');
+
+        $this->assertSame(11, $row['deliveries_count']);
+        $this->assertSame(8, $row['individual_deliveries_count']);
+        $this->assertSame(3, $row['shared_deliveries_count']);
+        $this->assertSame(8, $owner['own_non_shared_deliveries']);
+        $this->assertSame(3, $owner['own_shared_deliveries']);
+        $this->assertSame(11, $owner['computable_individual_deliveries']);
+        $this->assertSame(120.0, $owner['delivery_incentive']);
+        $this->assertSame('fulfilled', $owner['penalty_kpi_status']['individual_deliveries']);
+        $this->assertSame(0.0, $owner['penalty']);
+        $this->assertSame(0, data_get($row, 'team_components.TEAM-2.computable_individual_deliveries'));
+    }
+
     public function test_a_coruna_keeps_zero_operational_total_with_two_external_shared_participants(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');
@@ -2737,6 +2837,77 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertNull($component['subtotal']);
         $this->assertStringContainsString('transferencia temporal', implode(' ', $row['store_manager_economic_issues']));
         $this->assertSame(10, $payload['diagnostics']['store_manager_economic_reconciliation']['status_counts']['transfer_manual_review']);
+    }
+
+    public function test_november_transferred_commercial_theoretical_incentive_includes_owner_shared_deliveries(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Norte',
+            'store_key' => 'bilbao-test',
+            'store_name' => 'Bilbao Test',
+            'delivery_target' => 1,
+            'purchase_target' => 1,
+            'source_sha256' => hash('sha256', 'fixture-transfer-november-shared'),
+            'source_label' => 'fixture de transferencia con compartidas propias',
+        ]);
+        SalesforceUser::query()->create([
+            'salesforce_id' => 'TRANSFER-SECONDARY-NOV',
+            'name' => 'Participante secundario externo',
+            'profile_name' => 'Compra/Venta',
+            'user_delegation' => 'Norte Test',
+            'is_active' => true,
+            'employment_date_evidence_status' => 'approved_missing_value',
+        ]);
+        CommercialCommissionRosterMember::query()
+            ->where('salesforce_user_id', 'TEAM-1')
+            ->where('delegation_key', 'norte-test')
+            ->update(['coverage_to' => '2026-11-16 00:00:00']);
+        CommercialCommissionRosterMember::query()->create([
+            'month' => '2026-11',
+            'delegation_key' => 'bilbao-test',
+            'delegation_name' => 'Bilbao Test',
+            'salesforce_user_id' => 'TEAM-1',
+            'member_name' => 'Comercial fixture',
+            'coverage_from' => '2026-11-16 00:00:00',
+            'coverage_to' => '2026-12-01 00:00:00',
+            'source' => 'fixture',
+            'evidence_reference' => 'fixture-transfer-november-shared',
+            'recorded_by' => 'integration-test',
+            'history_verified' => true,
+        ]);
+        foreach (range(1, 3) as $index) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => 'TRANSFER-NOV-SHARED-'.$index,
+                'name' => 'Transferencia compartida propia '.$index,
+                'stage_name' => 'Cerrada ganada',
+                'record_type_name' => 'Venta',
+                'owner_id' => 'TEAM-1',
+                'owner_name' => 'Comercial fixture',
+                'owner_is_active' => true,
+                'shared_delivery_id' => 'TRANSFER-SECONDARY-NOV',
+                'shared_delivery_name' => 'Participante secundario externo',
+                'delivery_store' => 'HR Motor Bilbao Test',
+                'garantia_total' => 350.0,
+                'financial_commission' => 900.0,
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-20',
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Bilbao Test');
+        $component = data_get($row, 'team_components.TEAM-1');
+
+        $this->assertSame('transfer_manual_review', $component['economic_attribution_status']);
+        $this->assertSame(10, $component['own_non_shared_deliveries']);
+        $this->assertSame(3, $component['own_shared_deliveries']);
+        $this->assertSame(13, $component['computable_individual_deliveries']);
+        $this->assertSame(13, $component['monthly_computable_deliveries']);
+        $this->assertSame(220.0, $component['theoretical_monthly_delivery_incentive']);
     }
 
     public function test_transferred_commercial_does_not_receive_two_independent_monthly_penalties(): void

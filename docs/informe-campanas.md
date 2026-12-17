@@ -1646,3 +1646,11 @@ para HR Motor; los ámbitos nuevos muestran el fallback oficial y sus avisos
 accionables. Todos los CSV de Campañas serializan valores y neutralizan
 fórmulas de hoja de cálculo. La incorporación no modifica Comisiones,
 permisos, cálculos económicos ni variables de producción.
+
+### Revisión transversal de organización de comisiones — 2026-12-16
+
+El panel mensual de organización y objetivos se limita al catálogo de
+responsables, objetivos y evidencias de Comisiones. La ruta administrativa
+compartida no lee ni modifica atribuciones de Campañas, sus cierres,
+permisos, cálculos, exportaciones o fuentes operativas; las divergencias de
+objetivos de Comisiones no se convierten en objetivos de Campañas.
