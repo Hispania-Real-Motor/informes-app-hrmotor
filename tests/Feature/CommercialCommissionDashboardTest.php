@@ -202,17 +202,101 @@ class CommercialCommissionDashboardTest extends TestCase
         $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), [[
             'delegation_name' => 'Alicante',
             'store_manager_plan' => null,
+            'target_deliveries' => 10,
             'deliveries_count' => 12,
             'prima_final' => 240.0,
             'reviews_commission_amount' => 150.0,
+            'target_purchases' => null,
+            'purchases_count' => 0,
+            'store_purchases_incentive' => 0.0,
+            'reviews_count' => 0,
             'total_commission' => 390.0,
+        ], [
+            'delegation_name' => 'Elche',
+            'store_manager_plan' => null,
+            'target_deliveries' => 0,
+            'deliveries_count' => 0,
+            'prima_final' => 0.0,
+            'reviews_commission_amount' => 0.0,
+            'target_purchases' => null,
+            'purchases_count' => 0,
+            'store_purchases_incentive' => 0.0,
+            'reviews_count' => 0,
+            'total_commission' => 0.0,
         ]], '2026-09', 'Calculada · pendiente de aprobación');
 
         $this->assertSame(12, $sheet['rows'][0][4]);
         $this->assertSame(240.0, $sheet['rows'][0][7]);
         $this->assertSame(150.0, $sheet['rows'][0][9]);
+        $this->assertSame(0, $sheet['rows'][1][4]);
+        $this->assertSame(0.0, $sheet['rows'][1][7]);
+        $this->assertSame(0.0, $sheet['rows'][1][9]);
+        $this->assertSame(12, $sheet['totals'][4]);
+        $this->assertSame(240.0, $sheet['totals'][7]);
+        $this->assertSame(150.0, $sheet['totals'][9]);
         $this->assertSame(390.0, $sheet['rows'][0][12]);
+        $this->assertSame(0.0, $sheet['rows'][1][12]);
+        $this->assertSame(390.0, $sheet['totals'][12]);
         $this->assertSame('Total', $sheet['totals'][0]);
+    }
+
+    public function test_delegations_export_prefers_definitive_and_candidate_snapshots_before_live_build(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        foreach ([
+            ['2026-09', CommercialCommissionClosure::STATUS_DEFINITIVE, 'Delegación congelada', 390.0],
+            ['2026-10', CommercialCommissionClosure::STATUS_PENDING_APPROVAL, 'Delegación candidata', 410.0],
+        ] as [$month, $status, $delegationName, $total]) {
+            $closure = CommercialCommissionClosure::query()->create([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'status' => $status,
+                'snapshot_version' => 1,
+                'formula_version' => 'synthetic-test',
+                'data_cutoff_at' => now(),
+            ]);
+            CommercialCommissionSnapshot::query()->create([
+                'closure_id' => $closure->id,
+                'month' => $month,
+                'version' => 1,
+                'formula_version' => 'synthetic-test',
+                'data_cutoff_at' => now(),
+                'payload' => [
+                    'delegations' => [
+                        'month' => $month,
+                        'ready' => true,
+                        'delegation_rows' => [[
+                            'delegation_name' => $delegationName,
+                            'store_manager_plan' => null,
+                            'deliveries_count' => 12,
+                            'prima_final' => 240.0,
+                            'reviews_commission_amount' => 150.0,
+                            'total_commission' => $total,
+                        ]],
+                    ],
+                ],
+                'source_state' => ['synthetic' => true],
+                'created_at' => now(),
+            ]);
+        }
+
+        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')->never();
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        foreach (['2026-09' => 'Delegación congelada', '2026-10' => 'Delegación candidata'] as $month => $delegationName) {
+            $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+                ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month='.$month)
+                ->assertOk();
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+            $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+            $zip->close();
+
+            $this->assertStringContainsString($delegationName, $sheet);
+            $this->assertStringContainsString('<v>'.($month === '2026-09' ? '390.00' : '410.00').'</v>', $sheet);
+        }
     }
 
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void

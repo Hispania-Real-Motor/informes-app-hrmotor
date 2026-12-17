@@ -1700,3 +1700,17 @@ Revisión final de la presentación ejecutiva de Delegaciones (2026-12-17):
   opcional y conserva el contrato de los exportadores técnicos existentes.
   No hay migraciones, llamadas Salesforce, sincronizaciones productivas ni
   cambios en fórmulas o cierres.
+
+## 2026-12-17 — comprobación técnica de exportación histórica
+
+Los totales de las columnas ejecutivas históricas se calculan sobre los mismos
+valores resueltos que se escriben en las filas. Esto conserva las equivalencias
+de presentación de `deliveries_count`, `prima_final` y
+`reviews_commission_amount` sin convertirlas en fórmulas del plan vigente y
+mantiene la diferencia entre `null` y cero real.
+
+`exportDelegationsXlsx()` resuelve el mes mediante `CommissionMonthResolver` y
+lee primero el snapshot candidato o definitivo de Delegaciones. Solo cuando no
+existe un snapshot válido construye el dashboard live. Después mantiene los
+recortes autorizados por zona y delegación. No se añaden consultas externas,
+dependencias, migraciones ni invalidaciones de caché.

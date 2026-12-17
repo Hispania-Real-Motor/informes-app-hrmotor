@@ -15388,3 +15388,64 @@ de cierres o snapshots.
 `Docs-Matrix-Impact: updated`
 `Docs-Scope: commissions/delegations`
 `Docs-Matrix-Reason: cierre de revisión con trazabilidad del SHA y checks remotos`
+
+## Comprobación técnica previa al merge de PR #195 — 2026-12-17
+
+### Resumen
+
+Se corrigió la última discrepancia técnica de la exportación ejecutiva sin
+alterar fórmulas ni importes aprobados:
+
+- `storeManagerExecutiveCommissionSheet()` construye primero los valores
+  resueltos de cada fila y usa esos mismos valores para sumar las columnas.
+  Esto cubre las equivalencias legacy de `individual_deliveries_count`,
+  `prima_final` y `reviews_commission_amount`, además de distinguir nulos de
+  ceros reales.
+- `exportDelegationsXlsx()` normaliza el mes con `CommissionMonthResolver` y
+  consulta primero el snapshot candidato o definitivo de Delegaciones. Solo
+  construye el dashboard live cuando no existe un snapshot válido.
+- El filtrado server-side de Area Manager y Delegation Manager se conserva
+  después de seleccionar el payload. No se añaden consultas Salesforce,
+  llamadas de reseñas, dependencias, migraciones ni invalidaciones de caché.
+
+### Pruebas y verificaciones
+
+- Preflight: `READY`; sin `.env` ni credenciales heredadas.
+- `CommercialCommissionDashboardTest`: 70 tests, 693 assertions — correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 18 assertions — correcto.
+- `CommercialCommissionDelegationReviewsServiceTest`: 11 tests, 61
+  assertions — correcto; Manresa y Badajoz sin alteraciones.
+- Pint, lint PHP y `git diff --check` — correctos.
+- La regresión de snapshots verifica tanto snapshot definitivo como candidato
+  pendiente y confirma que no se invoca `build()` live cuando el snapshot es
+  válido.
+
+### SHA y cierre documental
+
+El SHA funcional anterior de la revisión económica es
+`9e94a3a4337277901cc024a40ee7b38d891904fc`. El commit posterior
+`7cc5282bf384e8e416afff56634db5b43ef3595d` fue exclusivamente documental y no
+contiene cambios funcionales. Esta corrección técnica incorpora código,
+regresiones y documentación en un único commit de trabajo; no se generará una
+cadena adicional de commits únicamente para reescribir su propio SHA. El SHA
+final y los seis checks se actualizarán en la descripción de la PR y en la
+entrega final después de publicar este commit.
+
+### Seguridad, datos y operación
+
+No hay migraciones ni configuración nueva. No se modifican Salesforce,
+snapshots, cierres, permisos, fórmulas, Manresa, Badajoz ni datos productivos.
+No se requiere build de frontend ni invalidación específica de caché. El
+despliegue queda pendiente de la revisión independiente; la PR debe seguir en
+draft y no debe hacerse merge.
+
+La revisión documental personalizada no concluyó en esta sesión; se aplicó
+fallback manual sobre implementación, matriz y documentos de Comisiones, y se
+debe usar `docs-integrity` remoto como validación documental final.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: coherencia de agregaciones históricas y prioridad snapshot-first en XLSX`

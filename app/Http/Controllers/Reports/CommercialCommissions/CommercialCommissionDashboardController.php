@@ -524,6 +524,7 @@ class CommercialCommissionDashboardController extends Controller
         SimpleXlsxWorkbookWriter $workbookWriter,
         AreaRestrictedCommissionScope $areaScope,
         CommercialCommissionClosureService $closureService,
+        CommissionMonthResolver $monthResolver,
     ) {
         $role = ReportUserAccess::role($request);
         abort_unless(in_array($role, [
@@ -538,24 +539,27 @@ class CommercialCommissionDashboardController extends Controller
         $areaZoneLabel = ReportUserAccess::areaZoneLabel($request);
         abort_if($isAreaRestricted && $areaZoneLabel === null, 403, 'El usuario no tiene una zona configurada.');
 
-        $payload = $dashboard->build(
-            $request->query('month'),
-            includeSummaryRows: false,
-            includeDelegationRows: true,
-            includeDetails: false,
-        );
-        $month = $payload['month'];
+        $month = $monthResolver->resolve($request->query('month'))->format('Y-m');
         $closure = null;
+        $snapshot = null;
 
         if (in_array(CommercialCommissionClosure::SCOPE_DELEGATIONS, $closureService->availableScopes($month), true)) {
             $closure = $closureService->status($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
             $snapshot = $closureService->candidateOrDefinitiveSnapshot($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
-            if (is_array($snapshot) && is_array($snapshot['delegations'] ?? null)) {
-                $payload = $snapshot['delegations'];
-                $payload['economic_status'] = $closure['status'] ?? null;
-                $payload['dataset_cutoff_at'] = $closure['data_cutoff_at'] ?? null;
-                $payload['formula_version'] = $closure['formula_version'] ?? null;
-            }
+        }
+
+        if (is_array($snapshot) && is_array($snapshot['delegations'] ?? null)) {
+            $payload = $snapshot['delegations'];
+            $payload['economic_status'] = $closure['status'] ?? null;
+            $payload['dataset_cutoff_at'] = $closure['data_cutoff_at'] ?? null;
+            $payload['formula_version'] = $closure['formula_version'] ?? null;
+        } else {
+            $payload = $dashboard->build(
+                $month,
+                includeSummaryRows: false,
+                includeDelegationRows: true,
+                includeDetails: false,
+            );
         }
 
         if ($isAreaRestricted) {
@@ -886,25 +890,40 @@ class CommercialCommissionDashboardController extends Controller
         $money = static fn (mixed $value): ?float => is_numeric($value) ? round((float) $value, 2) : null;
         $sheetRows = [];
         $cellFormats = [];
+        $resolvedColumns = array_fill_keys([2, 3, 4, 5, 6, 7, 8, 9, 10], []);
 
         foreach ($rows as $row) {
             $isLegacyStoreManagerPlan = ($row['store_manager_plan'] ?? null) !== 'october_2026';
             $totalCell = $this->storeManagerExecutiveTotalCell($row, $statusLabel);
+            $resolvedValues = [
+                2 => $count($row['target_deliveries'] ?? null),
+                3 => $count($row['deliveries_count'] ?? null),
+                4 => $count($row['individual_deliveries_count'] ?? ($isLegacyStoreManagerPlan ? ($row['deliveries_count'] ?? null) : null)),
+                5 => $count($row['target_purchases'] ?? null),
+                6 => $count($row['purchases_count'] ?? null),
+                7 => $money($row['store_deliveries_incentive'] ?? ($isLegacyStoreManagerPlan ? ($row['prima_final'] ?? null) : null)),
+                8 => $money($row['store_purchases_incentive'] ?? null),
+                9 => $money($row['store_reviews_adjustment'] ?? ($isLegacyStoreManagerPlan ? ($row['reviews_commission_amount'] ?? null) : null)),
+                10 => $count($row['reviews_count'] ?? null),
+            ];
             $sheetRows[] = [
                 (string) ($row['delegation_name'] ?? '-'),
                 (string) ($row['store_manager_name'] ?? 'Pendiente'),
-                $count($row['target_deliveries'] ?? null),
-                $count($row['deliveries_count'] ?? null),
-                $count($row['individual_deliveries_count'] ?? ($isLegacyStoreManagerPlan ? ($row['deliveries_count'] ?? null) : null)),
-                $count($row['target_purchases'] ?? null),
-                $count($row['purchases_count'] ?? null),
-                $money($row['store_deliveries_incentive'] ?? ($isLegacyStoreManagerPlan ? ($row['prima_final'] ?? null) : null)),
-                $money($row['store_purchases_incentive'] ?? null),
-                $money($row['store_reviews_adjustment'] ?? ($isLegacyStoreManagerPlan ? ($row['reviews_commission_amount'] ?? null) : null)),
-                $count($row['reviews_count'] ?? null),
+                $resolvedValues[2],
+                $resolvedValues[3],
+                $resolvedValues[4],
+                $resolvedValues[5],
+                $resolvedValues[6],
+                $resolvedValues[7],
+                $resolvedValues[8],
+                $resolvedValues[9],
+                $resolvedValues[10],
                 $money($row['reviews_average_rating'] ?? null),
                 $totalCell['value'],
             ];
+            foreach ($resolvedValues as $index => $value) {
+                $resolvedColumns[$index][] = $value;
+            }
             $cellFormats[] = $totalCell['format'] === null ? [] : [12 => $totalCell['format']];
         }
 
@@ -952,21 +971,11 @@ class CommercialCommissionDashboardController extends Controller
         }
 
         foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10] as $index) {
-            $source = [
-                2 => 'target_deliveries',
-                3 => 'deliveries_count',
-                4 => 'individual_deliveries_count',
-                5 => 'target_purchases',
-                6 => 'purchases_count',
-                7 => 'store_deliveries_incentive',
-                8 => 'store_purchases_incentive',
-                9 => 'store_reviews_adjustment',
-                10 => 'reviews_count',
-            ][$index];
-            if ($rows !== [] && collect($rows)->every(fn (array $row): bool => is_numeric($row[$source] ?? null))) {
+            $values = collect($resolvedColumns[$index] ?? []);
+            if ($rows !== [] && $values->every(fn (mixed $value): bool => is_numeric($value))) {
                 $total[$index] = $index >= 7 && $index <= 9
-                    ? round((float) collect($rows)->sum($source), 2)
-                    : (int) collect($rows)->sum($source);
+                    ? round((float) $values->sum(), 2)
+                    : (int) $values->sum();
             }
         }
 

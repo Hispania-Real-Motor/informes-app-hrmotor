@@ -2607,3 +2607,18 @@ desconocidas permanecen sin valor numérico —`Pendiente` en la fila—, sin
 convertirlas en cero; un cero acreditado sí conserva tipo numérico. Esta
 decisión es presentacional, no modifica ninguna fórmula, fuente, cierre,
 snapshot, permiso ni el contrato técnico histórico.
+
+## 2026-12-17 — resolución única de filas y totales en Delegaciones
+
+La exportación ejecutiva debe agregar cada columna a partir del mismo valor
+resuelto que escribe en la fila. Esto es obligatorio para la compatibilidad
+histórica: `deliveries_count`, `prima_final` y `reviews_commission_amount`
+pueden completar únicamente celdas legacy ausentes, y sus equivalencias deben
+participar también en el total de columna. `null` continúa significando dato
+desconocido y no se sustituye por cero.
+
+Cuando se exporta Delegaciones, el mes se normaliza con
+`CommissionMonthResolver` y se consulta primero el snapshot candidato o
+definitivo. El dashboard live solo se construye si no hay snapshot válido. El
+recorte por zona o delegación se mantiene después de seleccionar el payload;
+no se cambian permisos, fórmulas, cierres, snapshots ni fuentes remotas.

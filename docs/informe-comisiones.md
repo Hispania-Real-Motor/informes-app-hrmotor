@@ -2060,3 +2060,17 @@ fórmula ni reinterpreta los snapshots históricos.
 La selección de snapshot candidato/definitivo y el recorte de permisos no
 cambian. Los snapshots definitivos siguen siendo la fuente de exportación y no
 se reconstruyen ni recalculan.
+
+### Comprobación técnica previa al merge — 2026-12-17
+
+La agregación de columnas históricas del XLSX reutiliza los valores ya
+resueltos para cada fila, incluidas las equivalencias legacy de
+`deliveries_count`, `prima_final` y `reviews_commission_amount`. Los totales no
+mezclan campos activos con valores de presentación históricos; los nulos siguen
+siendo desconocidos y los ceros acreditados se suman como cero.
+
+La exportación resuelve primero el mes con `CommissionMonthResolver` y consulta
+el snapshot candidato o definitivo de Delegaciones antes de construir el
+dashboard live. Si no hay snapshot válido, usa el cálculo live existente. El
+recorte server-side por zona o delegación se aplica después de seleccionar la
+fuente, sin cambiar permisos, cierres ni datos económicos.
