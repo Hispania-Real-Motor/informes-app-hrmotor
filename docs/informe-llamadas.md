@@ -345,3 +345,9 @@ una ruta compartida únicamente para exponer la configuración administrativa
 del informe de Comisiones. No incorpora datos de Llamadas, no cambia su
 fuente, filtros, cálculos, cierres ni exportaciones, y sus evidencias de
 cierre permanecen fuera del bloqueo de la configuración de responsables.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica datos, fórmulas, permisos,
+cierres o exportaciones del informe de Llamadas.

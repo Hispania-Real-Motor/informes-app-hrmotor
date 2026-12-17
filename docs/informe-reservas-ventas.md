@@ -1305,3 +1305,9 @@ Opportunity, no cambia la atribución de Reservas/Ventas ni reabre snapshots o
 cierres. La ruta administrativa compartida solo entrega configuración del
 informe de Comisiones; los objetivos y evidencias de jefes de tienda no
 alimentan este informe ni sustituyen sus reglas de disponibilidad.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica Opportunity, atribución,
+disponibilidad, permisos, cierres o exportaciones de Reservas/Ventas.

@@ -13388,6 +13388,11 @@ Docs-Matrix-Impact: updated
 - `docs/guia-mantenimiento-documental.md`
 - `tests/Feature/SalesforceLeadContactCenterAppointmentIndexMigrationTest.php`
 - `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
 - `docs/matriz-trazabilidad-kpi.md`
 - Este handoff.
 
@@ -15115,6 +15120,11 @@ controles de readiness y el exportador técnico histórico.
 - `tests/Feature/CommissionVisibilitySecurityTest.php`
 - `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
 - `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
 - `docs/Calculo_comisiones_comerciales.txt`
 - `docs/matriz-trazabilidad-kpi.md`
 - `docs/ai/DECISIONS.md`
@@ -15139,6 +15149,10 @@ controles de readiness y el exportador técnico histórico.
 - Los avisos globales se muestran como `Incidencias globales (N)` con el
   diálogo existente. Agruparlos no elimina incidencias ni cambia la
   certificación.
+- Como `routes/web.php` es transversal para el validador documental, se añadió
+  en Llamadas, Campañas, Leads/Intereses, Reservas/Ventas y Stock una nota de
+  aislamiento que confirma que esta ruta no cambia sus fuentes, cálculos,
+  permisos, cierres ni exportaciones.
 
 ### Base de datos, seguridad y rendimiento
 
