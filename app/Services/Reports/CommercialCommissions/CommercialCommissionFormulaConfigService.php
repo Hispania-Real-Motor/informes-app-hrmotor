@@ -237,7 +237,7 @@ class CommercialCommissionFormulaConfigService
         'malaga centro' => 'HR Motor || Málaga Centro',
         'malaga ortega' => 'HR Motor || Málaga',
         'malaga santa barbara' => 'HR Motor || Málaga Santa Barbara',
-        'manresa' => 'HR Motor || Manresa',
+        'manresa' => 'HR Motor Manresa',
         'murcia' => 'HR Motor || Murcia',
         'palma' => 'HR Motor || Palma de Mallorca',
         'pamplona' => 'HR Motor || Pamplona',

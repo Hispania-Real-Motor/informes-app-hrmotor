@@ -279,6 +279,7 @@ class CommissionVisibilitySecurityTest extends TestCase
 
         $this->actingAsReportUser($director)->get('/informes/comisiones-comerciales/export/call-center-missing-captador.csv?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07')->assertForbidden();
+        $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/reviews-audit.csv?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/penalizaciones-financiacion')->assertForbidden();
     }

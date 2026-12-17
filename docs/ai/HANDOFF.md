@@ -13388,6 +13388,11 @@ Docs-Matrix-Impact: updated
 - `docs/guia-mantenimiento-documental.md`
 - `tests/Feature/SalesforceLeadContactCenterAppointmentIndexMigrationTest.php`
 - `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
 - `docs/matriz-trazabilidad-kpi.md`
 - Este handoff.
 
@@ -15092,3 +15097,355 @@ responsables, sincronizar producción ni ejecutar Salesforce.
 La evidencia productiva del roster, los importes reales y la revisión manual de
 traslados siguen dependiendo de sus controles de fuente y cierre. Los snapshots
 definitivos anteriores no se reinterpretan.
+
+## Simplificación visual y exportación ejecutiva de Delegaciones — 2026-12-17
+
+### Resumen y alcance
+
+Se creó la rama `codex/delegations-executive-report` desde el `origin/main`
+vigente (`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) después de integrar PR
+#194. El cambio se limita a la presentación de Comisiones → Delegaciones y a
+una exportación XLSX ejecutiva. Se conservaron las fórmulas, los universos, la
+atribución física/económica, los snapshots definitivos, los permisos, los
+controles de readiness y el exportador técnico histórico.
+
+### Archivos modificados
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Support/SimpleXlsxWorkbookWriter.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `routes/web.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/CommissionMonthClosureTest.php`
+- `tests/Feature/CommissionVisibilitySecurityTest.php`
+- `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
+- `tests/Unit/CommercialCommissionDelegationReviewsServiceTest.php`
+- `composer.lock`
+- `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones adoptadas
+
+- La tabla ejecutiva conserva el orden confirmado: Tienda, Jefe, Meta
+  entregas, Entregas, Ventas, Meta compras, Compras, Incentivo entregas,
+  Incentivo compras, Reseñas, Equipo económico, Total e Incidencias.
+- Solo se retiran Compartidas y Estado; Entregas y Ventas son etiquetas de
+  presentación sobre los campos existentes.
+- La nueva ruta `export/delegaciones.xlsx` genera una hoja `Delegaciones` con
+  las 13 columnas ejecutivas, tipos numéricos, nulos, metadatos de periodo y
+  estado, filtro, cabecera inmovilizada y subtotal conocido cuando la fuente
+  está incompleta. Equipo económico, Incidencias, IDs y evidencia técnica no
+  se exportan.
+- La pantalla conserva el desglose de ventas como propietario, ventas
+  compartidas propias, total de ventas, incentivo, financiación, garantías,
+  penalización, fecha laboral, antigüedad y subtotal; desde noviembre no
+  repite el contador computable histórico.
+- Los avisos globales se muestran como `Incidencias globales (N)` con el
+  diálogo existente. Agruparlos no elimina incidencias ni cambia la
+  certificación.
+- Como `routes/web.php` es transversal para el validador documental, se añadió
+  en Llamadas, Campañas, Leads/Intereses, Reservas/Ventas y Stock una nota de
+  aislamiento que confirma que esta ruta no cambia sus fuentes, cálculos,
+  permisos, cierres ni exportaciones.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de configuración, escrituras en Salesforce,
+sincronizaciones productivas ni alteraciones de cierres o snapshots. Con
+autorización explícita se actualizó únicamente `composer.lock`: Guzzle
+`7.17.5 → 7.19.1` y PSR-7 `2.13.7 → 2.13.8`; `composer.json` permanece intacto.
+La exportación valida en servidor el rol, el permiso de exportación,
+el ámbito de Area Manager/delegación y el snapshot aplicable; no confía en
+ocultación CSS o JavaScript para seguridad. El endpoint reutiliza el dashboard
+y sus precargas, sin consultas remotas ni N+1 adicionales. No se modificaron
+inputs JavaScript/CSS ni `public/build`, por lo que no se ejecutó compilación
+Vite.
+
+### Pruebas y verificaciones
+
+- Preflight: `PREFLIGHT_STATUS=READY` con `scripts/test-preflight.ps1
+  -NoDependencyInstall`.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 16 assertions, correcto.
+- `CommercialCommissionDelegationReviewsServiceTest`: 11 tests, 61
+  assertions, correcto.
+- `CommercialCommissionDashboardTest`: 67 tests, 646 assertions, correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions, correcto.
+- `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions,
+  correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions, correcto.
+- `ReportAccessManagementTest`: 11 tests, 78 assertions, correcto.
+- `ContactCenterCommissionDashboardTest`: 16 tests, 135 assertions, correcto.
+- `composer audit --locked --no-dev --format=json`: `advisories: []`.
+- `composer validate --no-check-publish --strict`: correcto.
+- Suite completa mediante `scripts/run-testing-tests.ps1 -Runner artisan -Suite
+  All -NoAnsi`: 2.127 tests, 2.096 pasados, 17 fallos y 13 errores. Los
+  fallos se limitaron a timeouts de Stock/Llamadas, scheduler operativo no
+  habilitado y transporte de correo de pruebas; no afectaron los módulos de
+  Comisiones ni la actualización de Guzzle. Las suites focalizadas posteriores
+  al cambio de lock pasan.
+- Pint sobre los PHP y tests afectados: correcto.
+- Lint PHP sobre controlador, escritor y rutas: correcto.
+- `git diff --check`: correcto.
+- La documentación se revisó manualmente y se actualizó la matriz. El agente
+  `report_docs_maintainer` no estuvo disponible por un error de creación de
+  proceso en esta sesión; se aplicó y revisó el fallback manual. El validador
+  Python local no está disponible en este worktree; `Documentation integrity`
+  debe validar el SHA publicado.
+
+### Cambios de base de datos y acciones manuales
+
+No hay cambios de base de datos ni configuración. La actualización de
+dependencias queda limitada al lock autorizado y requiere revisar `composer
+audit` en CI. La exportación es de lectura
+y no requiere importación, sincronización ni una acción productiva. Antes de
+integrar, revisar en GitHub los seis checks del SHA final y mantener la PR en
+draft. No hacer merge ni desplegar.
+
+### Riesgos o elementos pendientes
+
+La tabla ejecutiva no sustituye el contrato técnico histórico; cualquier
+auditoría que necesite IDs, evidencia o incidencias detalladas debe utilizar
+el payload/propio exportador técnico. Los importes incompletos permanecen
+pendientes y no aprobables. Los snapshots definitivos anteriores no se
+recalculan. El validador local completo conserva fallos preexistentes/no
+relacionados descritos arriba; el CI remoto debe confirmar los seis checks del
+SHA final antes de integrar.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: presentación ejecutiva y exportación XLSX con contrato económico sin cambios`
+
+## Revisión final PR #195 — importes ejecutivos e históricos — 2026-12-17
+
+### Resumen
+
+Se corrigió exclusivamente la regresión de presentación detectada en la
+revisión final de PR #195. La tabla ejecutiva vuelve a mostrar los importes
+operativos y parciales disponibles, pero los identifica como provisionales o
+no aprobables. La hoja XLSX conserva esos valores como números mediante
+formatos numéricos por celda y deja los importes desconocidos como `Pendiente`,
+sin fabricar ceros ni sumar estimaciones como total definitivo.
+
+### Archivos modificados en esta revisión
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Support/SimpleXlsxWorkbookWriter.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones y límites
+
+- La prioridad de presentación reutiliza los campos económicos existentes, sin
+  recalcular: `total_commission` → `store_manager_operational_total` →
+  `store_manager_partial_estimate_total` → `store_manager_partial_total` →
+  `Pendiente`. El subtotal aritmético permanece sin suelo para auditoría; el
+  suelo cero solo se aplica a la estimación/subtotal parcial visible.
+- Los estados `Definitivo`, `Calculada · pendiente de aprobación`, `Cálculo
+  reabierto`, `Cálculo provisional`, `Operativo provisional`, `Estimación
+  parcial · no aprobable`, `Subtotal parcial · no aprobable` y `Pendiente`
+  quedan explícitos sin recuperar las columnas `Compartidas` o `Estado`.
+  Solo el snapshot de Delegaciones aprobado es definitivo/aprobado.
+- En XLSX las cantidades siguen siendo celdas numéricas —EUR, enteros y media
+  decimal— y la celda `Total` recibe formato con sufijo por estado. Un
+  desconocido permanece `null` en el payload y se entrega sin valor numérico,
+  nunca como cero; un cero acreditado permanece numérico. La fila final usa
+  `Total`, `Subtotal conocido`, `Total operativo provisional`,
+  `Subtotal operativo conocido`, `Estimación parcial · no aprobable`,
+  `Estimación parcial conocida · no aprobable`, `Pendiente` o `Sin datos` según
+  la prioridad disponible, sin sumar niveles distintos.
+- Los campos legacy de planes anteriores se usan solo como equivalencias de
+  presentación del XLSX cuando falta el campo Store Manager vigente
+  (`deliveries_count` → Ventas, `prima_final` → Incentivo entregas y
+  `reviews_commission_amount` → Reseñas — importe). No se cambian fórmulas,
+  objetivos, fuentes, reglas de compartidas, Manresa, Badajoz, cierres ni
+  snapshots.
+- La extensión `cell_formats` del escritor XLSX es opcional; los exportadores
+  técnicos que no la declaran mantienen su contrato.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, variables nuevas, escrituras Salesforce, sincronizaciones
+productivas ni cambios de snapshots. El acceso, el recorte por zona/delegación
+y la selección de snapshot siguen siendo server-side; la seguridad del
+exportador no depende de la ocultación de columnas en Blade. No se añadieron
+llamadas remotas ni consultas de fuente fuera de la construcción local del
+dashboard ya existente; la salida reutiliza ese payload.
+
+### Pruebas ejecutadas
+
+- `CommercialCommissionDashboardTest`: 69 tests, 676 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 18 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions — correcto.
+- `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions — correcto.
+- Pint sobre PHP y pruebas afectadas — correcto.
+- Lint PHP y `git diff --check` — correctos.
+
+El fallo de caché al lanzar dos wrappers de pruebas en paralelo fue de la
+infraestructura de testing y se resolvió repitiendo `CommissionMonthClosureTest`
+secuencialmente; la repetición pasó. La suite completa de esta revisión
+registró 2.129 tests, 2.100 pasados, 15 fallos, 13 errores, 1 omitido y 17
+risky. Los fallos/errores quedaron limitados a `OperationalMonitorSchedulerTest`,
+`OperationalTaskReviewTest`, `CampaignPublicationRetryTest` y
+`SeoExecutiveDailyEmailTest`: scheduler operativo no habilitado,
+reservas/monitorización y transporte de correo de pruebas. No hubo fallos en
+Comisiones, Store Manager ni el escritor XLSX. El validador Python de
+documentación tampoco pudo ejecutarse porque este worktree no dispone de
+Python; debe ejecutarse el check remoto contra el SHA final.
+
+### Acciones manuales y pendientes
+
+No requiere migración, configuración ni build de frontend. Mantener PR #195 en
+draft, verificar los seis checks contra el SHA final y no hacer merge,
+desplegar, sincronizar producción, escribir Salesforce ni modificar cierres.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: restauración auditable de importes provisionales y estados XLSX sin cambiar el cálculo`
+
+## Adenda — corrección de reseñas de Manresa — 2026-12-17
+
+Antes de publicar la PR se incorporó el ajuste puntual solicitado:
+
+- `GOOGLE_REVIEWS_LOCATION_BY_DELEGATION['manresa']` ahora resuelve
+  `HR Motor Manresa` en lugar de `HR Motor || Manresa`.
+- Se añadió la regresión `test_manresa_uses_the_confirmed_location_and_valid_reviews_keep_the_existing_positive_adjustment` en
+  `tests/Unit/CommercialCommissionDelegationReviewsServiceTest.php`. Usa el
+  mes `11-26`, comprueba la localización, estado `available`, HTTP 200, 9
+  reseñas y media 4,11, y llama al calculador existente para verificar
+  `+150 EUR`; no replica la fórmula en el test.
+- Se comprobó que Manresa no activa ninguna excepción económica y que la
+  excepción de Badajoz permanece intacta.
+
+La actualización documental se reflejó en el informe, el cálculo, la matriz y
+DECISIONS. No se modificaron fórmulas, umbrales, incentivos, penalizaciones,
+objetivos, cierres, snapshots ni datos productivos. El siguiente paso es
+repetir la suite unitaria de reseñas y la validación focal de Comisiones antes
+de crear el commit/publicar la PR.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Reason: alias de endpoint de reseñas de Manresa corregido con regresión económica sobre la fórmula vigente`
+
+## Cierre remoto de PR #195 — pendiente de este commit
+
+La PR única está publicada en draft: `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/195`.
+El SHA validado antes de este registro es
+`a2e6104c8e546d5ef1ba2dffa7ed04a7ac8fc531`. En ese SHA los seis checks
+requeridos concluyeron correctamente y todos apuntaron al mismo `head_sha`:
+
+- `test` — success.
+- `october-provisional-mysql` — success.
+- `october-provisional-mariadb` — success.
+- `stock-mariadb-10-6` — success.
+- `stock-mysql-8-0` — success.
+- `docs-integrity` — success.
+
+El cambio documental de este bloque solo registra el resultado; al publicarse
+creará un SHA posterior que deberá volver a pasar exactamente los mismos seis
+checks antes de la entrega final.
+
+## Cierre final de la revisión PR #195 — 2026-12-17
+
+Commit final publicado: `9e94a3a4337277901cc024a40ee7b38d891904fc`.
+La PR permanece abierta y en draft:
+`https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/195`.
+
+Los seis checks remotos del SHA final concluyeron correctamente y sus seis
+`head_sha` coinciden con `9e94a3a4337277901cc024a40ee7b38d891904fc`:
+
+- `test` — success.
+- `october-provisional-mysql` — success.
+- `october-provisional-mariadb` — success.
+- `stock-mariadb-10-6` — success.
+- `stock-mysql-8-0` — success.
+- `docs-integrity` — success.
+
+La revisión preserva la compatibilidad histórica de septiembre–diciembre de
+2026, snapshots definitivos y candidatos, permisos y recortes de visibilidad.
+Los importes operativos y parciales siguen visibles pero no aprobables; los
+desconocidos no se convierten en cero. No hay migraciones, cambios de
+configuración, sincronizaciones productivas, escrituras Salesforce ni cambios
+de cierres o snapshots.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: cierre de revisión con trazabilidad del SHA y checks remotos`
+
+## Comprobación técnica previa al merge de PR #195 — 2026-12-17
+
+### Resumen
+
+Se corrigió la última discrepancia técnica de la exportación ejecutiva sin
+alterar fórmulas ni importes aprobados:
+
+- `storeManagerExecutiveCommissionSheet()` construye primero los valores
+  resueltos de cada fila y usa esos mismos valores para sumar las columnas.
+  Esto cubre las equivalencias legacy de `individual_deliveries_count`,
+  `prima_final` y `reviews_commission_amount`, además de distinguir nulos de
+  ceros reales.
+- `exportDelegationsXlsx()` normaliza el mes con `CommissionMonthResolver` y
+  consulta primero el snapshot candidato o definitivo de Delegaciones. Solo
+  construye el dashboard live cuando no existe un snapshot válido.
+- El filtrado server-side de Area Manager y Delegation Manager se conserva
+  después de seleccionar el payload. No se añaden consultas Salesforce,
+  llamadas de reseñas, dependencias, migraciones ni invalidaciones de caché.
+
+### Pruebas y verificaciones
+
+- Preflight: `READY`; sin `.env` ni credenciales heredadas.
+- `CommercialCommissionDashboardTest`: 70 tests, 693 assertions — correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 18 assertions — correcto.
+- `CommercialCommissionDelegationReviewsServiceTest`: 11 tests, 61
+  assertions — correcto; Manresa y Badajoz sin alteraciones.
+- Pint, lint PHP y `git diff --check` — correctos.
+- La regresión de snapshots verifica tanto snapshot definitivo como candidato
+  pendiente y confirma que no se invoca `build()` live cuando el snapshot es
+  válido.
+
+### SHA y cierre documental
+
+El SHA funcional anterior de la revisión económica es
+`9e94a3a4337277901cc024a40ee7b38d891904fc`. El commit posterior
+`7cc5282bf384e8e416afff56634db5b43ef3595d` fue exclusivamente documental y no
+contiene cambios funcionales. Esta corrección técnica incorpora código,
+regresiones y documentación en un único commit de trabajo; no se generará una
+cadena adicional de commits únicamente para reescribir su propio SHA. El SHA
+final y los seis checks se actualizarán en la descripción de la PR y en la
+entrega final después de publicar este commit.
+
+### Seguridad, datos y operación
+
+No hay migraciones ni configuración nueva. No se modifican Salesforce,
+snapshots, cierres, permisos, fórmulas, Manresa, Badajoz ni datos productivos.
+No se requiere build de frontend ni invalidación específica de caché. El
+despliegue queda pendiente de la revisión independiente; la PR debe seguir en
+draft y no debe hacerse merge.
+
+La revisión documental personalizada no concluyó en esta sesión; se aplicó
+fallback manual sobre implementación, matriz y documentos de Comisiones, y se
+debe usar `docs-integrity` remoto como validación documental final.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: coherencia de agregaciones históricas y prioridad snapshot-first en XLSX`

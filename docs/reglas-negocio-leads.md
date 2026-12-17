@@ -837,3 +837,9 @@ no altera la identificación de propietarios ni los filtros de Intereses y no
 convierte ausencia de datos en cero. Sus confirmaciones de responsables y
 objetivos se almacenan en los mecanismos ya existentes de Comisiones, sin
 modificar fuentes, cierres, exportaciones o fórmulas de este informe.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica el universo de Leads,
+Intereses, sus filtros, cálculos, permisos, cierres o exportaciones.

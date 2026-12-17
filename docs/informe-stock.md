@@ -462,3 +462,9 @@ provisionales de responsables no se presentan como evidencia de Stock.
 ### Alcance de la PR 158
 
 La PR 158 no cambia los cálculos, filtros, atribución, snapshots ni exportaciones de Stock. Las columnas de procedencia física añadidas a Oportunidades solo sirven para trazabilidad de comisiones y no modifican los resultados publicados de este informe.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica Opportunity, atribución,
+cálculos, permisos, cierres o exportaciones del informe de Stock.

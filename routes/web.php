@@ -148,6 +148,7 @@ Route::middleware('reports.auth')->group(function () {
         ->group(function () {
             Route::get('/', [CommercialCommissionDashboardController::class, 'index'])->name('index');
             Route::get('/export/comisiones.xlsx', [CommercialCommissionDashboardController::class, 'exportCommissionsXlsx'])->name('export.commissions');
+            Route::get('/export/delegaciones.xlsx', [CommercialCommissionDashboardController::class, 'exportDelegationsXlsx'])->name('export.delegations');
             Route::get('/export/call-center-missing-captador.csv', [CommercialCommissionDashboardController::class, 'exportCallCenterMissingCaptadorCsv'])->name('export.call-center-missing-captador');
             Route::get('/export/delegation-deliveries.csv', [CommercialCommissionDashboardController::class, 'exportDelegationDeliveriesCsv'])->name('export.delegation-deliveries');
             Route::get('/export/reviews-audit.csv', [CommercialCommissionDashboardController::class, 'exportReviewsAuditCsv'])->name('export.reviews-audit');

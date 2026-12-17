@@ -9,7 +9,16 @@ use ZipArchive;
 class SimpleXlsxWorkbookWriter
 {
     /**
-     * @param array<int, array{name: string, headers: array<int, string>, rows: array<int, array<int, string|int|float|null>>}> $sheets
+     * @param array<int, array{
+     *     name: string,
+     *     title?: string,
+     *     metadata?: array<int, array{label: string, value: string}>,
+     *     headers: array<int, string>,
+     *     rows: array<int, array<int, string|int|float|null>>,
+     *     totals?: array<int, string|int|float|null>,
+     *     column_formats?: array<int, string>,
+     *     cell_formats?: array<int, array<int, string>>
+     * }> $sheets
      */
     public function write(array $sheets): string
     {
@@ -23,7 +32,7 @@ class SimpleXlsxWorkbookWriter
         File::ensureDirectoryExists($directory);
         $path = $directory.DIRECTORY_SEPARATOR.'comisiones-'.bin2hex(random_bytes(12)).'.xlsx';
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
 
         if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             @unlink($path);
@@ -54,7 +63,7 @@ class SimpleXlsxWorkbookWriter
         return $path;
     }
 
-    /** @param array<int, array{name: string, headers: array<int, string>, rows: array<int, array<int, string|int|float|null>>}> $sheets */
+    /** @param array<int, array<string, mixed>> $sheets */
     private function safeSheets(array $sheets): array
     {
         $names = [];
@@ -75,8 +84,26 @@ class SimpleXlsxWorkbookWriter
 
             return [
                 'name' => $name,
+                'title' => (string) ($sheet['title'] ?? ''),
+                'metadata' => collect($sheet['metadata'] ?? [])
+                    ->filter(fn (mixed $metadata): bool => is_array($metadata))
+                    ->map(fn (array $metadata): array => [
+                        'label' => (string) ($metadata['label'] ?? ''),
+                        'value' => (string) ($metadata['value'] ?? ''),
+                    ])
+                    ->values()
+                    ->all(),
                 'headers' => array_values($sheet['headers'] ?? []),
                 'rows' => array_values($sheet['rows'] ?? []),
+                'totals' => isset($sheet['totals']) && is_array($sheet['totals'])
+                    ? array_values($sheet['totals'])
+                    : null,
+                'column_formats' => isset($sheet['column_formats']) && is_array($sheet['column_formats'])
+                    ? $sheet['column_formats']
+                    : [],
+                'cell_formats' => isset($sheet['cell_formats']) && is_array($sheet['cell_formats'])
+                    ? array_values($sheet['cell_formats'])
+                    : [],
             ];
         }, $sheets));
     }
@@ -137,42 +164,99 @@ class SimpleXlsxWorkbookWriter
             .'</Relationships>';
     }
 
-    /** @param array{name: string, headers: array<int, string>, rows: array<int, array<int, string|int|float|null>>} $sheet */
+    /** @param array<string, mixed> $sheet */
     private function sheet(array $sheet): string
     {
-        $rows = [$this->row(1, $sheet['headers'], true)];
+        $metadataRows = [];
+        if (filled($sheet['title'] ?? null)) {
+            $metadataRows[] = [true, [$sheet['title']]];
+        }
+        foreach ($sheet['metadata'] ?? [] as $metadata) {
+            $metadataRows[] = [false, [$metadata['label'], $metadata['value']]];
+        }
+
+        $headerRow = count($metadataRows) + 1;
+        $rows = [];
+        foreach ($metadataRows as $index => [$isTitle, $values]) {
+            $rows[] = $this->row($index + 1, $values, $isTitle);
+        }
+        $rows[] = $this->row($headerRow, $sheet['headers'], true);
         $columnCount = max(count($sheet['headers']), 1);
         $lastColumn = $this->columnName($columnCount);
-        $lastRow = count($sheet['rows']) + 1;
+        $dataLastRow = $headerRow + count($sheet['rows']);
 
         foreach ($sheet['rows'] as $index => $values) {
-            $rows[] = $this->row($index + 2, $values, false);
+            $rows[] = $this->row(
+                $index + $headerRow + 1,
+                $values,
+                false,
+                $sheet['column_formats'] ?? [],
+                $sheet['cell_formats'][$index] ?? [],
+            );
         }
+
+        if (is_array($sheet['totals'] ?? null)) {
+            $totalsRow = $dataLastRow + 1;
+            $rows[] = $this->row(
+                $totalsRow,
+                $sheet['totals'],
+                false,
+                $sheet['column_formats'] ?? [],
+                [],
+                true,
+            );
+        }
+
+        $mergeCells = filled($sheet['title'] ?? null)
+            ? '<mergeCells count="1"><mergeCell ref="A1:'.$lastColumn.'1"/></mergeCells>'
+            : '';
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            .'<sheetViews><sheetView workbookViewId="0"><pane ySplit="'.$headerRow.'" topLeftCell="A'.($headerRow + 1).'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
             .'<sheetFormatPr defaultRowHeight="15"/>'
             .$this->columns($sheet)
             .'<sheetData>'.implode('', $rows).'</sheetData>'
-            .'<autoFilter ref="A1:'.$lastColumn.$lastRow.'"/>'
+            .$mergeCells
+            .'<autoFilter ref="A'.$headerRow.':'.$lastColumn.$dataLastRow.'"/>'
             .'</worksheet>';
     }
 
     /** @param array<int, string|int|float|null> $values */
-    private function row(int $rowNumber, array $values, bool $isHeader): string
-    {
+    private function row(
+        int $rowNumber,
+        array $values,
+        bool $isHeader,
+        array $columnFormats = [],
+        array $cellFormats = [],
+        bool $isTotal = false,
+    ): string {
         $cells = '';
 
         foreach (array_values($values) as $index => $value) {
             $reference = $this->columnName($index + 1).$rowNumber;
 
             if (! $isHeader && (is_int($value) || is_float($value))) {
-                $cells .= '<c r="'.$reference.'" s="2"><v>'.number_format((float) $value, 2, '.', '').'</v></c>';
+                $format = (string) ($cellFormats[$index] ?? $columnFormats[$index] ?? 'number');
+                $style = match ($format) {
+                    'currency' => 3,
+                    'integer' => 4,
+                    'decimal' => 5,
+                    'currency_definitive' => 6,
+                    'currency_pending' => 7,
+                    'currency_reopened' => 8,
+                    'currency_provisional' => 9,
+                    'currency_operational' => 10,
+                    'currency_partial' => 11,
+                    default => 2,
+                };
+                $decimals = $format === 'integer' ? 0 : 2;
+                $cells .= '<c r="'.$reference.'" s="'.$style.'"><v>'.number_format((float) $value, $decimals, '.', '').'</v></c>';
+
                 continue;
             }
 
-            $style = $isHeader ? ' s="1"' : '';
+            $style = ($isHeader || ($isTotal && $index === 0)) ? ' s="1"' : '';
             $cells .= '<c r="'.$reference.'"'.$style.' t="inlineStr"><is><t xml:space="preserve">'.$this->escape((string) ($value ?? '')).'</t></is></c>';
         }
 
@@ -183,11 +267,12 @@ class SimpleXlsxWorkbookWriter
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            .'<numFmts count="7"><numFmt numFmtId="164" formatCode="#,##0.00 [$€-es-ES]"/><numFmt numFmtId="165" formatCode="#,##0.00 [$€-es-ES] &quot;· Definitivo&quot;"/><numFmt numFmtId="166" formatCode="#,##0.00 [$€-es-ES] &quot;· Pendiente de aprobación&quot;"/><numFmt numFmtId="167" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo reabierto&quot;"/><numFmt numFmtId="168" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo provisional&quot;"/><numFmt numFmtId="169" formatCode="#,##0.00 [$€-es-ES] &quot;· Operativo provisional&quot;"/><numFmt numFmtId="170" formatCode="#,##0.00 [$€-es-ES] &quot;· Estimación parcial; no aprobable&quot;"/></numFmts>'
             .'<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
             .'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF172033"/><bgColor indexed="64"/></patternFill></fill></fills>'
             .'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
             .'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            .'<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+            .'<cellXfs count="12"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
             .'</styleSheet>';
     }
 

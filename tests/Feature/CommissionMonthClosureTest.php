@@ -70,10 +70,15 @@ class CommissionMonthClosureTest extends TestCase
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');
 
         foreach (['summary', 'delegations', 'call-center', 'contact-center', 'area-manager', 'financials'] as $tab) {
-            $this->get('/informes/comisiones-comerciales?month=2026-06&tab='.$tab)
+            $response = $this->get('/informes/comisiones-comerciales?month=2026-06&tab='.$tab)
                 ->assertOk()
-                ->assertSee('value="2026-06"', false)
-                ->assertSee('Conciliacion del universo');
+                ->assertSee('value="2026-06"', false);
+
+            if ($tab === 'delegations') {
+                $response->assertDontSee('Conciliacion del universo');
+            } else {
+                $response->assertSee('Conciliacion del universo');
+            }
         }
     }
 

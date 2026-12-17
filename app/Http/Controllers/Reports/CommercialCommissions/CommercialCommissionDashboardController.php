@@ -518,6 +518,76 @@ class CommercialCommissionDashboardController extends Controller
         ]);
     }
 
+    public function exportDelegationsXlsx(
+        Request $request,
+        CommercialCommissionDashboardService $dashboard,
+        SimpleXlsxWorkbookWriter $workbookWriter,
+        AreaRestrictedCommissionScope $areaScope,
+        CommercialCommissionClosureService $closureService,
+        CommissionMonthResolver $monthResolver,
+    ) {
+        $role = ReportUserAccess::role($request);
+        abort_unless(in_array($role, [
+            ReportUser::ROLE_ADMIN,
+            ReportUser::ROLE_DIRECTOR,
+            ReportUser::ROLE_AREA_MANAGER,
+            ReportUser::ROLE_DELEGATION_MANAGER,
+        ], true), 403);
+        abort_unless(ReportUserAccess::canExportReport($request, 'commercial-commissions'), 403);
+
+        $isAreaRestricted = ReportUserAccess::isAreaManager($request);
+        $areaZoneLabel = ReportUserAccess::areaZoneLabel($request);
+        abort_if($isAreaRestricted && $areaZoneLabel === null, 403, 'El usuario no tiene una zona configurada.');
+
+        $month = $monthResolver->resolve($request->query('month'))->format('Y-m');
+        $closure = null;
+        $snapshot = null;
+
+        if (in_array(CommercialCommissionClosure::SCOPE_DELEGATIONS, $closureService->availableScopes($month), true)) {
+            $closure = $closureService->status($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+            $snapshot = $closureService->candidateOrDefinitiveSnapshot($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+        }
+
+        if (is_array($snapshot) && is_array($snapshot['delegations'] ?? null)) {
+            $payload = $snapshot['delegations'];
+            $payload['economic_status'] = $closure['status'] ?? null;
+            $payload['dataset_cutoff_at'] = $closure['data_cutoff_at'] ?? null;
+            $payload['formula_version'] = $closure['formula_version'] ?? null;
+        } else {
+            $payload = $dashboard->build(
+                $month,
+                includeSummaryRows: false,
+                includeDelegationRows: true,
+                includeDetails: false,
+            );
+        }
+
+        if ($isAreaRestricted) {
+            $payload = $areaScope->commercialDashboard(
+                $payload,
+                $areaZoneLabel,
+                ReportUserAccess::current($request)['email'] ?? null,
+            );
+        }
+        if ($role === ReportUser::ROLE_DELEGATION_MANAGER) {
+            $delegation = ReportUserAccess::delegationName($request);
+            abort_if($delegation === null, 403);
+            $payload = $areaScope->delegationDashboard($payload, $delegation);
+        }
+
+        $path = $workbookWriter->write([$this->storeManagerExecutiveCommissionSheet(
+            $payload['delegation_rows'] ?? [],
+            $month,
+            $this->delegationExportStatusLabel($closure, $payload),
+        )]);
+
+        return response()
+            ->download($path, 'Comisiones_Delegaciones_'.$month.'.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])
+            ->deleteFileAfterSend(true);
+    }
+
     public function exportReviewsAuditCsv(
         Request $request,
         CommercialCommissionDashboardService $dashboard,
@@ -780,6 +850,199 @@ class CommercialCommissionDashboardController extends Controller
                 ]))
                 ->withErrors(['export' => 'No se pudo generar el Excel de comisiones. El motivo se ha registrado para revision tecnica.']);
         }
+    }
+
+    /** @param array<string, mixed>|null $closure */
+    private function delegationExportStatusLabel(?array $closure, array $payload): string
+    {
+        return match ($closure['status'] ?? null) {
+            CommercialCommissionClosure::STATUS_DEFINITIVE => 'Definitivo',
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL => 'Pendiente de aprobación',
+            CommercialCommissionClosure::STATUS_REOPENED => 'Cálculo reabierto',
+            default => ($payload['ready'] ?? false) === true
+                ? 'Calculada · pendiente de aprobación'
+                : 'Cálculo provisional',
+        };
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    private function storeManagerExecutiveCommissionSheet(array $rows, string $month, string $statusLabel): array
+    {
+        $headers = [
+            'Tienda',
+            'Jefe',
+            'Meta entregas',
+            'Entregas',
+            'Ventas',
+            'Meta compras',
+            'Compras',
+            'Incentivo entregas',
+            'Incentivo compras',
+            'Reseñas — importe',
+            'Número de reseñas',
+            'Valoración media',
+            'Total',
+        ];
+        $count = static fn (mixed $value): int|float|null => is_numeric($value) ? (int) $value : null;
+        $money = static fn (mixed $value): ?float => is_numeric($value) ? round((float) $value, 2) : null;
+        $sheetRows = [];
+        $cellFormats = [];
+        $resolvedColumns = array_fill_keys([2, 3, 4, 5, 6, 7, 8, 9, 10], []);
+
+        foreach ($rows as $row) {
+            $isLegacyStoreManagerPlan = ($row['store_manager_plan'] ?? null) !== 'october_2026';
+            $totalCell = $this->storeManagerExecutiveTotalCell($row, $statusLabel);
+            $resolvedValues = [
+                2 => $count($row['target_deliveries'] ?? null),
+                3 => $count($row['deliveries_count'] ?? null),
+                4 => $count($row['individual_deliveries_count'] ?? ($isLegacyStoreManagerPlan ? ($row['deliveries_count'] ?? null) : null)),
+                5 => $count($row['target_purchases'] ?? null),
+                6 => $count($row['purchases_count'] ?? null),
+                7 => $money($row['store_deliveries_incentive'] ?? ($isLegacyStoreManagerPlan ? ($row['prima_final'] ?? null) : null)),
+                8 => $money($row['store_purchases_incentive'] ?? null),
+                9 => $money($row['store_reviews_adjustment'] ?? ($isLegacyStoreManagerPlan ? ($row['reviews_commission_amount'] ?? null) : null)),
+                10 => $count($row['reviews_count'] ?? null),
+            ];
+            $sheetRows[] = [
+                (string) ($row['delegation_name'] ?? '-'),
+                (string) ($row['store_manager_name'] ?? 'Pendiente'),
+                $resolvedValues[2],
+                $resolvedValues[3],
+                $resolvedValues[4],
+                $resolvedValues[5],
+                $resolvedValues[6],
+                $resolvedValues[7],
+                $resolvedValues[8],
+                $resolvedValues[9],
+                $resolvedValues[10],
+                $money($row['reviews_average_rating'] ?? null),
+                $totalCell['value'],
+            ];
+            foreach ($resolvedValues as $index => $value) {
+                $resolvedColumns[$index][] = $value;
+            }
+            $cellFormats[] = $totalCell['format'] === null ? [] : [12 => $totalCell['format']];
+        }
+
+        $rowCollection = collect($rows);
+        $knownFinalRows = $rowCollection->filter(fn (array $row): bool => is_numeric($row['total_commission'] ?? null));
+        $hasIncompleteTotals = $knownFinalRows->count() !== $rowCollection->count();
+        $total = array_fill(0, count($headers), null);
+        if ($rows === []) {
+            $total[0] = 'Sin datos';
+        } elseif (! $hasIncompleteTotals) {
+            $total[0] = 'Total';
+            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
+        } elseif ($knownFinalRows->isNotEmpty()) {
+            $total[0] = 'Subtotal conocido';
+            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
+        } else {
+            $operationalValues = $rowCollection
+                ->map(fn (array $row): mixed => $row['store_manager_operational_total'] ?? null)
+                ->filter(fn (mixed $value): bool => is_numeric($value));
+            $partialValues = $rowCollection
+                ->map(function (array $row): ?float {
+                    if (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+                        return max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2));
+                    }
+
+                    return is_numeric($row['store_manager_partial_total'] ?? null)
+                        ? max(0.0, round((float) $row['store_manager_partial_total'], 2))
+                        : null;
+                })
+                ->filter(fn (mixed $value): bool => is_numeric($value));
+
+            if ($operationalValues->isNotEmpty()) {
+                $total[0] = $operationalValues->count() === $rowCollection->count()
+                    ? 'Total operativo provisional'
+                    : 'Subtotal operativo conocido';
+                $total[12] = round((float) $operationalValues->sum(), 2);
+            } elseif ($partialValues->isNotEmpty()) {
+                $total[0] = $partialValues->count() === $rowCollection->count()
+                    ? 'Estimación parcial · no aprobable'
+                    : 'Estimación parcial conocida · no aprobable';
+                $total[12] = round((float) $partialValues->sum(), 2);
+            } else {
+                $total[0] = 'Pendiente';
+            }
+        }
+
+        foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10] as $index) {
+            $values = collect($resolvedColumns[$index] ?? []);
+            if ($rows !== [] && $values->every(fn (mixed $value): bool => is_numeric($value))) {
+                $total[$index] = $index >= 7 && $index <= 9
+                    ? round((float) $values->sum(), 2)
+                    : (int) $values->sum();
+            }
+        }
+
+        return [
+            'name' => 'Delegaciones',
+            'title' => 'Comisiones de Delegaciones',
+            'metadata' => [
+                ['label' => 'Periodo seleccionado', 'value' => $month],
+                ['label' => 'Estado', 'value' => $statusLabel],
+            ],
+            'headers' => $headers,
+            'rows' => $sheetRows,
+            'totals' => $total,
+            'cell_formats' => $cellFormats,
+            'column_formats' => [
+                2 => 'integer',
+                3 => 'integer',
+                4 => 'integer',
+                5 => 'integer',
+                6 => 'integer',
+                7 => 'currency',
+                8 => 'currency',
+                9 => 'currency',
+                10 => 'integer',
+                11 => 'decimal',
+                12 => 'currency',
+            ],
+        ];
+    }
+
+    /** @return array{value: string|float, format: string|null} */
+    private function storeManagerExecutiveTotalCell(array $row, string $statusLabel): array
+    {
+        if (is_numeric($row['total_commission'] ?? null)) {
+            return [
+                'value' => round((float) $row['total_commission'], 2),
+                'format' => match ($statusLabel) {
+                    'Definitivo' => 'currency_definitive',
+                    'Pendiente de aprobación', 'Calculada · pendiente de aprobación' => 'currency_pending',
+                    'Cálculo reabierto' => 'currency_reopened',
+                    default => 'currency_provisional',
+                },
+            ];
+        }
+
+        if (is_numeric($row['store_manager_operational_total'] ?? null)) {
+            return [
+                'value' => round((float) $row['store_manager_operational_total'], 2),
+                'format' => 'currency_operational',
+            ];
+        }
+
+        if (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+            return [
+                'value' => max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2)),
+                'format' => 'currency_partial',
+            ];
+        }
+
+        if (is_numeric($row['store_manager_partial_total'] ?? null)) {
+            return [
+                'value' => max(0.0, round((float) $row['store_manager_partial_total'], 2)),
+                'format' => 'currency_partial',
+            ];
+        }
+
+        return ['value' => 'Pendiente', 'format' => null];
     }
 
     /**

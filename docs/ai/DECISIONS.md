@@ -2544,3 +2544,81 @@ Octubre y periodos anteriores conservan la semántica anterior; snapshots
 definitivos no se reinterpretan. No cambian los tramos del calculador,
 financiación/garantías, entregas físicas, objetivos, el informe individual de
 comerciales, permisos, cierres ni datos de Salesforce.
+
+## 2026-12-17 — capa ejecutiva de Delegaciones separada del exportador técnico
+
+La pestaña Delegaciones necesita una salida legible para Dirección y roles
+operativos sin perder el contrato de auditoría existente. Se añade una ruta
+específica, `export/delegaciones.xlsx`, que reutiliza el payload, el ámbito, la
+autorización y el snapshot del dashboard, pero materializa solo las 13 columnas
+ejecutivas confirmadas. El exportador histórico y sus campos técnicos no se
+reescriben ni se exponen como sustituidos por una segunda fórmula.
+
+La tabla Blade elimina únicamente `Compartidas` y `Estado`, renombra en
+presentación `Entregas físicas` a `Entregas` y `Entregas individuales` a
+`Ventas`, y mantiene el orden y los campos de origen. El equipo económico
+presenta el desglose solicitado sin repetir desde noviembre el contador
+computable histórico. Los avisos globales se compactan en un diálogo, pero las
+incidencias siguen en el contrato interno y continúan gobernando readiness,
+certificación y cierre.
+
+Los valores incompletos no se convierten en totales aprobables: la pantalla
+muestra `Pendiente`, la hoja conserva nulos y etiqueta `Subtotal conocido` si
+solo puede sumar valores disponibles. La autorización se valida en servidor y
+la exportación de área/delegación conserva sus restricciones. El cambio es de
+presentación/exportación, no modifica fórmulas, fuentes, objetivos, permisos,
+dependencias, cierres ni datos productivos.
+
+## 2026-12-17 — corrección puntual del alias de reseñas de Manresa
+
+La localización autorizada para Manresa es `HR Motor Manresa`, sustituyendo el
+alias anterior que devolvía `404 Location not found`. El cambio se limita a
+`GOOGLE_REVIEWS_LOCATION_BY_DELEGATION`; no crea una excepción económica ni
+modifica la identidad física, objetivos, fórmulas, umbrales, cierres o
+snapshots.
+
+La regresión consulta la misma configuración y servicio de reseñas con el mes
+`11-26`, verifica estado `available`, 9 reseñas y media 4,11, y delega el
+importe a `StoreManagerCommissionPlanCalculator::storeReviewAdjustment()`.
+Con la fórmula vigente el resultado esperado es `+150 EUR`; Badajoz mantiene
+su excepción independiente.
+
+## 2026-12-17 — estados económicos compactos en la salida ejecutiva
+
+La tabla ejecutiva y su XLSX mantienen una única columna `Total`, por lo que
+los importes que ya existen en el payload se presentan con esta prioridad
+estricta: `total_commission` → `store_manager_operational_total` →
+`store_manager_partial_estimate_total` → `store_manager_partial_total` →
+`Pendiente`. El subtotal parcial conserva su valor aritmético sin suelo para
+auditoría; el suelo cero solo se aplica a la celda de estimación/subtotal
+parcial. Un live calculado, operativo o parcial no es una liquidación aprobable;
+`Definitivo` queda reservado al snapshot de Delegaciones efectivamente
+aprobado. `Calculada · pendiente de aprobación`, `Cálculo reabierto`, `Cálculo
+provisional`, `Operativo provisional`, `Estimación parcial · no aprobable`,
+`Subtotal parcial · no aprobable` y `Pendiente` permanecen explícitos como
+estados no definitivos.
+
+En XLSX se conserva el valor numérico y se aplica un formato por celda al
+`Total`, con el estado como sufijo (`Definitivo`, `Pendiente de aprobación`,
+`Cálculo reabierto`, `Cálculo provisional`, `Operativo provisional` o
+`Estimación parcial · no aprobable`); así Excel puede ordenar y calcular sin
+confundir un importe provisional con una liquidación aprobada. Las celdas
+desconocidas permanecen sin valor numérico —`Pendiente` en la fila—, sin
+convertirlas en cero; un cero acreditado sí conserva tipo numérico. Esta
+decisión es presentacional, no modifica ninguna fórmula, fuente, cierre,
+snapshot, permiso ni el contrato técnico histórico.
+
+## 2026-12-17 — resolución única de filas y totales en Delegaciones
+
+La exportación ejecutiva debe agregar cada columna a partir del mismo valor
+resuelto que escribe en la fila. Esto es obligatorio para la compatibilidad
+histórica: `deliveries_count`, `prima_final` y `reviews_commission_amount`
+pueden completar únicamente celdas legacy ausentes, y sus equivalencias deben
+participar también en el total de columna. `null` continúa significando dato
+desconocido y no se sustituye por cero.
+
+Cuando se exporta Delegaciones, el mes se normaliza con
+`CommissionMonthResolver` y se consulta primero el snapshot candidato o
+definitivo. El dashboard live solo se construye si no hay snapshot válido. El
+recorte por zona o delegación se mantiene después de seleccionar el payload;
+no se cambian permisos, fórmulas, cierres, snapshots ni fuentes remotas.
