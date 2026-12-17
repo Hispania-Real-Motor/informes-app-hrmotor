@@ -15112,6 +15112,7 @@ controles de readiness y el exportador técnico histórico.
 ### Archivos modificados
 
 - `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
 - `app/Support/SimpleXlsxWorkbookWriter.php`
 - `resources/views/reports/commercial-commissions/index.blade.php`
 - `routes/web.php`
@@ -15119,6 +15120,8 @@ controles de readiness y el exportador técnico histórico.
 - `tests/Feature/CommissionMonthClosureTest.php`
 - `tests/Feature/CommissionVisibilitySecurityTest.php`
 - `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
+- `tests/Unit/CommercialCommissionDelegationReviewsServiceTest.php`
+- `composer.lock`
 - `docs/informe-comisiones.md`
 - `docs/informe-llamadas.md`
 - `docs/informe-campanas.md`
@@ -15156,9 +15159,11 @@ controles de readiness y el exportador técnico histórico.
 
 ### Base de datos, seguridad y rendimiento
 
-No hay migraciones, cambios de configuración, dependencias, escrituras en
-Salesforce, sincronizaciones productivas ni alteraciones de cierres o
-snapshots. La exportación valida en servidor el rol, el permiso de exportación,
+No hay migraciones, cambios de configuración, escrituras en Salesforce,
+sincronizaciones productivas ni alteraciones de cierres o snapshots. Con
+autorización explícita se actualizó únicamente `composer.lock`: Guzzle
+`7.17.5 → 7.19.1` y PSR-7 `2.13.7 → 2.13.8`; `composer.json` permanece intacto.
+La exportación valida en servidor el rol, el permiso de exportación,
 el ámbito de Area Manager/delegación y el snapshot aplicable; no confía en
 ocultación CSS o JavaScript para seguridad. El endpoint reutiliza el dashboard
 y sus precargas, sin consultas remotas ni N+1 adicionales. No se modificaron
@@ -15170,6 +15175,8 @@ Vite.
 - Preflight: `PREFLIGHT_STATUS=READY` con `scripts/test-preflight.ps1
   -NoDependencyInstall`.
 - `SimpleXlsxWorkbookWriterTest`: 2 tests, 16 assertions, correcto.
+- `CommercialCommissionDelegationReviewsServiceTest`: 11 tests, 61
+  assertions, correcto.
 - `CommercialCommissionDashboardTest`: 67 tests, 646 assertions, correcto.
 - `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions, correcto.
 - `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions,
@@ -15177,6 +15184,14 @@ Vite.
 - `CommissionMonthClosureTest`: 24 tests, 202 assertions, correcto.
 - `ReportAccessManagementTest`: 11 tests, 78 assertions, correcto.
 - `ContactCenterCommissionDashboardTest`: 16 tests, 135 assertions, correcto.
+- `composer audit --locked --no-dev --format=json`: `advisories: []`.
+- `composer validate --no-check-publish --strict`: correcto.
+- Suite completa mediante `scripts/run-testing-tests.ps1 -Runner artisan -Suite
+  All -NoAnsi`: 2.127 tests, 2.096 pasados, 17 fallos y 13 errores. Los
+  fallos se limitaron a timeouts de Stock/Llamadas, scheduler operativo no
+  habilitado y transporte de correo de pruebas; no afectaron los módulos de
+  Comisiones ni la actualización de Guzzle. Las suites focalizadas posteriores
+  al cambio de lock pasan.
 - Pint sobre los PHP y tests afectados: correcto.
 - Lint PHP sobre controlador, escritor y rutas: correcto.
 - `git diff --check`: correcto.
@@ -15188,7 +15203,9 @@ Vite.
 
 ### Cambios de base de datos y acciones manuales
 
-No hay cambios de base de datos ni configuración. La exportación es de lectura
+No hay cambios de base de datos ni configuración. La actualización de
+dependencias queda limitada al lock autorizado y requiere revisar `composer
+audit` en CI. La exportación es de lectura
 y no requiere importación, sincronización ni una acción productiva. Antes de
 integrar, revisar en GitHub los seis checks del SHA final y mantener la PR en
 draft. No hacer merge ni desplegar.
@@ -15199,8 +15216,9 @@ La tabla ejecutiva no sustituye el contrato técnico histórico; cualquier
 auditoría que necesite IDs, evidencia o incidencias detalladas debe utilizar
 el payload/propio exportador técnico. Los importes incompletos permanecen
 pendientes y no aprobables. Los snapshots definitivos anteriores no se
-recalculan. La PR y sus seis checks remotos todavía deben publicarse y
-confirmarse contra el SHA final.
+recalculan. El validador local completo conserva fallos preexistentes/no
+relacionados descritos arriba; el CI remoto debe confirmar los seis checks del
+SHA final antes de integrar.
 
 `Docs-Impact: updated`
 `Docs-Matrix-Impact: updated`
