@@ -5,9 +5,9 @@
 ### Alcance y estado Git
 
 La revisión se contrastó contra `origin/main`
-(`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y el HEAD observado
-`34e65382c4e29fa84a5b4765e9da42b4a5c3e21a`, que conserva el merge normal de
-`origin/main` y la regresión integrada de noviembre de 2026. Durante la
+(`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y el diff de la rama, que
+conserva el merge normal de `origin/main` y la regresión integrada de noviembre
+de 2026. Durante la
 revisión apareció el commit concurrente `34e65382` de artefactos CSS; solo
 actualiza un hash versionado y su manifest. No se modificó ni se revirtió.
 
@@ -36,12 +36,11 @@ Salesforce/Meta/Google o bases de datos productivas, ni suites de aplicación.
 
 ### Validación y límites de esta revisión
 
-La validación de enlaces/referencias y `git diff --check` queda pendiente de
-ejecución tras este bloque. El validador documental requiere SHA base, HEAD y
-el cuerpo real de la PR; ese cuerpo no está disponible en este worktree. No se
-reutilizan los recuentos de pruebas registrados en secciones históricas como
-resultado de esta revisión. La evidencia de pruebas de la PR sigue siendo
-sintética y local y no acredita cobertura productiva.
+La validación de enlaces/referencias y `git diff --check` quedó correcta tras
+este bloque. El validador documental no pudo ejecutarse localmente por falta de
+un intérprete Python utilizable, pero `docs-integrity` terminó verde en CI sobre
+el SHA final. La evidencia de pruebas de Campañas sigue siendo sintética y
+local; no acredita cobertura productiva.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
@@ -104,6 +103,12 @@ reprodujo con Node 22.12.0, `npm ci --ignore-scripts`, `view:clear` y `npm run
 build`. El commit `34e65382c4e29fa84a5b4765e9da42b4a5c3e21a` contiene únicamente
 el rename del CSS y su referencia en `public/build/manifest.json`; el build
 limpio y `npm run verify:assets` pasan localmente.
+
+La ejecución posterior sobre `b0805f7504e7d7b80b0b5b69a7754b8e07d0c5d3`
+terminó con `test`, `stock-mariadb-10-6`, `stock-mysql-8-0`,
+`october-provisional-mariadb`, `october-provisional-mysql` y `docs-integrity`
+en verde. El SHA es mergeable contra `main`, permanece en draft y no se hizo
+merge de la PR.
 
 ## 2026-12-16 — correcciones obligatorias PR #193: revisiones acumulativas y cobertura verificable
 
