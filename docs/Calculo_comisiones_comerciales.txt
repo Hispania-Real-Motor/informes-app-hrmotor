@@ -123,6 +123,13 @@ reseñas con ajuste neutro `0,00 EUR` y etiqueta «No aplicable — delegación
 cerrada». El error técnico se conserva y otras delegaciones continúan
 bloqueando. Una respuesta válida de Badajoz usa la fórmula habitual.
 
+Manresa resuelve el alias de reseñas a `HR Motor Manresa`. Para noviembre de
+2026, la respuesta válida acreditada de 9 reseñas con valoración media 4,11
+queda en estado técnico `available` y pasa a la misma función
+`storeReviewAdjustment()` que cualquier otra delegación; con el umbral vigente
+el ajuste es `+150 EUR`. No existe una excepción económica específica para
+Manresa.
+
 El subtotal `store_manager_partial_total` permanece sin suelo para auditoría.
 La presentación parcial usa `store_manager_partial_estimate_total = max(0,
 subtotal)` y no se suma como importe aprobado ni sobrescribe los totales
@@ -1621,3 +1628,39 @@ Los tramos de `individualDeliveryIncentive()` y los importes de financiación,
 garantías y penalización no cambian. La regla no altera entregas físicas,
 objetivos, el informe individual de comerciales, cierres definitivos ni
 snapshots históricos; octubre queda bajo el contrato anterior.
+
+Actualización de presentación ejecutiva de Delegaciones (2026-12-17):
+
+- La tabla activa de Delegaciones conserva las columnas económicas y de
+  auditoría necesarias, eliminando únicamente `Compartidas` y `Estado`. El
+  orden de presentación es `Tienda`, `Jefe`, `Meta entregas`, `Entregas`,
+  `Ventas`, `Meta compras`, `Compras`, `Incentivo entregas`, `Incentivo
+  compras`, `Reseñas`, `Equipo económico`, `Total` e `Incidencias`. Los nombres
+  `Entregas` y `Ventas` solo renombran la presentación de los campos existentes;
+  no alteran contadores, universos ni fórmulas.
+- La vista ejecutiva muestra el jefe y los importes de incentivo de forma
+  compacta. El detalle conserva las ventas como propietario, las compartidas
+  propias, el total de ventas, incentivo, financiación, garantías,
+  penalización, fecha laboral, antigüedad y subtotal. Desde noviembre no se
+  repite el contador de ventas computables; la distinción histórica permanece
+  donde sea necesaria para auditoría.
+- `GET /informes/comisiones-comerciales/export/delegaciones.xlsx` genera una
+  hoja nativa `Delegaciones` con `Tienda`, `Jefe`, `Meta entregas`, `Entregas`,
+  `Ventas`, `Meta compras`, `Compras`, `Incentivo entregas`, `Incentivo
+  compras`, `Reseñas — importe`, `Número de reseñas`, `Valoración media` y
+  `Total`. La hoja excluye equipo económico, incidencias, IDs y evidencia
+  técnica; conserva el mes, el ámbito, permisos y snapshot de la pantalla.
+  Los importes y recuentos se escriben como números, los desconocidos como
+  nulos y un conjunto incompleto se rotula como subtotal conocido sin hacerlo
+  aprobable.
+- El exportador histórico de auditoría y su contrato técnico permanecen
+  intactos. La pantalla sustituye el botón visible de Delegaciones por la
+  salida ejecutiva, sin eliminar los datos internos ni los controles de
+  preparación, certificación y cierre. Las incidencias globales se muestran
+  como acceso compacto a un diálogo, pero siguen bloqueando cuando el backend
+  determina que deben bloquear.
+- Esta capa no modifica `StoreManagerCommissionPlanCalculator`, los objetivos,
+  las fuentes, las reglas de compartidas, los snapshots definitivos ni los
+  datos productivos. No requiere migraciones, nuevas dependencias, variables de
+  entorno ni compilación Vite porque el cambio de interfaz es Blade/PHP y no
+  cambia inputs JavaScript/CSS.

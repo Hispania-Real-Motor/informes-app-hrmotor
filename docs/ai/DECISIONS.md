@@ -2544,3 +2544,41 @@ Octubre y periodos anteriores conservan la semántica anterior; snapshots
 definitivos no se reinterpretan. No cambian los tramos del calculador,
 financiación/garantías, entregas físicas, objetivos, el informe individual de
 comerciales, permisos, cierres ni datos de Salesforce.
+
+## 2026-12-17 — capa ejecutiva de Delegaciones separada del exportador técnico
+
+La pestaña Delegaciones necesita una salida legible para Dirección y roles
+operativos sin perder el contrato de auditoría existente. Se añade una ruta
+específica, `export/delegaciones.xlsx`, que reutiliza el payload, el ámbito, la
+autorización y el snapshot del dashboard, pero materializa solo las 13 columnas
+ejecutivas confirmadas. El exportador histórico y sus campos técnicos no se
+reescriben ni se exponen como sustituidos por una segunda fórmula.
+
+La tabla Blade elimina únicamente `Compartidas` y `Estado`, renombra en
+presentación `Entregas físicas` a `Entregas` y `Entregas individuales` a
+`Ventas`, y mantiene el orden y los campos de origen. El equipo económico
+presenta el desglose solicitado sin repetir desde noviembre el contador
+computable histórico. Los avisos globales se compactan en un diálogo, pero las
+incidencias siguen en el contrato interno y continúan gobernando readiness,
+certificación y cierre.
+
+Los valores incompletos no se convierten en totales aprobables: la pantalla
+muestra `Pendiente`, la hoja conserva nulos y etiqueta `Subtotal conocido` si
+solo puede sumar valores disponibles. La autorización se valida en servidor y
+la exportación de área/delegación conserva sus restricciones. El cambio es de
+presentación/exportación, no modifica fórmulas, fuentes, objetivos, permisos,
+dependencias, cierres ni datos productivos.
+
+## 2026-12-17 — corrección puntual del alias de reseñas de Manresa
+
+La localización autorizada para Manresa es `HR Motor Manresa`, sustituyendo el
+alias anterior que devolvía `404 Location not found`. El cambio se limita a
+`GOOGLE_REVIEWS_LOCATION_BY_DELEGATION`; no crea una excepción económica ni
+modifica la identidad física, objetivos, fórmulas, umbrales, cierres o
+snapshots.
+
+La regresión consulta la misma configuración y servicio de reseñas con el mes
+`11-26`, verifica estado `available`, 9 reseñas y media 4,11, y delega el
+importe a `StoreManagerCommissionPlanCalculator::storeReviewAdjustment()`.
+Con la fórmula vigente el resultado esperado es `+150 EUR`; Badajoz mantiene
+su excepción independiente.

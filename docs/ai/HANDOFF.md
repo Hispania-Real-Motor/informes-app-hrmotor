@@ -15092,3 +15092,126 @@ responsables, sincronizar producción ni ejecutar Salesforce.
 La evidencia productiva del roster, los importes reales y la revisión manual de
 traslados siguen dependiendo de sus controles de fuente y cierre. Los snapshots
 definitivos anteriores no se reinterpretan.
+
+## Simplificación visual y exportación ejecutiva de Delegaciones — 2026-12-17
+
+### Resumen y alcance
+
+Se creó la rama `codex/delegations-executive-report` desde el `origin/main`
+vigente (`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) después de integrar PR
+#194. El cambio se limita a la presentación de Comisiones → Delegaciones y a
+una exportación XLSX ejecutiva. Se conservaron las fórmulas, los universos, la
+atribución física/económica, los snapshots definitivos, los permisos, los
+controles de readiness y el exportador técnico histórico.
+
+### Archivos modificados
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Support/SimpleXlsxWorkbookWriter.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `routes/web.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/CommissionMonthClosureTest.php`
+- `tests/Feature/CommissionVisibilitySecurityTest.php`
+- `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones adoptadas
+
+- La tabla ejecutiva conserva el orden confirmado: Tienda, Jefe, Meta
+  entregas, Entregas, Ventas, Meta compras, Compras, Incentivo entregas,
+  Incentivo compras, Reseñas, Equipo económico, Total e Incidencias.
+- Solo se retiran Compartidas y Estado; Entregas y Ventas son etiquetas de
+  presentación sobre los campos existentes.
+- La nueva ruta `export/delegaciones.xlsx` genera una hoja `Delegaciones` con
+  las 13 columnas ejecutivas, tipos numéricos, nulos, metadatos de periodo y
+  estado, filtro, cabecera inmovilizada y subtotal conocido cuando la fuente
+  está incompleta. Equipo económico, Incidencias, IDs y evidencia técnica no
+  se exportan.
+- La pantalla conserva el desglose de ventas como propietario, ventas
+  compartidas propias, total de ventas, incentivo, financiación, garantías,
+  penalización, fecha laboral, antigüedad y subtotal; desde noviembre no
+  repite el contador computable histórico.
+- Los avisos globales se muestran como `Incidencias globales (N)` con el
+  diálogo existente. Agruparlos no elimina incidencias ni cambia la
+  certificación.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de configuración, dependencias, escrituras en
+Salesforce, sincronizaciones productivas ni alteraciones de cierres o
+snapshots. La exportación valida en servidor el rol, el permiso de exportación,
+el ámbito de Area Manager/delegación y el snapshot aplicable; no confía en
+ocultación CSS o JavaScript para seguridad. El endpoint reutiliza el dashboard
+y sus precargas, sin consultas remotas ni N+1 adicionales. No se modificaron
+inputs JavaScript/CSS ni `public/build`, por lo que no se ejecutó compilación
+Vite.
+
+### Pruebas y verificaciones
+
+- Preflight: `PREFLIGHT_STATUS=READY` con `scripts/test-preflight.ps1
+  -NoDependencyInstall`.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 16 assertions, correcto.
+- `CommercialCommissionDashboardTest`: 67 tests, 646 assertions, correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions, correcto.
+- `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions,
+  correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions, correcto.
+- `ReportAccessManagementTest`: 11 tests, 78 assertions, correcto.
+- `ContactCenterCommissionDashboardTest`: 16 tests, 135 assertions, correcto.
+- Pint sobre los PHP y tests afectados: correcto.
+- Lint PHP sobre controlador, escritor y rutas: correcto.
+- `git diff --check`: correcto.
+- La documentación se revisó manualmente y se actualizó la matriz. El agente
+  `report_docs_maintainer` no estuvo disponible por un error de creación de
+  proceso en esta sesión; se aplicó y revisó el fallback manual. El validador
+  Python local no está disponible en este worktree; `Documentation integrity`
+  debe validar el SHA publicado.
+
+### Cambios de base de datos y acciones manuales
+
+No hay cambios de base de datos ni configuración. La exportación es de lectura
+y no requiere importación, sincronización ni una acción productiva. Antes de
+integrar, revisar en GitHub los seis checks del SHA final y mantener la PR en
+draft. No hacer merge ni desplegar.
+
+### Riesgos o elementos pendientes
+
+La tabla ejecutiva no sustituye el contrato técnico histórico; cualquier
+auditoría que necesite IDs, evidencia o incidencias detalladas debe utilizar
+el payload/propio exportador técnico. Los importes incompletos permanecen
+pendientes y no aprobables. Los snapshots definitivos anteriores no se
+recalculan. La PR y sus seis checks remotos todavía deben publicarse y
+confirmarse contra el SHA final.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: presentación ejecutiva y exportación XLSX con contrato económico sin cambios`
+
+## Adenda — corrección de reseñas de Manresa — 2026-12-17
+
+Antes de publicar la PR se incorporó el ajuste puntual solicitado:
+
+- `GOOGLE_REVIEWS_LOCATION_BY_DELEGATION['manresa']` ahora resuelve
+  `HR Motor Manresa` en lugar de `HR Motor || Manresa`.
+- Se añadió la regresión `test_manresa_uses_the_confirmed_location_and_valid_reviews_keep_the_existing_positive_adjustment` en
+  `tests/Unit/CommercialCommissionDelegationReviewsServiceTest.php`. Usa el
+  mes `11-26`, comprueba la localización, estado `available`, HTTP 200, 9
+  reseñas y media 4,11, y llama al calculador existente para verificar
+  `+150 EUR`; no replica la fórmula en el test.
+- Se comprobó que Manresa no activa ninguna excepción económica y que la
+  excepción de Badajoz permanece intacta.
+
+La actualización documental se reflejó en el informe, el cálculo, la matriz y
+DECISIONS. No se modificaron fórmulas, umbrales, incentivos, penalizaciones,
+objetivos, cierres, snapshots ni datos productivos. El siguiente paso es
+repetir la suite unitaria de reseñas y la validación focal de Comisiones antes
+de crear el commit/publicar la PR.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Reason: alias de endpoint de reseñas de Manresa corregido con regresión económica sobre la fórmula vigente`

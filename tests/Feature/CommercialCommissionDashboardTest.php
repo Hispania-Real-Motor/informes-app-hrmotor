@@ -83,6 +83,64 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertSame('Objetivo no aplicable', $liveSheet['rows'][0][array_search('Estado objetivo', $liveSheet['headers'], true)]);
     }
 
+    public function test_store_manager_executive_sheet_uses_the_confirmed_columns_without_technical_fields(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+        $rows = [
+            [
+                'delegation_name' => 'Rivas',
+                'store_manager_name' => 'Jefe Rivas',
+                'target_deliveries' => 10,
+                'deliveries_count' => 18,
+                'individual_deliveries_count' => 17,
+                'target_purchases' => 5,
+                'purchases_count' => 5,
+                'store_deliveries_incentive' => 120.0,
+                'store_purchases_incentive' => 80.0,
+                'store_reviews_adjustment' => 150.0,
+                'reviews_count' => 6,
+                'reviews_average_rating' => 5.0,
+                'total_commission' => 350.0,
+            ],
+            [
+                'delegation_name' => 'Castellón',
+                'store_manager_name' => null,
+                'target_deliveries' => 10,
+                'deliveries_count' => 9,
+                'individual_deliveries_count' => 9,
+                'target_purchases' => 5,
+                'purchases_count' => 4,
+                'store_deliveries_incentive' => 60.0,
+                'store_purchases_incentive' => null,
+                'store_reviews_adjustment' => null,
+                'reviews_count' => null,
+                'reviews_average_rating' => null,
+                'total_commission' => null,
+            ],
+        ];
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), $rows, '2026-11', 'Calculada · pendiente de aprobación');
+
+        $this->assertSame([
+            'Tienda', 'Jefe', 'Meta entregas', 'Entregas', 'Ventas', 'Meta compras', 'Compras',
+            'Incentivo entregas', 'Incentivo compras', 'Reseñas — importe', 'Número de reseñas',
+            'Valoración media', 'Total',
+        ], $sheet['headers']);
+        $this->assertSame('Jefe Rivas', $sheet['rows'][0][1]);
+        $this->assertSame(17, $sheet['rows'][0][4]);
+        $this->assertNull($sheet['rows'][1][8]);
+        $this->assertNull($sheet['rows'][1][10]);
+        $this->assertSame('Subtotal conocido', $sheet['totals'][0]);
+        $this->assertSame(350.0, $sheet['totals'][12]);
+        $this->assertNull($sheet['totals'][11]);
+        $this->assertSame('2026-11', $sheet['metadata'][0]['value']);
+        $this->assertNotContains('Compartidas', $sheet['headers']);
+        $this->assertNotContains('Estado', $sheet['headers']);
+        $this->assertNotContains('Equipo económico', $sheet['headers']);
+        $this->assertNotContains('Incidencias', $sheet['headers']);
+    }
+
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void
     {
         config()->set('services.informes_auth.enabled', true);
@@ -361,6 +419,120 @@ class CommercialCommissionDashboardTest extends TestCase
                 ->assertSee('GLOBAL-TECHNICAL-ISSUE')
                 ->assertSee('Estas incidencias bloquean la certificación del periodo');
         }
+    }
+
+    public function test_delegations_view_uses_the_executive_columns_and_compact_incident_access(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: true,
+            includeDetails: true,
+        );
+        $payload['ready'] = false;
+        $payload['issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
+        $payload['warnings'] = [];
+        $payload['delegation_global_issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
+        $payload['store_manager_plan'] = 'october_2026';
+        $payload['delegation_rows'] = [[
+            'delegation_name' => 'Rivas',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => 'Jefe visible',
+            'store_manager_alert' => 'Revisar rotación',
+            'store_manager_manager_operational_status_label' => 'Cierre histórico verificado',
+            'target_deliveries' => 10,
+            'deliveries_count' => 18,
+            'individual_deliveries_count' => 17,
+            'target_purchases' => 5,
+            'purchases_count' => 5,
+            'store_deliveries_incentive' => 120.0,
+            'store_purchases_incentive' => 80.0,
+            'store_reviews_adjustment' => 150.0,
+            'reviews_count' => 6,
+            'reviews_average_rating' => 5.0,
+            'reviews_technical_status' => 'available',
+            'reviews_exception_applied' => false,
+            'team_components' => [
+                '005-TEAM' => [
+                    'member_name' => 'Comercial visible',
+                    'own_non_shared_deliveries' => 10,
+                    'own_shared_deliveries' => 7,
+                    'owner_total_deliveries' => 17,
+                    'computable_individual_deliveries' => 17,
+                    'owner_shared_delivery_credit_enabled' => true,
+                    'delivery_incentive' => 120.0,
+                    'financing' => 80.0,
+                    'guarantee' => 20.0,
+                    'penalty' => 0.0,
+                    'subtotal' => 220.0,
+                ],
+            ],
+            'store_manager_economic_team_status_label' => 'Equipo económico con miembros',
+            'store_manager_issues' => [],
+            'total_commission' => 350.0,
+        ]];
+
+        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')->withAnyArgs()->andReturn($payload);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $html = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
+            ->assertOk()
+            ->assertSee('Exportar comisiones de delegaciones')
+            ->assertDontSee('Descargar CSV de auditoria de entregas')
+            ->assertSee('Incidencias globales (1)')
+            ->assertSee('GLOBAL-TECHNICAL-ISSUE')
+            ->assertDontSee('Conciliacion del universo')
+            ->assertDontSee('Diagnostico de datos base')
+            ->assertDontSee('El informe no esta listo para calculo final.')
+            ->assertDontSee('Pendiente EUR')
+            ->getContent();
+        preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
+        $table = $matches[0] ?? '';
+
+        $expectedHeaders = [
+            'Tienda', 'Jefe', 'Meta entregas', 'Entregas', 'Ventas', 'Meta compras', 'Compras',
+            'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Equipo económico', 'Total', 'Incidencias',
+        ];
+        $previousPosition = -1;
+        foreach ($expectedHeaders as $header) {
+            $position = strpos($table, '>'.$header.'</th>');
+            $this->assertNotFalse($position, "No se encontró la cabecera {$header}.");
+            $this->assertGreaterThan($previousPosition, $position, "La cabecera {$header} está fuera de orden.");
+            $previousPosition = $position;
+        }
+        $this->assertStringNotContainsString('>Compartidas</th>', $table);
+        $this->assertStringNotContainsString('>Estado</th>', $table);
+        $this->assertStringContainsString('Jefe visible', $table);
+        $this->assertStringNotContainsString('Cierre histórico verificado', $table);
+        $this->assertStringNotContainsString('Revisar rotación', $table);
+        $this->assertStringContainsString('Ventas como propietario', $table);
+        $this->assertStringContainsString('Ventas compartidas propias', $table);
+        $this->assertStringContainsString('Total ventas', $table);
+        $this->assertStringContainsString('Incentivo ventas', $table);
+        $this->assertStringNotContainsString('Ventas computables', $table);
+
+        $export = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-11')
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($export->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertSame(1, substr_count($workbook, '<sheet '));
+        $this->assertStringContainsString('Comisiones de Delegaciones', $sheet);
+        $this->assertStringContainsString('Reseñas — importe', $sheet);
+        $this->assertStringNotContainsString('Equipo económico', $sheet);
+        $this->assertStringNotContainsString('Incidencias', $sheet);
     }
 
     public function test_dashboard_renderiza_el_detalle_mensual_de_junio_sin_tablas_historicas(): void

@@ -194,6 +194,12 @@ identidades físicas ni económicas. El mapeo no crea objetivos ni reasigna
 compras; la única incorporación transitoria de Santa Bárbara es la alta
 administrativa 0/0 descrita arriba.
 
+Manresa usa la localización confirmada `HR Motor Manresa`. En noviembre de
+2026 la respuesta válida acreditada devuelve 9 reseñas y valoración media
+4,11; la fórmula existente produce el ajuste positivo de `+150 EUR`. Este
+alias solo corrige la localización del endpoint: no crea una excepción
+económica ni modifica objetivos, identidades, cierres o snapshots.
+
 Desde `2026-11`, si Badajoz (`HR Motor || Badajoz`) devuelve un error remoto o
 de transporte, se aplica la excepción centralizada de delegación cerrada:
 ajuste económico `0,00 EUR`, etiqueta «No aplicable — delegación cerrada» y
@@ -1966,3 +1972,49 @@ de diez. El incentivo teórico de un traslado también incluye las compartidas
 propias elegibles, pero la distribución interdelegación sigue pendiente cuando
 la atribución mensual requiere revisión manual. Octubre y snapshots definitivos
 anteriores no se reinterpretan.
+
+### Simplificación ejecutiva de Comisiones → Delegaciones — 2026-12-17
+
+La pestaña **Delegaciones** conserva los datos y contratos económicos existentes,
+pero presenta una tabla ejecutiva más compacta. El orden visible es: **Tienda,
+Jefe, Meta entregas, Entregas, Ventas, Meta compras, Compras, Incentivo
+entregas, Incentivo compras, Reseñas, Equipo económico, Total e Incidencias**.
+Solo se eliminan de esta tabla las columnas redundantes **Compartidas** y
+**Estado**. «Entregas» y «Ventas» son etiquetas de presentación: no cambian
+`deliveries_count`, `individual_deliveries_count`, los universos ni ninguna
+fórmula.
+
+El jefe se muestra como nombre en la celda ejecutiva; la procedencia,
+rotaciones y evidencias siguen disponibles en el contrato interno y en los
+controles de auditoría. Los incentivos muestran únicamente el importe. La
+columna **Reseñas** mantiene el importe en la primera línea y el recuento,
+valoración o estado técnico en la segunda, distinguiendo cero válido,
+pendiente, localización no mapeada y error remoto. Una comisión incompleta se
+presenta como **Pendiente** y nunca como importe aprobable; el subtotal
+aritmético parcial permanece en el desglose técnico.
+
+El desglose económico usa **Ventas como propietario**, **Ventas compartidas
+propias**, **Total ventas**, **Incentivo ventas**, **Financiación**,
+**Garantías**, **Penalización ordinaria**, **Fecha laboral**, **Antigüedad** y
+**Subtotal**. Desde noviembre de 2026 no repite el contador histórico de ventas
+computables; los periodos históricos conservan su semántica cuando es
+necesario para auditoría.
+
+El botón ejecutivo de Delegaciones genera una hoja XLSX nativa `Delegaciones`
+con **Tienda, Jefe, Meta entregas, Entregas, Ventas, Meta compras, Compras,
+Incentivo entregas, Incentivo compras, Reseñas — importe, Número de reseñas,
+Valoración media y Total**. No exporta el equipo económico ni las incidencias
+de la interfaz ejecutiva, ni IDs, campos técnicos o evidencia individual. Los
+importes son numéricos con formato EUR, los contadores son enteros, la
+valoración conserva decimales y los valores desconocidos permanecen nulos.
+El resultado usa el mismo ámbito, permisos, mes, snapshot aprobado o cálculo
+live que la pantalla; no existe una segunda fórmula. Las filas incompletas no
+se convierten en liquidaciones y el total de una exportación incompleta se
+identifica como subtotal conocido.
+
+Los avisos globales extensos de la pestaña se concentran en un diálogo
+**Incidencias globales (N)**; el backend conserva todas las incidencias y los
+controles de certificación. Conciliación del universo y diagnóstico de datos
+base siguen disponibles fuera de la vista ejecutiva de Delegaciones. No se
+modifican fórmulas, fuentes, permisos, cierres definitivos, exportadores
+históricos ni datos productivos.

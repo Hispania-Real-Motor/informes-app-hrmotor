@@ -518,6 +518,72 @@ class CommercialCommissionDashboardController extends Controller
         ]);
     }
 
+    public function exportDelegationsXlsx(
+        Request $request,
+        CommercialCommissionDashboardService $dashboard,
+        SimpleXlsxWorkbookWriter $workbookWriter,
+        AreaRestrictedCommissionScope $areaScope,
+        CommercialCommissionClosureService $closureService,
+    ) {
+        $role = ReportUserAccess::role($request);
+        abort_unless(in_array($role, [
+            ReportUser::ROLE_ADMIN,
+            ReportUser::ROLE_DIRECTOR,
+            ReportUser::ROLE_AREA_MANAGER,
+            ReportUser::ROLE_DELEGATION_MANAGER,
+        ], true), 403);
+        abort_unless(ReportUserAccess::canExportReport($request, 'commercial-commissions'), 403);
+
+        $isAreaRestricted = ReportUserAccess::isAreaManager($request);
+        $areaZoneLabel = ReportUserAccess::areaZoneLabel($request);
+        abort_if($isAreaRestricted && $areaZoneLabel === null, 403, 'El usuario no tiene una zona configurada.');
+
+        $payload = $dashboard->build(
+            $request->query('month'),
+            includeSummaryRows: false,
+            includeDelegationRows: true,
+            includeDetails: false,
+        );
+        $month = $payload['month'];
+        $closure = null;
+
+        if (in_array(CommercialCommissionClosure::SCOPE_DELEGATIONS, $closureService->availableScopes($month), true)) {
+            $closure = $closureService->status($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+            $snapshot = $closureService->candidateOrDefinitiveSnapshot($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+            if (is_array($snapshot) && is_array($snapshot['delegations'] ?? null)) {
+                $payload = $snapshot['delegations'];
+                $payload['economic_status'] = $closure['status'] ?? null;
+                $payload['dataset_cutoff_at'] = $closure['data_cutoff_at'] ?? null;
+                $payload['formula_version'] = $closure['formula_version'] ?? null;
+            }
+        }
+
+        if ($isAreaRestricted) {
+            $payload = $areaScope->commercialDashboard(
+                $payload,
+                $areaZoneLabel,
+                ReportUserAccess::current($request)['email'] ?? null,
+            );
+        }
+        if ($role === ReportUser::ROLE_DELEGATION_MANAGER) {
+            $delegation = ReportUserAccess::delegationName($request);
+            abort_if($delegation === null, 403);
+            $payload = $areaScope->delegationDashboard($payload, $delegation);
+        }
+
+        $path = $workbookWriter->write([$this->storeManagerExecutiveCommissionSheet(
+            $payload['delegation_rows'] ?? [],
+            $month,
+            $this->delegationExportStatusLabel($closure, $payload),
+        )]);
+
+        return response()
+            ->download($path, 'Comisiones_Delegaciones_'.$month.'.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])
+            ->deleteFileAfterSend(true);
+    }
+
     public function exportReviewsAuditCsv(
         Request $request,
         CommercialCommissionDashboardService $dashboard,
@@ -780,6 +846,111 @@ class CommercialCommissionDashboardController extends Controller
                 ]))
                 ->withErrors(['export' => 'No se pudo generar el Excel de comisiones. El motivo se ha registrado para revision tecnica.']);
         }
+    }
+
+    /** @param array<string, mixed>|null $closure */
+    private function delegationExportStatusLabel(?array $closure, array $payload): string
+    {
+        return match ($closure['status'] ?? null) {
+            CommercialCommissionClosure::STATUS_DEFINITIVE => 'Definitivo',
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL => 'Pendiente de aprobación',
+            CommercialCommissionClosure::STATUS_REOPENED => 'Cálculo reabierto',
+            default => ($payload['ready'] ?? false) === true
+                ? 'Calculada · pendiente de aprobación'
+                : 'Cálculo provisional',
+        };
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    private function storeManagerExecutiveCommissionSheet(array $rows, string $month, string $statusLabel): array
+    {
+        $headers = [
+            'Tienda',
+            'Jefe',
+            'Meta entregas',
+            'Entregas',
+            'Ventas',
+            'Meta compras',
+            'Compras',
+            'Incentivo entregas',
+            'Incentivo compras',
+            'Reseñas — importe',
+            'Número de reseñas',
+            'Valoración media',
+            'Total',
+        ];
+        $count = static fn (mixed $value): int|float|null => is_numeric($value) ? (int) $value : null;
+        $money = static fn (mixed $value): ?float => is_numeric($value) ? round((float) $value, 2) : null;
+        $sheetRows = collect($rows)->map(fn (array $row): array => [
+            (string) ($row['delegation_name'] ?? '-'),
+            (string) ($row['store_manager_name'] ?? 'Pendiente'),
+            $count($row['target_deliveries'] ?? null),
+            $count($row['deliveries_count'] ?? null),
+            $count($row['individual_deliveries_count'] ?? null),
+            $count($row['target_purchases'] ?? null),
+            $count($row['purchases_count'] ?? null),
+            $money($row['store_deliveries_incentive'] ?? null),
+            $money($row['store_purchases_incentive'] ?? null),
+            $money($row['store_reviews_adjustment'] ?? null),
+            $count($row['reviews_count'] ?? null),
+            $money($row['reviews_average_rating'] ?? null),
+            $money($row['total_commission'] ?? null),
+        ])->values()->all();
+        $hasIncompleteTotals = collect($rows)->contains(fn (array $row): bool => ! is_numeric($row['total_commission'] ?? null));
+        $total = array_fill(0, count($headers), null);
+        $total[0] = $hasIncompleteTotals ? 'Subtotal conocido' : 'Total';
+
+        foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10] as $index) {
+            $source = [
+                2 => 'target_deliveries',
+                3 => 'deliveries_count',
+                4 => 'individual_deliveries_count',
+                5 => 'target_purchases',
+                6 => 'purchases_count',
+                7 => 'store_deliveries_incentive',
+                8 => 'store_purchases_incentive',
+                9 => 'store_reviews_adjustment',
+                10 => 'reviews_count',
+            ][$index];
+            if ($rows !== [] && collect($rows)->every(fn (array $row): bool => is_numeric($row[$source] ?? null))) {
+                $total[$index] = $index >= 7 && $index <= 9
+                    ? round((float) collect($rows)->sum($source), 2)
+                    : (int) collect($rows)->sum($source);
+            }
+        }
+        if ($rows !== []) {
+            $total[12] = $hasIncompleteTotals
+                ? round((float) collect($rows)->filter(fn (array $row): bool => is_numeric($row['total_commission'] ?? null))->sum('total_commission'), 2)
+                : round((float) collect($rows)->sum('total_commission'), 2);
+        }
+
+        return [
+            'name' => 'Delegaciones',
+            'title' => 'Comisiones de Delegaciones',
+            'metadata' => [
+                ['label' => 'Periodo seleccionado', 'value' => $month],
+                ['label' => 'Estado', 'value' => $statusLabel],
+            ],
+            'headers' => $headers,
+            'rows' => $sheetRows,
+            'totals' => $total,
+            'column_formats' => [
+                2 => 'integer',
+                3 => 'integer',
+                4 => 'integer',
+                5 => 'integer',
+                6 => 'integer',
+                7 => 'currency',
+                8 => 'currency',
+                9 => 'currency',
+                10 => 'integer',
+                11 => 'decimal',
+                12 => 'currency',
+            ],
+        ];
     }
 
     /**

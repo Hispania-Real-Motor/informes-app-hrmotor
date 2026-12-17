@@ -68,6 +68,19 @@ La entrega documental de esta actualización incluye `informe-comisiones.md`,
 `docs/ai/DECISIONS.md` y `docs/ai/HANDOFF.md`. El contrato de PR declara
 `Docs-Impact: updated` y `Docs-Matrix-Impact: updated`.
 
+## Presentación ejecutiva y exportación de Delegaciones — 2026-12-17
+
+Esta ficha documenta únicamente la presentación y el exportador ejecutivo; no
+reinterpreta la matriz económica ni los snapshots aprobados.
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Tabla ejecutiva | `resources/views/reports/commercial-commissions/index.blade.php` ordena Tienda, Jefe, Meta entregas, Entregas, Ventas, Meta compras, Compras, Incentivo entregas, Incentivo compras, Reseñas, Equipo económico, Total e Incidencias. | Solo desaparecen `Compartidas` y `Estado`; `Entregas` y `Ventas` son etiquetas, no nuevos campos ni fórmulas. |
+| Desglose económico | La vista usa `Ventas como propietario`, `Ventas compartidas propias`, `Total ventas`, `Incentivo ventas`, financiación, garantías, penalización, fecha laboral, antigüedad y subtotal; desde noviembre no repite el contador computable histórico. | Se conserva la distinción histórica cuando la exige el periodo; la atribución económica y la física siguen separadas. |
+| Exportación ejecutiva | `CommercialCommissionDashboardController::exportDelegationsXlsx()` y `SimpleXlsxWorkbookWriter` generan `Delegaciones` con las 13 columnas ejecutivas, tipos numéricos, nulos, metadatos de periodo/estado, autofiltro y fila de subtotal conocido cuando procede. | Excluye Equipo económico, Incidencias, IDs y evidencia técnica. El exportador XLSX histórico permanece intacto y no se crean fórmulas paralelas. |
+| Ámbito y cierre | El endpoint reutiliza `CommercialCommissionDashboardService`, `AreaRestrictedCommissionScope` y el snapshot candidato/definitivo del scope Delegaciones; mantiene permisos y controles de cierre. | Una exportación incompleta nunca es aprobable; los cierres definitivos no se recalculan ni se modifican. |
+| Incidencias | La vista agrupa los avisos globales en un diálogo compacto `Incidencias globales (N)` y mantiene el backend, los botones locales y las restricciones por rol. | Ocultar/reagrupar avisos no cambia `dashboard.ready`, readiness, certificación ni el contrato interno. |
+
 > La nueva fuente `salesforce_interest_operational_*` es independiente de la
 > revisión F2 mensual estricta descrita abajo. Solo su versión activa puede
 > alimentar el dashboard **administrativo provisional de un mes habilitado**: el
@@ -505,11 +518,11 @@ snapshots aprobados.
 | Campo del contrato | Evidencia contrastada y límite |
 | --- | --- |
 | Entregas compartidas | La entrega entra una vez en `deliveries_count`; `individual_deliveries_count` conserva el contador físico no compartido. Desde `2026-11`, `computable_individual_deliveries` y el KPI/incentivo económico del propietario incluyen también la compartida propia una sola vez; octubre conserva la exclusión. `financial_commission` y `garantia_total` entran una sola vez en la economía del propietario `OwnerId`; el secundario recibe 0 y no se añade al equipo físico. |
-| Reseñas | `CommercialCommissionFormulaConfigService::GOOGLE_REVIEWS_LOCATION_BY_DELEGATION` conserva Málaga/Málaga Centro y añade Almacha → Málaga Centro, Ortega → Málaga y Santa Bárbara → Málaga Santa Barbara. Son alias del endpoint, no identidades físicas/económicas ni objetivos. |
+| Reseñas | `CommercialCommissionFormulaConfigService::GOOGLE_REVIEWS_LOCATION_BY_DELEGATION` conserva Málaga/Málaga Centro, añade Almacha → Málaga Centro, Ortega → Málaga, Santa Bárbara → Málaga Santa Barbara y corrige Manresa → `HR Motor Manresa`. Son alias del endpoint, no identidades físicas/económicas ni objetivos. La respuesta acreditada de noviembre para Manresa (9, media 4,11) usa la fórmula vigente y produce `+150 EUR`. |
 | Excepción Badajoz | `storeManagerReviewExceptionFor()` autoriza únicamente `badajoz`, desde `2026-11`, con `remote_error`/`transport_error`: ajuste 0, `not_applicable`, etiqueta «No aplicable — delegación cerrada». Readiness y cierre exigen código/etiqueta/importe coherentes; otras delegaciones siguen bloqueando. |
 | Parciales/estados | `store_manager_partial_total` conserva el subtotal aritmético; `store_manager_partial_estimate_total` aplica suelo cero solo a la presentación y no es aprobable. El live completo es `calculated`; `definitive` solo procede de snapshot aprobado. |
 | Diagnóstico/exportación | Blade, XLSX y `commissions:diagnose-store-manager` exponen estado técnico, motivo, localización, HTTP, fecha, estado económico y excepción de reseñas; también separan subtotal aritmético, estimación visible y total canónico. Los logs remotos no incluyen credenciales, cabeceras ni cuerpos. |
-| Tests | `StoreManagerSettlementIntegrationTest`, `CommercialCommissionSourceReadinessTest`, `CommercialCommissionDelegationReviewsServiceTest`, `CommercialCommissionDashboardTest`, `DiagnoseStoreManagerCommissionsCommandTest` y `CredentialSecurityTest` cubren alias, mes `11-26`, cero válido/error, Badajoz 404, excepción autorizada/no autorizada, compartidas y parciales. Son pruebas sintéticas. |
+| Tests | `StoreManagerSettlementIntegrationTest`, `CommercialCommissionSourceReadinessTest`, `CommercialCommissionDelegationReviewsServiceTest`, `CommercialCommissionDashboardTest`, `DiagnoseStoreManagerCommissionsCommandTest` y `CredentialSecurityTest` cubren alias, mes `11-26`, Manresa con localización válida y ajuste calculado por la función existente, cero válido/error, Badajoz 404, excepción autorizada/no autorizada, compartidas y parciales. Son pruebas sintéticas; la evidencia remota de Manresa no se hardcodea en el cálculo. |
 | Pendientes | El reparto interdelegación deja de ser pendiente cuando OwnerId, elegibilidad y pertenencia económica están resueltos. Málaga Santa Bárbara tiene autorización transitoria administrativa 0/0 desde noviembre, no heredable a diciembre; los objetivos reales posteriores siguen pendientes de confirmación. No se modifican cierres ni sincronizaciones productivas. |
 
 #### Actualización focal del importador de objetivos (2026-11-26)
