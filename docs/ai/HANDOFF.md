@@ -15360,3 +15360,31 @@ requeridos concluyeron correctamente y todos apuntaron al mismo `head_sha`:
 El cambio documental de este bloque solo registra el resultado; al publicarse
 creará un SHA posterior que deberá volver a pasar exactamente los mismos seis
 checks antes de la entrega final.
+
+## Cierre final de la revisión PR #195 — 2026-12-17
+
+Commit final publicado: `9e94a3a4337277901cc024a40ee7b38d891904fc`.
+La PR permanece abierta y en draft:
+`https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/195`.
+
+Los seis checks remotos del SHA final concluyeron correctamente y sus seis
+`head_sha` coinciden con `9e94a3a4337277901cc024a40ee7b38d891904fc`:
+
+- `test` — success.
+- `october-provisional-mysql` — success.
+- `october-provisional-mariadb` — success.
+- `stock-mariadb-10-6` — success.
+- `stock-mysql-8-0` — success.
+- `docs-integrity` — success.
+
+La revisión preserva la compatibilidad histórica de septiembre–diciembre de
+2026, snapshots definitivos y candidatos, permisos y recortes de visibilidad.
+Los importes operativos y parciales siguen visibles pero no aprobables; los
+desconocidos no se convierten en cero. No hay migraciones, cambios de
+configuración, sincronizaciones productivas, escrituras Salesforce ni cambios
+de cierres o snapshots.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: cierre de revisión con trazabilidad del SHA y checks remotos`
