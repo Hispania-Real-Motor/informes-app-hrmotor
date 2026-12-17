@@ -2582,3 +2582,28 @@ La regresión consulta la misma configuración y servicio de reseñas con el mes
 importe a `StoreManagerCommissionPlanCalculator::storeReviewAdjustment()`.
 Con la fórmula vigente el resultado esperado es `+150 EUR`; Badajoz mantiene
 su excepción independiente.
+
+## 2026-12-17 — estados económicos compactos en la salida ejecutiva
+
+La tabla ejecutiva y su XLSX mantienen una única columna `Total`, por lo que
+los importes que ya existen en el payload se presentan con esta prioridad
+estricta: `total_commission` → `store_manager_operational_total` →
+`store_manager_partial_estimate_total` → `store_manager_partial_total` →
+`Pendiente`. El subtotal parcial conserva su valor aritmético sin suelo para
+auditoría; el suelo cero solo se aplica a la celda de estimación/subtotal
+parcial. Un live calculado, operativo o parcial no es una liquidación aprobable;
+`Definitivo` queda reservado al snapshot de Delegaciones efectivamente
+aprobado. `Calculada · pendiente de aprobación`, `Cálculo reabierto`, `Cálculo
+provisional`, `Operativo provisional`, `Estimación parcial · no aprobable`,
+`Subtotal parcial · no aprobable` y `Pendiente` permanecen explícitos como
+estados no definitivos.
+
+En XLSX se conserva el valor numérico y se aplica un formato por celda al
+`Total`, con el estado como sufijo (`Definitivo`, `Pendiente de aprobación`,
+`Cálculo reabierto`, `Cálculo provisional`, `Operativo provisional` o
+`Estimación parcial · no aprobable`); así Excel puede ordenar y calcular sin
+confundir un importe provisional con una liquidación aprobada. Las celdas
+desconocidas permanecen sin valor numérico —`Pendiente` en la fila—, sin
+convertirlas en cero; un cero acreditado sí conserva tipo numérico. Esta
+decisión es presentacional, no modifica ninguna fórmula, fuente, cierre,
+snapshot, permiso ni el contrato técnico histórico.

@@ -679,6 +679,28 @@
                                         $storeManagerIssues = array_values(array_filter($row['store_manager_issues'] ?? [], static fn ($issue) => filled($issue)));
                                         $storeManagerIssueCount = count($storeManagerIssues);
                                         $storeManagerIssueDialogId = 'store-manager-issues-'.\Illuminate\Support\Str::slug(($row['delegation_name'] ?? 'store').'-'.$loop->index);
+                                         $executiveTotalValue = null;
+                                         $executiveTotalStatus = 'Pendiente';
+                                         $executivePartialArithmetic = is_numeric($row['store_manager_partial_total'] ?? null)
+                                             ? (float) $row['store_manager_partial_total']
+                                             : null;
+                                         if (is_numeric($row['total_commission'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['total_commission'];
+                                             $executiveTotalStatus = $hasDefinitiveStoreManagerSnapshot
+                                                 ? 'Definitivo'
+                                                 : (($commissionClosure['status'] ?? null) === \App\Models\CommercialCommissionClosure::STATUS_REOPENED
+                                                     ? 'Cálculo reabierto'
+                                                     : 'Calculada · pendiente de aprobación');
+                                         } elseif (is_numeric($row['store_manager_operational_total'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['store_manager_operational_total'];
+                                             $executiveTotalStatus = 'Operativo provisional';
+                                         } elseif (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+                                             $executiveTotalValue = max(0.0, (float) $row['store_manager_partial_estimate_total']);
+                                             $executiveTotalStatus = 'Estimación parcial · no aprobable';
+                                         } elseif ($executivePartialArithmetic !== null) {
+                                             $executiveTotalValue = max(0.0, $executivePartialArithmetic);
+                                             $executiveTotalStatus = 'Subtotal parcial · no aprobable';
+                                         }
                                     @endphp
                                     <tr>
                                         <td>{{ $row['delegation_name'] }}</td>
@@ -792,9 +814,13 @@
                                                   <span class="small">{{ $row['store_manager_economic_team_status_label'] ?? 'Sin miembros económicos' }}</span>
                                               @endif
                                           </td>
-                                         <td class="num">
-                                             @if ($row['total_commission'] !== null)
-                                                 {{ number_format($row['total_commission'], 2, ',', '.').' €' }}
+                                         <td class="num" data-sort-value="{{ $executiveTotalValue ?? -1 }}">
+                                             @if ($executiveTotalValue !== null)
+                                                 <strong>{{ number_format($executiveTotalValue, 2, ',', '.').' €' }}</strong>
+                                                 <small class="commission-provisional-note">{{ $executiveTotalStatus }}</small>
+                                                 @if (in_array($executiveTotalStatus, ['Estimación parcial · no aprobable', 'Subtotal parcial · no aprobable'], true) && $executivePartialArithmetic !== null)
+                                                     <small>Subtotal aritmético: {{ number_format($executivePartialArithmetic, 2, ',', '.') }} €</small>
+                                                 @endif
                                              @else
                                                  Pendiente
                                              @endif

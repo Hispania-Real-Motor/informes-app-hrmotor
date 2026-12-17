@@ -51,6 +51,7 @@ class SimpleXlsxWorkbookWriterTest extends TestCase
             'rows' => [['Rivas', 120.5, 17, 4.75]],
             'totals' => ['Subtotal conocido', 120.5, 17, null],
             'column_formats' => [1 => 'currency', 2 => 'integer', 3 => 'decimal'],
+            'cell_formats' => [[1 => 'currency_operational']],
         ]]);
 
         try {
@@ -69,6 +70,8 @@ class SimpleXlsxWorkbookWriterTest extends TestCase
             $this->assertStringContainsString('<autoFilter ref="A4:D5"/>', $sheet);
             $this->assertStringContainsString('<v>120.50</v>', $sheet);
             $this->assertStringContainsString('<v>17</v>', $sheet);
+            $this->assertStringContainsString('s="10"><v>120.50</v>', $sheet);
+            $this->assertStringContainsString('Operativo provisional', $styles);
             $this->assertStringContainsString('numFmtId="164"', $styles);
         } finally {
             @unlink($path);

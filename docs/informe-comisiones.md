@@ -2018,3 +2018,45 @@ controles de certificación. Conciliación del universo y diagnóstico de datos
 base siguen disponibles fuera de la vista ejecutiva de Delegaciones. No se
 modifican fórmulas, fuentes, permisos, cierres definitivos, exportadores
 históricos ni datos productivos.
+
+### Revisión final de importes y compatibilidad histórica — 2026-12-17
+
+La columna **Total** selecciona el primer valor numérico disponible, sin
+recalcularlo, en este orden explícito:
+`total_commission` → `store_manager_operational_total` →
+`store_manager_partial_estimate_total` → `store_manager_partial_total` →
+`Pendiente`. El último valor conserva el subtotal aritmético sin suelo para
+auditoría; la pantalla aplica el suelo de presentación solo a la estimación o
+subtotal parcial. Un cálculo live completo sigue siendo no aprobado: solo el
+snapshot de Delegaciones efectivamente aprobado se etiqueta **Definitivo**.
+Los estados **Calculada · pendiente de aprobación**, **Cálculo reabierto**,
+**Cálculo provisional**, **Operativo provisional**, **Estimación parcial · no
+aprobable**, **Subtotal parcial · no aprobable** y **Pendiente** no constituyen
+una liquidación aprobable.
+
+La exportación ejecutiva aplica la misma prioridad sin convertir importes
+conocidos en texto. La celda **Total** conserva el número y recibe un formato
+EUR cuyo sufijo identifica **Definitivo**, **Pendiente de aprobación**,
+**Cálculo reabierto**, **Cálculo provisional**, **Operativo provisional** o
+**Estimación parcial · no aprobable**; los contadores son enteros y la media de
+reseñas conserva decimales. Un importe desconocido permanece nulo en el payload
+y se entrega como celda no numérica/vacía, nunca como cero. La fila final se
+rotula **Total** cuando todas las filas tienen `total_commission`;
+**Subtotal conocido** cuando solo hay una parte de esos importes; **Total
+operativo provisional**/**Subtotal operativo conocido** cuando no hay total
+final pero sí importes operativos; **Estimación parcial · no aprobable**/**Estimación
+parcial conocida · no aprobable** cuando solo hay parciales; **Pendiente** sin
+importes y **Sin datos** sin filas. No mezcla niveles de prioridad ni crea un
+cero ficticio; un cero acreditado continúa siendo numérico. Los campos del plan
+histórico se leen con sus equivalencias de presentación y no se reutilizan como
+campos del plan Store Manager vigente.
+
+Para filas cuyo `store_manager_plan` no es `october_2026`, la compatibilidad
+histórica solo completa celdas de presentación cuando falta el campo vigente:
+`deliveries_count` puede alimentar **Ventas**, `prima_final` **Incentivo
+entregas** y `reviews_commission_amount` **Reseñas — importe**. No cambia la
+fórmula ni reinterpreta los snapshots históricos.
+
+La selección de snapshot candidato/definitivo y el recorte de permisos no
+cambian. Los snapshots definitivos siguen siendo la fuente de exportación y no
+se reconstruyen ni recalculan.

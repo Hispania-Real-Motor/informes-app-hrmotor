@@ -884,24 +884,72 @@ class CommercialCommissionDashboardController extends Controller
         ];
         $count = static fn (mixed $value): int|float|null => is_numeric($value) ? (int) $value : null;
         $money = static fn (mixed $value): ?float => is_numeric($value) ? round((float) $value, 2) : null;
-        $sheetRows = collect($rows)->map(fn (array $row): array => [
-            (string) ($row['delegation_name'] ?? '-'),
-            (string) ($row['store_manager_name'] ?? 'Pendiente'),
-            $count($row['target_deliveries'] ?? null),
-            $count($row['deliveries_count'] ?? null),
-            $count($row['individual_deliveries_count'] ?? null),
-            $count($row['target_purchases'] ?? null),
-            $count($row['purchases_count'] ?? null),
-            $money($row['store_deliveries_incentive'] ?? null),
-            $money($row['store_purchases_incentive'] ?? null),
-            $money($row['store_reviews_adjustment'] ?? null),
-            $count($row['reviews_count'] ?? null),
-            $money($row['reviews_average_rating'] ?? null),
-            $money($row['total_commission'] ?? null),
-        ])->values()->all();
-        $hasIncompleteTotals = collect($rows)->contains(fn (array $row): bool => ! is_numeric($row['total_commission'] ?? null));
+        $sheetRows = [];
+        $cellFormats = [];
+
+        foreach ($rows as $row) {
+            $isLegacyStoreManagerPlan = ($row['store_manager_plan'] ?? null) !== 'october_2026';
+            $totalCell = $this->storeManagerExecutiveTotalCell($row, $statusLabel);
+            $sheetRows[] = [
+                (string) ($row['delegation_name'] ?? '-'),
+                (string) ($row['store_manager_name'] ?? 'Pendiente'),
+                $count($row['target_deliveries'] ?? null),
+                $count($row['deliveries_count'] ?? null),
+                $count($row['individual_deliveries_count'] ?? ($isLegacyStoreManagerPlan ? ($row['deliveries_count'] ?? null) : null)),
+                $count($row['target_purchases'] ?? null),
+                $count($row['purchases_count'] ?? null),
+                $money($row['store_deliveries_incentive'] ?? ($isLegacyStoreManagerPlan ? ($row['prima_final'] ?? null) : null)),
+                $money($row['store_purchases_incentive'] ?? null),
+                $money($row['store_reviews_adjustment'] ?? ($isLegacyStoreManagerPlan ? ($row['reviews_commission_amount'] ?? null) : null)),
+                $count($row['reviews_count'] ?? null),
+                $money($row['reviews_average_rating'] ?? null),
+                $totalCell['value'],
+            ];
+            $cellFormats[] = $totalCell['format'] === null ? [] : [12 => $totalCell['format']];
+        }
+
+        $rowCollection = collect($rows);
+        $knownFinalRows = $rowCollection->filter(fn (array $row): bool => is_numeric($row['total_commission'] ?? null));
+        $hasIncompleteTotals = $knownFinalRows->count() !== $rowCollection->count();
         $total = array_fill(0, count($headers), null);
-        $total[0] = $hasIncompleteTotals ? 'Subtotal conocido' : 'Total';
+        if ($rows === []) {
+            $total[0] = 'Sin datos';
+        } elseif (! $hasIncompleteTotals) {
+            $total[0] = 'Total';
+            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
+        } elseif ($knownFinalRows->isNotEmpty()) {
+            $total[0] = 'Subtotal conocido';
+            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
+        } else {
+            $operationalValues = $rowCollection
+                ->map(fn (array $row): mixed => $row['store_manager_operational_total'] ?? null)
+                ->filter(fn (mixed $value): bool => is_numeric($value));
+            $partialValues = $rowCollection
+                ->map(function (array $row): ?float {
+                    if (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+                        return max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2));
+                    }
+
+                    return is_numeric($row['store_manager_partial_total'] ?? null)
+                        ? max(0.0, round((float) $row['store_manager_partial_total'], 2))
+                        : null;
+                })
+                ->filter(fn (mixed $value): bool => is_numeric($value));
+
+            if ($operationalValues->isNotEmpty()) {
+                $total[0] = $operationalValues->count() === $rowCollection->count()
+                    ? 'Total operativo provisional'
+                    : 'Subtotal operativo conocido';
+                $total[12] = round((float) $operationalValues->sum(), 2);
+            } elseif ($partialValues->isNotEmpty()) {
+                $total[0] = $partialValues->count() === $rowCollection->count()
+                    ? 'Estimación parcial · no aprobable'
+                    : 'Estimación parcial conocida · no aprobable';
+                $total[12] = round((float) $partialValues->sum(), 2);
+            } else {
+                $total[0] = 'Pendiente';
+            }
+        }
 
         foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10] as $index) {
             $source = [
@@ -921,11 +969,6 @@ class CommercialCommissionDashboardController extends Controller
                     : (int) collect($rows)->sum($source);
             }
         }
-        if ($rows !== []) {
-            $total[12] = $hasIncompleteTotals
-                ? round((float) collect($rows)->filter(fn (array $row): bool => is_numeric($row['total_commission'] ?? null))->sum('total_commission'), 2)
-                : round((float) collect($rows)->sum('total_commission'), 2);
-        }
 
         return [
             'name' => 'Delegaciones',
@@ -937,6 +980,7 @@ class CommercialCommissionDashboardController extends Controller
             'headers' => $headers,
             'rows' => $sheetRows,
             'totals' => $total,
+            'cell_formats' => $cellFormats,
             'column_formats' => [
                 2 => 'integer',
                 3 => 'integer',
@@ -951,6 +995,45 @@ class CommercialCommissionDashboardController extends Controller
                 12 => 'currency',
             ],
         ];
+    }
+
+    /** @return array{value: string|float, format: string|null} */
+    private function storeManagerExecutiveTotalCell(array $row, string $statusLabel): array
+    {
+        if (is_numeric($row['total_commission'] ?? null)) {
+            return [
+                'value' => round((float) $row['total_commission'], 2),
+                'format' => match ($statusLabel) {
+                    'Definitivo' => 'currency_definitive',
+                    'Pendiente de aprobación', 'Calculada · pendiente de aprobación' => 'currency_pending',
+                    'Cálculo reabierto' => 'currency_reopened',
+                    default => 'currency_provisional',
+                },
+            ];
+        }
+
+        if (is_numeric($row['store_manager_operational_total'] ?? null)) {
+            return [
+                'value' => round((float) $row['store_manager_operational_total'], 2),
+                'format' => 'currency_operational',
+            ];
+        }
+
+        if (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+            return [
+                'value' => max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2)),
+                'format' => 'currency_partial',
+            ];
+        }
+
+        if (is_numeric($row['store_manager_partial_total'] ?? null)) {
+            return [
+                'value' => max(0.0, round((float) $row['store_manager_partial_total'], 2)),
+                'format' => 'currency_partial',
+            ];
+        }
+
+        return ['value' => 'Pendiente', 'format' => null];
     }
 
     /**

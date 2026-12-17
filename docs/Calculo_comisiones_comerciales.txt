@@ -1664,3 +1664,39 @@ Actualización de presentación ejecutiva de Delegaciones (2026-12-17):
   datos productivos. No requiere migraciones, nuevas dependencias, variables de
   entorno ni compilación Vite porque el cambio de interfaz es Blade/PHP y no
   cambia inputs JavaScript/CSS.
+
+Revisión final de la presentación ejecutiva de Delegaciones (2026-12-17):
+
+- La columna `Total` de la pantalla y del XLSX selecciona, sin recalcular, el
+  primer valor numérico disponible en esta prioridad estricta:
+  `total_commission` → `store_manager_operational_total` →
+  `store_manager_partial_estimate_total` → `store_manager_partial_total` →
+  `Pendiente`. El subtotal aritmético (`store_manager_partial_total`) se
+  conserva sin suelo para auditoría; el suelo cero solo se aplica a la
+  presentación de la estimación o subtotal parcial.
+- Un `total_commission` numérico se muestra como `Definitivo` únicamente cuando
+  procede de un snapshot de Delegaciones aprobado; en live queda
+  `Calculada · pendiente de aprobación`, `Cálculo reabierto` o `Cálculo
+  provisional` según el cierre/payload. `Operativo provisional`, `Estimación
+  parcial · no aprobable`, `Subtotal parcial · no aprobable` y `Pendiente` son
+  estados no aprobables; no se presenta ninguno como liquidación definitiva.
+- El XLSX conserva las cantidades como números: importes EUR, contadores
+  enteros y valoración media decimal. La celda `Total` recibe formato numérico
+  con sufijo por estado (`Definitivo`, `Pendiente de aprobación`, `Cálculo
+  reabierto`, `Cálculo provisional`, `Operativo provisional` o `Estimación
+  parcial · no aprobable`). Un desconocido permanece `null` en el payload y se
+  entrega sin valor numérico, nunca como cero; un cero acreditado sigue siendo
+  numérico. La fila de totales distingue `Total`, `Subtotal conocido`,
+  `Total operativo provisional`, `Subtotal operativo conocido`,
+  `Estimación parcial · no aprobable`, `Estimación parcial conocida · no
+  aprobable`, `Pendiente` y `Sin datos`, sin sumar valores de niveles distintos.
+- Las filas de meses históricos pueden usar únicamente las equivalencias de
+  presentación de `deliveries_count`, `prima_final` y
+  `reviews_commission_amount` cuando `store_manager_plan` no es
+  `october_2026`; no se interpretan como fórmulas del plan Store Manager
+  vigente. Pantalla y exportación siguen consumiendo el mismo payload y el
+  snapshot aplicable.
+- La extensión de formatos por celda de `SimpleXlsxWorkbookWriter` es
+  opcional y conserva el contrato de los exportadores técnicos existentes.
+  No hay migraciones, llamadas Salesforce, sincronizaciones productivas ni
+  cambios en fórmulas o cierres.

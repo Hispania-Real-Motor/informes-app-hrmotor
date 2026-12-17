@@ -134,11 +134,85 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertSame('Subtotal conocido', $sheet['totals'][0]);
         $this->assertSame(350.0, $sheet['totals'][12]);
         $this->assertNull($sheet['totals'][11]);
+        $this->assertSame('currency_pending', $sheet['cell_formats'][0][12]);
+        $this->assertSame([], $sheet['cell_formats'][1]);
         $this->assertSame('2026-11', $sheet['metadata'][0]['value']);
         $this->assertNotContains('Compartidas', $sheet['headers']);
         $this->assertNotContains('Estado', $sheet['headers']);
         $this->assertNotContains('Equipo económico', $sheet['headers']);
         $this->assertNotContains('Incidencias', $sheet['headers']);
+    }
+
+    public function test_store_manager_executive_sheet_preserves_operational_partial_unknown_zero_and_empty_amounts(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+        $controller = app(CommercialCommissionDashboardController::class);
+
+        $operational = $method->invoke($controller, [[
+            'delegation_name' => 'Rivas',
+            'store_manager_operational_total' => 410.0,
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame(410.0, $operational['rows'][0][12]);
+        $this->assertSame('currency_operational', $operational['cell_formats'][0][12]);
+        $this->assertSame('Total operativo provisional', $operational['totals'][0]);
+        $this->assertSame(410.0, $operational['totals'][12]);
+
+        $partial = $method->invoke($controller, [[
+            'delegation_name' => 'Castellón',
+            'store_manager_partial_total' => -150.0,
+            'store_manager_partial_estimate_total' => 0.0,
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame(0.0, $partial['rows'][0][12]);
+        $this->assertSame('currency_partial', $partial['cell_formats'][0][12]);
+        $this->assertSame('Estimación parcial · no aprobable', $partial['totals'][0]);
+        $this->assertSame(0.0, $partial['totals'][12]);
+
+        $unknown = $method->invoke($controller, [[
+            'delegation_name' => 'Badajoz',
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame('Pendiente', $unknown['rows'][0][12]);
+        $this->assertSame([], $unknown['cell_formats'][0]);
+        $this->assertSame('Pendiente', $unknown['totals'][0]);
+        $this->assertNull($unknown['totals'][12]);
+
+        $zero = $method->invoke($controller, [[
+            'delegation_name' => 'Manresa',
+            'total_commission' => 0.0,
+        ]], '2026-11', 'Definitivo');
+        $this->assertSame(0.0, $zero['rows'][0][12]);
+        $this->assertSame('currency_definitive', $zero['cell_formats'][0][12]);
+        $this->assertSame('Total', $zero['totals'][0]);
+        $this->assertSame(0.0, $zero['totals'][12]);
+
+        $empty = $method->invoke($controller, [], '2026-11', 'Cálculo provisional');
+        $this->assertSame([], $empty['rows']);
+        $this->assertSame('Sin datos', $empty['totals'][0]);
+        $this->assertNull($empty['totals'][12]);
+    }
+
+    public function test_store_manager_executive_sheet_keeps_historical_fields_without_reusing_active_plan_fields(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), [[
+            'delegation_name' => 'Alicante',
+            'store_manager_plan' => null,
+            'deliveries_count' => 12,
+            'prima_final' => 240.0,
+            'reviews_commission_amount' => 150.0,
+            'total_commission' => 390.0,
+        ]], '2026-09', 'Calculada · pendiente de aprobación');
+
+        $this->assertSame(12, $sheet['rows'][0][4]);
+        $this->assertSame(240.0, $sheet['rows'][0][7]);
+        $this->assertSame(150.0, $sheet['rows'][0][9]);
+        $this->assertSame(390.0, $sheet['rows'][0][12]);
+        $this->assertSame('Total', $sheet['totals'][0]);
     }
 
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void
@@ -471,6 +545,68 @@ class CommercialCommissionDashboardTest extends TestCase
             'store_manager_economic_team_status_label' => 'Equipo económico con miembros',
             'store_manager_issues' => [],
             'total_commission' => 350.0,
+        ], [
+            'delegation_name' => 'Castellón',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => 10,
+            'deliveries_count' => 9,
+            'individual_deliveries_count' => 9,
+            'target_purchases' => 5,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => 60.0,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'remote_error',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'store_manager_operational_total' => 410.0,
+            'store_manager_partial_total' => null,
+            'store_manager_partial_estimate_total' => null,
+            'total_commission' => null,
+        ], [
+            'delegation_name' => 'Badajoz',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => 10,
+            'deliveries_count' => null,
+            'individual_deliveries_count' => null,
+            'target_purchases' => null,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => null,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'remote_error',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'store_manager_partial_total' => -150.0,
+            'store_manager_partial_estimate_total' => 0.0,
+            'total_commission' => null,
+        ], [
+            'delegation_name' => 'Málaga Santa Bárbara',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => null,
+            'deliveries_count' => null,
+            'individual_deliveries_count' => null,
+            'target_purchases' => null,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => null,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'not_mapped',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'total_commission' => null,
         ]];
 
         $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
@@ -519,6 +655,10 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertStringContainsString('Total ventas', $table);
         $this->assertStringContainsString('Incentivo ventas', $table);
         $this->assertStringNotContainsString('Ventas computables', $table);
+        $this->assertStringContainsString('Calculada · pendiente de aprobación', $table);
+        $this->assertStringContainsString('Operativo provisional', $table);
+        $this->assertStringContainsString('Estimación parcial · no aprobable', $table);
+        $this->assertStringContainsString('Subtotal aritmético: -150,00 €', $table);
 
         $export = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
             ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-11')

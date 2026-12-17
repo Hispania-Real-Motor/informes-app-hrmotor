@@ -15225,6 +15225,101 @@ SHA final antes de integrar.
 `Docs-Scope: commissions/delegations`
 `Docs-Matrix-Reason: presentación ejecutiva y exportación XLSX con contrato económico sin cambios`
 
+## Revisión final PR #195 — importes ejecutivos e históricos — 2026-12-17
+
+### Resumen
+
+Se corrigió exclusivamente la regresión de presentación detectada en la
+revisión final de PR #195. La tabla ejecutiva vuelve a mostrar los importes
+operativos y parciales disponibles, pero los identifica como provisionales o
+no aprobables. La hoja XLSX conserva esos valores como números mediante
+formatos numéricos por celda y deja los importes desconocidos como `Pendiente`,
+sin fabricar ceros ni sumar estimaciones como total definitivo.
+
+### Archivos modificados en esta revisión
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Support/SimpleXlsxWorkbookWriter.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Unit/SimpleXlsxWorkbookWriterTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones y límites
+
+- La prioridad de presentación reutiliza los campos económicos existentes, sin
+  recalcular: `total_commission` → `store_manager_operational_total` →
+  `store_manager_partial_estimate_total` → `store_manager_partial_total` →
+  `Pendiente`. El subtotal aritmético permanece sin suelo para auditoría; el
+  suelo cero solo se aplica a la estimación/subtotal parcial visible.
+- Los estados `Definitivo`, `Calculada · pendiente de aprobación`, `Cálculo
+  reabierto`, `Cálculo provisional`, `Operativo provisional`, `Estimación
+  parcial · no aprobable`, `Subtotal parcial · no aprobable` y `Pendiente`
+  quedan explícitos sin recuperar las columnas `Compartidas` o `Estado`.
+  Solo el snapshot de Delegaciones aprobado es definitivo/aprobado.
+- En XLSX las cantidades siguen siendo celdas numéricas —EUR, enteros y media
+  decimal— y la celda `Total` recibe formato con sufijo por estado. Un
+  desconocido permanece `null` en el payload y se entrega sin valor numérico,
+  nunca como cero; un cero acreditado permanece numérico. La fila final usa
+  `Total`, `Subtotal conocido`, `Total operativo provisional`,
+  `Subtotal operativo conocido`, `Estimación parcial · no aprobable`,
+  `Estimación parcial conocida · no aprobable`, `Pendiente` o `Sin datos` según
+  la prioridad disponible, sin sumar niveles distintos.
+- Los campos legacy de planes anteriores se usan solo como equivalencias de
+  presentación del XLSX cuando falta el campo Store Manager vigente
+  (`deliveries_count` → Ventas, `prima_final` → Incentivo entregas y
+  `reviews_commission_amount` → Reseñas — importe). No se cambian fórmulas,
+  objetivos, fuentes, reglas de compartidas, Manresa, Badajoz, cierres ni
+  snapshots.
+- La extensión `cell_formats` del escritor XLSX es opcional; los exportadores
+  técnicos que no la declaran mantienen su contrato.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, variables nuevas, escrituras Salesforce, sincronizaciones
+productivas ni cambios de snapshots. El acceso, el recorte por zona/delegación
+y la selección de snapshot siguen siendo server-side; la seguridad del
+exportador no depende de la ocultación de columnas en Blade. No se añadieron
+llamadas remotas ni consultas de fuente fuera de la construcción local del
+dashboard ya existente; la salida reutiliza ese payload.
+
+### Pruebas ejecutadas
+
+- `CommercialCommissionDashboardTest`: 69 tests, 676 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 2 tests, 18 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions — correcto.
+- `StoreManagerSettlementIntegrationTest`: 105 tests, 689 assertions — correcto.
+- Pint sobre PHP y pruebas afectadas — correcto.
+- Lint PHP y `git diff --check` — correctos.
+
+El fallo de caché al lanzar dos wrappers de pruebas en paralelo fue de la
+infraestructura de testing y se resolvió repitiendo `CommissionMonthClosureTest`
+secuencialmente; la repetición pasó. La suite completa de esta revisión
+registró 2.129 tests, 2.100 pasados, 15 fallos, 13 errores, 1 omitido y 17
+risky. Los fallos/errores quedaron limitados a `OperationalMonitorSchedulerTest`,
+`OperationalTaskReviewTest`, `CampaignPublicationRetryTest` y
+`SeoExecutiveDailyEmailTest`: scheduler operativo no habilitado,
+reservas/monitorización y transporte de correo de pruebas. No hubo fallos en
+Comisiones, Store Manager ni el escritor XLSX. El validador Python de
+documentación tampoco pudo ejecutarse porque este worktree no dispone de
+Python; debe ejecutarse el check remoto contra el SHA final.
+
+### Acciones manuales y pendientes
+
+No requiere migración, configuración ni build de frontend. Mantener PR #195 en
+draft, verificar los seis checks contra el SHA final y no hacer merge,
+desplegar, sincronizar producción, escribir Salesforce ni modificar cierres.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations`
+`Docs-Matrix-Reason: restauración auditable de importes provisionales y estados XLSX sin cambiar el cálculo`
+
 ## Adenda — corrección de reseñas de Manresa — 2026-12-17
 
 Antes de publicar la PR se incorporó el ajuste puntual solicitado:
