@@ -729,6 +729,9 @@ class CommercialCommissionDashboardTest extends TestCase
             $this->assertGreaterThan($previousPosition, $position, "La cabecera {$header} está fuera de orden.");
             $previousPosition = $position;
         }
+        $this->assertStringContainsString('<th class="num">Meta entregas</th>', $table);
+        $this->assertStringContainsString('<th class="team">Equipo económico</th>', $table);
+        $this->assertStringContainsString('<td class="commission-team-cell">', $table);
         $this->assertStringNotContainsString('>Compartidas</th>', $table);
         $this->assertStringNotContainsString('>Estado</th>', $table);
         $this->assertStringContainsString('Jefe visible', $table);
@@ -1508,6 +1511,58 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $this->assertNull($commercialB);
         $this->assertNull($commercialZ);
+    }
+
+    public function test_commercials_excludes_only_the_authorized_opportunity_id_for_the_valid_month(): void
+    {
+        $this->createCommercialUser('005-COMMERCIAL-EXCLUSION', 'Comercial con exclusión');
+
+        foreach ([
+            [
+                'salesforce_id' => '006Qx00000cB9q6IAC',
+                'name' => '0000abc Abarth 595 (pruebas)',
+            ],
+            [
+                'salesforce_id' => 'COMMERCIAL-VALID-1',
+                'name' => 'Venta válida',
+            ],
+        ] as $opportunity) {
+            SalesforceOpportunity::create([
+                ...$opportunity,
+                'owner_id' => '005-COMMERCIAL-EXCLUSION',
+                'owner_name' => 'Comercial con exclusión',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Rivas',
+                'delivery_store' => 'Rivas',
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 5000,
+                'garantia_total' => 1000,
+                'beneficio_financiacion_comercial' => 1000,
+                'gestion_de_venta' => false,
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: false,
+            includeDetails: true,
+        );
+        $row = collect($payload['summary_rows'])->firstWhere('commercial_id', '005-COMMERCIAL-EXCLUSION');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1, $row['operations_count']);
+        $this->assertSame(1, $row['deliveries_count']);
+        $this->assertSame(['COMMERCIAL-VALID-1'], collect($row['details']['operations'])->pluck('opportunity_id')->all());
+        $this->assertSame([
+            '006Qx00000cB9q6IAC',
+        ], collect($payload['diagnostics']['economic_exclusions']['configured']['commercials'])
+            ->pluck('salesforce_id')
+            ->all());
     }
 
     public function test_dashboard_aplica_penalizacion_de_resenas_excluyente_y_financiacion_incluye_tasaciones(): void
@@ -2961,6 +3016,59 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(90.0, $row['guarantee_commission']);
         $this->assertEquals(220.0, $row['purchases_commission']);
         $this->assertEquals(580.0, $row['automatic_total']);
+    }
+
+    public function test_authorized_opportunity_exclusion_is_not_consumed_by_area_manager_economic_universes(): void
+    {
+        app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-11', [
+            'area_manager' => [
+                'assignments' => [
+                    'bilbao' => [
+                        'label' => 'Bilbao',
+                        'manager_key' => 'kosta-plamenov',
+                        'active' => true,
+                        'objectives' => [
+                            'deliveries' => 1,
+                            'benefit' => 100,
+                            'guarantee' => 50,
+                            'purchases' => 1,
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        foreach ([
+            ['id' => '006Qx00000cB9q6IAC', 'name' => '0000abc Abarth 595 (pruebas)', 'record_type' => 'Cambio'],
+            ['id' => 'AM-NOVEMBER-KEEP', 'name' => 'Entrega válida noviembre', 'record_type' => 'Venta'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['name'],
+                'owner_id' => '005-AM-NOV',
+                'owner_name' => 'Comercial Area Manager',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Bilbao',
+                'delivery_store' => 'Bilbao',
+                'stage_name' => 'Contrato',
+                'record_type_name' => $operation['record_type'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+                'beneficio_financiacion_comercial' => 100,
+                'garantia_total' => 50,
+            ]);
+        }
+
+        $payload = app(AreaManagerCommissionDashboardService::class)->build('2026-11');
+        $row = collect($payload['summary_rows'])->firstWhere('manager_key', 'kosta-plamenov');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1.0, $row['deliveries_actual']);
+        $this->assertSame(0.0, $row['purchases_actual']);
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.source_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.source_purchase_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_purchase_count'));
     }
 
     public function test_dashboard_area_manager_recalcula_solo_la_zona_solicitada(): void

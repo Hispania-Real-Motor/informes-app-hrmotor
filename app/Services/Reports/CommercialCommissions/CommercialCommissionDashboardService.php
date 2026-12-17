@@ -121,6 +121,9 @@ class CommercialCommissionDashboardService
     /** @var array<string, mixed>|null */
     private ?array $storeManagerPurchaseDiagnostics = null;
 
+    /** @var array<string, array<string, mixed>> */
+    private array $economicOpportunityExclusionEvidence = [];
+
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
         private readonly CommercialCommissionDelegationReviewsService $delegationReviews,
@@ -144,6 +147,7 @@ class CommercialCommissionDashboardService
         $this->storeManagerDeliveryDiagnostics = [];
         $this->storeManagerEconomicReconciliation = null;
         $this->storeManagerPurchaseDiagnostics = null;
+        $this->economicOpportunityExclusionEvidence = [];
         $monthContext = $this->monthResolver->resolveWithContext($month);
         $selectedMonth = $monthContext['month'];
         $periodStart = $selectedMonth->startOfMonth();
@@ -188,6 +192,7 @@ class CommercialCommissionDashboardService
                 $warnings[] = $delegationRow['store_manager_alert'];
             }
         }
+        $diagnostics['economic_exclusions'] = $this->economicOpportunityExclusionDiagnostics($selectedMonth);
         if ($storeManagerPlanActive) {
             $diagnostics['store_manager_pending_economic_exception_candidates'] = $this->formulaConfig->pendingCommercialEconomicExceptionCandidates();
             $diagnostics['store_manager_delivery_reconciliation'] = $this->summarizeStoreManagerDeliveryDiagnostics(
@@ -243,10 +248,17 @@ class CommercialCommissionDashboardService
         $requestedKey = $requestedResolution['store_key']
             ?? $this->storeManagerTargets->normalizeKey($delegationName);
         $target = collect($targets)->first(fn (array $candidate): bool => $requestedKey === $this->storeManagerTargets->normalizeKey((string) $candidate['store_key']));
-        $rawRows = $this->monthlyStoreManagerPurchaseOpportunities(
+        $rawSourceRows = $this->monthlyStoreManagerPurchaseOpportunities(
             $selectedMonth->startOfMonth(),
             $selectedMonth->addMonth()->startOfMonth(),
         )->get()->values();
+        $rawPartition = $this->partitionEconomicOpportunityRows(
+            $rawSourceRows,
+            $selectedMonth,
+            'delegations',
+            'physical_purchases_reconciliation',
+        );
+        $rawRows = $rawPartition['included'];
         $incomplete = $rawRows->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id)
             || blank($row->purchase_delegation_id)
             || blank($row->purchase_delegation_name))->values();
@@ -336,6 +348,9 @@ class CommercialCommissionDashboardService
             'target_found' => $target !== null,
             'expected_count' => $expectedCount,
             'source_candidates_count' => $rawRows->count(),
+            'source_candidates_count_before_exclusion' => $rawSourceRows->count(),
+            'economic_excluded_count' => $rawPartition['excluded']->count(),
+            'economic_exclusions' => $rawPartition['evidence'],
             'incomplete_count' => $incomplete->count(),
             'unknown_delegation_count' => $unknownDelegationRows->count(),
             'other_delegation_count' => $otherDelegationRows->count(),
@@ -416,20 +431,33 @@ class CommercialCommissionDashboardService
         }
 
         $targets = $this->storeManagerTargets->forMonth($selectedMonth);
-        $rows = $this->monthlyDelegationDeliveryOpportunities(
+        $sourceRows = $this->monthlyDelegationDeliveryOpportunities(
             $selectedMonth->startOfMonth(),
             $selectedMonth->addMonth()->startOfMonth(),
         )
             ->get()
-            ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row))
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row));
+        $partition = $this->partitionEconomicOpportunityRows(
+            $sourceRows,
+            $selectedMonth,
+            'delegations',
+            'physical_deliveries_reconciliation',
+        );
+        $rows = $partition['included']
             ->map(fn (SalesforceOpportunity $row): array => $this->deliveryDiagnosticPayload(
                 $row,
                 $this->storeManagerDeliveryResolution($row, $targets),
             ))
             ->values()
             ->all();
+        $summary = $this->summarizeStoreManagerDeliveryDiagnostics($selectedMonth, $rows, count($targets));
 
-        return $this->summarizeStoreManagerDeliveryDiagnostics($selectedMonth, $rows, count($targets));
+        return [
+            ...$summary,
+            'source_candidates_count_before_exclusion' => $sourceRows->count(),
+            'economic_excluded_count' => $partition['excluded']->count(),
+            'economic_exclusions' => $partition['evidence'],
+        ];
     }
 
     /**
@@ -479,13 +507,27 @@ class CommercialCommissionDashboardService
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
-        $commercialRows = $uniqueRows($this->monthlyOpportunities($periodStart, $periodEnd, false)
+        $commercialSourceRows = $uniqueRows($this->monthlyOpportunities($periodStart, $periodEnd, false)
             ->whereIn('owner_id', $economicAccountIds)
             ->get());
-        $physicalRows = $uniqueRows($this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
+        $commercialPartition = $this->partitionEconomicOpportunityRows(
+            $commercialSourceRows,
+            $selectedMonth,
+            'delegations',
+            'owner_economic_operations',
+        );
+        $commercialRows = $commercialPartition['included'];
+        $physicalSourceRows = $uniqueRows($this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
             ->whereIn('owner_id', $economicAccountIds)
             ->get()
             ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row)));
+        $physicalPartition = $this->partitionEconomicOpportunityRows(
+            $physicalSourceRows,
+            $selectedMonth,
+            'delegations',
+            'owner_physical_deliveries',
+        );
+        $physicalRows = $physicalPartition['included'];
         $physicalById = $physicalRows
             ->filter(fn (SalesforceOpportunity $row): bool => filled($row->salesforce_id))
             ->keyBy(fn (SalesforceOpportunity $row): string => (string) $row->salesforce_id);
@@ -653,6 +695,10 @@ class CommercialCommissionDashboardService
             'commercial_individual_delivery_ids' => $commercialIndividualIds->all(),
             'physical_delivery_ids' => $physicalDeliveryIds->all(),
             'physical_individual_delivery_ids' => $physicalIndividualIds->all(),
+            'economic_exclusions' => [
+                ...$commercialPartition['evidence'],
+                ...$physicalPartition['evidence'],
+            ],
             'commercial_operations' => $commercialOperations->all(),
             'physical_operations' => $physicalOperations->all(),
             'discrepancies' => $discrepancies,
@@ -1314,14 +1360,21 @@ class CommercialCommissionDashboardService
         }
 
         $periodStart = $month->startOfMonth();
-        $opportunities = $this->monthlyDelegationDeliveryOpportunities($periodStart, $periodStart->addMonth())
+        $physicalSourceRows = $this->monthlyDelegationDeliveryOpportunities($periodStart, $periodStart->addMonth())
             ->get()
             ->filter(fn (SalesforceOpportunity $row): bool => $this->countsAsDelegationDelivery($row))
             ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
-        $economicOperations = $this->monthlyOpportunities($periodStart, $periodStart->addMonth(), false)
+        $physicalPartition = $this->partitionEconomicOpportunityRows(
+            $physicalSourceRows,
+            $month,
+            'delegations',
+            'physical_deliveries',
+        );
+        $opportunities = $physicalPartition['included'];
+        $economicSourceRows = $this->monthlyOpportunities($periodStart, $periodStart->addMonth(), false)
             // Keep historical owners in the economic universe. Their current
             // active flag is evidence for reconciliation, not a reason to
             // make a period operation disappear before it can be diagnosed.
@@ -1331,13 +1384,27 @@ class CommercialCommissionDashboardService
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
+        $economicPartition = $this->partitionEconomicOpportunityRows(
+            $economicSourceRows,
+            $month,
+            'delegations',
+            'economic_operations',
+        );
+        $economicOperations = $economicPartition['included'];
         $deliverySourceIssues = [];
-        $purchases = $this->monthlyStoreManagerPurchaseOpportunities($periodStart, $periodStart->addMonth())
+        $purchaseSourceRows = $this->monthlyStoreManagerPurchaseOpportunities($periodStart, $periodStart->addMonth())
             ->get()
             ->unique(fn (SalesforceOpportunity $row): string => filled($row->salesforce_id)
                 ? 'salesforce:'.(string) $row->salesforce_id
                 : 'row:'.spl_object_id($row))
             ->values();
+        $purchasePartition = $this->partitionEconomicOpportunityRows(
+            $purchaseSourceRows,
+            $month,
+            'delegations',
+            'physical_purchases',
+        );
+        $purchases = $purchasePartition['included'];
         $purchaseSourceIssues = $purchases
             ->filter(fn (SalesforceOpportunity $row): bool => blank($row->purchase_appraisal_id) || blank($row->purchase_delegation_id) || blank($row->purchase_delegation_name))
             ->map(fn (SalesforceOpportunity $row): string => sprintf(
@@ -3145,9 +3212,16 @@ class CommercialCommissionDashboardService
             ];
         }
 
-        $rows = $this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
+        $sourceRows = $this->monthlyDelegationDeliveryOpportunities($periodStart, $periodEnd)
             ->get()
-            ->filter(fn (SalesforceOpportunity $row) => $this->countsAsDelegationDelivery($row))
+            ->filter(fn (SalesforceOpportunity $row) => $this->countsAsDelegationDelivery($row));
+        $partition = $this->partitionEconomicOpportunityRows(
+            $sourceRows,
+            $selectedMonth,
+            'delegations',
+            'delegation_delivery_audit',
+        );
+        $rows = $partition['included']
             ->filter(fn (SalesforceOpportunity $row) => $this->formulaConfig->shouldIncludeDelegationLabel(
                 $this->deliveryDelegation($row)
             ))
@@ -3195,6 +3269,9 @@ class CommercialCommissionDashboardService
             'ready' => true,
             'month' => $selectedMonth->format('Y-m'),
             'issues' => [],
+            'source_candidates_count_before_exclusion' => $sourceRows->count(),
+            'economic_excluded_count' => $partition['excluded']->count(),
+            'economic_exclusions' => $partition['evidence'],
             'rows' => $rows,
         ];
     }
@@ -4281,12 +4358,19 @@ class CommercialCommissionDashboardService
 
     private function buildDelegationRows(CarbonImmutable $periodStart, CarbonImmutable $periodEnd, array $formulaSettings): array
     {
-        $deliveries = $this->monthlyDelegationDeliveryOpportunities(
+        $deliverySourceRows = $this->monthlyDelegationDeliveryOpportunities(
             $periodStart,
             $periodEnd
         )
             ->get()
-            ->filter(fn (SalesforceOpportunity $row) => $this->countsAsDelegationDelivery($row))
+            ->filter(fn (SalesforceOpportunity $row) => $this->countsAsDelegationDelivery($row));
+        $deliveryPartition = $this->partitionEconomicOpportunityRows(
+            $deliverySourceRows,
+            $periodStart,
+            'delegations',
+            'delegation_deliveries',
+        );
+        $deliveries = $deliveryPartition['included']
             ->filter(fn (SalesforceOpportunity $row) => $this->formulaConfig->shouldIncludeDelegationLabel(
                 $this->deliveryDelegation($row)
             ));
@@ -4294,11 +4378,18 @@ class CommercialCommissionDashboardService
         $deliveriesByDelegation = $deliveries->groupBy(
             fn (SalesforceOpportunity $row) => $this->delegationLabel($this->deliveryDelegation($row))
         );
-        $rentabilityOperationsByDelegation = $this->monthlyDelegationRentabilityOpportunities(
+        $rentabilitySourceRows = $this->monthlyDelegationRentabilityOpportunities(
             $periodStart,
             $periodEnd
         )
-            ->get()
+            ->get();
+        $rentabilityPartition = $this->partitionEconomicOpportunityRows(
+            $rentabilitySourceRows,
+            $periodStart,
+            'delegations',
+            'delegation_rentability',
+        );
+        $rentabilityOperationsByDelegation = $rentabilityPartition['included']
             ->filter(fn (SalesforceOpportunity $row) => $this->formulaConfig->shouldIncludeDelegationLabel(
                 $this->deliveryDelegation($row)
             ))
@@ -4549,6 +4640,82 @@ class CommercialCommissionDashboardService
         return $this->purchaseCommissionDetailsCache[$cacheKey] = $details;
     }
 
+    /**
+     * Remove only explicitly authorised Opportunity IDs from an economic
+     * universe while retaining a safe, read-only audit trail of the source
+     * row and the configuration that caused the exclusion.
+     *
+     * @param  Collection<int, SalesforceOpportunity>  $rows
+     * @return array{included: Collection<int, SalesforceOpportunity>, excluded: Collection<int, SalesforceOpportunity>, evidence: array<int, array<string, mixed>>}
+     */
+    private function partitionEconomicOpportunityRows(
+        Collection $rows,
+        CarbonImmutable $month,
+        string $scope,
+        string $universe,
+    ): array {
+        $configured = $this->formulaConfig->commercialOpportunityExclusionsForMonth($month, $scope);
+        if ($configured === []) {
+            return [
+                'included' => $rows->values(),
+                'excluded' => collect(),
+                'evidence' => [],
+            ];
+        }
+
+        $excluded = $rows
+            ->filter(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))
+            ->values();
+        $evidence = $excluded
+            ->map(function (SalesforceOpportunity $row) use ($configured, $scope, $universe): array {
+                $salesforceId = (string) $row->salesforce_id;
+
+                return [
+                    ...$configured[$salesforceId],
+                    'salesforce_id' => $salesforceId,
+                    'source_name' => (string) ($row->name ?: ''),
+                    'scope' => $scope,
+                    'universe' => $universe,
+                    'classification' => 'authorized_economic_exclusion',
+                ];
+            })
+            ->all();
+
+        foreach ($evidence as $item) {
+            $key = implode('|', [
+                (string) ($item['scope'] ?? ''),
+                (string) ($item['universe'] ?? ''),
+                (string) ($item['salesforce_id'] ?? ''),
+            ]);
+            $this->economicOpportunityExclusionEvidence[$key] = $item;
+        }
+
+        return [
+            'included' => $rows->reject(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))->values(),
+            'excluded' => $excluded,
+            'evidence' => $evidence,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function economicOpportunityExclusionDiagnostics(CarbonImmutable $month): array
+    {
+        $configured = collect(['commercials', 'delegations', 'area_manager'])
+            ->mapWithKeys(fn (string $scope): array => [
+                $scope => array_values($this->formulaConfig->commercialOpportunityExclusionsForMonth($month, $scope)),
+            ])
+            ->all();
+
+        return [
+            'month' => $month->format('Y-m'),
+            'configured' => $configured,
+            'configured_count' => collect($configured)->flatten(1)->count(),
+            'applied' => array_values($this->economicOpportunityExclusionEvidence),
+            'applied_count' => count($this->economicOpportunityExclusionEvidence),
+            'read_only' => true,
+        ];
+    }
+
     private function monthlyOpportunities(
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd,
@@ -4580,8 +4747,9 @@ class CommercialCommissionDashboardService
         CarbonImmutable $periodEnd,
     ): Builder {
         $authorizedEconomicAccountIds = $this->formulaConfig->commercialEconomicIdentityAccountIdsForMonth($periodStart);
+        $excludedOpportunityIds = $this->formulaConfig->commercialOpportunityExclusionIdsForMonth($periodStart, 'commercials');
 
-        return $this->monthlyOpportunities($periodStart, $periodEnd, false)
+        $query = $this->monthlyOpportunities($periodStart, $periodEnd, false)
             ->where(function (Builder $query) use ($authorizedEconomicAccountIds): void {
                 $query->where('owner_is_active', true);
 
@@ -4589,6 +4757,12 @@ class CommercialCommissionDashboardService
                     $query->orWhereIn('owner_id', $authorizedEconomicAccountIds);
                 }
             });
+
+        if ($excludedOpportunityIds !== []) {
+            $query->whereNotIn('salesforce_id', $excludedOpportunityIds);
+        }
+
+        return $query;
     }
 
     private function monthlyDelegationDeliveryOpportunities(

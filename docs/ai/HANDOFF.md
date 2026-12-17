@@ -15449,3 +15449,131 @@ debe usar `docs-integrity` remoto como validación documental final.
 `Docs-Matrix-Impact: updated`
 `Docs-Scope: commissions/delegations`
 `Docs-Matrix-Reason: coherencia de agregaciones históricas y prioridad snapshot-first en XLSX`
+
+## Corrección de exclusiones económicas y readiness de Delegaciones — 2026-12-17
+
+### Resumen y alcance
+
+Se incorporó una exclusión económica versionada, exacta y acotada al mes
+`2026-11` para la Opportunity Salesforce
+`006Qx00000cB9q6IAC` (`0000abc Abarth 595 (pruebas)`). El nombre es únicamente
+referencia informativa: no activa exclusiones por sí mismo y un ID parecido
+continúa siendo una incidencia normal. La exclusión está autorizada solo para
+los scopes `commercials`, `delegations` y `area_manager`; Stock, Campañas,
+Reservas/Ventas, Llamadas, Contact Center y otros universos no la consumen.
+
+El filtro se aplica antes de atribución, conciliación y agregación. El registro
+local no se modifica: el dashboard y las auditorías read-only conservan la
+configuración, el ID, el nombre de origen, el universo afectado y el motivo
+sanitizado. No se fabrican tiendas, objetivos, participantes ni importes. La
+exclusión no altera snapshots existentes.
+
+Readiness de Delegaciones ahora separa fuentes pendientes, bloqueos globales e
+incidencias económicas locales. Una tienda localmente calculable no se repite
+como pendiente cuando existe un bloqueo global. La vista administrativa usa la
+etiqueta y el mensaje de readiness y mantiene el botón Preparar condicionado al
+gate server-side; no se fuerza `ready`, certificación ni aprobación.
+
+La tabla ejecutiva alinea a la derecha solo las cabeceras y celdas numéricas y
+mantiene a la izquierda Tienda, Jefe y Equipo económico. El cambio usa las
+clases existentes; no cambia CSS/JS, fórmulas, exportaciones, snapshots ni
+otros informes.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `app/Services/Reports/AreaManagerCommissions/AreaManagerCommissionDashboardService.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- Regresiones en `tests/Feature/CommercialCommissionDashboardTest.php`,
+  `tests/Feature/CommercialCommissionSourceReadinessTest.php`,
+  `tests/Feature/StoreManagerSettlementIntegrationTest.php` y
+  `tests/Unit/CommercialCommissionFormulaConfigServiceTest.php`.
+- Documentación funcional, decisiones, matriz y este HANDOFF.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de esquema, Composer, variables de entorno,
+escrituras en Salesforce, sincronizaciones productivas, importaciones, cierres
+ni snapshots modificados. El catálogo es configuración PHP versionada y su
+versión de reglas pasa a `2026-12-17.1` para que una nueva preparación no pueda
+confundirse con una candidata generada bajo reglas anteriores.
+
+La exclusión compara el ID exacto y el periodo/scope autorizado. No hay
+criterio por nombre, prefijo o coincidencia aproximada. El filtrado opera sobre
+las colecciones/querysets ya usados por cada dashboard; no añade consultas
+Salesforce, llamadas HTTP, N+1 ni modifica el universo de los demás informes.
+Los snapshots candidatos o definitivos siguen siendo la fuente prioritaria
+cuando existen y el cierre continúa fail-closed.
+
+### Pruebas y verificaciones ejecutadas
+
+- Preflight y setup seguro del worktree: `PREFLIGHT_STATUS=READY`; sin `.env`,
+  credenciales heredadas ni cambios de `composer.lock`.
+- `CommercialCommissionFormulaConfigServiceTest`: 5 tests, 45 assertions —
+  correcto.
+- `StoreManagerSettlementIntegrationTest`: 107 tests, 694 assertions —
+  correcto.
+- `CommercialCommissionDashboardTest`: 72 tests, 708 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions —
+  correcto.
+- `CommercialCommissionApiTest`: 26 tests, 191 assertions — correcto.
+- `CommissionMonthClosureTest`: 24 tests, 202 assertions — correcto.
+- `CommercialCommissionOrganizationTest`: 20 tests, 80 assertions — correcto.
+- Pint sobre todos los PHP modificados: correcto; `git diff --check`: correcto.
+- El validador `scripts/check_documentation_integrity.py` y sus pruebas
+  documentales no pudieron ejecutarse localmente porque este entorno no tiene
+  Python; `docs-integrity` remoto queda como verificación obligatoria del SHA
+  final.
+
+La regresión sintética cubre el ID autorizado, el mismo nombre con otro ID,
+periodo/scope y la separación de readiness global/local. No se presentan esos
+resultados como evidencia productiva; la validación real de las 35 tiendas,
+Manresa, Badajoz y los snapshots debe ejecutarse read-only después del
+despliegue autorizado.
+
+La revisión personalizada `report_docs_maintainer` fue invocada pero no
+devolvió resultado tras varios intentos y fue cerrada; este bloque es el
+fallback manual exigido por la guía y no afirma que el agente haya actualizado
+la documentación.
+
+### Acciones manuales, despliegue y rollback
+
+No se requiere migración, instalación de dependencias ni build de frontend. El
+despliegue controlado debe guardar el SHA actualmente servido y verificar que
+el artefacto corresponde al SHA final de la PR antes de cambiar el enlace:
+
+```text
+git fetch origin main
+git rev-parse origin/main
+git rev-parse HEAD
+git checkout --detach <SHA-final-de-main>
+php artisan view:clear
+php artisan about
+git rev-parse HEAD
+```
+
+No ejecutar `composer update`, sincronizaciones Salesforce ni comandos de
+limpieza global. Al no cambiar dependencias, no es necesario `composer install`;
+si el procedimiento de artefactos exige reconstruir `vendor`, usar únicamente
+`composer install --no-dev --optimize-autoloader --no-interaction` con el
+`composer.lock` publicado, nunca `update`. El rollback restaura el SHA guardado,
+vuelve a ejecutar `php artisan view:clear` y repite las comprobaciones de SHA;
+no usa `git reset --hard` ni `git clean -fdx` como procedimiento.
+
+La validación posterior debe comprobar en Delegaciones noviembre 2026 que la
+Opportunity exacta no aparece en contadores, incentivos, objetivos ni equipos,
+pero sí aparece en el diagnóstico read-only como exclusión autorizada; un ID
+similar o el mismo nombre no se excluye. Debe verificarse además que fuentes
+válidas con incidencias globales muestran «Fuentes verificadas con bloqueos
+globales», tiendas con problemas locales muestran «Fuentes verificadas con
+incidencias económicas locales», y el botón Preparar solo aparece cuando el
+readiness server-side es `ready`. Repetir el contraste pantalla/XLSX, roles,
+zona/delegación, scroll/ordenación/equipo económico, Badajoz y Manresa, sin
+editar snapshots, objetivos ni datos productivos.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations/area_manager`
+`Docs-Matrix-Reason: exclusión económica exacta y acotada que cambia los universos económicos y la trazabilidad de readiness sin afectar otros informes ni cierres`

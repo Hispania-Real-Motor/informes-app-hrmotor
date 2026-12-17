@@ -2622,6 +2622,64 @@ class StoreManagerSettlementIntegrationTest extends TestCase
         $this->assertSame(3500.0, data_get($row, 'team_components.TEAM-1.guarantee_total_base'));
     }
 
+    public function test_authorized_test_opportunity_is_excluded_from_november_economic_and_physical_universes_by_exact_id(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => '006Qx00000cB9q6IAC',
+            'name' => '0000abc Abarth 595 (pruebas)',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => null,
+            'garantia_total' => null,
+            'financial_commission' => null,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $row = collect($payload['delegation_rows'])->firstWhere('delegation_name', 'Norte Test');
+        $deliveryDiagnostic = $payload['diagnostics']['store_manager_delivery_reconciliation'];
+        $appliedExclusions = collect(data_get($payload, 'diagnostics.economic_exclusions.applied', []));
+
+        $this->assertSame(10, $row['deliveries_count']);
+        $this->assertNotContains('006Qx00000cB9q6IAC', collect($deliveryDiagnostic['pending_rows'])->pluck('opportunity_id')->all());
+        $this->assertTrue($appliedExclusions->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+    }
+
+    public function test_same_name_test_operation_without_authorized_id_remains_a_physical_incident(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $this->seedStoreManagerFixture();
+        $this->moveFixtureToNovember();
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => '006Qx00000cB9q6IAA',
+            'name' => '0000abc Abarth 595 (pruebas)',
+            'stage_name' => 'Cerrada ganada',
+            'record_type_name' => 'Venta',
+            'owner_id' => 'TEAM-1',
+            'owner_name' => 'Comercial fixture',
+            'owner_is_active' => true,
+            'delivery_store' => null,
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(CommercialCommissionDashboardService::class)->build('2026-11', false, true, false);
+        $pendingIds = collect(data_get($payload, 'diagnostics.store_manager_delivery_reconciliation.pending_rows', []))
+            ->pluck('opportunity_id')
+            ->all();
+
+        $this->assertContains('006Qx00000cB9q6IAA', $pendingIds);
+        $this->assertFalse(collect(data_get($payload, 'diagnostics.economic_exclusions.applied', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAA'));
+    }
+
     public function test_shared_delivery_is_physical_only_and_cannot_reach_the_individual_minimum(): void
     {
         CarbonImmutable::setTestNow('2026-11-19 12:00:00');

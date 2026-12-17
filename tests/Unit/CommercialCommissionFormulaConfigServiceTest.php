@@ -86,4 +86,25 @@ class CommercialCommissionFormulaConfigServiceTest extends TestCase
         $this->assertSame($secondary, $config->commercialEconomicIdentityId($secondary, '2026-10'));
         $this->assertSame('unrelated-user', $config->commercialEconomicIdentityId('unrelated-user', '2026-11'));
     }
+
+    public function test_authorized_opportunity_exclusion_requires_exact_id_period_and_scope(): void
+    {
+        $config = app(CommercialCommissionFormulaConfigService::class);
+        $opportunityId = '006Qx00000cB9q6IAC';
+
+        foreach (['commercials', 'delegations', 'area_manager'] as $scope) {
+            $exclusion = $config->commercialOpportunityExclusionFor($opportunityId, '2026-11', $scope);
+
+            $this->assertNotNull($exclusion);
+            $this->assertSame($opportunityId, $exclusion['salesforce_id']);
+            $this->assertSame($scope, $exclusion['scope']);
+            $this->assertSame('authorized_test_operation', $exclusion['code']);
+        }
+
+        $this->assertSame([], $config->commercialOpportunityExclusionIdsForMonth('2026-10', 'delegations'));
+        $this->assertSame([], $config->commercialOpportunityExclusionIdsForMonth('2026-12', 'delegations'));
+        $this->assertNull($config->commercialOpportunityExclusionFor('006Qx00000cB9q6IAA', '2026-11', 'delegations'));
+        $this->assertNull($config->commercialOpportunityExclusionFor('0000abc Abarth 595 (pruebas)', '2026-11', 'delegations'));
+        $this->assertNull($config->commercialOpportunityExclusionFor($opportunityId, '2026-11', 'stock'));
+    }
 }

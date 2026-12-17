@@ -240,8 +240,14 @@
                                                 @if (! ($activeCommissionTab === 'delegations' && ($preparation['scope'] ?? null) === 'delegations'))
                                                     @foreach (($readiness['blocking'] ?? []) as $blocking)<div class="small commission-source-error">{{ $blocking }}</div>@endforeach
                                                     @foreach (($readiness['warnings'] ?? []) as $warning)<div class="small commission-source-warning">{{ $warning }}</div>@endforeach
-                                                @elseif ($delegationIncidentCount > 0)
-                                                    <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Ver incidencias ({{ $delegationIncidentCount }})</button>
+                                                @elseif (($readiness['presentation_message'] ?? null) !== null)
+                                                    <div class="small commission-source-{{ ($readiness['ready'] ?? false) ? 'state' : 'error' }}">{{ $readiness['presentation_message'] }}</div>
+                                                    @if (! ($readiness['ready'] ?? false))
+                                                        <a class="small" href="{{ route('reports.commercial-commissions.index', ['month' => $dashboard['month'], 'tab' => 'delegations']) }}#commissionDelegationTable">Abrir diagnóstico de Delegaciones</a>
+                                                    @endif
+                                                    @if ($delegationIncidentCount > 0)
+                                                        <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Ver incidencias ({{ $delegationIncidentCount }})</button>
+                                                    @endif
                                                 @endif
                                             @endif
                                         </td>
@@ -258,7 +264,7 @@
                                             @elseif ($readiness !== null && $readiness['ready'])
                                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}">@csrf<input type="hidden" name="month" value="{{ $dashboard['month'] }}"><input type="hidden" name="closure_scope" value="{{ $preparation['scope'] }}"><button type="submit" class="main-tab active">Preparar {{ $preparation['label'] }}</button></form>
                                             @else
-                                                <span class="small">Fuentes pendientes</span>
+                                                <span class="small">{{ $readiness['presentation_status_label'] ?? 'Fuentes pendientes' }}</span>
                                             @endif
 
                                             @if (data_get($preparation, 'status.is_prepared') && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
@@ -670,8 +676,8 @@
                             @if ($isNewStoreManagerPlan)
                             <table data-sortable-table="commission-delegations" id="commissionDelegationTable">
                                 <thead><tr>
-                                    <th>Tienda</th><th>Jefe</th><th>Meta entregas</th><th>Entregas</th><th>Ventas</th><th>Meta compras</th><th>Compras</th>
-                                    <th>Incentivo entregas</th><th>Incentivo compras</th><th>Reseñas</th><th>Equipo económico</th><th>Total</th><th>Incidencias</th>
+                                    <th>Tienda</th><th>Jefe</th><th class="num">Meta entregas</th><th class="num">Entregas</th><th class="num">Ventas</th><th class="num">Meta compras</th><th class="num">Compras</th>
+                                    <th class="num">Incentivo entregas</th><th class="num">Incentivo compras</th><th class="num">Reseñas</th><th class="team">Equipo económico</th><th class="num">Total</th><th class="num">Incidencias</th>
                                 </tr></thead>
                                 <tbody data-sort-body="commission-delegations">
                                 @foreach ($delegationRows as $row)
@@ -730,7 +736,7 @@
                                                  <small>{{ (int) $row['reviews_count'] }} reseñas · {{ $row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 2, ',', '.') }}</small>
                                              @endif
                                          </td>
-                                          <td class="num">
+                                          <td class="commission-team-cell">
                                               @if (! empty($row['team_components']))
                                                   <details class="commission-team-details">
                                                       <summary>Ver desglose</summary>

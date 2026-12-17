@@ -2622,3 +2622,35 @@ Cuando se exporta Delegaciones, el mes se normaliza con
 definitivo. El dashboard live solo se construye si no hay snapshot válido. El
 recorte por zona o delegación se mantiene después de seleccionar el payload;
 no se cambian permisos, fórmulas, cierres, snapshots ni fuentes remotas.
+
+## 2026-12-17 — exclusión económica exacta y readiness de Delegaciones
+
+La Opportunity Salesforce `006Qx00000cB9q6IAC`, con nombre de referencia
+`0000abc Abarth 595 (pruebas)`, queda excluida del cálculo económico únicamente
+para `2026-11` y solo en `commercials`, `delegations` y `area_manager`. La
+activación se basa exclusivamente en el ID exacto, el periodo y el scope
+versionados en `CommercialCommissionFormulaConfigService`; el nombre, el
+prefijo, un ID similar o la ausencia de una tienda no son criterios de
+exclusión. La entrada es una decisión comercial autorizada, separada de las
+excepciones de usuarios y delegaciones.
+
+La exclusión se aplica antes de atribución, conciliación y agregación de los
+universos económicos autorizados. No cuenta en entregas, compras, contadores
+individuales, objetivos o incentivos del registro excluido, pero el registro
+local original y su evidencia técnica permanecen disponibles en auditoría
+read-only. Los informes Stock, Campañas, Reservas/Ventas, Llamadas y Contact
+Center no consumen esta configuración. No se crean objetivos, tiendas,
+adscripciones ni importes y no se reinterpretan snapshots candidatos o
+definitivos.
+
+Readiness conserva `ready` como gate server-side y distingue «Fuentes
+pendientes», «Fuentes verificadas con bloqueos globales», «Fuentes verificadas
+con incidencias económicas locales» y «Fuentes verificadas y bloque listo para
+preparar». La fila localmente calculable no se marca pendiente por el mero
+hecho de existir un bloqueo global. La presentación solo etiqueta el estado y
+ofrece diagnóstico; no hace certificable ni aprobable un cálculo live.
+
+La alineación de las cabeceras numéricas de la tabla ejecutiva reutiliza las
+clases existentes y deja Tienda, Jefe y Equipo económico como contenido textual
+alineado a la izquierda. Es una decisión de presentación: no cambia fórmulas,
+exportaciones, permisos, cierres ni datos productivos.

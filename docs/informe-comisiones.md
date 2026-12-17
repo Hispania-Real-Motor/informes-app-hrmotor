@@ -2074,3 +2074,37 @@ el snapshot candidato o definitivo de Delegaciones antes de construir el
 dashboard live. Si no hay snapshot válido, usa el cálculo live existente. El
 recorte server-side por zona o delegación se aplica después de seleccionar la
 fuente, sin cambiar permisos, cierres ni datos económicos.
+
+### Exclusión económica autorizada y preparación de Delegaciones — 2026-12-17
+
+Para noviembre de 2026, la Opportunity Salesforce exacta
+`006Qx00000cB9q6IAC` (`0000abc Abarth 595 (pruebas)`) se excluye del cálculo
+económico únicamente en los scopes `commercials`, `delegations` y
+`area_manager`. La entrada vive en el catálogo versionado de
+`CommercialCommissionFormulaConfigService` y exige simultáneamente ID exacto,
+mes `2026-11`, scope autorizado y estado `authorized`. El nombre es evidencia
+informativa, no una regla de coincidencia; el mismo nombre con otro ID y un ID
+similar siguen el flujo normal de incidencias.
+
+El filtro se aplica antes de atribución, conciliación y agregación. Por tanto,
+la fila excluida no suma entregas, compras, contadores individuales,
+objetivos, incentivos, financiación o garantías en esos universos. La
+Opportunity local, su nombre y el motivo de configuración permanecen en la
+trazabilidad read-only; no se modifica Salesforce, no se crea una tienda, no
+se inventa un objetivo y no se cambia la atribución física de otras
+operaciones. Stock, Campañas, Reservas/Ventas, Llamadas y Contact Center no
+consumen esta exclusión.
+
+El diagnóstico expone la configuración y las exclusiones aplicadas por
+universo sin credenciales ni datos de cliente. La tabla de preparación separa
+«Fuentes pendientes», «Fuentes verificadas con bloqueos globales», «Fuentes
+verificadas con incidencias económicas locales» y «Fuentes verificadas y
+bloque listo para preparar». El estado `ready` y el botón Preparar continúan
+siendo decisiones server-side; un cálculo live, aunque esté completo, no es
+un cierre definitivo. Los snapshots candidatos y definitivos conservan
+prioridad y no se reescriben.
+
+La tabla ejecutiva de Delegaciones mantiene el orden y las columnas económicas
+vigentes, alinea numéricos a la derecha y conserva Tienda, Jefe y Equipo
+económico como contenido textual. Es una modificación de presentación y no
+altera fórmulas, permisos, exportación XLSX, cierres ni snapshots.

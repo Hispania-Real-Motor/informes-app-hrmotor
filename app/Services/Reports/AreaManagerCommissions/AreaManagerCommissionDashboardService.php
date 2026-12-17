@@ -65,8 +65,15 @@ class AreaManagerCommissionDashboardService
             ];
         }
 
-        $deliveryOperations = $this->monthlyDeliveryOperations($periodStart, $periodEnd)->get();
-        $purchaseOperations = $this->monthlyPurchaseOperations($periodStart, $periodEnd)->get();
+        $deliverySourceRows = $this->monthlyDeliveryOperations($periodStart, $periodEnd)->get();
+        $purchaseSourceRows = $this->monthlyPurchaseOperations($periodStart, $periodEnd)->get();
+        $excludedOpportunityIds = $this->formulaConfig->commercialOpportunityExclusionIdsForMonth($selectedMonth, 'area_manager');
+        $deliveryOperations = $deliverySourceRows
+            ->reject(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))
+            ->values();
+        $purchaseOperations = $purchaseSourceRows
+            ->reject(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))
+            ->values();
         $ownerDelegations = $this->ownerDelegationsByOwnerId($deliveryOperations->merge($purchaseOperations));
         $assignmentMap = collect($settings['area_manager']['assignments'] ?? []);
         // Pass the selected month's settings so an inactive ReportUser that
@@ -146,6 +153,14 @@ class AreaManagerCommissionDashboardService
                 'purchase_operations_count' => filled($zoneLabel)
                     ? (int) $delegationPayloads->sum(fn (array $payload): int => count($payload['details']['purchases'] ?? []))
                     : $purchaseOperations->count(),
+                'economic_exclusions' => [
+                    'configured' => array_values($this->formulaConfig->commercialOpportunityExclusionsForMonth($selectedMonth, 'area_manager')),
+                    'source_delivery_count' => $deliverySourceRows->count(),
+                    'source_purchase_count' => $purchaseSourceRows->count(),
+                    'excluded_delivery_count' => $deliverySourceRows->filter(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))->count(),
+                    'excluded_purchase_count' => $purchaseSourceRows->filter(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))->count(),
+                    'read_only' => true,
+                ],
                 'incidents_count' => count($globalIncidents),
             ],
             'summary_rows' => $managerRows,
