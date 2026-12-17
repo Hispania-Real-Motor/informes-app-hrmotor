@@ -15247,3 +15247,21 @@ de crear el commit/publicar la PR.
 
 `Docs-Impact: updated`
 `Docs-Matrix-Reason: alias de endpoint de reseñas de Manresa corregido con regresión económica sobre la fórmula vigente`
+
+## Cierre remoto de PR #195 — pendiente de este commit
+
+La PR única está publicada en draft: `https://github.com/Hispania-Real-Motor/informes-app-hrmotor/pull/195`.
+El SHA validado antes de este registro es
+`a2e6104c8e546d5ef1ba2dffa7ed04a7ac8fc531`. En ese SHA los seis checks
+requeridos concluyeron correctamente y todos apuntaron al mismo `head_sha`:
+
+- `test` — success.
+- `october-provisional-mysql` — success.
+- `october-provisional-mariadb` — success.
+- `stock-mariadb-10-6` — success.
+- `stock-mysql-8-0` — success.
+- `docs-integrity` — success.
+
+El cambio documental de este bloque solo registra el resultado; al publicarse
+creará un SHA posterior que deberá volver a pasar exactamente los mismos seis
+checks antes de la entrega final.
