@@ -52,13 +52,13 @@ final class CampaignOperationalAttributionBuilder
         if ($endDate < $start->toDateString()) {
             throw new RuntimeException('No hay un día completo disponible para la atribución operativa.');
         }
-        $economic = $this->dashboard->operationalEconomicContext($monthKey, $endDate);
+        $economic = $this->dashboard->operationalEconomicContext($monthKey, $endDate, CampaignBusinessScope::CONSOLIDATED);
         if ($economic['closure_status'] === 'closed' && $economic['snapshot_rows'] === []) {
             throw new RuntimeException($monthKey === '2026-10'
                 ? 'Falta el snapshot económico cerrado de octubre.'
                 : 'Falta el snapshot económico cerrado del período.');
         }
-        $economicPlatforms = array_filter($economic['availability']['platforms'] ?? [], static fn (array $state): bool => ($state['status'] ?? null) === 'available');
+        $economicPlatforms = array_filter($economic['availability']['platforms'] ?? [], static fn (array $state): bool => in_array(($state['status'] ?? null), ['available', 'partial'], true));
         if ($economic['closure_status'] !== 'closed' && $economicPlatforms === []) {
             throw new RuntimeException('No existe cobertura económica válida para el período abierto.');
         }
@@ -102,7 +102,7 @@ final class CampaignOperationalAttributionBuilder
             $availablePlatforms = $economic['closure_status'] === 'closed'
                 ? array_values(array_unique(array_column($economic['snapshot_rows'], 'platform')))
                 : array_keys(array_filter($economic['availability']['platforms'],
-                    static fn (array $state): bool => $state['status'] === 'available'));
+                    static fn (array $state): bool => in_array($state['status'] ?? null, ['available', 'partial'], true)));
             $lookup = $this->matching->operationalMetricLookup(
                 $start, CarbonImmutable::parse($endDate, 'Europe/Madrid')->addDay()->startOfDay(),
                 $economic['closure_status'] === 'closed' ? $economic['snapshot_rows'] : null, $availablePlatforms,
@@ -207,14 +207,14 @@ final class CampaignOperationalAttributionBuilder
             });
 
             $this->interests->assertCurrent($source);
-            if ($this->dashboard->operationalEconomicContext($monthKey, $endDate)['fingerprint'] !== $economic['fingerprint']
+            if ($this->dashboard->operationalEconomicContext($monthKey, $endDate, CampaignBusinessScope::CONSOLIDATED)['fingerprint'] !== $economic['fingerprint']
                 || $this->opportunityEvidence($source) !== $opportunity) {
                 throw new RuntimeException('Las fuentes cambiaron durante la preparación.');
             }
             DB::transaction(function () use ($monthKey, $token, $runId, $source, $economic, $count, $processed, $incidents, $opportunity, $unresolvedRelationships): void {
                 $this->assertLease($monthKey, $token);
                 $this->interests->assertCurrent($source);
-                if ($this->dashboard->operationalEconomicContext($monthKey, $economic['end_date'])['fingerprint'] !== $economic['fingerprint']) {
+                if ($this->dashboard->operationalEconomicContext($monthKey, $economic['end_date'], CampaignBusinessScope::CONSOLIDATED)['fingerprint'] !== $economic['fingerprint']) {
                     throw new RuntimeException('La fuente económica cambió antes de activar.');
                 }
                 if ($this->opportunityEvidence($source) !== $opportunity) {
@@ -276,7 +276,7 @@ final class CampaignOperationalAttributionBuilder
             throw new RuntimeException('La cobertura económica preparada no es válida.');
         }
         $source = $this->interests->open($year, $month, true);
-        $economic = $this->dashboard->operationalEconomicContext($monthKey, $endDate);
+        $economic = $this->dashboard->operationalEconomicContext($monthKey, $endDate, CampaignBusinessScope::CONSOLIDATED);
         $opportunity = $this->opportunityEvidence($source);
         if ($candidate->attribution_algorithm_version !== self::ATTRIBUTION_ALGORITHM_VERSION
             || (int) $candidate->interest_run_id !== $source['run_id']
@@ -307,7 +307,7 @@ final class CampaignOperationalAttributionBuilder
                 throw new RuntimeException('Existe una atribución activa posterior.');
             }
             $this->interests->assertCurrent($source);
-            if ($this->dashboard->operationalEconomicContext($monthKey, $endDate)['fingerprint'] !== $candidate->economic_fingerprint
+            if ($this->dashboard->operationalEconomicContext($monthKey, $endDate, CampaignBusinessScope::CONSOLIDATED)['fingerprint'] !== $candidate->economic_fingerprint
                 || $this->opportunityEvidence($source)['fingerprint'] !== $candidate->relationship_fingerprint) {
                 throw new RuntimeException('Las fuentes cambiaron antes de activar.');
             }

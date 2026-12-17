@@ -1,5 +1,12 @@
 # Informe de Interests — contrato ROT-1
 
+## Aislamiento del registro central de rutas — 2026-12-16
+
+El registro compartido `routes/web.php` mantiene las rutas de cada informe
+aisladas por su prefijo y middleware de acceso. La ampliación de esta entrega
+solo añade endpoints de revisión de cierres bajo `/informes/campanas`; no
+habilita acceso a Interests ni cambia sus permisos, filtros o exportaciones.
+
 ## Revisión transversal — 2026-12-10 — fuente de antigüedad de Comisiones
 
 La excepción que permite resolver la antigüedad de Comisiones → Delegaciones

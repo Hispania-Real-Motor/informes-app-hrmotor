@@ -1,5 +1,62 @@
 # Informe de Campañas
 
+## Corrección integral de cobertura multinegocio y revisiones económicas — 2026-12-16
+
+La lectura del ámbito es fail-closed en backend: si `business_scope` falta, se
+normaliza a `hr_motor`; solo `business_scope=consolidated` explícito combina
+HR Motor, HR New Cars y HR Renting. Cambiar o limpiar filtros no puede ampliar
+el ámbito por accidente. La ausencia de `campaign_status` equivale a no aplicar
+filtro; `active` e `inactive` solo restringen cuando se solicitan explícitamente.
+Al cambiar de ámbito, la interfaz limpia los filtros incompatibles, vuelve a la
+fuente oficial y recarga el resumen. En el detalle publicitario, las filas Meta
+y Google con `spend` numérico finito y no negativo, incluido `0`, siguen
+visibles aunque no tengan resultados comerciales; se excluyen gasto negativo,
+ausente o inválido y procedencias Salesforce. Las métricas no aplicables de New
+Cars, Renting y Consolidado son `null`/ausentes en payload, gráficos, funnels,
+rankings y exportaciones, no ceros fabricados.
+
+La disponibilidad se verifica por `platform + account_id` y por cada segmento
+del período. Un run que solo declara HR Motor no acredita New Cars ni Renting.
+En un cierre con cobertura parcial se muestran únicamente las cuentas con
+evidencia y un aviso de cuentas faltantes; no se presenta la ausencia como
+inversión cero. En Consolidado cada fila mantiene su negocio real derivado de
+la pareja de plataforma y cuenta, también en el CSV.
+
+La fuente mensual operativa se prepara y activa mediante runs versionados y
+se construye con el ámbito Consolidado para que una misma preparación pueda
+contener las tres cuentas. La lectura vuelve a filtrar por el ámbito solicitado,
+sin duplicar Interests ni mezclar campañas con el mismo ID en cuentas distintas.
+Administración y Dirección conservan el acceso operacional existente; los
+permisos no se modifican y las vistas siguen fallando de forma segura ante
+fuentes incoherentes.
+
+Para corregir una fuente económica de un mes cerrado existe una revisión
+aditiva y versionada: Administración prepara filas con motivo, cutoff,
+`base_version`, `source_type` y evidencia de origen. La identidad canónica es
+`(platform, account_id, campaign_id)`; el nombre es descriptivo y no crea otra
+fila cuando la campaña cambia de nombre. Una revisión de proveedor exige runs
+completados, cuenta/plataforma/mes cubiertos y métricas iguales al histórico
+local; un ajuste manual exige una referencia de autorización y queda etiquetado
+como `manual_adjustment`, nunca como Meta/Google. Cada revisión aprobada parte
+de la anterior y todas se aplican en orden en una lectura derivada.
+El cierre, su `snapshot_version`, sus filas certificadas y su auditoría original
+no se reabren, sobrescriben ni eliminan. La migración
+`2026_12_16_120000_create_campaign_investment_closure_reviews.php` junto con
+`2026_12_16_130000_harden_campaign_investment_closure_reviews.php` y las rutas
+de revisión son aditivas y administrativas; no autorizan sincronizaciones,
+backfills ni cambios de Comisiones. Si la cobertura de una cuenta histórica no
+puede reconstruirse con evidencia, el informe lo declara como bloqueado o
+parcial.
+
+La evidencia es sintética y local: esta corrección no consulta Salesforce,
+Meta ni Google, no ejecuta sincronizaciones y no certifica por sí sola la
+cobertura productiva.
+
+La regla vigente del detalle publicitario sustituye la visibilidad histórica de
+la Fase A que exigía gasto estrictamente positivo y un resultado comercial. No
+cambia el dataset económico, las fórmulas, los KPI ni la exportación; solo
+amplía la presentación de filas publicitarias locales admisibles.
+
 ## Corrección de identidad de matching y admisión operativa — 2026-12-15
 
 Esta corrección deja vigente una identidad de campaña acotada por plataforma y
@@ -1190,15 +1247,36 @@ Se exige una cadena canónica exacta: valores vacíos, UNKNOWN, UNSPECIFIED, có
 Fuentes oficiales contrastadas sin llamadas a cuentas publicitarias: [Meta Campaign.EffectiveStatus (SDK oficial)](https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/campaign.py) y [Google CampaignStatus](https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignStatusEnum.CampaignStatus). La documentación Google define UNKNOWN/UNSPECIFIED, pero no se admiten como evidencia de clasificación. Sin cambios en filtros, API/CSV, economía o sincronizaciones.
 
 
-## Fase A vigente: detalle publicitario y campañas a revisar (2026-10-23)
+## Fase A histórica — detalle publicitario y campañas a revisar (2026-10-23; sustituida en 2026-12-16)
 
-Esta sección reemplaza, únicamente para el detalle publicitario, las reglas anteriores de visibilidad por cualquier actividad y texto monetario. Las reglas económicas, los históricos y el resto de bloques no se sustituyen.
+Esta sección conserva el contrato histórico de Fase A. Desde 2026-12-16 ya no
+es vigente para la visibilidad del detalle publicitario: las reglas económicas,
+los históricos y el resto de bloques no se sustituyen.
 
 ### Detalle de campañas
 
-advertisingEligibility() y advertisingDetailRows(), en resources/js/reports/campaign-presentation.js, admiten exclusivamente filas meta o google_ads, sin procedencia salesforce_campaign_without_spend ni salesforce_origin, con spend numérico decimal finito estrictamente mayor que cero en el período y después de los filtros funcionales existentes. Se admiten números o cadenas decimales, incluida notación exponencial; booleanos, hexadecimal, objetos, vacíos y valores no finitos no constituyen evidencia. La verificación se limita al dato local recibido, sin nueva certificación externa del gasto.
+En el contrato histórico, advertisingEligibility() y advertisingDetailRows(),
+en resources/js/reports/campaign-presentation.js, admitían exclusivamente filas
+meta o google_ads, sin procedencia salesforce_campaign_without_spend ni
+salesforce_origin, con spend numérico decimal finito estrictamente mayor que
+cero en el período y después de los filtros funcionales existentes. Se admitían
+números o cadenas decimales, incluida notación exponencial; booleanos,
+hexadecimal, objetos, vacíos y valores no finitos no constituían evidencia. La
+verificación se limitaba al dato local recibido, sin nueva certificación
+externa del gasto.
 
-Inversión cero, negativa, ausente o inválida excluye visualmente la fila aunque tenga intereses, oportunidades o ventas. Gasto positivo sin conversiones o con datos parciales conserva la fila. No se infiere inversión desde actividad CRM. Los intereses Salesforce atribuidos a campañas publicitarias siguen siendo métricas de esas campañas. La Fase A mostraba en el DOM un conteo agregado de exclusiones por motivo (otra plataforma, procedencia no verificable, inversión desconocida, inválida, negativa o cero), calculado sobre el conjunto recibido tras los filtros. La presentación actual retira ese contador; el helper conserva las exclusiones y sus metadatos, sin crear registros, logs ni métricas persistidas. Los gastos negativos quedan disponibles en respuestas y auditorías para diagnóstico; no se corrigen importes.
+En ese contrato histórico, la inversión cero, negativa, ausente o inválida
+excluía visualmente la fila aunque tuviera intereses, oportunidades o ventas.
+El gasto positivo sin conversiones o con datos parciales conservaba la fila. No
+se infería inversión desde actividad CRM. Los intereses Salesforce atribuidos a
+campañas publicitarias seguían siendo métricas de esas campañas. La Fase A
+mostraba en el DOM un conteo agregado de exclusiones por motivo (otra
+plataforma, procedencia no verificable, inversión desconocida, inválida,
+negativa o cero), calculado sobre el conjunto recibido tras los filtros. La
+presentación actual retira ese contador; el helper conserva las exclusiones y
+sus metadatos, sin crear registros, logs ni métricas persistidas. Los gastos
+negativos quedan disponibles en respuestas y auditorías para diagnóstico; no
+se corrigen importes.
 
 Se retiran result_count (Resultados) y cost_per_result (Coste por resultado) del detalle y su selector. Permanecen en backend, API/CSV, rankings, tarjetas y gráficos donde ya se utilizan. La única columna Coste por compra utiliza cost_per_purchase: inversión dividida entre compras según el backend. No se renombra el resultado funcional. Está disponible en Todos, Tasación y Otros; se conservan las restricciones de Venta, Exposición y Branding y sus subcontextos. Una selección v6 explícita puede ocultarla voluntariamente.
 
