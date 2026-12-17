@@ -1,5 +1,53 @@
 # Handoff para agentes
 
+## 2026-12-17 — revisión documental de PR #193 sobre el diff actual
+
+### Alcance y estado Git
+
+La revisión se contrastó contra `origin/main`
+(`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y el HEAD observado
+`34e65382c4e29fa84a5b4765e9da42b4a5c3e21a`, que conserva el merge normal de
+`origin/main` y la regresión integrada de noviembre de 2026. Durante la
+revisión apareció el commit concurrente `34e65382` de artefactos CSS; solo
+actualiza un hash versionado y su manifest. No se modificó ni se revirtió.
+
+La evidencia funcional revisada fue `CampaignDashboardDatasetService`,
+`CampaignInvestmentClosureService`, `CampaignInvestmentClosureController`,
+`CampaignOperationalAttributionBuilder`, las migraciones y rutas de revisión,
+las pruebas de `CampaignDashboardTest`, `CampaignOperationalAttributionTest` y
+`campaign-presentation.test.mjs`, además de los documentos funcionales y la
+guía de mantenimiento. No se ejecutaron sincronizaciones, consultas a
+Salesforce/Meta/Google o bases de datos productivas, ni suites de aplicación.
+
+### Correcciones documentales aplicadas
+
+- `docs/informe-campanas.md` distingue la regla vigente del detalle (gasto
+  numérico finito no negativo, incluido cero, sin exigir resultado comercial)
+  de la regla histórica de Fase A, y documenta el estado omitido, el cambio de
+  ámbito y la recarga de filtros.
+- `docs/matriz-trazabilidad-kpi.md` añade la trazabilidad de cobertura parcial,
+  revisiones económicas acumulativas, filtros/presentación y atribución
+  operativa multinegocio; la fila histórica de cierres ya no afirma bloqueo
+  total cuando existe cobertura válida parcial.
+- Este handoff registra el fallback manual documental. No cambió
+  `docs/decisiones-negocio-pendientes.md`: el diff no modifica el estado de
+  una decisión empresarial pendiente. Tampoco se tocó Comisiones ni Contact
+  Center.
+
+### Validación y límites de esta revisión
+
+La validación de enlaces/referencias y `git diff --check` queda pendiente de
+ejecución tras este bloque. El validador documental requiere SHA base, HEAD y
+el cuerpo real de la PR; ese cuerpo no está disponible en este worktree. No se
+reutilizan los recuentos de pruebas registrados en secciones históricas como
+resultado de esta revisión. La evidencia de pruebas de la PR sigue siendo
+sintética y local y no acredita cobertura productiva.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La revisión corrige la distinción vigente/histórica del detalle publicitario y la trazabilidad de cobertura parcial, revisión económica y presentación multinegocio de Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignInvestmentClosureService.php", "resources/js/reports/campaign-presentation.js", "tests/Feature/CampaignDashboardTest.php", "tests/js/campaign-presentation.test.mjs"]
+
 ## 2026-12-17 — integración final de main y regresión de noviembre cerrado
 
 ### Integración y alcance
@@ -45,6 +93,17 @@ locales; no reconstruye F2/F5 ni ejecuta sincronizaciones reales.
   para Python; `docs-integrity` queda como control obligatorio de CI.
 - La suite PHP completa y los cinco jobs de CI deben quedar certificados sobre
   el merge commit publicado; no se desactiva ningún control.
+
+### Correctivo posterior de assets
+
+La primera ejecución de CI sobre `25ec8144e8fddd01527f68ff0ac0bb6cebd96334`
+ejecutó correctamente 2.130 tests y 18.379 aserciones; el único fallo fue la
+verificación de assets después de `view:clear`, que generó
+`app-nsHzapZ0.css` mientras el commit conservaba `app-BF55ePsE.css`. Se
+reprodujo con Node 22.12.0, `npm ci --ignore-scripts`, `view:clear` y `npm run
+build`. El commit `34e65382c4e29fa84a5b4765e9da42b4a5c3e21a` contiene únicamente
+el rename del CSS y su referencia en `public/build/manifest.json`; el build
+limpio y `npm run verify:assets` pasan localmente.
 
 ## 2026-12-16 — correcciones obligatorias PR #193: revisiones acumulativas y cobertura verificable
 
