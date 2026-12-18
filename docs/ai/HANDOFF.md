@@ -16044,6 +16044,11 @@ Documentación modificada:
 
 - `docs/Calculo_comisiones_comerciales.txt`
 - `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
 - `docs/ai/DECISIONS.md`
 - `docs/ai/HANDOFF.md`
 - `docs/matriz-trazabilidad-kpi.md`

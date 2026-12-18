@@ -346,8 +346,12 @@ del informe de Comisiones. No incorpora datos de Llamadas, no cambia su
 fuente, filtros, cálculos, cierres ni exportaciones, y sus evidencias de
 cierre permanecen fuera del bloqueo de la configuración de responsables.
 
-### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+### Aislamiento de la exportación ejecutiva de Delegaciones y preparación extraordinaria — 2026-12-18
 
 La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
 Comisiones → Delegaciones. No consume ni modifica datos, fórmulas, permisos,
 cierres o exportaciones del informe de Llamadas.
+
+Las rutas POST de preparación y aprobación extraordinarias pertenecen
+exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
+acciones, fuentes, permisos, cierres ni datos al informe de Llamadas.
