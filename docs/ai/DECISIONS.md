@@ -2654,3 +2654,27 @@ La alineación de las cabeceras numéricas de la tabla ejecutiva reutiliza las
 clases existentes y deja Tienda, Jefe y Equipo económico como contenido textual
 alineado a la izquierda. Es una decisión de presentación: no cambia fórmulas,
 exportaciones, permisos, cierres ni datos productivos.
+## 2026-12-18 — comparación exacta y evidencia acotada de exclusiones económicas
+
+La exclusión económica de una Opportunity se resuelve por el ID Salesforce
+completo, con comparación sensible a mayúsculas en todos los motores soportados;
+no se cambia la colación ni se introduce una columna auxiliar. MySQL/MariaDB
+usan comparación binaria explícita y SQLite conserva la comparación binaria
+local. El nombre de la Opportunity es solo evidencia y nunca una clave de
+negocio.
+
+La auditoría separa IDs únicos de apariciones económicas por universo. Una
+Opportunity que está presente tanto en entrega como en compra mantiene ambas
+afectaciones técnicas visibles, mientras que `applied_count` y
+`not_present_count` no duplican su ID. La evidencia de un Area Manager se
+calcula sobre la zona solicitada; en las demás superficies restringidas se
+retira el catálogo global del diagnóstico. Esta decisión evita tanto falsos
+positivos por colación como exposición de IDs fuera del ámbito autorizado sin
+alterar fórmulas ni universos.
+
+La compatibilidad temporal de fórmulas es fail-closed: la versión anterior
+`2026-12-14.1` solo se admite para un mes/ámbito donde la exclusión versionada
+no puede afectar al candidato. Un candidato anterior de noviembre en un scope
+autorizado debe prepararse otra vez; una versión desconocida se rechaza. Los
+snapshots aprobados no se reconstruyen ni se reinterpretan, y los periodos no
+afectados conservan su compatibilidad histórica.

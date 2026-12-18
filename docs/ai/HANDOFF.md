@@ -1,5 +1,105 @@
 # Handoff para agentes
 
+## 2026-12-18 — revisión técnica final de PR #196: exclusión económica y cierres
+
+### Resultado y alcance
+
+Se mantuvo la PR #196, la rama `codex/commission-exclusions-readiness` y el
+alcance autorizado. El commit funcional validado es `685cc3fa` (la referencia
+completa se obtiene con `git rev-parse 685cc3fa^{commit}`); el commit
+documental posterior solo actualiza trazabilidad y no debe interpretarse como
+un cambio adicional de fórmula. No se creó otra PR, no se hizo merge, no se
+desplegó, no se sincronizó Salesforce y no se modificaron datos productivos,
+objetivos, cierres ni snapshots.
+
+La Opportunity `006Qx00000cB9q6IAC` continúa excluida únicamente en noviembre
+de 2026 y en los ámbitos `commercials`, `delegations` y `area_manager`. La
+comparación de IDs es exacta y sensible a mayúsculas: MySQL/MariaDB usan
+`BINARY ... IN/NOT IN` y el fallback SQLite conserva comparación binaria. El
+filtro mantiene las filas `NULL`/vacías defensivamente y no cambia el esquema
+ni la colación de la tabla.
+
+### Evidencia, permisos y versionado
+
+- El diagnóstico read-only distingue catálogo configurado, aplicación real,
+  configuración no presente, universo afectado, motivo/decisión, recuentos de
+  origen antes/después, IDs únicos y apariciones económicas por universo.
+  `applied_count` y `not_present_count` deduplican IDs; la afectación económica
+  conserva la aparición separada cuando una misma Opportunity participa en
+  universos de entrega y compra.
+- Comerciales audita solo los IDs configurados mediante una consulta acotada;
+  no carga el universo completo para producir la evidencia. Delegaciones y
+  Area Manager reutilizan las colecciones ya consultadas, sin N+1.
+- Las vistas restringidas eliminan el catálogo/diagnóstico económico global;
+  Area Manager calcula la evidencia sobre la zona solicitada. No se exponen
+  IDs de otras zonas, delegaciones o comerciales.
+- La versión anterior `2026-12-14.1` solo sigue siendo compatible cuando el
+  periodo/ámbito no puede verse afectado por la exclusión de noviembre. Un
+  candidato afectado queda bloqueado y debe prepararse de nuevo; versiones
+  desconocidas siguen siendo fail-closed. Los snapshots aprobados permanecen
+  intactos.
+
+### Archivos funcionales y pruebas añadidas
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/AreaManagerCommissions/AreaManagerCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/AreaRestrictedCommissionScope.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/CommissionMonthClosureTest.php`
+- `tests/Unit/CommercialCommissionFormulaConfigServiceTest.php`
+
+Las regresiones cubren ID exacto, variante de mayúsculas, ID similar y mismo
+nombre, configuración no presente, doble universo entrega/compra, evidencia
+restringida por zona, compatibilidad de octubre/diciembre y bloqueo de
+noviembre, además de los cierres y APIs existentes.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, cambios de dependencia, configuración ni assets. La
+comparación case-sensitive se resuelve en la consulta sin modificar el esquema;
+la auditoría de Comerciales usa únicamente IDs configurados y los filtros de
+permisos se aplican server-side. No se realizan consultas Salesforce ni
+escrituras. El cambio añade consultas agregadas fijas para recuentos de
+auditoría, no una consulta por fila ni un nuevo universo económico.
+
+### Validación ejecutada
+
+- `scripts/test-preflight.ps1`: `READY` (PHP 8.4.28, SQLite aislado; avisos
+  únicamente por frontend no requerido para este cambio).
+- Dashboard: 75/75 tests, 732 aserciones.
+- Cierres: 25/25 tests, 205 aserciones.
+- Store Manager: 107/107 tests, 694 aserciones.
+- Readiness: 33/33 tests, 100 aserciones.
+- API: 26/26 tests, 191 aserciones.
+- Organización: 20/20 tests, 80 aserciones.
+- Visibilidad/seguridad: 13/13 tests, 100 aserciones.
+- Pint sobre los PHP afectados, `php -l` y `git diff --check`: correctos.
+
+La base local disponible solo proporciona SQLite. La compatibilidad MySQL y
+MariaDB debe quedar certificada por los checks remotos correspondientes; no se
+usó una suite Stock como sustituto de esa evidencia. La revisión visual en
+navegador no se pudo ejecutar en este entorno; las regresiones HTTP/Blade y de
+payload cubren el contrato server-side.
+
+El agente `report_docs_maintainer` fue invocado para esta revisión, pero no
+devolvió resultado antes de cerrarse. La documentación se completó mediante
+fallback manual y este registro no afirma que el agente hubiera editado los
+documentos.
+
+### Acciones pendientes y rollback
+
+Publicar el commit documental junto al funcional en la misma rama, esperar los
+seis checks sobre el HEAD final y confirmar que PR #196 sigue en draft. Antes
+de cualquier merge independiente, repetir la validación remota de SQLite,
+MySQL y MariaDB y comprobar la descripción `Docs-Impact`.
+
+No requiere migración, build frontend, instalación de dependencias ni
+invalidación de caché específica. El rollback es restaurar el commit anterior
+de la misma PR mediante el procedimiento Git habitual, sin `git reset --hard`,
+sin `git clean -fdx`, sin sincronizaciones y sin tocar snapshots o cierres.
+
 ## 2026-12-15 — corrección de identidad de matching y admisión operativa de Campañas
 
 ### Resumen y alcance

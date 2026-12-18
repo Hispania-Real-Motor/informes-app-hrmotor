@@ -2108,3 +2108,32 @@ La tabla ejecutiva de Delegaciones mantiene el orden y las columnas económicas
 vigentes, alinea numéricos a la derecha y conserva Tienda, Jefe y Equipo
 económico como contenido textual. Es una modificación de presentación y no
 altera fórmulas, permisos, exportación XLSX, cierres ni snapshots.
+
+### Revisión técnica final de PR #196 — 2026-12-18
+
+La exclusión económica autorizada se compara por el Salesforce ID completo y
+con sensibilidad a mayúsculas. MySQL y MariaDB fuerzan comparación binaria en
+la consulta; SQLite conserva su comparación binaria local. No se cambia la
+colación ni el esquema, y las filas sin ID no se eliminan por el filtro.
+
+El diagnóstico read-only distingue configuración, aplicación, configuración no
+presente, universo, motivo y decisión, recuentos antes/después, IDs únicos y
+afectaciones económicas. Una misma Opportunity puede aparecer en más de un
+universo económico, pero los contadores globales de IDs aplicados y no
+presentes la cuentan una sola vez; la afectación por universo permanece
+visible para auditoría. Comerciales consulta solo los IDs configurados y las
+vistas restringidas no reciben evidencia global fuera de su zona, delegación o
+identidad autorizada.
+
+La transición de `2026-12-14.1` a `2026-12-17.1` no invalida candidatos
+anteriores de octubre/diciembre cuando la exclusión no puede afectarles. Un
+candidato anterior de noviembre en un ámbito autorizado queda bloqueado para
+evitar aprobarlo silenciosamente; las versiones desconocidas siguen
+fail-closed. Esta guardia no reabre, reescribe ni reinterpreta snapshots
+definitivos.
+
+Las pruebas focalizadas cubren ID exacto, variantes de mayúsculas, IDs
+similares y nombres iguales, ausencia en el universo, entrega y compra de la
+misma Opportunity, evidencia por zona y compatibilidad de cierres. No se
+añaden migraciones, llamadas Salesforce, fórmulas, dependencias, assets ni
+consultas N+1.
