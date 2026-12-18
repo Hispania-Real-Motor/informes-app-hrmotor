@@ -194,6 +194,56 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertNull($empty['totals'][12]);
     }
 
+    public function test_store_manager_economic_presentation_keeps_categories_exclusive_and_preserves_partial_audit_values(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            [
+                ['total_commission' => 100.0],
+                ['store_manager_operational_total' => 200.0],
+                ['store_manager_partial_total' => -150.0, 'store_manager_partial_estimate_total' => 0.0],
+                [],
+            ],
+            false,
+            ['ready' => true],
+            null,
+        );
+
+        $this->assertSame(1, $presentation['calculated_count']);
+        $this->assertSame(100.0, $presentation['calculated_subtotal']);
+        $this->assertSame(1, $presentation['operational_provisional_count']);
+        $this->assertSame(200.0, $presentation['operational_provisional_additional_subtotal']);
+        $this->assertSame(1, $presentation['partial_estimate_count']);
+        $this->assertSame(0.0, $presentation['partial_estimate_subtotal']);
+        $this->assertSame(-150.0, $presentation['partial_arithmetic_subtotal']);
+        $this->assertSame(1, $presentation['partial_arithmetic_audit_count']);
+        $this->assertSame(300.0, $presentation['visible_amount_sum']);
+        $this->assertSame(1, $presentation['pending_delegation_count']);
+        $this->assertNull($presentation['complete_operational_total']);
+        $this->assertNull($presentation['certifiable_calculated_total']);
+        $this->assertNull($presentation['definitive_total']);
+    }
+
+    public function test_store_manager_economic_presentation_exposes_certifiable_and_definitive_totals_only_for_complete_rows(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+        $controller = app(CommercialCommissionDashboardController::class);
+        $rows = [['total_commission' => 100.0], ['total_commission' => 50.0]];
+
+        $calculated = $method->invoke($controller, $rows, false, ['ready' => true], null);
+        $this->assertSame(150.0, $calculated['complete_operational_total']);
+        $this->assertSame(150.0, $calculated['certifiable_calculated_total']);
+        $this->assertNull($calculated['definitive_total']);
+
+        $definitive = $method->invoke($controller, $rows, true, ['ready' => true], null);
+        $this->assertSame(150.0, $definitive['definitive_total']);
+        $this->assertSame('Total definitivo', $definitive['status_label']);
+    }
+
     public function test_store_manager_executive_sheet_keeps_historical_fields_without_reusing_active_plan_fields(): void
     {
         $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
@@ -573,7 +623,7 @@ class CommercialCommissionDashboardTest extends TestCase
 
             $response->assertOk()
                 ->assertSee('El informe no esta listo para calculo final.')
-                ->assertSee('Incidencias globales de Delegaciones')
+                ->assertSee('Incidencias de preparación de Delegaciones')
                 ->assertSee('GLOBAL-TECHNICAL-ISSUE')
                 ->assertSee('Estas incidencias bloquean la certificación del periodo');
         }
@@ -699,22 +749,22 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $closure = \Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
-        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([]);
-        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([]);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
 
-        $html = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
             ->assertSee('Exportar comisiones de delegaciones')
             ->assertDontSee('Descargar CSV de auditoria de entregas')
-            ->assertSee('Incidencias globales (1)')
             ->assertSee('GLOBAL-TECHNICAL-ISSUE')
             ->assertDontSee('Conciliacion del universo')
             ->assertDontSee('Diagnostico de datos base')
             ->assertDontSee('El informe no esta listo para calculo final.')
-            ->assertDontSee('Pendiente EUR')
-            ->getContent();
+            ->assertDontSee('Pendiente EUR');
+        $response->assertSee('Incidencias de preparación (4)');
+        $response->assertSee('Málaga Santa Bárbara: Reseñas: not_mapped');
+        $html = $response->getContent();
         preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
         $table = $matches[0] ?? '';
 
@@ -4152,11 +4202,13 @@ class CommercialCommissionDashboardTest extends TestCase
             'approved_at' => null,
         ]);
         $closure->shouldReceive('candidateOrDefinitiveSnapshot')->withAnyArgs()->andReturn(null);
-        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([[
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([[
             'scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
             'label' => 'Comerciales',
             'month' => '2026-06',
             'final_total' => 123.45,
+            'can_approve' => true,
+            'formula_compatible' => true,
             'status' => [
                 'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
                 'is_prepared' => true,
@@ -4165,7 +4217,6 @@ class CommercialCommissionDashboardTest extends TestCase
             ],
             'alerts' => [],
         ]]);
-        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
     }
 

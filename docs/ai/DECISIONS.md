@@ -2678,3 +2678,28 @@ no puede afectar al candidato. Un candidato anterior de noviembre en un scope
 autorizado debe prepararse otra vez; una versión desconocida se rechaza. Los
 snapshots aprobados no se reconstruyen ni se reinterpretan, y los periodos no
 afectados conservan su compatibilidad histórica.
+
+## 2026-12-18 — gestión unificada y representación económica sin doble conteo
+
+La pantalla de Comisiones usa una sola proyección de gestión por ámbito,
+`CommercialCommissionClosureService::managementOverview()`, en lugar de
+construir una vista de preparación y otra de aprobación con estados
+potencialmente divergentes. La proyección lee el contrato de cierres y los
+snapshots existentes; solo inspecciona readiness del ámbito activo y no
+construye todos los dashboards live. Las acciones siguen autorizadas y
+validadas en servidor, y un cálculo live completo continúa siendo `calculated`,
+no `definitive`.
+
+La presentación económica de Delegaciones se modela como categorías mutuamente
+excluyentes por fila. El importe visible es una suma de una sola categoría por
+delegación; el subtotal parcial aritmético se conserva aparte para auditoría y
+la estimación parcial usa suelo cero sin alterar `total_commission`, snapshots
+ni el cierre. La misma representación alimenta tabla y XLSX para evitar
+descuadres y dobles conteos.
+
+El escritor XLSX declara explícitamente la vista del libro, la dimensión de la
+hoja y su fila de totales, manteniendo filtro y congelación. Los ceros y los
+importes negativos/positivos se serializan como celdas numéricas cuando son
+datos económicos; los valores desconocidos permanecen no numéricos. Es una
+decisión de compatibilidad de presentación y OOXML, sin cambio de fórmula,
+dependencia, migración, fuente remota o dato productivo.

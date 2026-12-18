@@ -2137,3 +2137,47 @@ similares y nombres iguales, ausencia en el universo, entrega y compra de la
 misma Opportunity, evidencia por zona y compatibilidad de cierres. No se
 añaden migraciones, llamadas Salesforce, fórmulas, dependencias, assets ni
 consultas N+1.
+
+### Gestión unificada de cierres y representación económica — 2026-12-18
+
+La pantalla de Comisiones utiliza una única tarjeta **Gestión de comisiones ·
+<mes>** para los ámbitos de cierre disponibles. Cada fila procede de
+`CommercialCommissionClosureService::managementOverview()` y conserva el
+ámbito, las fuentes, el estado, el importe, la metadata de aprobación y la
+acción autorizada. Administración ve los ámbitos que el contrato de cierre
+permite preparar; los demás roles solo reciben los ámbitos de aprobación que
+les corresponden. Esta proyección no construye los seis dashboards live para
+mostrar el estado: solo inspecciona el cierre/snapshot existente y la readiness
+del ámbito activo.
+
+Los estados de la tarjeta son informativos y no sustituyen los gates de
+servidor: una fuente pendiente o con incidencias no ofrece Preparar; un bloque
+listo permite preparar únicamente al rol autorizado; un candidato pendiente de
+aprobación usa el snapshot congelado y solo puede aprobarse si la versión de
+reglas es compatible; **Definitivo** queda reservado al snapshot efectivamente
+aprobado; y una reapertura o incompatibilidad exige preparar de nuevo. La
+metadata de aprobación se mantiene limitada por rol y ámbito. Las validaciones
+de readiness, certificación y cierre siguen siendo fail-closed.
+
+En Delegaciones, la representación económica comparte una sola proyección entre
+la tabla y el XLSX. Las categorías son mutuamente excluyentes por fila:
+`calculated`/definitive, operativo provisional adicional, estimación parcial no
+aprobable y pendiente. `visible_amount_sum` se obtiene una sola vez por fila;
+el subtotal aritmético parcial (`store_manager_partial_total`) se conserva por
+separado para auditoría, incluidos valores negativos, mientras que la
+estimación visible parcial aplica el suelo de cero sin convertirla en comisión
+aprobada. El diagnóstico muestra el número de delegaciones pendientes, el total
+certificable solo cuando procede y el definitivo solo para un snapshot aprobado.
+
+Las incidencias de preparación de Delegaciones se presentan separando bloqueos
+globales, incidencias locales por tienda y advertencias/fuentes. El backend
+conserva las claves técnicas y todos los motivos; el cambio de etiqueta y
+agrupación no elimina incidencias ni transforma un valor desconocido en cero.
+
+La exportación ejecutiva sigue resolviendo primero el mes y el snapshot válido;
+solo construye el dashboard live si no existe un snapshot exportable. El
+escritor XLSX genera dimensión explícita —incluida la fila de totales—,
+`bookViews`, congelación, filtro y celdas numéricas para ceros y valores
+negativos/positivos. No se modifican fórmulas, universos, permisos, cierres,
+snapshots, fuentes remotas ni datos productivos; no se requieren migraciones,
+dependencias, build de frontend ni invalidación global de caché.

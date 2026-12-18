@@ -336,3 +336,17 @@ financieras, sus coeficientes económicos ni la fuente de importes. Los
 objetivos de beneficio y prima se conservan; una confirmación o evidencia
 provisional no puede aprobar ni alterar cierres financieros previamente
 certificados.
+
+### Fila de Financieros en la gestión unificada — 2026-12-18
+
+Financieros aparece como una fila del bloque común **Gestión de comisiones**
+cuando el ámbito está disponible y el usuario dispone del permiso de
+preparación o aprobación correspondiente. La fila reutiliza el estado del
+cierre, la fuente/snapshot, el importe y la metadata de aprobación del servicio
+de cierres; no construye un dashboard adicional ni cambia el cálculo financiero.
+
+La presentación de `pendiente`, candidato pendiente de aprobación y definitivo
+continúa separada de la autorización efectiva del cierre. Los permisos y gates
+server-side permanecen intactos. Este ajuste no modifica fuentes, fórmulas,
+objetivos, cierres, snapshots, tablas ni datos productivos y no requiere
+migración ni configuración nueva.

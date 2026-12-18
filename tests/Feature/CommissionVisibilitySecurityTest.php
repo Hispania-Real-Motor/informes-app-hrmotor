@@ -50,7 +50,7 @@ class CommissionVisibilitySecurityTest extends TestCase
             ->assertOk()
             ->assertViewHas('activeCommissionTab', 'contact-center')
             ->assertSee('Comisiones Contact Center')
-            ->assertSee('Preparación de comisiones · julio de 2026')
+            ->assertSee('Gestión de comisiones · julio de 2026')
             ->assertDontSee('name="components[', false)
             ->assertDontSee('Aprobar como definitivo');
     }

@@ -15737,3 +15737,109 @@ editar snapshots, objetivos ni datos productivos.
 `Docs-Matrix-Impact: updated`
 `Docs-Scope: commissions/delegations/area_manager`
 `Docs-Matrix-Reason: exclusión económica exacta y acotada que cambia los universos económicos y la trazabilidad de readiness sin afectar otros informes ni cierres`
+
+## 2026-12-18 — gestión unificada de comisiones y corrección ejecutiva XLSX
+
+### Resumen y alcance
+
+Se implementó en la rama `codex/commission-management-unified`, basada en
+`68e4a0dd2cb9ba6d250be00838ce7decb23c7315`, una única tarjeta de gestión para
+los ámbitos de cierre disponibles. Se mantuvieron los cálculos, permisos,
+readiness, snapshots y cierres existentes. No se hizo merge, despliegue,
+sincronización Salesforce, escritura productiva ni modificación de objetivos o
+snapshots.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`:
+  proyección única de estado/importe/fuentes/acciones por ámbito, reutilizando
+  snapshots y sin construir todos los dashboards live.
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`:
+  integración de la proyección y de la representación económica común con la
+  exportación ejecutiva snapshot-first.
+- `resources/views/reports/commercial-commissions/index.blade.php` y
+  `resources/views/reports/commercial-commissions/partials/commission-management.blade.php`:
+  tarjeta unificada, agrupación global/local de incidencias y métricas
+  calculadas/provisionales/parciales/pendientes.
+- `app/Support/SimpleXlsxWorkbookWriter.php`: metadatos OOXML explícitos,
+  dimensión completa y orden compatible de filtro/merge.
+- Tests en `tests/Feature/CommercialCommissionDashboardTest.php`,
+  `tests/Feature/CommissionMonthClosureTest.php`,
+  `tests/Feature/CommissionVisibilitySecurityTest.php` y
+  `tests/Unit/SimpleXlsxWorkbookWriterTest.php`.
+- Documentación funcional, financiera, matriz, decisiones y este HANDOFF.
+
+### Decisiones y seguridad
+
+La tarjeta muestra solo ámbitos autorizados: Administración puede preparar los
+ámbitos disponibles y los demás roles reciben únicamente sus ámbitos de
+aprobación. El estado visual no concede permisos. Un candidato con fórmula
+incompatible exige preparar de nuevo; solo el snapshot efectivamente aprobado
+se etiqueta definitivo. La vista conserva las incidencias técnicas y el
+backend continúa validando readiness, certificación y cierre fail-closed.
+
+La tabla y el XLSX consumen categorías económicas mutuamente excluyentes. Los
+subtotales aritméticos parciales, incluidos negativos, quedan disponibles para
+auditoría; la estimación visible parcial se limita a cero y nunca se convierte
+en importe aprobable. Se mantienen los recortes por zona/delegación y no se
+exponen nuevas identidades, credenciales ni datos de cliente.
+
+### Base de datos, dependencias y rendimiento
+
+No hay migraciones, cambios de esquema, Composer, variables de entorno ni
+dependencias nuevas. No se modificó `public/build/`: el cambio frontend es
+Blade y no requiere build de assets. No hay llamadas Salesforce, reseñas
+remotas, sincronizaciones ni consultas N+1 nuevas. La gestión unificada lee
+metadata/snapshots existentes y limita la readiness al ámbito activo para no
+construir seis dashboards live solo para pintar la tarjeta.
+
+### Pruebas y verificaciones
+
+- `scripts/test-preflight.ps1` y `scripts/setup-worktree.ps1`: entorno aislado
+  listo, sin `.env` heredado.
+- `CommercialCommissionDashboardTest`: 77 tests, 751 assertions — correcto.
+- `CommissionMonthClosureTest`: 26 tests, 213 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- Regresiones previamente ejecutadas en el mismo worktree: `StoreManagerSettlementIntegrationTest`
+  107/694, `CommercialCommissionSourceReadinessTest` 33/100,
+  `DiagnoseStoreManagerCommissionsCommandTest` 7/38 y
+  `CommissionScopeApproverTest` 27/261 — correctas.
+- Pint sobre los PHP afectados y `git diff --check`: correctos después de la
+  última corrección de formato.
+- Se generó y validó un XLSX sintético fuera del repositorio en
+  `C:\Users\Usuario\.codex\visualizations\2026\12\09\01a25abc-a0b6-72e3-935b-469f020b8860\commission-delegations-2026-11-synthetic.xlsx`.
+  La inspección OOXML confirmó `bookViews`, dimensión `A1:M16`, filtro,
+  congelación y valores numéricos. Microsoft Excel no está instalado en este
+  entorno; no se presenta la prueba sintética como validación productiva.
+- El validador documental local y sus tests no pudieron ejecutarse porque el
+  entorno no dispone de un intérprete Python utilizable. Se ejecutarán en
+  `docs-integrity` remoto sobre el SHA final.
+
+### Acciones manuales y pendientes
+
+No se requiere migración, `composer install`, build frontend ni limpieza global
+de caché. El despliegue, cuando sea autorizado, debe usar el SHA de `main`
+resultante de la PR, comprobar manifests/artefactos versionados y ejecutar solo
+la limpieza de vistas habitual si el operador la necesita; no usar
+`composer update`, `git reset --hard` ni `git clean -fdx`. Validar después la
+correspondencia pantalla/XLSX, estados provisional/parcial/definitivo,
+permisos por rol/zona/delegación, diagnóstico read-only y la preservación de
+snapshots. La PR debe permanecer en draft y los seis checks remotos deben
+corresponder al SHA final.
+
+### Mantenimiento documental
+
+Se intentó invocar `report_docs_maintainer` con alcance solo documental; no
+devolvió resultado tras dos esperas y se cerró. Se aplicó el procedimiento
+fallback por el agente principal, revisando el diff y actualizando las fichas,
+la matriz, las decisiones y este HANDOFF. No se afirma que el agente
+personalizado haya modificado documentación.
+
+`Docs-Impact: updated`
+`Docs-Matrix-Impact: updated`
+`Docs-Scope: commissions/delegations/area_manager/financials`
+`Docs-Financial-Impact: updated`
+`Docs-Commercial-Formula-Impact: unchanged`
+`Docs-Commercial-Formula-Impact-Reason: la representación y el estado de cierre no cambian fórmulas, coeficientes ni universos económicos`
+`Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`

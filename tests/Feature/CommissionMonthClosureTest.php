@@ -83,6 +83,60 @@ class CommissionMonthClosureTest extends TestCase
         }
     }
 
+    public function test_gestion_unificada_expone_un_fila_por_bloque_y_el_financiero_definitivo_a_administracion(): void
+    {
+        $service = app(CommercialCommissionClosureService::class);
+        $overview = $service->managementOverview('2026-07', true);
+
+        $this->assertSame(
+            CommercialCommissionClosure::CLOSABLE_SCOPES,
+            array_column($overview, 'scope'),
+        );
+        $this->assertCount(count(CommercialCommissionClosure::CLOSABLE_SCOPES), $overview);
+        $this->assertSame(
+            count($overview),
+            count(array_unique(array_column($overview, 'scope'))),
+        );
+
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-07',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => ['sales' => true, 'incentives' => true],
+            'issues' => [],
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-07',
+            'version' => 1,
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'financials' => [
+                    'summary_rows' => [['final_commission' => 275.50]],
+                ],
+            ],
+            'source_state' => ['sales' => 'verified', 'incentives' => 'verified'],
+            'created_by' => $admin->id,
+            'created_at' => now(),
+        ]);
+
+        $financial = collect($service->managementOverview('2026-07', true))
+            ->firstWhere('scope', CommercialCommissionClosure::SCOPE_FINANCIALS);
+
+        $this->assertSame(CommercialCommissionClosure::STATUS_DEFINITIVE, $financial['status']['status']);
+        $this->assertSame(275.50, $financial['final_total']);
+        $this->assertFalse($financial['can_approve']);
+        $this->assertTrue($financial['formula_compatible']);
+        $this->assertSame('Admin', $financial['status']['approved_by']['name']);
+    }
+
     public function test_mes_actual_es_provisional_y_no_puede_cerrarse(): void
     {
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');

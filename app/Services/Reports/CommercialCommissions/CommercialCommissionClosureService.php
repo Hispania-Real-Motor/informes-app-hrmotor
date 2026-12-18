@@ -365,6 +365,90 @@ class CommercialCommissionClosureService
         })->values()->all();
     }
 
+    /**
+     * Build the single management view used by the dashboard.
+     *
+     * This deliberately reads closure metadata and already prepared snapshots
+     * only. It never builds all live dashboards just to render the status card.
+     * The active dashboard is still accepted so Administration can inspect the
+     * current source readiness and prepare only the block that is open.
+     *
+     * @param  array<int, string>  $approvalScopes
+     * @return array<int, array<string, mixed>>
+     */
+    public function managementOverview(
+        ?string $month,
+        bool $canPrepare,
+        array $approvalScopes = [],
+        ?string $knownScope = null,
+        ?array $knownDashboard = null,
+    ): array {
+        $monthKey = $this->monthResolver->resolve($month)->format('Y-m');
+        $availableScopes = $this->availableScopes($monthKey);
+        $visibleScopes = $canPrepare
+            ? $availableScopes
+            : array_values(array_intersect($availableScopes, $approvalScopes));
+
+        return collect($availableScopes)
+            ->filter(fn (string $scope): bool => in_array($scope, $visibleScopes, true))
+            ->map(function (string $scope) use ($monthKey, $canPrepare, $approvalScopes, $knownScope, $knownDashboard): array {
+                $status = $this->status($monthKey, $scope);
+                $snapshotModel = null;
+                $snapshotDashboard = null;
+                $snapshotStatuses = [];
+
+                if ($status['is_prepared'] && in_array($status['status'], [
+                    CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                    CommercialCommissionClosure::STATUS_DEFINITIVE,
+                ], true)) {
+                    $closure = CommercialCommissionClosure::query()
+                        ->where(['month' => $monthKey, 'closure_scope' => $scope])
+                        ->first();
+                    $snapshotModel = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
+                    $snapshotDashboard = is_array($snapshotModel?->payload)
+                        ? $this->dashboardFromSnapshot($snapshotModel->payload, $scope)
+                        : null;
+                    $snapshotStatuses = is_array($status['component_statuses'] ?? null)
+                        ? $status['component_statuses']
+                        : [];
+                }
+
+                $readiness = $canPrepare && $knownScope === $scope && $knownDashboard !== null
+                    ? $this->sourceReadiness->inspect($scope, $monthKey, $knownDashboard)
+                    : null;
+                $isCandidate = $status['status'] === CommercialCommissionClosure::STATUS_PENDING_APPROVAL;
+                $formulaCompatible = ! $isCandidate
+                    || $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+                        (string) ($status['formula_version'] ?? ''),
+                        $monthKey,
+                        $scope,
+                    );
+
+                return [
+                    'scope' => $scope,
+                    'label' => $this->scopeLabel($scope),
+                    'month' => $monthKey,
+                    'status' => $status,
+                    'readiness' => $readiness,
+                    'prepared_source_state' => $snapshotModel?->source_state ?? [],
+                    'component_statuses' => $snapshotStatuses,
+                    'final_total' => is_array($snapshotDashboard)
+                        ? $this->finalTotal($snapshotDashboard, $scope)
+                        : null,
+                    'alerts' => is_array($snapshotDashboard) && $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                        ? $this->delegationManagerAlerts($snapshotDashboard, $monthKey)
+                        : [],
+                    'can_approve' => in_array($scope, $approvalScopes, true),
+                    'formula_compatible' => $formulaCompatible,
+                    'formula_blocking_message' => $formulaCompatible
+                        ? null
+                        : 'El candidato usa una versión de reglas incompatible con el periodo. Debe prepararse de nuevo.',
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     /** @return array<int, array<string, mixed>> */
     public function preparationOverview(?string $month, ?string $knownScope = null, ?array $knownDashboard = null): array
     {
@@ -373,7 +457,10 @@ class CommercialCommissionClosureService
         return collect($this->availableScopes($monthKey))->map(function (string $scope) use ($monthKey, $knownScope, $knownDashboard): array {
             $status = $this->status($monthKey, $scope);
             $snapshotModel = null;
-            if ($status['is_prepared']) {
+            if ($status['is_prepared'] && in_array($status['status'], [
+                CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                CommercialCommissionClosure::STATUS_DEFINITIVE,
+            ], true)) {
                 $closure = CommercialCommissionClosure::query()->where(['month' => $monthKey, 'closure_scope' => $scope])->first();
                 $snapshotModel = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
             }
@@ -388,6 +475,15 @@ class CommercialCommissionClosureService
                 'status' => $status,
                 'readiness' => $readiness,
                 'prepared_source_state' => $snapshotModel?->source_state ?? [],
+                'final_total' => $snapshotModel === null
+                    ? null
+                    : $this->finalTotal($this->dashboardFromSnapshot($snapshotModel->payload, $scope), $scope),
+                'formula_compatible' => $status['status'] !== CommercialCommissionClosure::STATUS_PENDING_APPROVAL
+                    || $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+                        (string) ($status['formula_version'] ?? ''),
+                        $monthKey,
+                        $scope,
+                    ),
             ];
         })->values()->all();
     }
