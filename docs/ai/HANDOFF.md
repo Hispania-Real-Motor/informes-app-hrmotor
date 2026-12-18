@@ -15843,3 +15843,6 @@ personalizado haya modificado documentación.
 `Docs-Commercial-Formula-Impact: unchanged`
 `Docs-Commercial-Formula-Impact-Reason: la representación y el estado de cierre no cambian fórmulas, coeficientes ni universos económicos`
 `Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+`Docs-Outside-Paths: []`
+`Docs-Outside-Reason: No se modifican rutas ajenas a los seis informes; todo el diff funcional pertenece al dominio de Comisiones y su documentación.`
+`Docs-Outside-Evidence: []`
