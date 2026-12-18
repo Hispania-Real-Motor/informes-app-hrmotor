@@ -2239,3 +2239,48 @@ escritor XLSX genera dimensión explícita —incluida la fila de totales—,
 negativos/positivos. No se modifican fórmulas, universos, permisos, cierres,
 snapshots, fuentes remotas ni datos productivos; no se requieren migraciones,
 dependencias, build de frontend ni invalidación global de caché.
+
+### Preparación extraordinaria de Delegaciones — noviembre de 2026
+
+La preparación extraordinaria es un flujo acotado a `2026-11` y al ámbito
+Delegaciones. No sustituye el cierre ordinario ni reabre sus cierres. Se
+identifica mediante el scope independiente `delegations_exceptional`, que queda
+fuera de los ámbitos ordinarios y no puede activarse desde sus formularios o
+rutas genéricas.
+
+Administración es el único rol que puede prepararla. La acción server-side
+comprueba el conjunto completo de objetivos autorizados, los componentes de
+fuente, las incidencias globales, la conciliación económica, las filas físicas
+y el importe visible de cada delegación. La preparación exige razón,
+referencia, aceptación explícita de los importes provisionales y confirmación
+específica de Castellón. Los incidentes históricos de acreditación se
+conservan; la excepción del equipo económico vacío de Castellón solo es válida
+con la causa explícita autorizada. Cualquier otro incidente económico,
+identitario, de pertenencia, incertidumbre o fuente bloquea.
+
+El candidato congela un snapshot inmutable de las filas y componentes
+originales, incluidos valores nulos, incidencias y estados. Los importes
+aceptados se almacenan separadamente y se comprueban contra los componentes
+congelados. La aprobación extraordinaria requiere Director Comercial con
+autorización efectiva para Delegaciones, una nueva razón y referencia, y las
+dos confirmaciones explícitas. Se valida el snapshot sin reconstruir datos live
+ni consultar Salesforce y se registra una auditoría diferenciada. La etiqueta
+`Aprobado extraordinariamente` no equivale a alterar un cierre ordinario; una
+rectificación posterior requiere una nueva revisión autorizada.
+
+Para usuarios autorizados, la pantalla y las exportaciones priorizan el
+snapshot extraordinario válido. La exportación ejecutiva muestra el importe
+aceptado congelado; la exportación técnica conserva el desglose original y los
+incidentes. Los filtros de ámbito se aplican después de seleccionar la fuente.
+Los demás roles continúan viendo el contrato ordinario sin recibir acceso por
+el mero hecho de existir el snapshot extraordinario.
+
+Procedimiento: (1) Administración selecciona noviembre, revisa todas las filas
+e incidentes, aporta razón/referencia y marca ambas confirmaciones; (2) pulsa
+**Preparar excepcionalmente** y verifica el candidato pendiente; (3) el Director
+autorizado revisa el snapshot, aporta sus datos de aprobación, vuelve a marcar
+ambas confirmaciones y pulsa **Aprobar extraordinariamente**; (4) se verifica la
+auditoría, el XLSX, los totales y la inmutabilidad de cierres ordinarios. No se
+ejecutan acciones productivas de forma automática, no se alteran snapshots
+aprobados y no se requieren migraciones, dependencias, build ni limpieza global
+de caché.

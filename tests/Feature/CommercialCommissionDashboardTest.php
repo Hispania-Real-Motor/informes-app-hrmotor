@@ -840,6 +840,8 @@ class CommercialCommissionDashboardTest extends TestCase
         $closure = \Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
         $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('exceptionalDelegationsOverview')->withAnyArgs()->andReturn(null);
+        $closure->shouldReceive('exceptionalDelegationsSnapshot')->withAnyArgs()->andReturn(null);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
 
         $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))

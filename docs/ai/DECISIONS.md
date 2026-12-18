@@ -2745,3 +2745,36 @@ importes negativos/positivos se serializan como celdas numéricas cuando son
 datos económicos; los valores desconocidos permanecen no numéricos. Es una
 decisión de compatibilidad de presentación y OOXML, sin cambio de fórmula,
 dependencia, migración, fuente remota o dato productivo.
+
+## 2026-12-18 — preparación extraordinaria e inmutable de Delegaciones
+
+La excepción solicitada para Delegaciones de noviembre de 2026 se modela como
+un scope de cierre independiente, `delegations_exceptional`, en lugar de
+relajar el cierre ordinario `delegations`. El nuevo scope queda fuera de
+`CLOSABLE_SCOPES`, no se expone como un ámbito arbitrario en las rutas genéricas
+y solo acepta exactamente `2026-11`. Esta separación protege los cierres de
+Comerciales, Financieros, Call Center y los demás ámbitos, además de conservar
+los snapshots ordinarios y definitivos existentes.
+
+La preparación es exclusiva de Administración y congela una sola lectura del
+dashboard local: filas físicas, objetivos, estados, valores originales,
+incidencias y configuración de fórmula. El importe aceptado se registra en un
+bloque separado, con deduplicación y comprobación de todas las delegaciones,
+para no convertir un subtotal provisional o una excepción local en un nuevo
+campo económico de origen. Se conserva el incidente original; solo se permite
+la acreditación histórica autorizada y la causa explícita del equipo vacío de
+Castellón. Cualquier otro bloqueo económico, de identidad, pertenencia,
+incertidumbre, conciliación o fuente produce un rechazo fail-closed.
+
+La aprobación corresponde únicamente al Director Comercial autorizado para
+Delegaciones. Se ejecuta contra el snapshot almacenado, nunca reconstruye el
+live ni consulta Salesforce, exige una nueva razón/referencia y ambas
+confirmaciones explícitas, y deja el snapshot inmutable. Una corrección futura
+debe ser una revisión/diferencia autorizada nueva. La pantalla y las
+exportaciones etiquetan por separado `Preparado excepcionalmente` y `Aprobado
+extraordinariamente`; no reinterpretan un cálculo live como definitivo.
+
+No se introduce migración, dependencia, variable de entorno, asset ni escritura
+productiva. La decisión requiere pruebas de autorización, inmutabilidad,
+exportación snapshot-first, integridad de objetivos/filas y regresión del flujo
+ordinario.

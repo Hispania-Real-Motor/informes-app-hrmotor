@@ -56,6 +56,28 @@ class CommercialCommissionClosureController extends Controller
         return back()->with('status', 'Mes preparado y pendiente de aprobación.');
     }
 
+    public function prepareExceptionalDelegations(Request $request, CommercialCommissionClosureService $closures): RedirectResponse
+    {
+        abort_unless(ReportUserAccess::canPrepareEconomicClosures($request), 403);
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m', Rule::in([CommercialCommissionClosureService::EXCEPTIONAL_DELEGATIONS_MONTH])],
+            'authorization_reason' => ['required', 'string', 'min:10', 'max:2000'],
+            'authorization_reference' => ['required', 'string', 'max:255'],
+            'accept_provisional_amounts' => ['required', 'accepted'],
+            'accept_castellon' => ['required', 'accepted'],
+        ]);
+        $closures->prepareExceptionalDelegations(
+            $data['month'],
+            $data['authorization_reason'],
+            $data['authorization_reference'],
+            true,
+            true,
+            $this->currentUser($request),
+        );
+
+        return back()->with('status', 'Delegaciones de noviembre preparadas excepcionalmente y pendientes de aprobación extraordinaria.');
+    }
+
     public function approve(Request $request, CommercialCommissionClosureService $closures): RedirectResponse
     {
         $data = $request->validate(['month' => ['required', 'date_format:Y-m'], 'closure_scope' => ['required', Rule::in(CommercialCommissionClosure::CLOSABLE_SCOPES)]]);
@@ -72,6 +94,44 @@ class CommercialCommissionClosureController extends Controller
         }, 3);
 
         return back()->with('status', 'Cierre económico aprobado y fotografiado como definitivo.');
+    }
+
+    public function approveExceptionalDelegations(Request $request, CommercialCommissionClosureService $closures): RedirectResponse
+    {
+        abort_unless(ReportUserAccess::canApproveExceptionalDelegations($request), 403);
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m', Rule::in([CommercialCommissionClosureService::EXCEPTIONAL_DELEGATIONS_MONTH])],
+            'approval_reason' => ['required', 'string', 'min:10', 'max:2000'],
+            'approval_reference' => ['required', 'string', 'max:255'],
+            'accept_provisional_amounts' => ['required', 'accepted'],
+            'accept_castellon' => ['required', 'accepted'],
+        ]);
+        DB::transaction(function () use ($request, $data, $closures): void {
+            $assignment = CommercialCommissionApprover::query()
+                ->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($assignment !== null, 403);
+            $actor = ReportUser::query()
+                ->whereKey($request->session()->get('report_user_id'))
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($actor !== null, 403);
+            $request->attributes->set('resolved_report_user', $actor);
+            $request->attributes->remove('commission_approvers');
+            abort_unless(ReportUserAccess::canApproveExceptionalDelegations($request), 403);
+            $closures->approveExceptionalDelegations(
+                $data['month'],
+                $data['approval_reason'],
+                $data['approval_reference'],
+                true,
+                true,
+                $actor,
+            );
+        }, 3);
+
+        return back()->with('status', 'Delegaciones de noviembre aprobadas extraordinariamente; el importe aceptado ha quedado congelado.');
     }
 
     public function reopen(Request $request, CommercialCommissionClosureService $closures): RedirectResponse

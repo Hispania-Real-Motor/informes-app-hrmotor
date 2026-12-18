@@ -358,6 +358,17 @@ class ReportUserAccess
         return in_array($scope, self::commissionApprovalScopes($request), true);
     }
 
+    /**
+     * Extraordinary Delegations preparation is a separate business action.
+     * Only the assigned Commercial Director may approve it; the ordinary
+     * delegation approval assignment remains the source of scope authority.
+     */
+    public static function canApproveExceptionalDelegations(Request $request): bool
+    {
+        return self::isDirector($request)
+            && self::canApproveCommissionClosure($request, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+    }
+
     public static function canReopenEconomicClosures(Request $request): bool
     {
         return ! self::isContactCenterViewer($request)
