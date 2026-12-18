@@ -729,6 +729,9 @@ class CommercialCommissionDashboardTest extends TestCase
             $this->assertGreaterThan($previousPosition, $position, "La cabecera {$header} está fuera de orden.");
             $previousPosition = $position;
         }
+        $this->assertStringContainsString('<th class="num">Meta entregas</th>', $table);
+        $this->assertStringContainsString('<th class="team">Equipo económico</th>', $table);
+        $this->assertStringContainsString('<td class="commission-team-cell">', $table);
         $this->assertStringNotContainsString('>Compartidas</th>', $table);
         $this->assertStringNotContainsString('>Estado</th>', $table);
         $this->assertStringContainsString('Jefe visible', $table);
@@ -1508,6 +1511,130 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $this->assertNull($commercialB);
         $this->assertNull($commercialZ);
+    }
+
+    public function test_commercials_excludes_only_the_authorized_opportunity_id_for_the_valid_month(): void
+    {
+        $this->createCommercialUser('005-COMMERCIAL-EXCLUSION', 'Comercial con exclusión');
+
+        foreach ([
+            [
+                'salesforce_id' => '006Qx00000cB9q6IAC',
+                'name' => '0000abc Abarth 595 (pruebas)',
+            ],
+            [
+                'salesforce_id' => 'COMMERCIAL-VALID-1',
+                'name' => 'Venta válida',
+            ],
+        ] as $opportunity) {
+            SalesforceOpportunity::create([
+                ...$opportunity,
+                'owner_id' => '005-COMMERCIAL-EXCLUSION',
+                'owner_name' => 'Comercial con exclusión',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Rivas',
+                'delivery_store' => 'Rivas',
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 5000,
+                'garantia_total' => 1000,
+                'beneficio_financiacion_comercial' => 1000,
+                'gestion_de_venta' => false,
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: false,
+            includeDetails: true,
+        );
+        $row = collect($payload['summary_rows'])->firstWhere('commercial_id', '005-COMMERCIAL-EXCLUSION');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1, $row['operations_count']);
+        $this->assertSame(1, $row['deliveries_count']);
+        $this->assertSame(['COMMERCIAL-VALID-1'], collect($row['details']['operations'])->pluck('opportunity_id')->all());
+        $this->assertSame([
+            '006Qx00000cB9q6IAC',
+        ], collect($payload['diagnostics']['economic_exclusions']['configured']['commercials'])
+            ->pluck('salesforce_id')
+            ->all());
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.economic_affectation_count'));
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.universes.0.source_count_before_exclusion'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.source_count_after_exclusion'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.unique_excluded_count'));
+    }
+
+    public function test_commercial_exclusion_compares_salesforce_ids_case_sensitively_and_ignores_name_similarity(): void
+    {
+        $this->createCommercialUser('005-COMMERCIAL-CASE', 'Comercial prueba exactitud');
+
+        foreach ([
+            ['salesforce_id' => '006Qx00000cb9q6iac', 'name' => '0000abc Abarth 595 (pruebas)'],
+            ['salesforce_id' => '006Qx00000cB9q6IAA', 'name' => '0000abc Abarth 595 (pruebas)'],
+        ] as $opportunity) {
+            SalesforceOpportunity::create([
+                ...$opportunity,
+                'owner_id' => '005-COMMERCIAL-CASE',
+                'owner_name' => 'Comercial prueba exactitud',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Rivas',
+                'delivery_store' => 'Rivas',
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 5000,
+                'garantia_total' => 1000,
+                'beneficio_financiacion_comercial' => 1000,
+                'gestion_de_venta' => false,
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: false,
+            includeDetails: true,
+        );
+        $row = collect($payload['summary_rows'])->firstWhere('commercial_id', '005-COMMERCIAL-CASE');
+
+        $this->assertNotNull($row);
+        $this->assertSame(2, $row['operations_count']);
+        $this->assertEqualsCanonicalizing([
+            '006Qx00000cb9q6iac',
+            '006Qx00000cB9q6IAA',
+        ], collect($row['details']['operations'])->pluck('opportunity_id')->sort()->values()->all());
+        $this->assertSame(0, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_count'));
+        $this->assertSame('configured_not_present_in_universe', data_get(
+            $payload,
+            'diagnostics.economic_exclusions.not_present.0.classification',
+        ));
+    }
+
+    public function test_commercial_exclusion_diagnostics_count_unique_ids_once_when_a_source_is_not_present(): void
+    {
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: false,
+            includeDelegationRows: false,
+            includeDetails: false,
+        );
+
+        $this->assertSame(0, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_universe_count'));
+        $this->assertSame('006Qx00000cB9q6IAC', data_get(
+            $payload,
+            'diagnostics.economic_exclusions.not_present.0.salesforce_id',
+        ));
     }
 
     public function test_dashboard_aplica_penalizacion_de_resenas_excluyente_y_financiacion_incluye_tasaciones(): void
@@ -2961,6 +3088,118 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(90.0, $row['guarantee_commission']);
         $this->assertEquals(220.0, $row['purchases_commission']);
         $this->assertEquals(580.0, $row['automatic_total']);
+    }
+
+    public function test_authorized_opportunity_exclusion_is_not_consumed_by_area_manager_economic_universes(): void
+    {
+        app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-11', [
+            'area_manager' => [
+                'assignments' => [
+                    'bilbao' => [
+                        'label' => 'Bilbao',
+                        'manager_key' => 'kosta-plamenov',
+                        'active' => true,
+                        'objectives' => [
+                            'deliveries' => 1,
+                            'benefit' => 100,
+                            'guarantee' => 50,
+                            'purchases' => 1,
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        foreach ([
+            ['id' => '006Qx00000cB9q6IAC', 'name' => '0000abc Abarth 595 (pruebas)', 'record_type' => 'Cambio'],
+            ['id' => 'AM-NOVEMBER-KEEP', 'name' => 'Entrega válida noviembre', 'record_type' => 'Venta'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['name'],
+                'owner_id' => '005-AM-NOV',
+                'owner_name' => 'Comercial Area Manager',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Bilbao',
+                'delivery_store' => 'Bilbao',
+                'stage_name' => 'Contrato',
+                'record_type_name' => $operation['record_type'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+                'beneficio_financiacion_comercial' => 100,
+                'garantia_total' => 50,
+            ]);
+        }
+
+        $payload = app(AreaManagerCommissionDashboardService::class)->build('2026-11');
+        $row = collect($payload['summary_rows'])->firstWhere('manager_key', 'kosta-plamenov');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1.0, $row['deliveries_actual']);
+        $this->assertSame(0.0, $row['purchases_actual']);
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.source_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.source_purchase_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_purchase_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.economic_affectation_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.configured_unique_opportunity_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.unique_excluded_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.1.unique_excluded_count'));
+    }
+
+    public function test_area_manager_zone_diagnostic_does_not_expose_exclusions_from_another_zone(): void
+    {
+        app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-11', [
+            'area_manager' => [
+                'assignments' => [
+                    'bilbao' => [
+                        'label' => 'Bilbao',
+                        'manager_key' => 'kosta-plamenov',
+                        'active' => true,
+                        'objectives' => ['deliveries' => 1, 'benefit' => 100, 'guarantee' => 50, 'purchases' => 1],
+                    ],
+                    'malaga' => [
+                        'label' => 'Malaga',
+                        'manager_key' => 'david-baeza',
+                        'active' => true,
+                        'objectives' => ['deliveries' => 1, 'benefit' => 100, 'guarantee' => 50, 'purchases' => 1],
+                    ],
+                ],
+            ],
+        ]);
+
+        foreach ([
+            ['id' => '006Qx00000cB9q6IAC', 'delegation' => 'Malaga', 'name' => '0000abc Abarth 595 (pruebas)'],
+            ['id' => 'AM-NOVEMBER-NORTH', 'delegation' => 'Bilbao', 'name' => 'Entrega norte válida'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['name'],
+                'owner_id' => '005-AM-'.$operation['delegation'],
+                'owner_name' => 'Manager '.$operation['delegation'],
+                'owner_is_active' => true,
+                'owner_delegation' => $operation['delegation'],
+                'delivery_store' => $operation['delegation'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'beneficio_financiacion_comercial' => 100,
+                'garantia_total' => 50,
+            ]);
+        }
+
+        $global = app(AreaManagerCommissionDashboardService::class)->build('2026-11');
+        $north = app(AreaManagerCommissionDashboardService::class)->build('2026-11', 'Zona Norte');
+
+        $this->assertTrue(collect(data_get($global, 'diagnostics.economic_exclusions.applied', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertFalse(collect(data_get($north, 'diagnostics.economic_exclusions.applied', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertFalse(collect(data_get($north, 'diagnostics.economic_exclusions.configured', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertSame(0, data_get($north, 'diagnostics.economic_exclusions.applied_count'));
     }
 
     public function test_dashboard_area_manager_recalcula_solo_la_zona_solicitada(): void

@@ -245,6 +245,9 @@ jobs:
           touch .env
           php artisan migrate --force --no-interaction
 
+      - name: Commercial commission exclusion regressions on MariaDB
+        run: php artisan test tests/Feature/CommercialCommissionDashboardTest.php --filter=exclusion
+
       - name: October provisional MariaDB tests
         run: php artisan test --filter=October2026ProvisionalInterestReaderTest
 
@@ -512,6 +515,9 @@ jobs:
         run: |
           touch .env
           php artisan migrate --force --no-interaction
+
+      - name: Commercial commission exclusion regressions on MySQL
+        run: php artisan test tests/Feature/CommercialCommissionDashboardTest.php --filter=exclusion
 
       - name: October provisional MySQL strict-order test
         run: php artisan test --filter=test_october_endpoints_apply_observed_call_and_contact_center_delegations_only_to_accredited_owners

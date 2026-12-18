@@ -2622,3 +2622,59 @@ Cuando se exporta Delegaciones, el mes se normaliza con
 definitivo. El dashboard live solo se construye si no hay snapshot válido. El
 recorte por zona o delegación se mantiene después de seleccionar el payload;
 no se cambian permisos, fórmulas, cierres, snapshots ni fuentes remotas.
+
+## 2026-12-17 — exclusión económica exacta y readiness de Delegaciones
+
+La Opportunity Salesforce `006Qx00000cB9q6IAC`, con nombre de referencia
+`0000abc Abarth 595 (pruebas)`, queda excluida del cálculo económico únicamente
+para `2026-11` y solo en `commercials`, `delegations` y `area_manager`. La
+activación se basa exclusivamente en el ID exacto, el periodo y el scope
+versionados en `CommercialCommissionFormulaConfigService`; el nombre, el
+prefijo, un ID similar o la ausencia de una tienda no son criterios de
+exclusión. La entrada es una decisión comercial autorizada, separada de las
+excepciones de usuarios y delegaciones.
+
+La exclusión se aplica antes de atribución, conciliación y agregación de los
+universos económicos autorizados. No cuenta en entregas, compras, contadores
+individuales, objetivos o incentivos del registro excluido, pero el registro
+local original y su evidencia técnica permanecen disponibles en auditoría
+read-only. Los informes Stock, Campañas, Reservas/Ventas, Llamadas y Contact
+Center no consumen esta configuración. No se crean objetivos, tiendas,
+adscripciones ni importes y no se reinterpretan snapshots candidatos o
+definitivos.
+
+Readiness conserva `ready` como gate server-side y distingue «Fuentes
+pendientes», «Fuentes verificadas con bloqueos globales», «Fuentes verificadas
+con incidencias económicas locales» y «Fuentes verificadas y bloque listo para
+preparar». La fila localmente calculable no se marca pendiente por el mero
+hecho de existir un bloqueo global. La presentación solo etiqueta el estado y
+ofrece diagnóstico; no hace certificable ni aprobable un cálculo live.
+
+La alineación de las cabeceras numéricas de la tabla ejecutiva reutiliza las
+clases existentes y deja Tienda, Jefe y Equipo económico como contenido textual
+alineado a la izquierda. Es una decisión de presentación: no cambia fórmulas,
+exportaciones, permisos, cierres ni datos productivos.
+## 2026-12-18 — comparación exacta y evidencia acotada de exclusiones económicas
+
+La exclusión económica de una Opportunity se resuelve por el ID Salesforce
+completo, con comparación sensible a mayúsculas en todos los motores soportados;
+no se cambia la colación ni se introduce una columna auxiliar. MySQL/MariaDB
+usan comparación binaria explícita y SQLite conserva la comparación binaria
+local. El nombre de la Opportunity es solo evidencia y nunca una clave de
+negocio.
+
+La auditoría separa IDs únicos de apariciones económicas por universo. Una
+Opportunity que está presente tanto en entrega como en compra mantiene ambas
+afectaciones técnicas visibles, mientras que `applied_count` y
+`not_present_count` no duplican su ID. La evidencia de un Area Manager se
+calcula sobre la zona solicitada; en las demás superficies restringidas se
+retira el catálogo global del diagnóstico. Esta decisión evita tanto falsos
+positivos por colación como exposición de IDs fuera del ámbito autorizado sin
+alterar fórmulas ni universos.
+
+La compatibilidad temporal de fórmulas es fail-closed: la versión anterior
+`2026-12-14.1` solo se admite para un mes/ámbito donde la exclusión versionada
+no puede afectar al candidato. Un candidato anterior de noviembre en un scope
+autorizado debe prepararse otra vez; una versión desconocida se rechaza. Los
+snapshots aprobados no se reconstruyen ni se reinterpretan, y los periodos no
+afectados conservan su compatibilidad histórica.

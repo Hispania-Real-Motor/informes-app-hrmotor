@@ -1714,3 +1714,29 @@ lee primero el snapshot candidato o definitivo de Delegaciones. Solo cuando no
 existe un snapshot válido construye el dashboard live. Después mantiene los
 recortes autorizados por zona y delegación. No se añaden consultas externas,
 dependencias, migraciones ni invalidaciones de caché.
+
+## Exclusión económica exacta de noviembre de 2026
+
+La configuración comercial contiene una entrada independiente de las
+excepciones de usuarios y delegaciones para la Opportunity Salesforce
+`006Qx00000cB9q6IAC`, cuyo nombre de referencia es `0000abc Abarth 595
+(pruebas)`. Su vigencia es exclusivamente `2026-11` y sus ámbitos son
+`commercials`, `delegations` y `area_manager`. La activación requiere el ID
+completo, el periodo y el scope autorizados; no se compara el nombre ni un
+fragmento del ID.
+
+La entrada se filtra antes de atribución, conciliación y agregación en los
+universos económicos autorizados. No participa en entregas, compras,
+contadores individuales, objetivos, incentivos o bases financieras de esos
+informes. El registro local original no se borra y el diagnóstico read-only
+conserva ID, nombre de origen, motivo, universo, periodo y configuración
+aplicada. Otros informes no consumen esta regla y no se modifican objetivos,
+adscripciones físicas, cierres ni snapshots.
+
+La preparación de Delegaciones distingue bloqueos de fuente, bloqueos globales
+e incidencias económicas locales. Una fila localmente calculada no se marca
+pendiente solo por un bloqueo global. La etiqueta de presentación y el enlace
+de diagnóstico no sustituyen el gate server-side: `ready` sigue siendo
+necesario para mostrar Preparar y el cierre continúa fail-closed. Un live
+calculado no se etiqueta Definitivo; esa etiqueta se reserva al snapshot
+aprobado.

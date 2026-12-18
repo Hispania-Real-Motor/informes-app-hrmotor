@@ -13,7 +13,15 @@ use Illuminate\Support\Str;
 
 class CommercialCommissionFormulaConfigService
 {
-    public const VERSION = '2026-12-14.1';
+    public const VERSION = '2026-12-17.1';
+
+    private const PREVIOUS_VERSION = '2026-12-14.1';
+
+    private const ECONOMIC_OPPORTUNITY_EXCLUSION_SCOPES = [
+        'commercials',
+        'delegations',
+        'area_manager',
+    ];
 
     /**
      * Legacy keys are kept as an immutable compatibility catalogue. New
@@ -372,6 +380,30 @@ class CommercialCommissionFormulaConfigService
             'code' => 'authorized_salesforce_account_equivalence',
             'reason' => 'Cuenta activa y cuenta Comunidad acreditadas como una única identidad económica de Ernesto Sánchez.',
             'decision_reference' => 'commercial-decision-2026-11-ernesto-sanchez-account-equivalence',
+        ],
+    ];
+
+    /**
+     * Exact Salesforce Opportunity exclusions for authorised economic scopes.
+     *
+     * The Salesforce ID is the only activation key. The reference name is
+     * informational and must never be used to infer an exclusion. This
+     * catalogue is deliberately separate from user/delegation exceptions so
+     * an operation cannot alter roster membership or physical attribution.
+     */
+    private const COMMERCIAL_OPPORTUNITY_ECONOMIC_EXCLUSIONS = [
+        '006Qx00000cB9q6IAC' => [
+            'salesforce_id' => '006Qx00000cB9q6IAC',
+            'reference_name' => '0000abc Abarth 595 (pruebas)',
+            'type' => 'economic_opportunity_exclusion',
+            'code' => 'authorized_test_operation',
+            'reason' => 'Operación de pruebas excluida del cálculo económico de noviembre de 2026 por autorización comercial expresa.',
+            'decision_reference' => 'commercial-decision-2026-11-authorized-opportunity-exclusion',
+            'effective_from' => '2026-11',
+            'effective_until' => '2026-11',
+            'scopes' => ['commercials', 'delegations', 'area_manager'],
+            'activation_status' => 'authorized',
+            'traceability' => 'versioned_formula_configuration',
         ],
     ];
 
@@ -1184,6 +1216,97 @@ class CommercialCommissionFormulaConfigService
                 return $exception === null ? [] : [$userId => $exception];
             })
             ->all();
+    }
+
+    /**
+     * Resolve an exact, period-bounded Opportunity exclusion for one economic
+     * scope. Names and partial IDs intentionally never participate in this
+     * decision.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function commercialOpportunityExclusionFor(
+        string $salesforceOpportunityId,
+        CarbonImmutable|string $month,
+        string $scope,
+    ): ?array {
+        $selectedMonth = $month instanceof CarbonImmutable
+            ? $month->startOfMonth()
+            : CarbonImmutable::createFromFormat('!Y-m', (string) $month)->startOfMonth();
+        $opportunityId = trim($salesforceOpportunityId);
+        $exclusion = self::COMMERCIAL_OPPORTUNITY_ECONOMIC_EXCLUSIONS[$opportunityId] ?? null;
+
+        if ($exclusion === null
+            || ($exclusion['activation_status'] ?? null) !== 'authorized'
+            || ! in_array($scope, $exclusion['scopes'] ?? [], true)) {
+            return null;
+        }
+
+        $monthKey = $selectedMonth->format('Y-m');
+        $effectiveFrom = (string) ($exclusion['effective_from'] ?? '0000-00');
+        $effectiveUntil = $exclusion['effective_until'] ?? null;
+        if ($monthKey < $effectiveFrom
+            || ($effectiveUntil !== null && $monthKey > (string) $effectiveUntil)) {
+            return null;
+        }
+
+        return [
+            ...$exclusion,
+            'salesforce_id' => $opportunityId,
+            'scope' => $scope,
+            'month' => $monthKey,
+        ];
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public function commercialOpportunityExclusionsForMonth(
+        CarbonImmutable|string $month,
+        string $scope,
+    ): array {
+        return collect(array_keys(self::COMMERCIAL_OPPORTUNITY_ECONOMIC_EXCLUSIONS))
+            ->mapWithKeys(function (string $opportunityId) use ($month, $scope): array {
+                $exclusion = $this->commercialOpportunityExclusionFor($opportunityId, $month, $scope);
+
+                return $exclusion === null ? [] : [$opportunityId => $exclusion];
+            })
+            ->all();
+    }
+
+    /** @return array<int, string> */
+    public function commercialOpportunityExclusionIdsForMonth(
+        CarbonImmutable|string $month,
+        string $scope,
+    ): array {
+        return array_keys($this->commercialOpportunityExclusionsForMonth($month, $scope));
+    }
+
+    /**
+     * A prior formula version remains valid only when this release's
+     * period-bounded economic exclusion cannot affect the candidate.
+     * Unknown versions remain fail-closed.
+     */
+    public function isEconomicFormulaVersionCompatibleForMonth(
+        string $candidateVersion,
+        CarbonImmutable|string $month,
+        string $scope,
+    ): bool {
+        $candidateVersion = trim($candidateVersion);
+
+        if ($candidateVersion === self::VERSION) {
+            return true;
+        }
+
+        if ($candidateVersion !== self::PREVIOUS_VERSION) {
+            return false;
+        }
+
+        if (! in_array($scope, self::ECONOMIC_OPPORTUNITY_EXCLUSION_SCOPES, true)) {
+            return true;
+        }
+
+        return $this->commercialOpportunityExclusionsForMonth($month, $scope) === [];
     }
 
     /**

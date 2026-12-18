@@ -8,6 +8,7 @@ use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportUser;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use App\Support\ReportUserAccess;
 use Illuminate\Database\QueryException;
@@ -45,7 +46,15 @@ class CommissionScopeApproverTest extends TestCase
         $dashboard ??= $scope === 'commercials'
                 ? app(CommercialCommissionDashboardService::class)->build('2026-07', false, false, false)
                 : ['month' => '2026-07', 'month_label' => 'julio 2026', 'ready' => true, 'issues' => [], 'warnings' => [], 'diagnostics' => [], 'summary_rows' => [], 'delegation_rows' => [], 'detail_rows' => []];
-        CommercialCommissionSnapshot::create(['closure_id' => $closure->id, 'month' => '2026-07', 'version' => 1, 'formula_version' => 'test', 'data_cutoff_at' => now(), 'payload' => [$scope => $dashboard], 'created_at' => now()]);
+        CommercialCommissionSnapshot::create([
+            'closure_id' => $closure->id,
+            'month' => '2026-07',
+            'version' => 1,
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'payload' => [$scope => $dashboard],
+            'created_at' => now(),
+        ]);
 
         return $closure;
     }
