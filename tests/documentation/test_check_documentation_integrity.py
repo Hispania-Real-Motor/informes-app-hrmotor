@@ -582,6 +582,16 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn("php artisan test --filter=CampaignOperationalAttributionTest", workflow)
         self.assertIn("node --test tests/js/*.test.mjs", workflow)
 
+    def test_commercial_exclusion_regressions_run_on_real_mysql_and_mariadb(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        command = "php artisan test tests/Feature/CommercialCommissionDashboardTest.php --filter=exclusion"
+
+        self.assertEqual(2, workflow.count(command))
+        self.assertIn("Commercial commission exclusion regressions on MariaDB", workflow)
+        self.assertIn("Commercial commission exclusion regressions on MySQL", workflow)
+        self.assertIn("image: mariadb:11", workflow)
+        self.assertIn("image: mysql:8.4", workflow)
+
     def test_unexpected_git_status_fails_closed(self) -> None:
         errors = self.check([checker.Change("U", checker.DOCS["calls"])], updated())
         self.assertIn("Estado Git", " ".join(errors))
