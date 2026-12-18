@@ -417,12 +417,39 @@ class CommercialCommissionClosureService
                     ? $this->sourceReadiness->inspect($scope, $monthKey, $knownDashboard)
                     : null;
                 $isCandidate = $status['status'] === CommercialCommissionClosure::STATUS_PENDING_APPROVAL;
-                $formulaCompatible = ! $isCandidate
-                    || $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
-                        (string) ($status['formula_version'] ?? ''),
-                        $monthKey,
-                        $scope,
+                $candidateFormulaVersion = $snapshotModel?->formula_version;
+                $hasCandidateSnapshot = $snapshotModel !== null;
+                $requiredComponentsReady = ! $isCandidate
+                    || collect($this->componentsFor($scope, $monthKey))->every(
+                        fn (string $component): bool => data_get($snapshotStatuses, $component, false) === true,
                     );
+                $formulaCompatible = ! $isCandidate
+                    || ($hasCandidateSnapshot
+                        && $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+                            (string) $candidateFormulaVersion,
+                            $monthKey,
+                            $scope,
+                        ));
+                $candidateIntegrityValid = ! $isCandidate;
+                $candidateBlockingMessage = null;
+
+                if ($isCandidate && ! $hasCandidateSnapshot) {
+                    $candidateBlockingMessage = 'No existe el snapshot candidato preparado. Debe prepararse de nuevo.';
+                } elseif ($isCandidate && ! $requiredComponentsReady) {
+                    $candidateBlockingMessage = 'Faltan componentes confirmados para este candidato. Debe prepararse de nuevo.';
+                } elseif ($isCandidate && ! $formulaCompatible) {
+                    $candidateBlockingMessage = 'El candidato usa una versión de reglas incompatible con el periodo. Debe prepararse de nuevo.';
+                } elseif ($isCandidate) {
+                    try {
+                        $this->assertCandidateEconomicIntegrity($snapshotModel, $monthKey, $scope);
+                        $candidateIntegrityValid = true;
+                    } catch (ValidationException) {
+                        $candidateBlockingMessage = 'El candidato no cumple la integridad económica requerida. Debe prepararse de nuevo.';
+                    }
+                }
+                $candidateReady = ! $isCandidate
+                    || ($hasCandidateSnapshot && $requiredComponentsReady && $formulaCompatible && $candidateIntegrityValid);
+                $hasApprovalPermission = in_array($scope, $approvalScopes, true);
 
                 return [
                     'scope' => $scope,
@@ -438,11 +465,16 @@ class CommercialCommissionClosureService
                     'alerts' => is_array($snapshotDashboard) && $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
                         ? $this->delegationManagerAlerts($snapshotDashboard, $monthKey)
                         : [],
-                    'can_approve' => in_array($scope, $approvalScopes, true),
+                    'approval_permission' => $hasApprovalPermission,
+                    'can_approve' => $hasApprovalPermission && $isCandidate && $candidateReady,
+                    'candidate_ready' => $candidateReady,
+                    'candidate_snapshot_exists' => $hasCandidateSnapshot,
+                    'candidate_formula_version' => $candidateFormulaVersion,
+                    'candidate_integrity_valid' => $candidateIntegrityValid,
+                    'required_components_ready' => $requiredComponentsReady,
                     'formula_compatible' => $formulaCompatible,
-                    'formula_blocking_message' => $formulaCompatible
-                        ? null
-                        : 'El candidato usa una versión de reglas incompatible con el periodo. Debe prepararse de nuevo.',
+                    'formula_blocking_message' => $formulaCompatible ? null : $candidateBlockingMessage,
+                    'candidate_blocking_message' => $candidateBlockingMessage,
                 ];
             })
             ->values()

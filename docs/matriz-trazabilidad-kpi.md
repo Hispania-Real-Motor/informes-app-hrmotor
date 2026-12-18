@@ -81,6 +81,15 @@ reinterpreta la matriz económica ni los snapshots aprobados.
 | Ámbito y cierre | El endpoint reutiliza `CommercialCommissionDashboardService`, `AreaRestrictedCommissionScope` y el snapshot candidato/definitivo del scope Delegaciones; mantiene permisos y controles de cierre. | Una exportación incompleta nunca es aprobable; los cierres definitivos no se recalculan ni se modifican. |
 | Incidencias | La vista agrupa los avisos globales en un diálogo compacto `Incidencias globales (N)` y mantiene el backend, los botones locales y las restricciones por rol. | Ocultar/reagrupar avisos no cambia `dashboard.ready`, readiness, certificación ni el contrato interno. |
 
+## Coherencia económica y candidato de cierre — 2026-12-18
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Categorías visibles | `CommercialCommissionDashboardController::storeManagerEconomicPresentation()` clasifica cada fila una sola vez como `calculated`, `definitive`, `operational_provisional`, `partial_estimate` o `no_visible_amount`. El contador separado `pending_certification_count` se deriva de estados de certificación reales; `no_visible_amount_count` solo cuenta filas sin importe visible. | Un importe visible no es aprobación. Una fila operativa provisional o parcial puede contar como visible y pendiente de certificación simultáneamente; no se suman como categorías duplicadas. |
+| Subtotales y auditoría | La misma proyección alimenta Blade y `storeManagerExecutiveCommissionSheet()`: ajuste de reseñas, calculado, operativo provisional adicional, estimación parcial, suma visible no certificable, total operativo completo, total calculado certificable y total definitivo. `partial_arithmetic_subtotal` y su contador recorren todas las filas con `store_manager_partial_total` numérico, sin mezclar el suelo visual. | El subtotal aritmético negativo es únicamente auditable. El parcial visible usa `max(0, subtotal)`, no puede aprobarse y no altera `total_commission`, snapshots ni cierres. |
+| Gestión de aprobación | `CommercialCommissionClosureService::managementOverview()` lee el snapshot de `snapshot_version`, valida existencia, componentes requeridos, fórmula por mes/ámbito y `assertCandidateEconomicIntegrity()`; `can_approve` solo es verdadero con permiso y candidato íntegro. | No se construyen seis dashboards live para pintar la tarjeta. Readiness live solo corresponde al scope activo; `approve()` mantiene su validación server-side y falla cerrado. |
+| Regresiones | `CommercialCommissionDashboardTest` cubre el reparto 16/18/1, filas desconocidas, cero real, parcial negativo/fallback, universo de auditoría, paridad de presentación XLSX y total definitivo. `CommissionMonthClosureTest` cubre candidato ausente, incompatible y válido. | Las pruebas son locales/sintéticas; no acreditan datos productivos ni autorizan despliegue. No hay migraciones ni cambios de fórmula. |
+
 > La nueva fuente `salesforce_interest_operational_*` es independiente de la
 > revisión F2 mensual estricta descrita abajo. Solo su versión activa puede
 > alimentar el dashboard **administrativo provisional de un mes habilitado**: el

@@ -49,10 +49,15 @@
                             && ($management['scope'] ?? null) === 'call_center'
                             && ($hasCustomCallCenterFilters ?? false);
                         $formulaCompatible = ($management['formula_compatible'] ?? true) === true;
-                        $canApproveRow = ($management['can_approve'] ?? false) === true && $formulaCompatible;
+                        $candidateReady = ($management['candidate_ready'] ?? true) === true;
+                        $canApproveRow = ($management['can_approve'] ?? false) === true
+                            && $formulaCompatible
+                            && $candidateReady;
                         $approvalMetadataVisible = ($canSeeClosureApprovalMetadata ?? false) || $canApproveRow;
                         $displayStatus = $isPrepared
-                            ? ($formulaCompatible ? ($closureStatusLabels[$status] ?? $status) : 'Requiere nueva preparación')
+                            ? (! $candidateReady
+                                ? ($formulaCompatible ? 'Candidato no aprobable' : 'Requiere nueva preparación')
+                                : ($formulaCompatible ? ($closureStatusLabels[$status] ?? $status) : 'Requiere nueva preparación'))
                             : 'Sin preparar';
                         $statusVariant = $status === 'definitive' && $formulaCompatible ? 'group' : 'pending';
                     @endphp
@@ -82,7 +87,9 @@
                                 @endif
                             @elseif ($isPrepared && $status !== 'reopened')
                                 <span class="small">Fotografía preparada; fuentes congeladas en el snapshot.</span>
-                                @if (! $formulaCompatible)
+                                @if (! $candidateReady)
+                                    <div class="small commission-source-error">{{ $management['candidate_blocking_message'] ?? 'El candidato no está listo para aprobar.' }}</div>
+                                @elseif (! $formulaCompatible)
                                     <div class="small commission-source-error">{{ $management['formula_blocking_message'] }}</div>
                                 @endif
                             @else
@@ -115,9 +122,9 @@
                         <td>
                             @if ($status === 'pending_approval' && $isPrepared && $canApproveRow)
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.approve') }}">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button class="main-tab active" type="submit">Aprobar</button></form>
-                            @elseif ($status === 'pending_approval' && $isPrepared && ! $formulaCompatible && ($canPrepareEconomicClosures ?? false) && $readiness !== null && ($readiness['ready'] ?? false))
+                            @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady && ($canPrepareEconomicClosures ?? false) && $readiness !== null && ($readiness['ready'] ?? false))
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}">@csrf<input type="hidden" name="month" value="{{ $approvalMonth }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button type="submit" class="main-tab active">Preparar de nuevo {{ $management['label'] }}</button></form>
-                            @elseif ($status === 'pending_approval' && $isPrepared && ! $formulaCompatible)
+                            @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady)
                                 <span class="small">Preparar de nuevo antes de aprobar</span>
                             @elseif ($status === 'pending_approval' && $isPrepared)
                                 <span class="small">Pendiente del aprobador</span>

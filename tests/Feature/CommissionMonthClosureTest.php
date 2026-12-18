@@ -137,6 +137,60 @@ class CommissionMonthClosureTest extends TestCase
         $this->assertSame('Admin', $financial['status']['approved_by']['name']);
     }
 
+    public function test_gestion_unificada_solo_habilita_aprobar_con_snapshot_candidato_integro_y_compatible(): void
+    {
+        $service = app(CommercialCommissionClosureService::class);
+        $scope = CommercialCommissionClosure::SCOPE_FINANCIALS;
+        $components = array_fill_keys(array_keys($service->requiredComponents($scope, '2026-07')), true);
+
+        $missing = $this->closureWithSnapshot(
+            '2026-07',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            null,
+        );
+        $missing->update(['component_statuses' => $components, 'formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $missingOverview = collect($service->managementOverview('2026-07', true))
+            ->firstWhere('scope', $scope);
+        $this->assertFalse($missingOverview['candidate_snapshot_exists']);
+        $this->assertFalse($missingOverview['candidate_ready']);
+        $this->assertFalse($missingOverview['can_approve']);
+        $this->assertStringContainsString('No existe el snapshot candidato', $missingOverview['candidate_blocking_message']);
+
+        $incompatible = $this->closureWithSnapshot(
+            '2026-08',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-08', 100.0, 'incompatible')],
+        );
+        $incompatible->update(['component_statuses' => $components, 'formula_version' => 'synthetic-test']);
+        $incompatible->snapshots()->firstOrFail()->update(['formula_version' => 'synthetic-test']);
+        $incompatibleOverview = collect($service->managementOverview('2026-08', true))
+            ->firstWhere('scope', $scope);
+        $this->assertTrue($incompatibleOverview['candidate_snapshot_exists']);
+        $this->assertFalse($incompatibleOverview['formula_compatible']);
+        $this->assertFalse($incompatibleOverview['candidate_ready']);
+        $this->assertFalse($incompatibleOverview['can_approve']);
+
+        $valid = $this->closureWithSnapshot(
+            '2026-09',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-09', 125.0, 'valid')],
+        );
+        $valid->update(['component_statuses' => $components, 'formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $valid->snapshots()->firstOrFail()->update(['formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $validOverview = collect($service->managementOverview('2026-09', true, [$scope]))
+            ->firstWhere('scope', $scope);
+        $this->assertTrue($validOverview['candidate_snapshot_exists']);
+        $this->assertTrue($validOverview['required_components_ready']);
+        $this->assertTrue($validOverview['formula_compatible']);
+        $this->assertTrue($validOverview['candidate_integrity_valid']);
+        $this->assertTrue($validOverview['candidate_ready']);
+        $this->assertTrue($validOverview['approval_permission']);
+        $this->assertTrue($validOverview['can_approve']);
+    }
+
     public function test_mes_actual_es_provisional_y_no_puede_cerrarse(): void
     {
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');

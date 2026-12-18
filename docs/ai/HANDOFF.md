@@ -15846,3 +15846,89 @@ personalizado haya modificado documentación.
 `Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]`
 `Docs-Outside-Reason: El escritor compartido solo serializa OOXML y no define fuentes, KPI, fórmulas, permisos ni contratos económicos; la integración de Comisiones está documentada en las rutas mapeadas.`
 `Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php`
+
+## 2026-12-18 — coherencia económica y candidato de cierre de PR #197
+
+Se corrigió la presentación económica de Delegaciones para separar, sin
+solapamientos, los estados calculado, definitivo, operativo provisional,
+estimación parcial y sin importe visible. La certificación pendiente se deriva
+del estado económico real y no únicamente de la existencia de un importe visible.
+Las categorías no cambian fórmulas, cierres ni snapshots.
+
+El subtotal aritmético parcial de auditoría suma todos los valores numéricos de
+store_manager_partial_total, incluidos los de filas no visibles como parciales
+y los valores negativos. La estimación visible parcial se limita a cero una
+sola vez y nunca se convierte en importe aprobable. Pantalla y XLSX ejecutivo
+reutilizan la misma presentación y muestran por separado revisión, subtotales,
+importes visibles, pendientes de certificación, total operativo completo, total
+certificable y total definitivo.
+
+La aprobación solo se habilita con el snapshot candidato real del cierre, la
+versión de fórmula compatible con periodo y ámbito, componentes requeridos,
+integridad económica y permisos efectivos. El POST conserva la validación
+server-side y los demás ámbitos no se someten a comprobaciones financieras
+ajenas a su alcance.
+
+### Archivos modificados
+
+- app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php
+- app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+- resources/views/reports/commercial-commissions/index.blade.php
+- resources/views/reports/commercial-commissions/partials/commission-management.blade.php
+- tests/Feature/CommercialCommissionDashboardTest.php
+- tests/Feature/CommissionMonthClosureTest.php
+- tests/Feature/CommissionVisibilitySecurityTest.php
+- docs/informe-comisiones.md
+- docs/informe-comisiones-financieras.md
+- docs/matriz-trazabilidad-kpi.md
+- docs/ai/DECISIONS.md
+- docs/ai/HANDOFF.md
+
+El escritor OOXML compartido permanece sin cambios funcionales en esta
+corrección; se conserva su cobertura de PR #197.
+
+### Integridad y verificaciones
+
+No hay migraciones, cambios de esquema, Composer, configuración, assets ni
+variables de entorno. No se modifican fórmulas, objetivos, identidades, cierres
+o snapshots. No se añaden llamadas remotas, sincronizaciones Salesforce,
+consultas N+1 ni permisos nuevos.
+
+Pruebas correctas: CommercialCommissionDashboardTest 79/777,
+CommissionMonthClosureTest 27/228, CommissionVisibilitySecurityTest 13/100,
+SimpleXlsxWorkbookWriterTest 3/29, StoreManagerSettlementIntegrationTest
+107/694, CommercialCommissionSourceReadinessTest 33/100,
+DiagnoseStoreManagerCommissionsCommandTest 7/38, CommissionScopeApproverTest
+27/261, CommercialCommissionDelegationReviewsServiceTest 11/61 y
+CommercialCommissionFormulaSettingsTest 14/98. Pint y git diff --check son
+correctos.
+
+El XLSX sintético se generó fuera del repositorio en
+C:\Users\Usuario\.codex\visualizations\2026\12\09\01a25abc-a0b6-72e3-935b-469f020b8860\commission-delegations-2026-11-synthetic-v2.xlsx.
+La lectura independiente con openpyxl 3.1.5 confirmó hoja, 35 filas,
+cabeceras, metadatos, autofiltro, freeze panes y valores numéricos coherentes:
+16 calculadas, 18 operativas provisionales, 1 parcial, 35 visibles, 0 sin
+importe, 19 pendientes de certificación, visible 5.200,00 EUR y auditoría
+aritmética parcial 370,00 EUR.
+
+No se requiere migración, instalación de dependencias, build frontend ni
+limpieza de caché. La PR #197 permanece en draft. No hacer merge, desplegar,
+sincronizar Salesforce, escribir en producción ni modificar snapshots
+definitivos.
+
+La revisión de report_docs_maintainer no devolvió resultado; la actualización
+documental se realizó mediante el fallback manual del agente principal y se
+revisó con el diff y la matriz.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/area_manager/financials
+Docs-Financial-Impact: updated
+Docs-Financial-Impact-Reason: se separan estados, auditoría parcial y elegibilidad de aprobación sin cambiar fórmulas ni importes aprobados
+Docs-Financial-Impact-Evidence: docs/informe-comisiones-financieras.md
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: la corrección modifica presentación, auditoría y guardas de candidato, no las fórmulas económicas
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]
+Docs-Outside-Reason: el escritor OOXML compartido no define la economía ni el cierre; su cobertura previa se conserva
+Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php

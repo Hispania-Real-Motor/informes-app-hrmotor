@@ -1,5 +1,42 @@
 # Informe de Comisiones
 
+## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
+
+La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la
+categoría económica visible de la certificación. Cada fila pertenece a una sola
+categoría visible: `calculated`, `definitive`, `operational_provisional`,
+`partial_estimate` o `no_visible_amount`. El contador independiente
+`pending_certification_count` suma las filas que aún no son certificables; por
+eso puede ser mayor que `no_visible_amount_count` cuando existen importes
+operativos provisionales o estimaciones parciales visibles.
+
+La pantalla y la hoja XLSX ejecutiva reutilizan la misma presentación y
+exponen, con etiquetas explícitas, el ajuste total de reseñas, los subtotales
+calculado/operativo provisional/parcial, el subtotal aritmético parcial de
+auditoría sobre **todas** las filas con `store_manager_partial_total` numérico,
+la suma visible no certificable, el total operativo completo, el total
+calculado certificable, el total definitivo, y los contadores de delegaciones
+definitivas, sin importe visible y pendientes de certificación. Una fila que
+solo tiene subtotal aritmético se muestra una vez como estimación parcial con
+suelo cero; el valor negativo original sigue disponible para auditoría y no se
+convierte en una comisión aprobable.
+
+El total visible de una vista live es informativo y no equivale a aprobación ni
+a certificación. Solo un snapshot efectivamente aprobado puede producir el
+total definitivo. La tarjeta **Gestión de comisiones** lee el snapshot candidato
+real asociado a `snapshot_version`, comprueba sus componentes requeridos, la
+versión compatible con el mes y la integridad económica específica del ámbito.
+Un candidato inexistente, incompatible o inválido se muestra como no aprobable
+y no ofrece el botón Aprobar; la validación server-side de `approve()` se
+mantiene como segunda guarda. El ámbito activo sigue siendo el único que puede
+consultar readiness live para preparar de nuevo, sin construir los seis
+dashboards para pintar la tarjeta.
+
+Este ajuste es de presentación, trazabilidad y protección de la acción de
+aprobación. No cambia fórmulas, universos, objetivos, fuentes, permisos,
+snapshots aprobados ni cierres, y no requiere migraciones, dependencias nuevas
+ni build de frontend.
+
 ## 2026-12-15 — rol Contact Center de solo lectura
 
 Se incorpora el rol reutilizable `contact_center_viewer`, etiquetado como

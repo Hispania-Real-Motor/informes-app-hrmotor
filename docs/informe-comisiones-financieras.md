@@ -1,5 +1,22 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-18 — candidato real en Gestión de comisiones
+
+La fila de Financieros dentro de **Gestión de comisiones** conserva el contrato
+específico de su ámbito: la vista comprueba el snapshot candidato real, sus
+componentes obligatorios, la versión compatible con el mes y las validaciones
+económicas que correspondan a Financieros. No se le aplican las restricciones
+del plan de Delegaciones ni se construyen dashboards live adicionales para
+mostrar la tarjeta.
+
+La existencia de una fila o un importe en la presentación no concede permiso de
+aprobación. Si falta el snapshot candidato, sus componentes no están
+confirmados, la versión no es compatible o la integridad del candidato falla,
+la interfaz no muestra Aprobar y ofrece preparar de nuevo solo cuando el
+readiness live del ámbito activo lo permite. `approve()` mantiene la validación
+server-side y el cierre fail-closed. No se modifican fórmulas financieras,
+permisos, snapshots definitivos ni cierres.
+
 ## Alcance
 
 La pestana `Financieros` calcula comisiones mensuales desde la replica local de
