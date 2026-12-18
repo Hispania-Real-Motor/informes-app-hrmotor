@@ -4836,10 +4836,11 @@ class CommercialCommissionDashboardService
         $filteredQuery = clone $sourceQuery;
         $this->applyExactOpportunityExclusion($filteredQuery, array_keys($configured));
         $candidateQuery = clone $sourceQuery;
-        $candidateQuery->where(function (Builder $builder) use ($configured): void {
+        $usesCaseSensitiveSalesforceIdComparison = $this->usesCaseSensitiveSalesforceIdComparison($sourceQuery);
+        $candidateQuery->where(function (Builder $builder) use ($configured, $usesCaseSensitiveSalesforceIdComparison): void {
             $ids = array_keys($configured);
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            if (DB::connection()->getDriverName() === 'mysql') {
+            if ($usesCaseSensitiveSalesforceIdComparison) {
                 $builder->whereRaw("BINARY salesforce_id IN ({$placeholders})", $ids);
 
                 return;
@@ -4930,12 +4931,13 @@ class CommercialCommissionDashboardService
             return;
         }
 
-        $query->where(function (Builder $builder) use ($excludedOpportunityIds): void {
+        $usesCaseSensitiveSalesforceIdComparison = $this->usesCaseSensitiveSalesforceIdComparison($query);
+        $query->where(function (Builder $builder) use ($excludedOpportunityIds, $usesCaseSensitiveSalesforceIdComparison): void {
             $builder->whereNull('salesforce_id');
 
             $placeholders = implode(',', array_fill(0, count($excludedOpportunityIds), '?'));
             $bindings = $excludedOpportunityIds;
-            if (DB::connection()->getDriverName() === 'mysql') {
+            if ($usesCaseSensitiveSalesforceIdComparison) {
                 $builder->orWhereRaw("BINARY salesforce_id NOT IN ({$placeholders})", $bindings);
 
                 return;
@@ -4943,6 +4945,15 @@ class CommercialCommissionDashboardService
 
             $builder->orWhereNotIn('salesforce_id', $excludedOpportunityIds);
         });
+    }
+
+    private function usesCaseSensitiveSalesforceIdComparison(Builder $query): bool
+    {
+        return in_array(
+            $query->getModel()->getConnection()->getDriverName(),
+            ['mysql', 'mariadb'],
+            true,
+        );
     }
 
     private function monthlyDelegationDeliveryOpportunities(

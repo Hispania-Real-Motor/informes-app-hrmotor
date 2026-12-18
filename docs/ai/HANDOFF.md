@@ -1,5 +1,55 @@
 # Handoff para agentes
 
+## 2026-12-18 — compatibilidad MariaDB previa al merge de PR #196
+
+### Resultado y alcance
+
+Se mantuvieron la PR #196, la rama `codex/commission-exclusions-readiness` y
+el alcance funcional ya validado. Esta revisión solo corrige la compatibilidad
+del filtro de exclusiones económicas con MariaDB y añade cobertura de las
+regresiones existentes en los jobs reales de MySQL y MariaDB. No se creó otra
+PR, no se hizo merge, no se desplegó, no se ejecutaron sincronizaciones y no
+se modificaron Salesforce, cierres, candidatos ni snapshots.
+
+### Corrección técnica
+
+`applyExactOpportunityExclusion()` y
+`auditCommercialOpportunityExclusions()` obtienen el driver de la conexión
+efectiva del `Builder` de `SalesforceOpportunity`. La comparación binaria se
+activa para `mysql` y `mariadb` mediante `BINARY ... IN/NOT IN`; SQLite conserva
+el camino binario existente. Los parámetros siguen enlazados y se mantienen
+las filas `NULL` y vacías, sin cambios de esquema ni de collation.
+
+### Cobertura de motores
+
+- El job `test` de CI ejecuta la suite completa en SQLite, que incluye las
+  regresiones de exclusión, auditoría, Delegaciones y Area Manager.
+- `october-provisional-mariadb` ejecuta explícitamente
+  `CommercialCommissionDashboardTest --filter=exclusion` contra MariaDB real.
+- `october-provisional-mysql` ejecuta la misma regresión contra MySQL real.
+- No se creó un workflow nuevo ni se utilizó un job Stock como sustituto.
+
+La cobertura comprueba el ID autorizado exacto, variantes de mayúsculas,
+IDs similares o con el mismo nombre, configuración no presente, evidencia
+aplicada/no presente, doble universo de entrega/compra y recortes de Area
+Manager. La configuración continúa limitada a `006Qx00000cB9q6IAC`, noviembre
+de 2026 y los tres ámbitos autorizados.
+
+### Validación local
+
+- `scripts/test-preflight.ps1`: `PREFLIGHT_STATUS=READY`.
+- `CommercialCommissionDashboardTest`: 75/75 tests, 732 assertions.
+- `CommissionMonthClosureTest`: 25/25 tests, 205 assertions.
+- `CommercialCommissionFormulaConfigServiceTest`: 6/6 tests, 53 assertions.
+- Regresión focal SQLite: 4/4 tests, 26 assertions.
+- Pint, `php -l` y `git diff --check`: correctos.
+- No hay migraciones, dependencias, assets ni configuración productiva que
+  actualizar. Los avisos del preflight se limitan a frontend no requerido.
+
+`Docs-Impact: updated` por este Handoff; `Docs-Matrix-Impact: unchanged`, ya
+que el cambio no altera KPI, fórmula, objetivo, universo de negocio ni
+trazabilidad económica.
+
 ## 2026-12-18 — revisión técnica final de PR #196: exclusión económica y cierres
 
 ### Resultado y alcance
