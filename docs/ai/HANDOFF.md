@@ -16094,6 +16094,12 @@ El intérprete Python no está instalado en el entorno local (el alias de
 Microsoft Store no ejecuta Python), por lo que el test del validador y
 `scripts/check_documentation_integrity.py` quedan pendientes de la ejecución
 del check remoto `docs-integrity`; no se deshabilitó ni modificó el validador.
+La primera ejecución remota detectó correctamente que el cuerpo inicial de la
+PR conservaba metadata `Docs-Outside-*` no aplicable y que `routes/web.php`
+requería declarar el aislamiento en los seis documentos funcionales. Se
+eliminó esa metadata de la descripción, se añadieron las cinco notas de
+aislamiento faltantes y se publicó un nuevo commit para relanzar el evento de
+validación con el contrato corregido.
 La revisión documental delegada no pudo resolver este worktree, así que el
 agente principal aplicó el fallback manual y revisó el diff funcional contra la
 matriz y la guía de mantenimiento.
