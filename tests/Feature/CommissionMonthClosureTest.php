@@ -83,6 +83,311 @@ class CommissionMonthClosureTest extends TestCase
         }
     }
 
+    public function test_gestion_unificada_expone_un_fila_por_bloque_y_el_financiero_definitivo_a_administracion(): void
+    {
+        $service = app(CommercialCommissionClosureService::class);
+        $overview = $service->managementOverview('2026-07', true);
+
+        $this->assertSame(
+            CommercialCommissionClosure::CLOSABLE_SCOPES,
+            array_column($overview, 'scope'),
+        );
+        $this->assertCount(count(CommercialCommissionClosure::CLOSABLE_SCOPES), $overview);
+        $this->assertSame(
+            count($overview),
+            count(array_unique(array_column($overview, 'scope'))),
+        );
+
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-07',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => ['sales' => true, 'incentives' => true],
+            'issues' => [],
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-07',
+            'version' => 1,
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'financials' => [
+                    'summary_rows' => [['final_commission' => 275.50]],
+                ],
+            ],
+            'source_state' => ['sales' => 'verified', 'incentives' => 'verified'],
+            'created_by' => $admin->id,
+            'created_at' => now(),
+        ]);
+
+        $financial = collect($service->managementOverview('2026-07', true))
+            ->firstWhere('scope', CommercialCommissionClosure::SCOPE_FINANCIALS);
+
+        $this->assertSame(CommercialCommissionClosure::STATUS_DEFINITIVE, $financial['status']['status']);
+        $this->assertSame(275.50, $financial['final_total']);
+        $this->assertFalse($financial['can_approve']);
+        $this->assertTrue($financial['formula_compatible']);
+        $this->assertSame('Admin', $financial['status']['approved_by']['name']);
+    }
+
+    public function test_gestion_unificada_solo_habilita_aprobar_con_snapshot_candidato_integro_y_compatible(): void
+    {
+        $service = app(CommercialCommissionClosureService::class);
+        $scope = CommercialCommissionClosure::SCOPE_FINANCIALS;
+        $components = array_fill_keys(array_keys($service->requiredComponents($scope, '2026-07')), true);
+        $delegationScope = CommercialCommissionClosure::SCOPE_DELEGATIONS;
+        $delegationComponents = array_fill_keys(array_keys($service->requiredComponents($delegationScope, '2026-08')), true);
+
+        $missing = $this->closureWithSnapshot(
+            '2026-07',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            null,
+        );
+        $missing->update(['component_statuses' => $components, 'formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $missingOverview = collect($service->managementOverview('2026-07', true))
+            ->firstWhere('scope', $scope);
+        $this->assertFalse($missingOverview['candidate_snapshot_exists']);
+        $this->assertFalse($missingOverview['candidate_ready']);
+        $this->assertFalse($missingOverview['can_approve']);
+        $this->assertStringContainsString('No existe el snapshot candidato', $missingOverview['candidate_blocking_message']);
+
+        $incompatible = $this->closureWithSnapshot(
+            '2026-08',
+            $delegationScope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['delegations' => ['delegation_rows' => []]],
+        );
+        $incompatible->update(['component_statuses' => $delegationComponents, 'formula_version' => 'synthetic-test']);
+        $incompatible->snapshots()->firstOrFail()->update(['formula_version' => 'synthetic-test']);
+        $incompatibleOverview = collect($service->managementOverview('2026-08', true))
+            ->firstWhere('scope', $delegationScope);
+        $this->assertTrue($incompatibleOverview['candidate_snapshot_exists']);
+        $this->assertFalse($incompatibleOverview['formula_compatible']);
+        $this->assertFalse($incompatibleOverview['candidate_ready']);
+        $this->assertFalse($incompatibleOverview['can_approve']);
+
+        $valid = $this->closureWithSnapshot(
+            '2026-09',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-09', 125.0, 'valid')],
+        );
+        $valid->update(['component_statuses' => $components, 'formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $valid->snapshots()->firstOrFail()->update(['formula_version' => CommercialCommissionFormulaConfigService::VERSION]);
+        $validOverview = collect($service->managementOverview('2026-09', true, [$scope]))
+            ->firstWhere('scope', $scope);
+        $this->assertTrue($validOverview['candidate_snapshot_exists']);
+        $this->assertTrue($validOverview['required_components_ready']);
+        $this->assertTrue($validOverview['formula_compatible']);
+        $this->assertTrue($validOverview['candidate_integrity_valid']);
+        $this->assertTrue($validOverview['candidate_ready']);
+        $this->assertTrue($validOverview['approval_permission']);
+        $this->assertTrue($validOverview['can_approve']);
+    }
+
+    public function test_formula_compatibility_follows_the_server_contract_by_scope(): void
+    {
+        $service = app(CommercialCommissionClosureService::class);
+        $month = '2026-07';
+        $fixtures = [
+            CommercialCommissionClosure::SCOPE_FINANCIALS => [
+                'financials' => $this->financialDashboard($month, 100.0, 'historical-financials'),
+            ],
+            CommercialCommissionClosure::SCOPE_CALL_CENTER => [
+                'call_center' => [
+                    'summary_rows' => [['final_total' => 80.0]],
+                ],
+            ],
+            CommercialCommissionClosure::SCOPE_CONTACT_CENTER => [
+                'contact_center' => [
+                    'summary_rows' => [['final_total' => 60.0]],
+                    'responsible_contact_center' => ['final_total' => 20.0],
+                ],
+            ],
+        ];
+
+        foreach ($fixtures as $scope => $payload) {
+            $closure = $this->closureWithSnapshot($month, $scope, CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $payload);
+            $closure->update([
+                'component_statuses' => array_fill_keys(array_keys($service->requiredComponents($scope, $month)), true),
+            ]);
+        }
+
+        $overview = collect($service->managementOverview($month, true));
+        foreach (array_keys($fixtures) as $scope) {
+            $row = $overview->firstWhere('scope', $scope);
+            $this->assertTrue($row['formula_compatible'], $scope);
+            $this->assertTrue($row['candidate_ready'], $scope);
+        }
+    }
+
+    public function test_invalid_candidate_uses_live_readiness_while_preserving_snapshot_amounts(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $scope = CommercialCommissionClosure::SCOPE_FINANCIALS;
+        $service = app(CommercialCommissionClosureService::class);
+        $closure = $this->closureWithSnapshot(
+            '2026-07',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-07', 100.0, 'frozen-candidate')],
+        );
+        $componentStatuses = array_fill_keys(array_keys($service->requiredComponents($scope, '2026-07')), true);
+        $componentStatuses['sales'] = false;
+        $closure->update(['component_statuses' => $componentStatuses]);
+
+        $live = $this->financialDashboard('2026-07', 900.0, 'live-current');
+        $financials = Mockery::mock(FinancialCommissionDashboardService::class);
+        $financials->shouldReceive('build')->once()->with('2026-07')->andReturn($live);
+        $this->app->instance(FinancialCommissionDashboardService::class, $financials);
+        $readiness = Mockery::mock(CommercialCommissionSourceReadinessService::class);
+        $readiness->shouldReceive('inspect')->once()->with($scope, '2026-07', $live)->andReturn([
+            'ready' => true,
+            'components' => [],
+            'blocking' => [],
+            'warnings' => [],
+            'source_state' => [],
+            'presentation_status_label' => 'Fuentes live verificadas',
+        ]);
+        $this->app->instance(CommercialCommissionSourceReadinessService::class, $readiness);
+
+        $response = $this->actingAsReportUser($admin)
+            ->get('/informes/comisiones-comerciales?month=2026-07&tab=financials')
+            ->assertOk()
+            ->assertViewHas('financialDashboard', fn (array $dashboard): bool => (float) data_get($dashboard, 'summary_rows.0.final_commission') === 100.0)
+            ->assertSee('Preparar de nuevo Financieros');
+
+        $overview = collect($response->viewData('commissionManagementOverview'))->firstWhere('scope', $scope);
+        $this->assertFalse($overview['candidate_ready']);
+        $this->assertTrue($overview['readiness']['ready']);
+    }
+
+    public function test_valid_candidate_keeps_snapshot_when_live_readiness_is_blocked(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $scope = CommercialCommissionClosure::SCOPE_FINANCIALS;
+        $service = app(CommercialCommissionClosureService::class);
+        $closure = $this->closureWithSnapshot(
+            '2026-07',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['financials' => $this->financialDashboard('2026-07', 100.0, 'frozen-candidate')],
+        );
+        $closure->update([
+            'component_statuses' => array_fill_keys(array_keys($service->requiredComponents($scope, '2026-07')), true),
+        ]);
+
+        $live = $this->financialDashboard('2026-07', 900.0, 'live-blocked');
+        $financials = Mockery::mock(FinancialCommissionDashboardService::class);
+        $financials->shouldReceive('build')->once()->with('2026-07')->andReturn($live);
+        $this->app->instance(FinancialCommissionDashboardService::class, $financials);
+        $readiness = Mockery::mock(CommercialCommissionSourceReadinessService::class);
+        $readiness->shouldReceive('inspect')->once()->with($scope, '2026-07', $live)->andReturn([
+            'ready' => false,
+            'components' => [],
+            'blocking' => ['Fuente live bloqueada'],
+            'warnings' => [],
+            'source_state' => [],
+            'presentation_status_label' => 'Fuentes pendientes',
+        ]);
+        $this->app->instance(CommercialCommissionSourceReadinessService::class, $readiness);
+
+        $response = $this->actingAsReportUser($admin)
+            ->get('/informes/comisiones-comerciales?month=2026-07&tab=financials')
+            ->assertOk()
+            ->assertViewHas('financialDashboard', fn (array $dashboard): bool => (float) data_get($dashboard, 'summary_rows.0.final_commission') === 100.0)
+            ->assertSee('Fuente live bloqueada')
+            ->assertDontSee('Preparar de nuevo Financieros');
+
+        $overview = collect($response->viewData('commissionManagementOverview'))->firstWhere('scope', $scope);
+        $this->assertTrue($overview['candidate_ready']);
+        $this->assertFalse($overview['readiness']['ready']);
+    }
+
+    public function test_call_center_custom_range_blocks_repreparation_of_invalid_candidate(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $scope = CommercialCommissionClosure::SCOPE_CALL_CENTER;
+        $service = app(CommercialCommissionClosureService::class);
+        $closure = $this->closureWithSnapshot(
+            '2026-07',
+            $scope,
+            CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            ['call_center' => $this->callCenterDashboard('2026-07', 100.0, 'frozen-candidate')],
+        );
+        $componentStatuses = array_fill_keys(array_keys($service->requiredComponents($scope, '2026-07')), true);
+        $componentStatuses['sales'] = false;
+        $closure->update(['component_statuses' => $componentStatuses]);
+
+        $live = $this->callCenterDashboard('2026-07', 900.0, 'live-current');
+        $callCenter = Mockery::mock(CallCenterCommissionDashboardService::class);
+        $callCenter->shouldReceive('build')->once()->andReturn($live);
+        $this->app->instance(CallCenterCommissionDashboardService::class, $callCenter);
+        $readiness = Mockery::mock(CommercialCommissionSourceReadinessService::class);
+        $readiness->shouldReceive('inspect')->once()->with($scope, '2026-07', $live)->andReturn([
+            'ready' => true,
+            'components' => [],
+            'blocking' => [],
+            'warnings' => [],
+            'source_state' => [],
+        ]);
+        $this->app->instance(CommercialCommissionSourceReadinessService::class, $readiness);
+
+        $response = $this->actingAsReportUser($admin)->get(
+            '/informes/comisiones-comerciales?month=2026-07&tab=call-center&call_center_contract_from=2026-07-10&call_center_contract_to=2026-07-20',
+        )->assertOk()->assertSee('Restablece el rango mensual para preparar');
+
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $prepareForms = $xpath->query('//form[@action="'.route('reports.commercial-commissions.closure.prepare').'"]');
+        $scopes = [];
+        foreach ($prepareForms as $form) {
+            $scopes[] = $xpath->query('.//input[@name="closure_scope"]', $form)->item(0)?->getAttribute('value');
+        }
+        $this->assertNotContains($scope, $scopes);
+    }
+
+    public function test_call_center_custom_range_blocks_normal_preparation(): void
+    {
+        CarbonImmutable::setTestNow('2026-08-05 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $scope = CommercialCommissionClosure::SCOPE_CALL_CENTER;
+        $live = $this->callCenterDashboard('2026-07', 900.0, 'live-current');
+        $callCenter = Mockery::mock(CallCenterCommissionDashboardService::class);
+        $callCenter->shouldReceive('build')->twice()->andReturn($live);
+        $this->app->instance(CallCenterCommissionDashboardService::class, $callCenter);
+        $readiness = Mockery::mock(CommercialCommissionSourceReadinessService::class);
+        $readiness->shouldReceive('inspect')->once()->with($scope, '2026-07', $live)->andReturn([
+            'ready' => true,
+            'components' => [],
+            'blocking' => [],
+            'warnings' => [],
+            'source_state' => [],
+        ]);
+        $this->app->instance(CommercialCommissionSourceReadinessService::class, $readiness);
+
+        $response = $this->actingAsReportUser($admin)->get(
+            '/informes/comisiones-comerciales?month=2026-07&tab=call-center&call_center_contract_from=2026-07-10&call_center_contract_to=2026-07-20',
+        )->assertOk()->assertSee('Restablece el rango mensual para preparar');
+
+        $this->assertStringNotContainsString(
+            'name="closure_scope" value="'.$scope.'"',
+            $response->getContent(),
+        );
+    }
+
     public function test_mes_actual_es_provisional_y_no_puede_cerrarse(): void
     {
         CarbonImmutable::setTestNow('2026-08-05 10:00:00');
@@ -410,7 +715,7 @@ class CommissionMonthClosureTest extends TestCase
         );
 
         $financials = Mockery::mock(FinancialCommissionDashboardService::class);
-        $financials->shouldReceive('build')->never();
+        $financials->shouldReceive('build')->once()->with('2026-07')->andReturn($this->financialDashboard('2026-07', 910.25, 'live-current'));
         $this->app->instance(FinancialCommissionDashboardService::class, $financials);
 
         $auditResponse = $this->actingAsReportUser($auditor)
@@ -463,13 +768,13 @@ class CommissionMonthClosureTest extends TestCase
         }
 
         foreach ([
-            AreaManagerCommissionDashboardService::class,
-            FinancialCommissionDashboardService::class,
-            CallCenterCommissionDashboardService::class,
-            ContactCenterCommissionDashboardService::class,
-        ] as $serviceClass) {
+            [AreaManagerCommissionDashboardService::class, $areaManager],
+            [FinancialCommissionDashboardService::class, $financials],
+            [CallCenterCommissionDashboardService::class, $callCenter],
+            [ContactCenterCommissionDashboardService::class, $contactCenter],
+        ] as [$serviceClass, $liveDashboard]) {
             $mock = Mockery::mock($serviceClass);
-            $mock->shouldReceive('build')->never();
+            $mock->shouldReceive('build')->once()->andReturn($liveDashboard);
             $this->app->instance($serviceClass, $mock);
         }
 
@@ -856,6 +1161,52 @@ class CommissionMonthClosureTest extends TestCase
             ]],
             'delegation_rows' => [],
             'detail_rows' => [],
+            'snapshot_marker' => $source,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function callCenterDashboard(string $month, float $amount, string $source): array
+    {
+        return [
+            'month' => $month,
+            'month_label' => $month,
+            'ready' => true,
+            'issues' => [],
+            'warnings' => [],
+            'diagnostics' => [
+                'monthly_opportunities' => 1,
+                'monthly_tasaciones' => 1,
+                'missing_captador_count' => 0,
+                'missing_commission_count' => 0,
+            ],
+            'contract_from' => null,
+            'contract_to' => null,
+            'summary_rows' => [[
+                'agent_key' => 'agent-1',
+                'agent_name' => 'Agente sintético',
+                'observations' => '',
+                'purchase_commission' => 0.0,
+                'purchase_count' => 0,
+                'sales_commission' => 0.0,
+                'sales_count' => 0,
+                'changes_commission' => 0.0,
+                'changes_count' => 0,
+                'german_negotiation_commission' => 0.0,
+                'german_negotiation_count' => 0,
+                'facilitea_commission' => 0.0,
+                'facilitea_count' => 0,
+                'automatic_total' => $amount,
+                'manual_adjustment' => 0.0,
+                'final_total' => $amount,
+                'details' => [
+                    'purchases' => [],
+                    'sales' => [],
+                    'changes' => [],
+                    'german_negotiations' => [],
+                    'facilitea' => [],
+                ],
+            ]],
             'snapshot_marker' => $source,
         ];
     }

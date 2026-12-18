@@ -145,6 +145,7 @@ class SimpleXlsxWorkbookWriter
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            .'<bookViews><workbookView/></bookViews>'
             .'<sheets>'.$sheetXml.'</sheets>'
             .'</workbook>';
     }
@@ -210,15 +211,17 @@ class SimpleXlsxWorkbookWriter
         $mergeCells = filled($sheet['title'] ?? null)
             ? '<mergeCells count="1"><mergeCell ref="A1:'.$lastColumn.'1"/></mergeCells>'
             : '';
+        $lastSheetRow = $dataLastRow + (is_array($sheet['totals'] ?? null) ? 1 : 0);
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            .'<dimension ref="A1:'.$lastColumn.$lastSheetRow.'"/>'
             .'<sheetViews><sheetView workbookViewId="0"><pane ySplit="'.$headerRow.'" topLeftCell="A'.($headerRow + 1).'" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
             .'<sheetFormatPr defaultRowHeight="15"/>'
             .$this->columns($sheet)
             .'<sheetData>'.implode('', $rows).'</sheetData>'
-            .$mergeCells
             .'<autoFilter ref="A'.$headerRow.':'.$lastColumn.$dataLastRow.'"/>'
+            .$mergeCells
             .'</worksheet>';
     }
 
@@ -267,12 +270,13 @@ class SimpleXlsxWorkbookWriter
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<numFmts count="7"><numFmt numFmtId="164" formatCode="#,##0.00 [$€-es-ES]"/><numFmt numFmtId="165" formatCode="#,##0.00 [$€-es-ES] &quot;· Definitivo&quot;"/><numFmt numFmtId="166" formatCode="#,##0.00 [$€-es-ES] &quot;· Pendiente de aprobación&quot;"/><numFmt numFmtId="167" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo reabierto&quot;"/><numFmt numFmtId="168" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo provisional&quot;"/><numFmt numFmtId="169" formatCode="#,##0.00 [$€-es-ES] &quot;· Operativo provisional&quot;"/><numFmt numFmtId="170" formatCode="#,##0.00 [$€-es-ES] &quot;· Estimación parcial; no aprobable&quot;"/></numFmts>'
+            .'<numFmts count="7"><numFmt numFmtId="164" formatCode="#,##0.00 [$€-es-ES]"/><numFmt numFmtId="165" formatCode="#,##0.00 [$€-es-ES] &quot;· Definitivo&quot;"/><numFmt numFmtId="166" formatCode="#,##0.00 [$€-es-ES] &quot;· Pendiente de aprobación&quot;"/><numFmt numFmtId="167" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo reabierto&quot;"/><numFmt numFmtId="168" formatCode="#,##0.00 [$€-es-ES] &quot;· Cálculo provisional&quot;"/><numFmt numFmtId="169" formatCode="#,##0.00 [$€-es-ES] &quot;· Operativo provisional&quot;"/><numFmt numFmtId="170" formatCode="#,##0.00 [$€-es-ES] &quot;· Estimación parcial · no aprobable&quot;"/></numFmts>'
             .'<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
             .'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF172033"/><bgColor indexed="64"/></patternFill></fill></fills>'
             .'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
             .'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
             .'<cellXfs count="12"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="169" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+            .'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             .'</styleSheet>';
     }
 

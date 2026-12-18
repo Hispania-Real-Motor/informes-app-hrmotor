@@ -365,6 +365,121 @@ class CommercialCommissionClosureService
         })->values()->all();
     }
 
+    /**
+     * Build the single management view used by the dashboard.
+     *
+     * This deliberately reads closure metadata and already prepared snapshots
+     * only. It never builds all live dashboards just to render the status card.
+     * The active dashboard is still accepted so Administration can inspect the
+     * current source readiness and prepare only the block that is open.
+     *
+     * @param  array<int, string>  $approvalScopes
+     * @return array<int, array<string, mixed>>
+     */
+    public function managementOverview(
+        ?string $month,
+        bool $canPrepare,
+        array $approvalScopes = [],
+        ?string $knownScope = null,
+        ?array $knownDashboard = null,
+    ): array {
+        $monthKey = $this->monthResolver->resolve($month)->format('Y-m');
+        $availableScopes = $this->availableScopes($monthKey);
+        $visibleScopes = $canPrepare
+            ? $availableScopes
+            : array_values(array_intersect($availableScopes, $approvalScopes));
+
+        return collect($availableScopes)
+            ->filter(fn (string $scope): bool => in_array($scope, $visibleScopes, true))
+            ->map(function (string $scope) use ($monthKey, $canPrepare, $approvalScopes, $knownScope, $knownDashboard): array {
+                $status = $this->status($monthKey, $scope);
+                $snapshotModel = null;
+                $snapshotDashboard = null;
+                $snapshotStatuses = [];
+
+                if ($status['is_prepared'] && in_array($status['status'], [
+                    CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                    CommercialCommissionClosure::STATUS_DEFINITIVE,
+                ], true)) {
+                    $closure = CommercialCommissionClosure::query()
+                        ->where(['month' => $monthKey, 'closure_scope' => $scope])
+                        ->first();
+                    $snapshotModel = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
+                    $snapshotDashboard = is_array($snapshotModel?->payload)
+                        ? $this->dashboardFromSnapshot($snapshotModel->payload, $scope)
+                        : null;
+                    $snapshotStatuses = is_array($status['component_statuses'] ?? null)
+                        ? $status['component_statuses']
+                        : [];
+                }
+
+                $readiness = $canPrepare && $knownScope === $scope && $knownDashboard !== null
+                    ? $this->sourceReadiness->inspect($scope, $monthKey, $knownDashboard)
+                    : null;
+                $isCandidate = $status['status'] === CommercialCommissionClosure::STATUS_PENDING_APPROVAL;
+                $candidateFormulaVersion = $snapshotModel?->formula_version;
+                $hasCandidateSnapshot = $snapshotModel !== null;
+                $requiredComponentsReady = ! $isCandidate
+                    || collect($this->componentsFor($scope, $monthKey))->every(
+                        fn (string $component): bool => data_get($snapshotStatuses, $component, false) === true,
+                    );
+                $formulaCompatible = ! $isCandidate
+                    || ($hasCandidateSnapshot && $this->isCandidateFormulaCompatible(
+                        (string) $candidateFormulaVersion,
+                        $monthKey,
+                        $scope,
+                    ));
+                $candidateIntegrityValid = ! $isCandidate;
+                $candidateBlockingMessage = null;
+
+                if ($isCandidate && ! $hasCandidateSnapshot) {
+                    $candidateBlockingMessage = 'No existe el snapshot candidato preparado. Debe prepararse de nuevo.';
+                } elseif ($isCandidate && ! $requiredComponentsReady) {
+                    $candidateBlockingMessage = 'Faltan componentes confirmados para este candidato. Debe prepararse de nuevo.';
+                } elseif ($isCandidate && ! $formulaCompatible) {
+                    $candidateBlockingMessage = 'El candidato usa una versión de reglas incompatible con el periodo. Debe prepararse de nuevo.';
+                } elseif ($isCandidate) {
+                    try {
+                        $this->assertCandidateEconomicIntegrity($snapshotModel, $monthKey, $scope);
+                        $candidateIntegrityValid = true;
+                    } catch (ValidationException) {
+                        $candidateBlockingMessage = 'El candidato no cumple la integridad económica requerida. Debe prepararse de nuevo.';
+                    }
+                }
+                $candidateReady = ! $isCandidate
+                    || ($hasCandidateSnapshot && $requiredComponentsReady && $formulaCompatible && $candidateIntegrityValid);
+                $hasApprovalPermission = in_array($scope, $approvalScopes, true);
+
+                return [
+                    'scope' => $scope,
+                    'label' => $this->scopeLabel($scope),
+                    'month' => $monthKey,
+                    'status' => $status,
+                    'readiness' => $readiness,
+                    'prepared_source_state' => $snapshotModel?->source_state ?? [],
+                    'component_statuses' => $snapshotStatuses,
+                    'final_total' => is_array($snapshotDashboard)
+                        ? $this->finalTotal($snapshotDashboard, $scope)
+                        : null,
+                    'alerts' => is_array($snapshotDashboard) && $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                        ? $this->delegationManagerAlerts($snapshotDashboard, $monthKey)
+                        : [],
+                    'approval_permission' => $hasApprovalPermission,
+                    'can_approve' => $hasApprovalPermission && $isCandidate && $candidateReady,
+                    'candidate_ready' => $candidateReady,
+                    'candidate_snapshot_exists' => $hasCandidateSnapshot,
+                    'candidate_formula_version' => $candidateFormulaVersion,
+                    'candidate_integrity_valid' => $candidateIntegrityValid,
+                    'required_components_ready' => $requiredComponentsReady,
+                    'formula_compatible' => $formulaCompatible,
+                    'formula_blocking_message' => $formulaCompatible ? null : $candidateBlockingMessage,
+                    'candidate_blocking_message' => $candidateBlockingMessage,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     /** @return array<int, array<string, mixed>> */
     public function preparationOverview(?string $month, ?string $knownScope = null, ?array $knownDashboard = null): array
     {
@@ -373,7 +488,10 @@ class CommercialCommissionClosureService
         return collect($this->availableScopes($monthKey))->map(function (string $scope) use ($monthKey, $knownScope, $knownDashboard): array {
             $status = $this->status($monthKey, $scope);
             $snapshotModel = null;
-            if ($status['is_prepared']) {
+            if ($status['is_prepared'] && in_array($status['status'], [
+                CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                CommercialCommissionClosure::STATUS_DEFINITIVE,
+            ], true)) {
                 $closure = CommercialCommissionClosure::query()->where(['month' => $monthKey, 'closure_scope' => $scope])->first();
                 $snapshotModel = $closure?->snapshots()->where('version', $closure->snapshot_version)->first();
             }
@@ -388,6 +506,15 @@ class CommercialCommissionClosureService
                 'status' => $status,
                 'readiness' => $readiness,
                 'prepared_source_state' => $snapshotModel?->source_state ?? [],
+                'final_total' => $snapshotModel === null
+                    ? null
+                    : $this->finalTotal($this->dashboardFromSnapshot($snapshotModel->payload, $scope), $scope),
+                'formula_compatible' => $status['status'] !== CommercialCommissionClosure::STATUS_PENDING_APPROVAL
+                    || ($snapshotModel !== null && $this->isCandidateFormulaCompatible(
+                        (string) $snapshotModel->formula_version,
+                        $monthKey,
+                        $scope,
+                    )),
             ];
         })->values()->all();
     }
@@ -494,6 +621,23 @@ class CommercialCommissionClosureService
         };
     }
 
+    private function isCandidateFormulaCompatible(string $candidateVersion, string $month, string $scope): bool
+    {
+        if (! in_array($scope, [
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+        ], true)) {
+            return true;
+        }
+
+        return $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+            $candidateVersion,
+            $month,
+            $scope,
+        );
+    }
+
     /** @return array<int, string> */
     private function delegationManagerAlerts(array $dashboard, string $month): array
     {
@@ -558,7 +702,7 @@ class CommercialCommissionClosureService
             CommercialCommissionClosure::SCOPE_DELEGATIONS,
             CommercialCommissionClosure::SCOPE_AREA_MANAGER,
         ], true)
-            && ! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+            && ! $this->isCandidateFormulaCompatible(
                 (string) $candidate->formula_version,
                 $month,
                 $scope,
@@ -671,7 +815,7 @@ class CommercialCommissionClosureService
     /** @param array<string, mixed> $dashboard */
     private function assertStoreManagerDashboardEconomicIntegrity(array $dashboard, string $month, string $formulaVersion): void
     {
-        if (! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+        if (! $this->isCandidateFormulaCompatible(
             $formulaVersion,
             $month,
             CommercialCommissionClosure::SCOPE_DELEGATIONS,

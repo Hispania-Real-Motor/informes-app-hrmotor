@@ -131,7 +131,7 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertSame(17, $sheet['rows'][0][4]);
         $this->assertNull($sheet['rows'][1][8]);
         $this->assertNull($sheet['rows'][1][10]);
-        $this->assertSame('Subtotal conocido', $sheet['totals'][0]);
+        $this->assertSame('Importe visible · pendiente de certificación', $sheet['totals'][0]);
         $this->assertSame(350.0, $sheet['totals'][12]);
         $this->assertNull($sheet['totals'][11]);
         $this->assertSame('currency_pending', $sheet['cell_formats'][0][12]);
@@ -156,7 +156,7 @@ class CommercialCommissionDashboardTest extends TestCase
         ]], '2026-11', 'Cálculo provisional');
         $this->assertSame(410.0, $operational['rows'][0][12]);
         $this->assertSame('currency_operational', $operational['cell_formats'][0][12]);
-        $this->assertSame('Total operativo provisional', $operational['totals'][0]);
+        $this->assertSame('Total operativo provisional · pendiente de certificación', $operational['totals'][0]);
         $this->assertSame(410.0, $operational['totals'][12]);
 
         $partial = $method->invoke($controller, [[
@@ -176,7 +176,7 @@ class CommercialCommissionDashboardTest extends TestCase
         ]], '2026-11', 'Cálculo provisional');
         $this->assertSame('Pendiente', $unknown['rows'][0][12]);
         $this->assertSame([], $unknown['cell_formats'][0]);
-        $this->assertSame('Pendiente', $unknown['totals'][0]);
+        $this->assertSame('Importe visible · pendiente de certificación', $unknown['totals'][0]);
         $this->assertNull($unknown['totals'][12]);
 
         $zero = $method->invoke($controller, [[
@@ -185,13 +185,153 @@ class CommercialCommissionDashboardTest extends TestCase
         ]], '2026-11', 'Definitivo');
         $this->assertSame(0.0, $zero['rows'][0][12]);
         $this->assertSame('currency_definitive', $zero['cell_formats'][0][12]);
-        $this->assertSame('Total', $zero['totals'][0]);
+        $this->assertSame('Total definitivo', $zero['totals'][0]);
         $this->assertSame(0.0, $zero['totals'][12]);
 
         $empty = $method->invoke($controller, [], '2026-11', 'Cálculo provisional');
         $this->assertSame([], $empty['rows']);
         $this->assertSame('Sin datos', $empty['totals'][0]);
         $this->assertNull($empty['totals'][12]);
+    }
+
+    public function test_store_manager_economic_presentation_keeps_categories_exclusive_and_preserves_partial_audit_values(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            [
+                ['total_commission' => 100.0],
+                ['store_manager_operational_total' => 200.0],
+                ['store_manager_partial_total' => -150.0, 'store_manager_partial_estimate_total' => 0.0],
+                [],
+            ],
+            false,
+            ['ready' => true],
+            null,
+        );
+
+        $this->assertSame(1, $presentation['calculated_count']);
+        $this->assertSame(100.0, $presentation['calculated_subtotal']);
+        $this->assertSame(1, $presentation['operational_provisional_count']);
+        $this->assertSame(200.0, $presentation['operational_provisional_additional_subtotal']);
+        $this->assertSame(1, $presentation['partial_estimate_count']);
+        $this->assertSame(0.0, $presentation['partial_estimate_subtotal']);
+        $this->assertSame(-150.0, $presentation['partial_arithmetic_subtotal']);
+        $this->assertSame(1, $presentation['partial_arithmetic_audit_count']);
+        $this->assertSame(300.0, $presentation['visible_amount_sum']);
+        $this->assertSame(3, $presentation['pending_delegation_count']);
+        $this->assertSame(3, $presentation['pending_certification_count']);
+        $this->assertSame(1, $presentation['no_visible_amount_count']);
+        $this->assertSame(0, $presentation['partial_arithmetic_count']);
+        $this->assertNull($presentation['complete_operational_total']);
+        $this->assertNull($presentation['certifiable_calculated_total']);
+        $this->assertNull($presentation['definitive_total']);
+    }
+
+    public function test_store_manager_economic_presentation_exposes_certifiable_and_definitive_totals_only_for_complete_rows(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+        $controller = app(CommercialCommissionDashboardController::class);
+        $rows = [['total_commission' => 100.0], ['total_commission' => 50.0]];
+
+        $calculated = $method->invoke($controller, $rows, false, ['ready' => true], null);
+        $this->assertSame(150.0, $calculated['complete_operational_total']);
+        $this->assertSame(150.0, $calculated['certifiable_calculated_total']);
+        $this->assertNull($calculated['definitive_total']);
+
+        $definitive = $method->invoke($controller, $rows, true, ['ready' => true], null);
+        $this->assertSame(150.0, $definitive['definitive_total']);
+        $this->assertSame('Total definitivo', $definitive['status_label']);
+    }
+
+    public function test_store_manager_economic_presentation_separates_visible_states_from_pending_certification_and_keeps_full_raw_audit_universe(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+        $rows = [];
+
+        for ($index = 0; $index < 16; $index++) {
+            $rows[] = [
+                'total_commission' => 100.0,
+                'store_manager_partial_total' => 10.0,
+                'store_reviews_adjustment' => 5.0,
+                'store_manager_status' => 'calculated',
+                'store_manager_status_code' => 'calculated',
+                'store_manager_certification_issues' => [],
+                'store_manager_economic_issues' => [],
+                'store_manager_global_issues' => [],
+            ];
+        }
+        for ($index = 0; $index < 18; $index++) {
+            $rows[] = [
+                'store_manager_operational_total' => 200.0,
+                'store_manager_partial_total' => 20.0,
+                'store_reviews_adjustment' => 0.0,
+                'store_manager_status' => 'pending_source',
+                'store_manager_status_code' => 'pending_source',
+                'store_manager_certification_issues' => ['roster_pending'],
+            ];
+        }
+        $rows[] = [
+            'store_manager_partial_total' => -150.0,
+            'store_reviews_adjustment' => 0.0,
+            'store_manager_status' => 'pending_source',
+            'store_manager_status_code' => 'pending_source',
+            'store_manager_certification_issues' => ['reviews_pending'],
+        ];
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            $rows,
+            false,
+            ['ready' => true],
+            null,
+        );
+
+        $this->assertSame(35, $presentation['delegation_count']);
+        $this->assertSame(16, $presentation['calculated_count']);
+        $this->assertSame(18, $presentation['operational_provisional_count']);
+        $this->assertSame(1, $presentation['partial_estimate_count']);
+        $this->assertSame(0, $presentation['definitive_count']);
+        $this->assertSame(35, $presentation['visible_amount_count']);
+        $this->assertSame(0, $presentation['no_visible_amount_count']);
+        $this->assertSame(19, $presentation['pending_certification_count']);
+        $this->assertSame(19, $presentation['pending_delegation_count']);
+        $this->assertSame(5200.0, $presentation['visible_amount_sum']);
+        $this->assertSame(370.0, $presentation['partial_arithmetic_subtotal']);
+        $this->assertSame(35, $presentation['partial_arithmetic_audit_count']);
+        $this->assertSame(80.0, $presentation['review_adjustment_subtotal']);
+        $this->assertNull($presentation['complete_operational_total']);
+        $this->assertNull($presentation['certifiable_calculated_total']);
+        $this->assertSame('partial_estimate', $presentation['rows'][34]['category']);
+        $this->assertSame(0.0, $presentation['rows'][34]['visible_value']);
+    }
+
+    public function test_store_manager_economic_presentation_uses_definitive_snapshot_total_and_keeps_zero_as_a_real_amount(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            [
+                ['total_commission' => 0.0, 'store_manager_partial_total' => 0.0],
+                ['total_commission' => 150.0, 'store_manager_partial_total' => 150.0],
+            ],
+            true,
+            ['ready' => false],
+            ['status' => CommercialCommissionClosure::STATUS_DEFINITIVE],
+        );
+
+        $this->assertSame(2, $presentation['definitive_count']);
+        $this->assertSame(150.0, $presentation['definitive_total']);
+        $this->assertSame(150.0, $presentation['visible_amount_sum']);
+        $this->assertSame(2, $presentation['partial_arithmetic_audit_count']);
+        $this->assertNull($presentation['visible_non_certified_sum']);
+        $this->assertSame('Total definitivo', $presentation['status_label']);
     }
 
     public function test_store_manager_executive_sheet_keeps_historical_fields_without_reusing_active_plan_fields(): void
@@ -237,7 +377,7 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertSame(390.0, $sheet['rows'][0][12]);
         $this->assertSame(0.0, $sheet['rows'][1][12]);
         $this->assertSame(390.0, $sheet['totals'][12]);
-        $this->assertSame('Total', $sheet['totals'][0]);
+        $this->assertSame('Total calculado · pendiente de aprobación', $sheet['totals'][0]);
     }
 
     public function test_delegations_export_prefers_definitive_and_candidate_snapshots_before_live_build(): void
@@ -573,7 +713,7 @@ class CommercialCommissionDashboardTest extends TestCase
 
             $response->assertOk()
                 ->assertSee('El informe no esta listo para calculo final.')
-                ->assertSee('Incidencias globales de Delegaciones')
+                ->assertSee('Incidencias de preparación de Delegaciones')
                 ->assertSee('GLOBAL-TECHNICAL-ISSUE')
                 ->assertSee('Estas incidencias bloquean la certificación del periodo');
         }
@@ -699,22 +839,22 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $closure = \Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
-        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([]);
-        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([]);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
 
-        $html = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
             ->assertSee('Exportar comisiones de delegaciones')
             ->assertDontSee('Descargar CSV de auditoria de entregas')
-            ->assertSee('Incidencias globales (1)')
             ->assertSee('GLOBAL-TECHNICAL-ISSUE')
             ->assertDontSee('Conciliacion del universo')
             ->assertDontSee('Diagnostico de datos base')
             ->assertDontSee('El informe no esta listo para calculo final.')
-            ->assertDontSee('Pendiente EUR')
-            ->getContent();
+            ->assertDontSee('Pendiente EUR');
+        $response->assertSee('Incidencias de preparación (4)');
+        $response->assertSee('Málaga Santa Bárbara: Reseñas: not_mapped');
+        $html = $response->getContent();
         preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
         $table = $matches[0] ?? '';
 
@@ -4152,11 +4292,13 @@ class CommercialCommissionDashboardTest extends TestCase
             'approved_at' => null,
         ]);
         $closure->shouldReceive('candidateOrDefinitiveSnapshot')->withAnyArgs()->andReturn(null);
-        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([[
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([[
             'scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
             'label' => 'Comerciales',
             'month' => '2026-06',
             'final_total' => 123.45,
+            'can_approve' => true,
+            'formula_compatible' => true,
             'status' => [
                 'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
                 'is_prepared' => true,
@@ -4165,7 +4307,6 @@ class CommercialCommissionDashboardTest extends TestCase
             ],
             'alerts' => [],
         ]]);
-        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
     }
 

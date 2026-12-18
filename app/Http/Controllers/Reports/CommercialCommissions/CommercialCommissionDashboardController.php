@@ -124,6 +124,7 @@ class CommercialCommissionDashboardController extends Controller
         $canonicalCallCenterClosureSummary = $hasCustomCallCenterFilters
             ? $closureService->approvalSummary($payload['month'], 'call_center')
             : null;
+        $livePayload = $payload;
         $closureSnapshot = $closureScope ? $closureService->candidateOrDefinitiveSnapshot($payload['month'], $closureScope) : null;
         if ($closureSnapshot !== null && $closureScope === 'commercials') {
             $payload = $closureSnapshot['commercials'];
@@ -169,11 +170,30 @@ class CommercialCommissionDashboardController extends Controller
             $payload = $areaScope->commercialDashboardByUser($payload, $commercialScope);
         }
 
-        $callCenterPayload = $activeCommissionTab === 'call-center'
-            ? (($callCenterSnapshot ?? null) ?? $callCenterDashboard->build(
+        // Keep the live dataset for readiness checks when a frozen candidate is
+        // displayed. Only the active scope is built here; the snapshot remains
+        // the source of the amounts shown in the page.
+        $canPrepareEconomicClosures = ReportUserAccess::canPrepareEconomicClosures($request);
+        $needsLiveActiveClosureDashboard = $closureSnapshot === null
+            || ($canPrepareEconomicClosures && ($commissionClosure['status'] ?? null) !== CommercialCommissionClosure::STATUS_DEFINITIVE);
+        $liveActiveClosureDashboard = $needsLiveActiveClosureDashboard ? match ($closureScope) {
+            'commercials', 'delegations' => $livePayload,
+            'area_manager' => $areaManagerDashboard->build($payload['month'], $isAreaRestricted ? $areaZoneLabel : null),
+            'financials' => $financialDashboard->build($payload['month']),
+            'call_center' => $callCenterDashboard->build(
                 $payload['month'],
                 is_string($callCenterContractFrom) ? $callCenterContractFrom : null,
-                is_string($callCenterContractTo) ? $callCenterContractTo : null
+                is_string($callCenterContractTo) ? $callCenterContractTo : null,
+            ),
+            'contact_center' => $contactCenterDashboard->build($payload['month']),
+            default => null,
+        } : null;
+
+        $callCenterPayload = $activeCommissionTab === 'call-center'
+            ? (($callCenterSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $callCenterDashboard->build(
+                $payload['month'],
+                is_string($callCenterContractFrom) ? $callCenterContractFrom : null,
+                is_string($callCenterContractTo) ? $callCenterContractTo : null,
             ))
             : $this->emptyCallCenterDashboard(
                 $payload['month'],
@@ -182,16 +202,17 @@ class CommercialCommissionDashboardController extends Controller
                 is_string($callCenterContractTo) ? $callCenterContractTo : null
             );
         $contactCenterPayload = $activeCommissionTab === 'contact-center'
-            ? (($contactCenterSnapshot ?? null) ?? $contactCenterDashboard->build($payload['month']))
+            ? (($contactCenterSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $contactCenterDashboard->build($payload['month']))
             : $this->emptyContactCenterDashboard($payload['month'], $payload['month_label']);
         $areaManagerPayload = $activeCommissionTab === 'area-manager'
             ? (($isAreaRestricted
                 ? data_get($closureSnapshot, 'area_manager_by_zone.'.ReportUserAccess::areaZoneKey($request))
                 : ($closureSnapshot['area_manager'] ?? null))
+                ?? $liveActiveClosureDashboard
                 ?? $areaManagerDashboard->build($payload['month'], $isAreaRestricted ? $areaZoneLabel : null))
             : $this->emptyAreaManagerDashboard($payload['month'], $payload['month_label']);
         $financialPayload = $activeCommissionTab === 'financials'
-            ? (($financialSnapshot ?? null) ?? $financialDashboard->build($payload['month']))
+            ? (($financialSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $financialDashboard->build($payload['month']))
             : $this->emptyFinancialDashboard($payload['month'], $payload['month_label']);
         $universeReconciliation = $this->universeReconciliation(
             $activeCommissionTab,
@@ -201,24 +222,35 @@ class CommercialCommissionDashboardController extends Controller
             $areaManagerPayload,
             $financialPayload,
         );
-        $activeClosureDashboard = match ($closureScope) {
-            'commercials', 'delegations' => $payload,
-            'area_manager' => $areaManagerPayload,
-            'financials' => $financialPayload,
-            'call_center' => $callCenterPayload,
-            'contact_center' => $contactCenterPayload,
-            default => null,
-        };
+        $activeClosureDashboard = $canPrepareEconomicClosures ? $liveActiveClosureDashboard : null;
         $approvalScopes = ReportUserAccess::commissionApprovalScopes($request);
         if ($role === ReportUser::ROLE_FINANCIAL) {
             $approvalScopes = array_values(array_intersect($approvalScopes, ['financials']));
         }
-        $directorApprovalOverview = $approvalScopes !== []
-            ? $closureService->approvalOverview($payload['month'], $closureScope, $activeClosureDashboard, $approvalScopes)
+        $commissionManagementOverview = $closureService->managementOverview(
+            $payload['month'],
+            $canPrepareEconomicClosures,
+            $approvalScopes,
+            $closureScope,
+            $activeClosureDashboard,
+        );
+        // Keep the existing view data contracts for audit helpers and tests,
+        // while the page renders the single merged management card.
+        $directorApprovalOverview = collect($commissionManagementOverview)
+            ->filter(fn (array $row): bool => ($row['approval_permission'] ?? false) === true)
+            ->values()
+            ->all();
+        $adminPreparationOverview = $canPrepareEconomicClosures
+            ? $commissionManagementOverview
             : [];
-        $adminPreparationOverview = ReportUserAccess::isAdmin($request)
-            ? $closureService->preparationOverview($payload['month'], $closureScope, $activeClosureDashboard)
-            : [];
+        $hasDefinitiveStoreManagerSnapshot = $closureScope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+            && ($commissionClosure['status'] ?? null) === CommercialCommissionClosure::STATUS_DEFINITIVE
+            && collect($payload['delegation_rows'] ?? [])->contains(
+                fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026'
+            );
+        $isNewStoreManagerPlan = collect($payload['delegation_rows'] ?? [])->contains(
+            fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026'
+        );
 
         return view('reports.commercial-commissions.index', [
             'activeCommissionTab' => $activeCommissionTab,
@@ -237,10 +269,11 @@ class CommercialCommissionDashboardController extends Controller
             'commissionClosure' => $commissionClosure,
             'closureScope' => $closureScope,
             'canManageEconomicClosures' => ReportUserAccess::canManageEconomicClosures($request),
-            'canPrepareEconomicClosures' => ReportUserAccess::canPrepareEconomicClosures($request),
+            'canPrepareEconomicClosures' => $canPrepareEconomicClosures,
             'canApproveEconomicClosures' => $closureScope !== null && ReportUserAccess::canApproveCommissionClosure($request, $closureScope),
             'approvalScopes' => $approvalScopes,
             'canReopenEconomicClosures' => ReportUserAccess::canReopenEconomicClosures($request),
+            'canSeeClosureApprovalMetadata' => ReportUserAccess::isAdmin($request) || $approvalScopes !== [],
             'canViewCallContactDetails' => $canViewCallContactDetails,
             'canManageFinancingPenalties' => ReportUserAccess::canManageFinancingPenalties($request),
             'canSeeUniverseReconciliation' => ReportUserAccess::isAdmin($request),
@@ -258,6 +291,15 @@ class CommercialCommissionDashboardController extends Controller
             'directorApprovalOverview' => $directorApprovalOverview,
             'isDirectorApprovalView' => ReportUserAccess::isDirector($request),
             'adminPreparationOverview' => $adminPreparationOverview,
+            'commissionManagementOverview' => $commissionManagementOverview,
+            'delegationEconomicSummary' => $activeCommissionTab === 'delegations' && $isNewStoreManagerPlan
+                ? $this->storeManagerEconomicPresentation(
+                    $payload['delegation_rows'] ?? [],
+                    $hasDefinitiveStoreManagerSnapshot,
+                    $payload,
+                    $commissionClosure,
+                )
+                : null,
         ]);
     }
 
@@ -575,10 +617,18 @@ class CommercialCommissionDashboardController extends Controller
             $payload = $areaScope->delegationDashboard($payload, $delegation);
         }
 
+        $exportStatusLabel = $this->delegationExportStatusLabel($closure, $payload);
+        $economicPresentation = $this->storeManagerEconomicPresentation(
+            $payload['delegation_rows'] ?? [],
+            $exportStatusLabel === 'Definitivo',
+            $payload,
+            $closure,
+        );
         $path = $workbookWriter->write([$this->storeManagerExecutiveCommissionSheet(
             $payload['delegation_rows'] ?? [],
             $month,
-            $this->delegationExportStatusLabel($closure, $payload),
+            $exportStatusLabel,
+            $economicPresentation,
         )]);
 
         return response()
@@ -866,11 +916,203 @@ class CommercialCommissionDashboardController extends Controller
     }
 
     /**
+     * Resolve the mutually exclusive economic presentation categories used by
+     * the Delegations screen and the executive XLSX.
+     *
+     * The values are presentation data only. The source row fields remain the
+     * authority for calculations, readiness and approval. In particular, the
+     * raw arithmetic subtotal is an audit universe over every numeric row,
+     * while a partial row is shown once as a zero-floored, non-approvable
+     * estimate.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>|null  $closure
+     * @return array<string, mixed>
+     */
+    private function storeManagerEconomicPresentation(
+        array $rows,
+        bool $isDefinitiveSnapshot,
+        array $payload = [],
+        ?array $closure = null,
+    ): array {
+        $totals = [
+            'calculated' => 0.0,
+            'operational_provisional' => 0.0,
+            'partial_estimate' => 0.0,
+            'partial_arithmetic' => 0.0,
+            'definitive' => 0.0,
+            'visible' => 0.0,
+            'review_adjustment' => 0.0,
+        ];
+        $counts = [
+            'calculated' => 0,
+            'definitive' => 0,
+            'operational_provisional' => 0,
+            'partial_estimate' => 0,
+            'partial_arithmetic_audit' => 0,
+            'no_visible_amount' => 0,
+            'pending_certification' => 0,
+            'visible' => 0,
+            'review_adjustment' => 0,
+        ];
+        $rowCategories = [];
+
+        foreach ($rows as $index => $row) {
+            $rawPartial = is_numeric($row['store_manager_partial_total'] ?? null)
+                ? round((float) $row['store_manager_partial_total'], 2)
+                : null;
+            $category = 'no_visible_amount';
+            $visibleValue = null;
+
+            if (is_numeric($row['total_commission'] ?? null)) {
+                $category = $isDefinitiveSnapshot ? 'definitive' : 'calculated';
+                $visibleValue = round((float) $row['total_commission'], 2);
+            } elseif (is_numeric($row['store_manager_operational_total'] ?? null)) {
+                $category = 'operational_provisional';
+                $visibleValue = round((float) $row['store_manager_operational_total'], 2);
+            } elseif (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+                $category = 'partial_estimate';
+                $visibleValue = max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2));
+            } elseif ($rawPartial !== null) {
+                $category = 'partial_estimate';
+                $visibleValue = max(0.0, $rawPartial);
+            }
+
+            $hasExplicitCertificationState = array_key_exists('store_manager_status', $row)
+                || array_key_exists('store_manager_status_code', $row)
+                || array_key_exists('store_manager_certification_issues', $row)
+                || array_key_exists('store_manager_economic_issues', $row)
+                || array_key_exists('store_manager_global_issues', $row);
+            $certificationIssues = collect([
+                $row['store_manager_certification_issues'] ?? [],
+                $row['store_manager_economic_issues'] ?? [],
+                $row['store_manager_global_issues'] ?? [],
+            ])->flatMap(static function (mixed $issues): array {
+                if (is_array($issues)) {
+                    return $issues;
+                }
+
+                return blank($issues) ? [] : [(string) $issues];
+            });
+            $rowIsCertifiable = $isDefinitiveSnapshot
+                ? $visibleValue !== null
+                : $category === 'calculated'
+                    && $visibleValue !== null
+                    && (! $hasExplicitCertificationState
+                        || (($row['store_manager_status'] ?? null) === 'calculated'
+                            && ($row['store_manager_status_code'] ?? 'calculated') === 'calculated'
+                            && $certificationIssues->isEmpty()));
+
+            $rowCategories[$index] = [
+                'category' => $category,
+                'visible_value' => $visibleValue,
+                'partial_arithmetic' => $rawPartial,
+                'certifiable' => $rowIsCertifiable,
+            ];
+
+            if ($rawPartial !== null) {
+                $totals['partial_arithmetic'] += $rawPartial;
+                $counts['partial_arithmetic_audit']++;
+            }
+            if (is_numeric($row['store_reviews_adjustment'] ?? null)) {
+                $totals['review_adjustment'] += round((float) $row['store_reviews_adjustment'], 2);
+                $counts['review_adjustment']++;
+            }
+            if (! $rowIsCertifiable) {
+                $counts['pending_certification']++;
+            }
+            if ($visibleValue === null) {
+                $counts['no_visible_amount']++;
+
+                continue;
+            }
+
+            $counts[$category]++;
+            $counts['visible']++;
+            $totals[$category] += $visibleValue;
+            $totals['visible'] += $visibleValue;
+        }
+
+        $rowCount = count($rows);
+        $hasNoVisibleAmount = $counts['no_visible_amount'] > 0;
+        $hasPartial = $counts['partial_estimate'] > 0;
+        $completeOperationalTotal = $rowCount > 0 && ! $hasNoVisibleAmount && ! $hasPartial
+            ? round($totals['visible'], 2)
+            : null;
+        $allCalculated = $rowCount > 0
+            && ! $hasNoVisibleAmount
+            && collect($rowCategories)->every(fn (array $category): bool => $category['category'] === 'calculated'
+                && $category['certifiable'] === true);
+        $certifiableCalculatedTotal = ($payload['ready'] ?? false) === true && $allCalculated
+            ? round($totals['calculated'], 2)
+            : null;
+        $definitiveTotal = $isDefinitiveSnapshot
+            && $rowCount > 0
+            && ! $hasNoVisibleAmount
+            && collect($rowCategories)->every(fn (array $category): bool => $category['category'] === 'definitive')
+            ? round($totals['definitive'], 2)
+            : null;
+        $visibleAmountSum = $counts['visible'] > 0 ? round($totals['visible'], 2) : null;
+        $visibleNonCertifiedSum = ! $isDefinitiveSnapshot ? $visibleAmountSum : null;
+
+        return [
+            'rows' => $rowCategories,
+            'delegation_count' => $rowCount,
+            'calculated_subtotal' => $counts['calculated'] > 0 ? round($totals['calculated'], 2) : null,
+            'calculated_count' => $counts['calculated'],
+            'definitive_subtotal' => $counts['definitive'] > 0 ? round($totals['definitive'], 2) : null,
+            'definitive_count' => $counts['definitive'],
+            'operational_provisional_subtotal' => $counts['operational_provisional'] > 0
+                ? round($totals['operational_provisional'], 2)
+                : null,
+            'operational_provisional_additional_subtotal' => $counts['operational_provisional'] > 0
+                ? round($totals['operational_provisional'], 2)
+                : null,
+            'operational_provisional_count' => $counts['operational_provisional'],
+            'partial_estimate_subtotal' => $counts['partial_estimate'] > 0 ? round($totals['partial_estimate'], 2) : null,
+            'partial_estimate_count' => $counts['partial_estimate'],
+            'partial_arithmetic_subtotal' => $counts['partial_arithmetic_audit'] > 0 ? round($totals['partial_arithmetic'], 2) : null,
+            // Partial arithmetic is an audit universe, not a second visible row category.
+            'partial_arithmetic_count' => 0,
+            'partial_arithmetic_audit_count' => $counts['partial_arithmetic_audit'],
+            'review_adjustment_subtotal' => $counts['review_adjustment'] > 0 ? round($totals['review_adjustment'], 2) : null,
+            'review_adjustment_count' => $counts['review_adjustment'],
+            'visible_amount_sum' => $visibleAmountSum,
+            'visible_sum' => $visibleAmountSum,
+            'visible_non_certified_sum' => $visibleNonCertifiedSum,
+            'visible_amount_count' => $counts['visible'],
+            'no_visible_amount_count' => $counts['no_visible_amount'],
+            'pending_certification_count' => $counts['pending_certification'],
+            // Backwards-compatible key: its meaning is now certification state,
+            // never merely the absence of a visible amount.
+            'pending_delegation_count' => $counts['pending_certification'],
+            'complete_operational_total' => $completeOperationalTotal,
+            'certifiable_calculated_total' => $certifiableCalculatedTotal,
+            'definitive_total' => $definitiveTotal,
+            'status_label' => $definitiveTotal !== null
+                ? 'Total definitivo'
+                : ($hasPartial
+                    ? 'Importe visible · parcial no aprobable'
+                    : ($hasNoVisibleAmount
+                        ? 'Importe visible · pendiente de certificación'
+                        : ($counts['pending_certification'] > 0
+                            ? 'Importe visible · pendiente de certificación'
+                            : 'Total calculado · pendiente de aprobación'))),
+            'closure_status' => $closure['status'] ?? null,
+        ];
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $rows
      * @return array<string, mixed>
      */
-    private function storeManagerExecutiveCommissionSheet(array $rows, string $month, string $statusLabel): array
-    {
+    private function storeManagerExecutiveCommissionSheet(
+        array $rows,
+        string $month,
+        string $statusLabel,
+        ?array $economicPresentation = null,
+    ): array {
         $headers = [
             'Tienda',
             'Jefe',
@@ -891,6 +1133,11 @@ class CommercialCommissionDashboardController extends Controller
         $sheetRows = [];
         $cellFormats = [];
         $resolvedColumns = array_fill_keys([2, 3, 4, 5, 6, 7, 8, 9, 10], []);
+        $economicPresentation ??= $this->storeManagerEconomicPresentation(
+            $rows,
+            $statusLabel === 'Definitivo',
+            [],
+        );
 
         foreach ($rows as $row) {
             $isLegacyStoreManagerPlan = ($row['store_manager_plan'] ?? null) !== 'october_2026';
@@ -927,47 +1174,29 @@ class CommercialCommissionDashboardController extends Controller
             $cellFormats[] = $totalCell['format'] === null ? [] : [12 => $totalCell['format']];
         }
 
-        $rowCollection = collect($rows);
-        $knownFinalRows = $rowCollection->filter(fn (array $row): bool => is_numeric($row['total_commission'] ?? null));
-        $hasIncompleteTotals = $knownFinalRows->count() !== $rowCollection->count();
         $total = array_fill(0, count($headers), null);
         if ($rows === []) {
             $total[0] = 'Sin datos';
-        } elseif (! $hasIncompleteTotals) {
-            $total[0] = 'Total';
-            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
-        } elseif ($knownFinalRows->isNotEmpty()) {
-            $total[0] = 'Subtotal conocido';
-            $total[12] = round((float) $knownFinalRows->sum('total_commission'), 2);
+        } elseif (($economicPresentation['definitive_total'] ?? null) !== null) {
+            $total[0] = 'Total definitivo';
+            $total[12] = $economicPresentation['definitive_total'];
         } else {
-            $operationalValues = $rowCollection
-                ->map(fn (array $row): mixed => $row['store_manager_operational_total'] ?? null)
-                ->filter(fn (mixed $value): bool => is_numeric($value));
-            $partialValues = $rowCollection
-                ->map(function (array $row): ?float {
-                    if (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
-                        return max(0.0, round((float) $row['store_manager_partial_estimate_total'], 2));
-                    }
-
-                    return is_numeric($row['store_manager_partial_total'] ?? null)
-                        ? max(0.0, round((float) $row['store_manager_partial_total'], 2))
-                        : null;
-                })
-                ->filter(fn (mixed $value): bool => is_numeric($value));
-
-            if ($operationalValues->isNotEmpty()) {
-                $total[0] = $operationalValues->count() === $rowCollection->count()
-                    ? 'Total operativo provisional'
-                    : 'Subtotal operativo conocido';
-                $total[12] = round((float) $operationalValues->sum(), 2);
-            } elseif ($partialValues->isNotEmpty()) {
-                $total[0] = $partialValues->count() === $rowCollection->count()
-                    ? 'Estimación parcial · no aprobable'
-                    : 'Estimación parcial conocida · no aprobable';
-                $total[12] = round((float) $partialValues->sum(), 2);
-            } else {
-                $total[0] = 'Pendiente';
-            }
+            $pendingCertificationCount = (int) ($economicPresentation['pending_certification_count'] ?? 0);
+            $noVisibleAmountCount = (int) ($economicPresentation['no_visible_amount_count'] ?? 0);
+            $calculatedCount = (int) ($economicPresentation['calculated_count'] ?? 0);
+            $operationalCount = (int) ($economicPresentation['operational_provisional_count'] ?? 0);
+            $partialCount = (int) ($economicPresentation['partial_estimate_count'] ?? 0);
+            $total[0] = match (true) {
+                $noVisibleAmountCount > 0 && $partialCount > 0 => 'Importe visible · parcial y pendiente de certificación',
+                $noVisibleAmountCount > 0 => 'Importe visible · pendiente de certificación',
+                $partialCount > 0 && $partialCount === count($rows) => 'Estimación parcial · no aprobable',
+                $partialCount > 0 => 'Importe visible · parcial no aprobable',
+                $pendingCertificationCount > 0 && $operationalCount > 0 => 'Total operativo provisional · pendiente de certificación',
+                $pendingCertificationCount > 0 && $calculatedCount > 0 => 'Total calculado · pendiente de certificación',
+                $operationalCount > 0 => 'Total operativo provisional',
+                default => 'Total calculado · pendiente de aprobación',
+            };
+            $total[12] = $economicPresentation['visible_amount_sum'] ?? null;
         }
 
         foreach ([2, 3, 4, 5, 6, 7, 8, 9, 10] as $index) {
@@ -979,12 +1208,29 @@ class CommercialCommissionDashboardController extends Controller
             }
         }
 
+        $moneyMetadata = static fn (mixed $value): string => $value === null
+            ? 'Pendiente'
+            : number_format((float) $value, 2, ',', '.').' EUR';
+        $countMetadata = static fn (mixed $count, mixed $value): string => ((int) $count).' · '.$moneyMetadata($value);
+
         return [
             'name' => 'Delegaciones',
             'title' => 'Comisiones de Delegaciones',
             'metadata' => [
                 ['label' => 'Periodo seleccionado', 'value' => $month],
                 ['label' => 'Estado', 'value' => $statusLabel],
+                ['label' => 'Calculado', 'value' => $countMetadata($economicPresentation['calculated_count'] ?? 0, $economicPresentation['calculated_subtotal'] ?? null)],
+                ['label' => 'Definitivo', 'value' => $countMetadata($economicPresentation['definitive_count'] ?? 0, $economicPresentation['definitive_subtotal'] ?? null)],
+                ['label' => 'Operativo provisional adicional', 'value' => $countMetadata($economicPresentation['operational_provisional_count'] ?? 0, $economicPresentation['operational_provisional_additional_subtotal'] ?? null)],
+                ['label' => 'Estimación parcial no aprobable', 'value' => $countMetadata($economicPresentation['partial_estimate_count'] ?? 0, $economicPresentation['partial_estimate_subtotal'] ?? null)],
+                ['label' => 'Subtotal aritmético parcial · auditoría', 'value' => $countMetadata($economicPresentation['partial_arithmetic_audit_count'] ?? 0, $economicPresentation['partial_arithmetic_subtotal'] ?? null)],
+                ['label' => 'Ajuste total de reseñas', 'value' => $moneyMetadata($economicPresentation['review_adjustment_subtotal'] ?? null)],
+                ['label' => 'Importe visible · '.(($economicPresentation['definitive_total'] ?? null) !== null ? 'snapshot definitivo' : 'no certificable'), 'value' => $moneyMetadata($economicPresentation['visible_amount_sum'] ?? null)],
+                ['label' => 'Delegaciones sin importe visible', 'value' => (string) ((int) ($economicPresentation['no_visible_amount_count'] ?? 0))],
+                ['label' => 'Delegaciones pendientes de certificación', 'value' => (string) ((int) ($economicPresentation['pending_certification_count'] ?? 0))],
+                ['label' => 'Total operativo completo', 'value' => $moneyMetadata($economicPresentation['complete_operational_total'] ?? null)],
+                ['label' => 'Total calculado certificable', 'value' => $moneyMetadata($economicPresentation['certifiable_calculated_total'] ?? null)],
+                ['label' => 'Total definitivo', 'value' => $moneyMetadata($economicPresentation['definitive_total'] ?? null)],
             ],
             'headers' => $headers,
             'rows' => $sheetRows,

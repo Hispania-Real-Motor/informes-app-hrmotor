@@ -20,7 +20,10 @@
     $summaryRows = collect($dashboard['summary_rows'] ?? []);
     $delegationRows = collect($dashboard['delegation_rows'] ?? []);
     $isNewStoreManagerPlan = $delegationRows->contains(fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026');
-    $globalStoreManagerIssues = collect($dashboard['delegation_global_issues'] ?? [])
+    $globalStoreManagerIssues = collect([
+        ...($dashboard['delegation_global_issues'] ?? []),
+        ...$delegationRows->flatMap(fn (array $row): array => $row['store_manager_global_issues'] ?? [])->all(),
+    ])
         ->map(fn (mixed $issue): string => trim((string) $issue))
         ->filter()
         ->unique()
@@ -71,6 +74,11 @@
     $newStoreReviewsAdjustment = $pendingSafeSum('store_reviews_adjustment');
     $newStoreTotal = $pendingSafeSum('total_commission');
     $newStoreOperationalTotal = $pendingSafeSum('store_manager_operational_total');
+    $delegationEconomicSummary = is_array($delegationEconomicSummary ?? null) ? $delegationEconomicSummary : null;
+    if ($delegationEconomicSummary !== null) {
+        $newStoreTotal = $delegationEconomicSummary['visible_amount_sum'] ?? null;
+        $newStoreOperationalTotal = $delegationEconomicSummary['operational_provisional_additional_subtotal'] ?? null;
+    }
     $hasDefinitiveStoreManagerSnapshot = $isNewStoreManagerPlan
         && $closureScope === 'delegations'
         && ($commissionClosure['status'] ?? null) === 'definitive';
@@ -135,10 +143,41 @@
         ->map(fn (mixed $issue): string => trim((string) $issue))
         ->filter()
         ->values();
-    $delegationIncidentIssues = collect([
-        ...($dashboard['issues'] ?? []),
+    $delegationLocalIncidentIssues = $delegationRows
+        ->flatMap(function (array $row): array {
+            $store = (string) ($row['delegation_name'] ?? 'Tienda desconocida');
+            $issues = collect([
+                ...($row['store_manager_certification_issues'] ?? []),
+                ...($row['store_manager_economic_issues'] ?? []),
+                ...($row['store_manager_blocking_membership_issues'] ?? []),
+                ...($row['store_manager_blocking_uncertainty_issues'] ?? []),
+                ...($row['store_manager_operational_issues'] ?? []),
+                ...($row['store_manager_subtotal_pending_causes'] ?? []),
+                (($row['store_manager_local_status_code'] ?? 'calculated') !== 'calculated'
+                    ? 'Estado local: '.($row['store_manager_local_status_label'] ?? $row['store_manager_local_status_code'])
+                    : null),
+                (($row['store_manager_economic_team_status'] ?? 'complete') !== 'complete'
+                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'])
+                    : null),
+                (($row['reviews_exception_applied'] ?? false) !== true
+                    && ($row['reviews_technical_status'] ?? 'available') !== 'available'
+                    ? 'Reseñas: '.($row['reviews_technical_reason'] ?? $row['reviews_technical_status'])
+                    : null),
+            ])
+                ->flatten()
+                ->map(fn (mixed $issue): string => trim((string) $issue))
+                ->filter()
+                ->unique()
+                ->map(fn (string $issue): string => $store.': '.$issue)
+                ->all();
+
+            return $issues;
+        })
+        ->unique()
+        ->values()
+        ->all();
+    $delegationPreparationWarningIssues = collect([
         ...($dashboard['warnings'] ?? []),
-        ...$globalStoreManagerIssues,
         ...$delegationPreparationIssues->all(),
     ])
         ->map(fn (mixed $issue): string => trim((string) $issue))
@@ -146,6 +185,12 @@
         ->unique()
         ->values()
         ->all();
+    $delegationIncidentIssues = collect([
+        ...($dashboard['issues'] ?? []),
+        ...$globalStoreManagerIssues,
+        ...$delegationLocalIncidentIssues,
+        ...$delegationPreparationWarningIssues,
+    ])->unique()->values()->all();
     $delegationIncidentDialogId = 'delegation-global-issues-dialog';
     $delegationIncidentCount = count($delegationIncidentIssues);
 @endphp
@@ -200,89 +245,7 @@
             </section>
             @endif
 
-            @if (($adminPreparationOverview ?? []) !== [])
-                <section class="card panel commission-closure-panel" aria-labelledby="admin-preparation-title">
-                    <div class="panel-title">
-                        <div>
-                            <h2 id="admin-preparation-title">Preparación de comisiones · {{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->locale('es')->translatedFormat('F \d\e Y') }}</h2>
-                            <div class="small">Las fuentes se validan en el servidor. No se aceptan confirmaciones manuales del navegador.</div>
-                        </div>
-                    </div>
-                    @if (($hasCustomCallCenterFilters ?? false) && $closureScope === 'call_center')
-                        <div class="notice commission-warning" role="alert">
-                            La vista contiene filtros contractuales personalizados. El cierre siempre congelará el mes natural completo
-                            ({{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->startOfMonth()->format('d/m/Y') }} -
-                            {{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->endOfMonth()->format('d/m/Y') }})
-                            por {{ number_format(data_get($canonicalCallCenterClosureSummary, 'final_total', 0), 2, ',', '.') }} EUR. Restablece el rango mensual antes de preparar.
-                        </div>
-                    @endif
-                    <div class="table-shell commission-closure-table-shell">
-                        <table class="commission-closure-table">
-                            <thead><tr><th>Bloque</th><th>Fuentes</th><th>Estado</th><th>Acción</th></tr></thead>
-                            <tbody>
-                                @foreach ($adminPreparationOverview as $preparation)
-                                    @php
-                                        $status = data_get($preparation, 'status.status');
-                                        $displayStatus = data_get($preparation, 'status.is_prepared') ? ($closureStatusLabels[$status] ?? $status) : 'Sin preparar';
-                                        $readiness = $preparation['readiness'] ?? null;
-                                        $isActiveScope = $preparation['scope'] === $closureScope;
-                                        $customRangeBlocksPrepare = $isActiveScope && $preparation['scope'] === 'call_center' && ($hasCustomCallCenterFilters ?? false);
-                                    @endphp
-                                    <tr>
-                                        <td><strong>{{ $preparation['label'] }}</strong></td>
-                                        <td>
-                                            @if ($readiness === null)
-                                                <span class="small">Abre el bloque para verificar sus fuentes.</span>
-                                            @else
-                                                @foreach (($readiness['components'] ?? []) as $source)
-                                                    <div class="commission-source-state"><span class="type-pill {{ $source['blocking'] ? 'pending' : 'group' }}">{{ $source['blocking'] ? 'Revisar' : 'OK' }}</span> {{ $source['label'] }}@if($source['updated_at']) · {{ \Carbon\CarbonImmutable::parse($source['updated_at'])->format('d/m/Y H:i') }}@endif</div>
-                                                @endforeach
-                                                @if (! ($activeCommissionTab === 'delegations' && ($preparation['scope'] ?? null) === 'delegations'))
-                                                    @foreach (($readiness['blocking'] ?? []) as $blocking)<div class="small commission-source-error">{{ $blocking }}</div>@endforeach
-                                                    @foreach (($readiness['warnings'] ?? []) as $warning)<div class="small commission-source-warning">{{ $warning }}</div>@endforeach
-                                                @elseif (($readiness['presentation_message'] ?? null) !== null)
-                                                    <div class="small commission-source-{{ ($readiness['ready'] ?? false) ? 'state' : 'error' }}">{{ $readiness['presentation_message'] }}</div>
-                                                    @if (! ($readiness['ready'] ?? false))
-                                                        <a class="small" href="{{ route('reports.commercial-commissions.index', ['month' => $dashboard['month'], 'tab' => 'delegations']) }}#commissionDelegationTable">Abrir diagnóstico de Delegaciones</a>
-                                                    @endif
-                                                    @if ($delegationIncidentCount > 0)
-                                                        <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Ver incidencias ({{ $delegationIncidentCount }})</button>
-                                                    @endif
-                                                @endif
-                                            @endif
-                                        </td>
-                                        <td><span class="type-pill {{ $status === 'definitive' ? 'group' : 'pending' }}">{{ $displayStatus }}</span></td>
-                                        <td>
-                                            @if ($status === 'pending_approval' && data_get($preparation, 'status.is_prepared'))
-                                                <span class="small">Pendiente del aprobador</span>
-                                            @elseif ($status === 'definitive')
-                                                <span class="small">Cierre definitivo</span>
-                                            @elseif (! $isActiveScope)
-                                                <span class="small">Selecciona su pestaña</span>
-                                            @elseif ($customRangeBlocksPrepare)
-                                                <span class="small">Restablece el rango mensual para preparar</span>
-                                            @elseif ($readiness !== null && $readiness['ready'])
-                                                <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}">@csrf<input type="hidden" name="month" value="{{ $dashboard['month'] }}"><input type="hidden" name="closure_scope" value="{{ $preparation['scope'] }}"><button type="submit" class="main-tab active">Preparar {{ $preparation['label'] }}</button></form>
-                                            @else
-                                                <span class="small">{{ $readiness['presentation_status_label'] ?? 'Fuentes pendientes' }}</span>
-                                            @endif
-
-                                            @if (data_get($preparation, 'status.is_prepared') && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
-                                                <details class="commission-exception-actions">
-                                                    <summary>Acciones excepcionales</summary>
-                                                        <form method="POST" action="{{ route('reports.commercial-commissions.closure.reopen') }}" class="commission-exception-form">@csrf<input type="hidden" name="month" value="{{ $dashboard['month'] }}"><input type="hidden" name="closure_scope" value="{{ $preparation['scope'] }}"><label>Motivo de reapertura<input name="reason" minlength="10" required></label><button type="submit" class="filter-reset">{{ $status === 'pending_approval' ? 'Reabrir preparación' : 'Reabrir' }}</button></form>
-                                                </details>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            @endif
-
-            @include('reports.commercial-commissions.partials.closure-approval', ['approvalMonth' => $dashboard['month']])
+            @include('reports.commercial-commissions.partials.commission-management', ['approvalMonth' => $dashboard['month']])
 
             @if ($errors->has('export'))
                 <div class="notice commission-warning" role="alert">
@@ -305,7 +268,7 @@
 
                 @if (! ($isDirectorApprovalView ?? false) && $globalStoreManagerIssues !== [])
                     <section class="notice commission-warning" aria-labelledby="delegation-global-issues-title">
-                        <strong id="delegation-global-issues-title">Incidencias globales de Delegaciones</strong>
+                        <strong id="delegation-global-issues-title">Incidencias de preparación de Delegaciones</strong>
                         <ul>
                             @foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach
                         </ul>
@@ -613,18 +576,27 @@
                             <div class="filter-actions commission-filter-actions">
                                 <span class="small">Estado del bloque: <strong>{{ $closureStatusLabels[$closureStatus] ?? 'Cálculo provisional' }}</strong></span>
                                 @if (! ($isDirectorApprovalView ?? false) && $delegationIncidentCount > 0)
-                                    <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Incidencias globales ({{ $delegationIncidentCount }})</button>
+                                    <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Incidencias de preparación ({{ $delegationIncidentCount }})</button>
                                     <dialog id="{{ $delegationIncidentDialogId }}" class="commission-incident-dialog" aria-labelledby="{{ $delegationIncidentDialogId }}-title">
                                         <div class="commission-incident-dialog-header">
                                             <div>
-                                                <h2 id="{{ $delegationIncidentDialogId }}-title">Incidencias globales de Delegaciones</h2>
-                                                <p>Estas incidencias pueden bloquear la certificación del periodo y no se contabilizan como incidencias locales.</p>
+                                                <h2 id="{{ $delegationIncidentDialogId }}-title">Incidencias de preparación de Delegaciones</h2>
+                                                <p>Se separan los bloqueos globales de las causas locales por tienda; todas las validaciones de certificación permanecen activas.</p>
                                             </div>
                                             <form method="dialog"><button type="submit" class="filter-reset">Cerrar</button></form>
                                         </div>
-                                        <ul>
-                                            @foreach ($delegationIncidentIssues as $issue)<li>{{ $issue }}</li>@endforeach
-                                        </ul>
+                                        @if ($globalStoreManagerIssues !== [])
+                                            <strong>Bloqueos globales</strong>
+                                            <ul>@foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
+                                        @if ($delegationLocalIncidentIssues !== [])
+                                            <strong>Incidencias locales por tienda</strong>
+                                            <ul>@foreach ($delegationLocalIncidentIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
+                                        @if ($delegationPreparationWarningIssues !== [])
+                                            <strong>Advertencias y fuentes</strong>
+                                            <ul>@foreach ($delegationPreparationWarningIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
                                     </dialog>
                                 @endif
                             </div>
@@ -634,17 +606,22 @@
                             @if ($isNewStoreManagerPlan)
                                 <article class="card platform-comparison-card">
                                     <div class="platform-comparison-head">
-                                        <strong>{{ $hasDefinitiveStoreManagerSnapshot ? 'Liquidación económica definitiva' : 'Liquidación económica calculada' }}</strong>
-                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'El cálculo live no es definitivo hasta la aprobación del snapshot.' }}</span>
+                                        <strong>Totales económicos de Delegaciones</strong>
+                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'Categorías mutuamente excluyentes; las estimaciones parciales no son aprobables.' }}</span>
                                     </div>
                                     <div class="platform-comparison-metrics">
-                                        <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatEuro($newStoreReviewsAdjustment) }}</strong></div>
-                                        <div class="platform-metric-item"><span>Total operativo</span><strong>{{ $formatEuro($newStoreOperationalTotal) }}</strong></div>
-                                        <div class="platform-metric-item"><span>Subtotal parcial conocido</span><strong>{{ $formatEuro($newStorePartialTotal) }}</strong></div>
-                                        @if ($newStorePartialEstimateTotal !== null)
-                                            <div class="platform-metric-item"><span>Estimación parcial</span><strong>{{ $formatEuro($newStorePartialEstimateTotal) }}</strong><small class="commission-provisional-note">No aprobable</small></div>
-                                        @endif
-                                        <div class="platform-metric-item"><span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Total definitivo' : 'Total calculado' }}</span><strong>{{ $formatEuro($newStoreTotal) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Calculado ({{ (int) ($delegationEconomicSummary['calculated_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['calculated_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Operativo provisional adicional ({{ (int) ($delegationEconomicSummary['operational_provisional_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['operational_provisional_additional_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Estimación parcial no aprobable ({{ (int) ($delegationEconomicSummary['partial_estimate_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_estimate_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Subtotal aritmético parcial · auditoría ({{ (int) ($delegationEconomicSummary['partial_arithmetic_audit_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_arithmetic_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Ajuste total de reseñas</span><strong>{{ $formatEuro($delegationEconomicSummary['review_adjustment_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Importe visible · {{ $hasDefinitiveStoreManagerSnapshot ? 'snapshot definitivo' : 'no certificable' }} ({{ (int) ($delegationEconomicSummary['visible_amount_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['visible_amount_sum'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones definitivas</span><strong>{{ number_format((int) ($delegationEconomicSummary['definitive_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones sin importe visible</span><strong>{{ number_format((int) ($delegationEconomicSummary['no_visible_amount_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones pendientes de certificación</span><strong>{{ number_format((int) ($delegationEconomicSummary['pending_certification_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total operativo completo</span><strong>{{ $formatEuro($delegationEconomicSummary['complete_operational_total'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total calculado certificable</span><strong>{{ $formatEuro($delegationEconomicSummary['certifiable_calculated_total'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total definitivo</span><strong>{{ $formatEuro($delegationEconomicSummary['definitive_total'] ?? null) }}</strong></div>
                                     </div>
                                 </article>
                             @else

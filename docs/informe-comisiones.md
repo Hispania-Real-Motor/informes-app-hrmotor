@@ -1,5 +1,63 @@
 # Informe de Comisiones
 
+## 2026-12-18 — readiness live y compatibilidad por ámbito de candidatos
+
+La tarjeta **Gestión de comisiones** conserva los importes del snapshot
+candidato o definitivo que está mostrando. Cuando Administración puede
+preparar, el readiness utilizado para ofrecer «Preparar de nuevo» se obtiene
+del dashboard live actual del único ámbito activo; no se sustituyen con él los
+importes congelados ni se construyen los seis dashboards. Los cierres
+definitivos no se recalculan para pintar la tarjeta.
+
+La compatibilidad de fórmula de la proyección reutiliza el mismo contrato que
+`assertCandidateEconomicIntegrity()`: se exige para Comerciales, Delegaciones
+y Área Manager; Financieros, Call Center y Contact Center no reciben una
+restricción de versión que su aprobación server-side no aplique. La existencia
+del snapshot, los componentes, la integridad económica y los permisos siguen
+siendo guardas independientes y fail-closed.
+
+En Call Center, un rango contractual personalizado bloquea tanto la
+preparación normal como la re-preparación de un candidato inválido. La vista
+mantiene el mensaje para restablecer el mes natural y el POST conserva sus
+validaciones.
+
+## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
+
+La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la
+categoría económica visible de la certificación. Cada fila pertenece a una sola
+categoría visible: `calculated`, `definitive`, `operational_provisional`,
+`partial_estimate` o `no_visible_amount`. El contador independiente
+`pending_certification_count` suma las filas que aún no son certificables; por
+eso puede ser mayor que `no_visible_amount_count` cuando existen importes
+operativos provisionales o estimaciones parciales visibles.
+
+La pantalla y la hoja XLSX ejecutiva reutilizan la misma presentación y
+exponen, con etiquetas explícitas, el ajuste total de reseñas, los subtotales
+calculado/operativo provisional/parcial, el subtotal aritmético parcial de
+auditoría sobre **todas** las filas con `store_manager_partial_total` numérico,
+la suma visible no certificable, el total operativo completo, el total
+calculado certificable, el total definitivo, y los contadores de delegaciones
+definitivas, sin importe visible y pendientes de certificación. Una fila que
+solo tiene subtotal aritmético se muestra una vez como estimación parcial con
+suelo cero; el valor negativo original sigue disponible para auditoría y no se
+convierte en una comisión aprobable.
+
+El total visible de una vista live es informativo y no equivale a aprobación ni
+a certificación. Solo un snapshot efectivamente aprobado puede producir el
+total definitivo. La tarjeta **Gestión de comisiones** lee el snapshot candidato
+real asociado a `snapshot_version`, comprueba sus componentes requeridos, la
+versión compatible con el mes y la integridad económica específica del ámbito.
+Un candidato inexistente, incompatible o inválido se muestra como no aprobable
+y no ofrece el botón Aprobar; la validación server-side de `approve()` se
+mantiene como segunda guarda. El ámbito activo sigue siendo el único que puede
+consultar readiness live para preparar de nuevo, sin construir los seis
+dashboards para pintar la tarjeta.
+
+Este ajuste es de presentación, trazabilidad y protección de la acción de
+aprobación. No cambia fórmulas, universos, objetivos, fuentes, permisos,
+snapshots aprobados ni cierres, y no requiere migraciones, dependencias nuevas
+ni build de frontend.
+
 ## 2026-12-15 — rol Contact Center de solo lectura
 
 Se incorpora el rol reutilizable `contact_center_viewer`, etiquetado como
@@ -2137,3 +2195,47 @@ similares y nombres iguales, ausencia en el universo, entrega y compra de la
 misma Opportunity, evidencia por zona y compatibilidad de cierres. No se
 añaden migraciones, llamadas Salesforce, fórmulas, dependencias, assets ni
 consultas N+1.
+
+### Gestión unificada de cierres y representación económica — 2026-12-18
+
+La pantalla de Comisiones utiliza una única tarjeta **Gestión de comisiones ·
+<mes>** para los ámbitos de cierre disponibles. Cada fila procede de
+`CommercialCommissionClosureService::managementOverview()` y conserva el
+ámbito, las fuentes, el estado, el importe, la metadata de aprobación y la
+acción autorizada. Administración ve los ámbitos que el contrato de cierre
+permite preparar; los demás roles solo reciben los ámbitos de aprobación que
+les corresponden. Esta proyección no construye los seis dashboards live para
+mostrar el estado: solo inspecciona el cierre/snapshot existente y la readiness
+del ámbito activo.
+
+Los estados de la tarjeta son informativos y no sustituyen los gates de
+servidor: una fuente pendiente o con incidencias no ofrece Preparar; un bloque
+listo permite preparar únicamente al rol autorizado; un candidato pendiente de
+aprobación usa el snapshot congelado y solo puede aprobarse si la versión de
+reglas es compatible; **Definitivo** queda reservado al snapshot efectivamente
+aprobado; y una reapertura o incompatibilidad exige preparar de nuevo. La
+metadata de aprobación se mantiene limitada por rol y ámbito. Las validaciones
+de readiness, certificación y cierre siguen siendo fail-closed.
+
+En Delegaciones, la representación económica comparte una sola proyección entre
+la tabla y el XLSX. Las categorías son mutuamente excluyentes por fila:
+`calculated`/definitive, operativo provisional adicional, estimación parcial no
+aprobable y pendiente. `visible_amount_sum` se obtiene una sola vez por fila;
+el subtotal aritmético parcial (`store_manager_partial_total`) se conserva por
+separado para auditoría, incluidos valores negativos, mientras que la
+estimación visible parcial aplica el suelo de cero sin convertirla en comisión
+aprobada. El diagnóstico muestra el número de delegaciones pendientes, el total
+certificable solo cuando procede y el definitivo solo para un snapshot aprobado.
+
+Las incidencias de preparación de Delegaciones se presentan separando bloqueos
+globales, incidencias locales por tienda y advertencias/fuentes. El backend
+conserva las claves técnicas y todos los motivos; el cambio de etiqueta y
+agrupación no elimina incidencias ni transforma un valor desconocido en cero.
+
+La exportación ejecutiva sigue resolviendo primero el mes y el snapshot válido;
+solo construye el dashboard live si no existe un snapshot exportable. El
+escritor XLSX genera dimensión explícita —incluida la fila de totales—,
+`bookViews`, congelación, filtro y celdas numéricas para ceros y valores
+negativos/positivos. No se modifican fórmulas, universos, permisos, cierres,
+snapshots, fuentes remotas ni datos productivos; no se requieren migraciones,
+dependencias, build de frontend ni invalidación global de caché.

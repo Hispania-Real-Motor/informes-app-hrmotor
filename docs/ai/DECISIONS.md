@@ -1,5 +1,47 @@
 # Decisiones técnicas
 
+## 2026-12-18 — readiness live y contratos de fórmula por ámbito
+
+La preparación de un candidato inválido se decide con readiness live del
+ámbito activo, pero la pantalla continúa leyendo los importes del snapshot
+candidato o definitivo. Solo se construye el dashboard live necesario para el
+ámbito activo; un definitivo no se recalcula y un usuario sin permiso de
+preparación no provoca una lectura live adicional cuando ya existe snapshot.
+
+La compatibilidad de versión se centraliza en una única regla reutilizable:
+solo Comerciales, Delegaciones y Área Manager tienen validación de fórmula por
+periodo. Financieros, Call Center y Contact Center conservan sus contratos de
+aprobación actuales. La existencia del snapshot, componentes, integridad y
+permisos no se relaja. Un rango contractual personalizado de Call Center
+bloquea la preparación y la re-preparación en la interfaz, además del control
+server-side existente.
+
+## 2026-12-18 — estados económicos de Delegaciones y candidato único de aprobación
+
+La presentación ejecutiva de Delegaciones mantiene categorías visibles
+mutuamente excluyentes (`calculated`, `definitive`, `operational_provisional`,
+`partial_estimate` y `no_visible_amount`) y separa de ellas el contador
+`pending_certification_count`. Así, un importe operativo provisional o una
+estimación parcial puede ser visible sin ser certificable, mientras que la
+ausencia de importe se contabiliza aparte. El subtotal aritmético parcial se
+calcula sobre todas las filas numéricas del campo fuente y solo sirve para
+auditoría; el parcial visible se limita a cero y aparece una sola vez.
+
+Pantalla y XLSX reutilizan la misma proyección para evitar divergencias de
+contadores y subtotales. `visible_amount_sum` es informativo en un cálculo live;
+`certifiable_calculated_total` exige filas calculadas certificables y readiness;
+`definitive_total` exige un snapshot aprobado completo. Ninguno de estos campos
+autoriza por sí solo un cierre.
+
+La tarjeta unificada de gestión valida el snapshot candidato real asociado a la
+versión de la clausura, sus componentes requeridos, la compatibilidad de
+fórmula por mes/ámbito y `assertCandidateEconomicIntegrity()` con el contrato
+específico del ámbito. Si falta o falla el candidato, `can_approve=false` y la
+interfaz no ofrece Aprobar. La autorización server-side de `approve()` permanece
+intacta; readiness live solo se inspecciona para el ámbito activo y no se
+construyen los seis dashboards para mostrar la tarjeta. No hay migraciones,
+fórmulas, dependencias, fuentes ni snapshots definitivos modificados.
+
 ## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
 
 La identidad de una campaña no se considera global dentro de una plataforma.
@@ -2678,3 +2720,28 @@ no puede afectar al candidato. Un candidato anterior de noviembre en un scope
 autorizado debe prepararse otra vez; una versión desconocida se rechaza. Los
 snapshots aprobados no se reconstruyen ni se reinterpretan, y los periodos no
 afectados conservan su compatibilidad histórica.
+
+## 2026-12-18 — gestión unificada y representación económica sin doble conteo
+
+La pantalla de Comisiones usa una sola proyección de gestión por ámbito,
+`CommercialCommissionClosureService::managementOverview()`, en lugar de
+construir una vista de preparación y otra de aprobación con estados
+potencialmente divergentes. La proyección lee el contrato de cierres y los
+snapshots existentes; solo inspecciona readiness del ámbito activo y no
+construye todos los dashboards live. Las acciones siguen autorizadas y
+validadas en servidor, y un cálculo live completo continúa siendo `calculated`,
+no `definitive`.
+
+La presentación económica de Delegaciones se modela como categorías mutuamente
+excluyentes por fila. El importe visible es una suma de una sola categoría por
+delegación; el subtotal parcial aritmético se conserva aparte para auditoría y
+la estimación parcial usa suelo cero sin alterar `total_commission`, snapshots
+ni el cierre. La misma representación alimenta tabla y XLSX para evitar
+descuadres y dobles conteos.
+
+El escritor XLSX declara explícitamente la vista del libro, la dimensión de la
+hoja y su fila de totales, manteniendo filtro y congelación. Los ceros y los
+importes negativos/positivos se serializan como celdas numéricas cuando son
+datos económicos; los valores desconocidos permanecen no numéricos. Es una
+decisión de compatibilidad de presentación y OOXML, sin cambio de fórmula,
+dependencia, migración, fuente remota o dato productivo.
