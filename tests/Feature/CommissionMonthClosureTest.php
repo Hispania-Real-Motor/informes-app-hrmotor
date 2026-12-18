@@ -11,6 +11,7 @@ use App\Services\Reports\AreaManagerCommissions\AreaManagerCommissionDashboardSe
 use App\Services\Reports\CallCenterCommissions\CallCenterCommissionDashboardService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionSourceReadinessService;
 use App\Services\Reports\CommercialCommissions\CommissionMonthResolver;
 use App\Services\Reports\ContactCenterCommissions\ContactCenterCommissionDashboardService;
@@ -180,6 +181,36 @@ class CommissionMonthClosureTest extends TestCase
             CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
             $closure->fresh()->status,
         );
+    }
+
+    public function test_previous_formula_version_is_kept_for_unaffected_months_but_blocks_november_exclusion_candidates(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 12:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $service = app(CommercialCommissionClosureService::class);
+        $components = array_fill_keys(array_keys($service->requiredComponents(
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            '2026-10',
+        )), true);
+
+        $october = $service->prepare('2026-10', CommercialCommissionClosure::SCOPE_COMMERCIALS, $components, $admin);
+        $october->snapshots()->firstOrFail()->update(['formula_version' => '2026-12-14.1']);
+        $october->update(['formula_version' => '2026-12-14.1']);
+        $service->approve('2026-10', CommercialCommissionClosure::SCOPE_COMMERCIALS, $admin);
+        $this->assertSame(CommercialCommissionClosure::STATUS_DEFINITIVE, $october->fresh()->status);
+
+        $november = $service->prepare('2026-11', CommercialCommissionClosure::SCOPE_COMMERCIALS, $components, $admin);
+        $november->snapshots()->firstOrFail()->update(['formula_version' => '2026-12-14.1']);
+        $november->update(['formula_version' => '2026-12-14.1']);
+
+        try {
+            $service->approve('2026-11', CommercialCommissionClosure::SCOPE_COMMERCIALS, $admin);
+            $this->fail('El candidato de noviembre con la versión anterior debía quedar bloqueado.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('versión de reglas vigente', $exception->getMessage());
+        }
+
+        $this->assertSame(CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $november->fresh()->status);
     }
 
     public function test_solo_direccion_o_administrador_pueden_aprobar_y_reabrir(): void
@@ -775,12 +806,19 @@ class CommissionMonthClosureTest extends TestCase
     /** @param array<string, mixed>|null $payload */
     private function closureWithSnapshot(string $month, string $scope, string $status, ?array $payload, int $version = 1): CommercialCommissionClosure
     {
+        $formulaVersion = in_array($scope, [
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+        ], true)
+            ? CommercialCommissionFormulaConfigService::VERSION
+            : 'synthetic-test';
         $closure = CommercialCommissionClosure::query()->create([
             'month' => $month,
             'closure_scope' => $scope,
             'status' => $status,
             'snapshot_version' => $version,
-            'formula_version' => 'synthetic-test',
+            'formula_version' => $formulaVersion,
             'data_cutoff_at' => now(),
         ]);
 
@@ -789,7 +827,7 @@ class CommissionMonthClosureTest extends TestCase
                 'closure_id' => $closure->id,
                 'month' => $month,
                 'version' => $version,
-                'formula_version' => 'synthetic-test',
+                'formula_version' => $formulaVersion,
                 'data_cutoff_at' => now(),
                 'payload' => $payload,
                 'source_state' => ['synthetic' => true],

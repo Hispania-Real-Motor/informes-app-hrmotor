@@ -74,7 +74,11 @@ class AreaManagerCommissionDashboardService
         $purchaseOperations = $purchaseSourceRows
             ->reject(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))
             ->values();
-        $ownerDelegations = $this->ownerDelegationsByOwnerId($deliveryOperations->merge($purchaseOperations));
+        $ownerDelegations = $this->ownerDelegationsByOwnerId($deliverySourceRows->merge($purchaseSourceRows));
+        $scopedDeliverySourceRows = $this->scopeSourceRows($deliverySourceRows, $ownerDelegations, $zoneLabel);
+        $scopedPurchaseSourceRows = $this->scopeSourceRows($purchaseSourceRows, $ownerDelegations, $zoneLabel);
+        $scopedDeliveryOperations = $this->scopeSourceRows($deliveryOperations, $ownerDelegations, $zoneLabel);
+        $scopedPurchaseOperations = $this->scopeSourceRows($purchaseOperations, $ownerDelegations, $zoneLabel);
         $assignmentMap = collect($settings['area_manager']['assignments'] ?? []);
         // Pass the selected month's settings so an inactive ReportUser that
         // is still referenced by a historical assignment remains visible and
@@ -154,18 +158,150 @@ class AreaManagerCommissionDashboardService
                     ? (int) $delegationPayloads->sum(fn (array $payload): int => count($payload['details']['purchases'] ?? []))
                     : $purchaseOperations->count(),
                 'economic_exclusions' => [
-                    'configured' => array_values($this->formulaConfig->commercialOpportunityExclusionsForMonth($selectedMonth, 'area_manager')),
-                    'source_delivery_count' => $deliverySourceRows->count(),
-                    'source_purchase_count' => $purchaseSourceRows->count(),
-                    'excluded_delivery_count' => $deliverySourceRows->filter(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))->count(),
-                    'excluded_purchase_count' => $purchaseSourceRows->filter(fn (SalesforceOpportunity $row): bool => in_array((string) $row->salesforce_id, $excludedOpportunityIds, true))->count(),
-                    'read_only' => true,
+                    ...$this->economicOpportunityExclusionDiagnostics(
+                        $selectedMonth,
+                        $zoneLabel,
+                        $scopedDeliverySourceRows,
+                        $scopedPurchaseSourceRows,
+                        $scopedDeliveryOperations,
+                        $scopedPurchaseOperations,
+                    ),
                 ],
                 'incidents_count' => count($globalIncidents),
             ],
             'summary_rows' => $managerRows,
             'commercial_director' => $commercialDirector,
             'global_incidents' => $globalIncidents,
+        ];
+    }
+
+    private function scopeSourceRows(Collection $rows, Collection $ownerDelegations, ?string $zoneLabel): Collection
+    {
+        if (blank($zoneLabel)) {
+            return $rows->values();
+        }
+
+        return $rows
+            ->filter(fn (SalesforceOpportunity $row): bool => $this->belongsToZone(
+                $this->resolveAreaManagerDelegation($row, $ownerDelegations),
+                (string) $zoneLabel,
+            ))
+            ->values();
+    }
+
+    /** @return array<string, mixed> */
+    private function economicOpportunityExclusionDiagnostics(
+        CarbonImmutable $month,
+        ?string $zoneLabel,
+        Collection $sourceDeliveryRows,
+        Collection $sourcePurchaseRows,
+        Collection $deliveryRows,
+        Collection $purchaseRows,
+    ): array {
+        $configured = $this->formulaConfig->commercialOpportunityExclusionsForMonth($month, 'area_manager');
+        $scopedSourceIds = $sourceDeliveryRows
+            ->merge($sourcePurchaseRows)
+            ->pluck('salesforce_id')
+            ->filter(fn (mixed $id): bool => trim((string) $id) !== '')
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+        if (filled($zoneLabel)) {
+            $configured = collect($configured)
+                ->filter(fn (array $entry): bool => $scopedSourceIds->contains((string) ($entry['salesforce_id'] ?? '')))
+                ->all();
+        }
+
+        $universe = function (string $name, Collection $sourceRows, Collection $includedRows) use ($configured): array {
+            $sourceIds = $sourceRows
+                ->pluck('salesforce_id')
+                ->filter(fn (mixed $id): bool => trim((string) $id) !== '')
+                ->map(fn (mixed $id): string => (string) $id)
+                ->unique()
+                ->values();
+            $excludedRows = $sourceRows
+                ->filter(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))
+                ->values();
+            $excludedIds = $excludedRows
+                ->pluck('salesforce_id')
+                ->map(fn (mixed $id): string => (string) $id)
+                ->unique()
+                ->values();
+            $applied = $excludedRows
+                ->map(function (SalesforceOpportunity $row) use ($configured, $name): array {
+                    $salesforceId = (string) $row->salesforce_id;
+
+                    return [
+                        ...$configured[$salesforceId],
+                        'salesforce_id' => $salesforceId,
+                        'source_name' => (string) ($row->name ?: ''),
+                        'scope' => 'area_manager',
+                        'universe' => $name,
+                        'classification' => 'authorized_economic_exclusion',
+                    ];
+                })
+                ->values()
+                ->all();
+            $notPresent = collect($configured)
+                ->reject(fn (array $entry): bool => $sourceIds->contains((string) ($entry['salesforce_id'] ?? '')))
+                ->map(fn (array $entry): array => [
+                    ...$entry,
+                    'scope' => 'area_manager',
+                    'universe' => $name,
+                    'classification' => 'configured_not_present_in_universe',
+                ])
+                ->values()
+                ->all();
+
+            return [
+                'scope' => 'area_manager',
+                'universe' => $name,
+                'source_count_before_exclusion' => $sourceRows->count(),
+                'source_count_after_exclusion' => $includedRows->count(),
+                'source_unique_count_before_exclusion' => $sourceIds->count(),
+                'source_unique_count_after_exclusion' => max(0, $sourceIds->count() - $excludedIds->count()),
+                'configured_count' => count($configured),
+                'configured_present_count' => $excludedIds->count(),
+                'configured_not_present_count' => count($notPresent),
+                'unique_excluded_count' => $excludedIds->count(),
+                'economic_affectation_count' => $excludedRows->count(),
+                'applied' => $applied,
+                'not_present' => $notPresent,
+            ];
+        };
+
+        $deliveryUniverse = $universe('area_manager_deliveries', $sourceDeliveryRows, $deliveryRows);
+        $purchaseUniverse = $universe('area_manager_purchases', $sourcePurchaseRows, $purchaseRows);
+        $applied = collect($deliveryUniverse['applied'] ?? [])
+            ->merge($purchaseUniverse['applied'] ?? [])
+            ->values();
+
+        return [
+            'configured' => array_values($configured),
+            'configured_count' => count($configured),
+            'configured_unique_opportunity_count' => collect($configured)->pluck('salesforce_id')->filter()->unique()->count(),
+            'applied' => $applied->all(),
+            'applied_count' => $applied->pluck('salesforce_id')->filter()->unique()->count(),
+            'economic_affectation_count' => (int) ($deliveryUniverse['economic_affectation_count'] ?? 0)
+                + (int) ($purchaseUniverse['economic_affectation_count'] ?? 0),
+            'not_present' => collect($deliveryUniverse['not_present'] ?? [])
+                ->merge($purchaseUniverse['not_present'] ?? [])
+                ->values()
+                ->all(),
+            'not_present_count' => collect($deliveryUniverse['not_present'] ?? [])
+                ->merge($purchaseUniverse['not_present'] ?? [])
+                ->pluck('salesforce_id')
+                ->filter()
+                ->unique()
+                ->count(),
+            'not_present_universe_count' => (int) ($deliveryUniverse['configured_not_present_count'] ?? 0)
+                + (int) ($purchaseUniverse['configured_not_present_count'] ?? 0),
+            'universes' => [$deliveryUniverse, $purchaseUniverse],
+            'source_delivery_count' => $sourceDeliveryRows->count(),
+            'source_purchase_count' => $sourcePurchaseRows->count(),
+            'excluded_delivery_count' => (int) ($deliveryUniverse['economic_affectation_count'] ?? 0),
+            'excluded_purchase_count' => (int) ($purchaseUniverse['economic_affectation_count'] ?? 0),
+            'read_only' => true,
         ];
     }
 

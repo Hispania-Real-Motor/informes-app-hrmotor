@@ -143,6 +143,11 @@ class AreaRestrictedCommissionScope
 
     private function scopedDiagnostics(array $diagnostics, Collection $summaryRows, Collection $delegationRows): array
     {
+        // Economic exclusion evidence is an administrative audit artifact. A
+        // restricted commercial, delegation or zone view must not receive the
+        // global catalogue or IDs outside its authorised payload.
+        unset($diagnostics['economic_exclusions']);
+
         if ($summaryRows->isNotEmpty()) {
             return [
                 ...$diagnostics,

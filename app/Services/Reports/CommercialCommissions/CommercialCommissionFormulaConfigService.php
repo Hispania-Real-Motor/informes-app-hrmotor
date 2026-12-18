@@ -15,6 +15,14 @@ class CommercialCommissionFormulaConfigService
 {
     public const VERSION = '2026-12-17.1';
 
+    private const PREVIOUS_VERSION = '2026-12-14.1';
+
+    private const ECONOMIC_OPPORTUNITY_EXCLUSION_SCOPES = [
+        'commercials',
+        'delegations',
+        'area_manager',
+    ];
+
     /**
      * Legacy keys are kept as an immutable compatibility catalogue. New
      * Area Managers use a stable ReportUser identity (report-user-{id}); the
@@ -1272,6 +1280,33 @@ class CommercialCommissionFormulaConfigService
         string $scope,
     ): array {
         return array_keys($this->commercialOpportunityExclusionsForMonth($month, $scope));
+    }
+
+    /**
+     * A prior formula version remains valid only when this release's
+     * period-bounded economic exclusion cannot affect the candidate.
+     * Unknown versions remain fail-closed.
+     */
+    public function isEconomicFormulaVersionCompatibleForMonth(
+        string $candidateVersion,
+        CarbonImmutable|string $month,
+        string $scope,
+    ): bool {
+        $candidateVersion = trim($candidateVersion);
+
+        if ($candidateVersion === self::VERSION) {
+            return true;
+        }
+
+        if ($candidateVersion !== self::PREVIOUS_VERSION) {
+            return false;
+        }
+
+        if (! in_array($scope, self::ECONOMIC_OPPORTUNITY_EXCLUSION_SCOPES, true)) {
+            return true;
+        }
+
+        return $this->commercialOpportunityExclusionsForMonth($month, $scope) === [];
     }
 
     /**

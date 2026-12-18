@@ -124,6 +124,9 @@ class CommercialCommissionDashboardService
     /** @var array<string, array<string, mixed>> */
     private array $economicOpportunityExclusionEvidence = [];
 
+    /** @var array<string, array<string, mixed>> */
+    private array $economicOpportunityExclusionMetrics = [];
+
     public function __construct(
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
         private readonly CommercialCommissionDelegationReviewsService $delegationReviews,
@@ -148,6 +151,7 @@ class CommercialCommissionDashboardService
         $this->storeManagerEconomicReconciliation = null;
         $this->storeManagerPurchaseDiagnostics = null;
         $this->economicOpportunityExclusionEvidence = [];
+        $this->economicOpportunityExclusionMetrics = [];
         $monthContext = $this->monthResolver->resolveWithContext($month);
         $selectedMonth = $monthContext['month'];
         $periodStart = $selectedMonth->startOfMonth();
@@ -4666,7 +4670,99 @@ class CommercialCommissionDashboardService
         $excluded = $rows
             ->filter(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))
             ->values();
-        $evidence = $excluded
+        $included = $rows
+            ->reject(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))
+            ->values();
+        $evidence = $this->registerEconomicOpportunityExclusionMetric(
+            $month,
+            $scope,
+            $universe,
+            $configured,
+            $rows,
+            $rows->count(),
+            $included->count(),
+        );
+
+        return [
+            'included' => $included,
+            'excluded' => $excluded,
+            'evidence' => $evidence,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function economicOpportunityExclusionDiagnostics(CarbonImmutable $month): array
+    {
+        $configured = collect(['commercials', 'delegations', 'area_manager'])
+            ->mapWithKeys(fn (string $scope): array => [
+                $scope => array_values($this->formulaConfig->commercialOpportunityExclusionsForMonth($month, $scope)),
+            ])
+            ->all();
+
+        return [
+            'month' => $month->format('Y-m'),
+            'configured' => $configured,
+            'configured_count' => collect($configured)->flatten(1)->count(),
+            'configured_unique_opportunity_count' => collect($configured)
+                ->flatten(1)
+                ->pluck('salesforce_id')
+                ->filter()
+                ->unique()
+                ->count(),
+            'applied' => array_values($this->economicOpportunityExclusionEvidence),
+            'applied_count' => collect($this->economicOpportunityExclusionEvidence)
+                ->pluck('salesforce_id')
+                ->filter()
+                ->unique()
+                ->count(),
+            'economic_affectation_count' => (int) collect($this->economicOpportunityExclusionMetrics)->sum('economic_affectation_count'),
+            'not_present' => collect($this->economicOpportunityExclusionMetrics)
+                ->flatMap(fn (array $metric): array => $metric['not_present'] ?? [])
+                ->values()
+                ->all(),
+            'not_present_count' => (int) collect($this->economicOpportunityExclusionMetrics)
+                ->flatMap(fn (array $metric): array => $metric['not_present'] ?? [])
+                ->pluck('salesforce_id')
+                ->filter()
+                ->unique()
+                ->count(),
+            'not_present_universe_count' => (int) collect($this->economicOpportunityExclusionMetrics)
+                ->sum('configured_not_present_count'),
+            'universes' => array_values($this->economicOpportunityExclusionMetrics),
+            'read_only' => true,
+        ];
+    }
+
+    /**
+     * Record the configured IDs found in one economic universe. The source
+     * collection is intentionally limited to the configured IDs for callers
+     * that audit a query, so this never requires loading the full universe.
+     *
+     * @param  array<string, array<string, mixed>>  $configured
+     * @param  Collection<int, SalesforceOpportunity>  $presentRows
+     * @return array<int, array<string, mixed>>
+     */
+    private function registerEconomicOpportunityExclusionMetric(
+        CarbonImmutable $month,
+        string $scope,
+        string $universe,
+        array $configured,
+        Collection $presentRows,
+        int $sourceCountBeforeExclusion,
+        int $sourceCountAfterExclusion,
+        ?int $sourceUniqueCountBeforeExclusion = null,
+        ?int $sourceUniqueCountAfterExclusion = null,
+    ): array {
+        $excludedRows = $presentRows
+            ->filter(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))
+            ->values();
+        $presentIds = $excludedRows
+            ->pluck('salesforce_id')
+            ->filter(fn (mixed $id): bool => trim((string) $id) !== '')
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->values();
+        $evidence = $excludedRows
             ->map(function (SalesforceOpportunity $row) use ($configured, $scope, $universe): array {
                 $salesforceId = (string) $row->salesforce_id;
 
@@ -4690,30 +4786,79 @@ class CommercialCommissionDashboardService
             $this->economicOpportunityExclusionEvidence[$key] = $item;
         }
 
-        return [
-            'included' => $rows->reject(fn (SalesforceOpportunity $row): bool => isset($configured[(string) $row->salesforce_id]))->values(),
-            'excluded' => $excluded,
-            'evidence' => $evidence,
+        $notPresent = collect($configured)
+            ->reject(fn (array $entry): bool => $presentIds->contains((string) ($entry['salesforce_id'] ?? '')))
+            ->map(fn (array $entry): array => [
+                ...$entry,
+                'scope' => $scope,
+                'universe' => $universe,
+                'classification' => 'configured_not_present_in_universe',
+            ])
+            ->values()
+            ->all();
+        $sourceUniqueCount = $sourceUniqueCountBeforeExclusion ?? $presentRows
+            ->pluck('salesforce_id')
+            ->filter(fn (mixed $id): bool => trim((string) $id) !== '')
+            ->map(fn (mixed $id): string => (string) $id)
+            ->unique()
+            ->count();
+
+        $this->economicOpportunityExclusionMetrics[$scope.'|'.$universe] = [
+            'month' => $month->format('Y-m'),
+            'scope' => $scope,
+            'universe' => $universe,
+            'source_count_before_exclusion' => $sourceCountBeforeExclusion,
+            'source_count_after_exclusion' => $sourceCountAfterExclusion,
+            'source_unique_count_before_exclusion' => $sourceUniqueCount,
+            'source_unique_count_after_exclusion' => $sourceUniqueCountAfterExclusion
+                ?? max(0, $sourceUniqueCount - $presentIds->count()),
+            'configured_count' => count($configured),
+            'configured_present_count' => $presentIds->count(),
+            'configured_not_present_count' => count($notPresent),
+            'unique_excluded_count' => $presentIds->count(),
+            'economic_affectation_count' => $excludedRows->count(),
+            'not_present' => $notPresent,
         ];
+
+        return $evidence;
     }
 
-    /** @return array<string, mixed> */
-    private function economicOpportunityExclusionDiagnostics(CarbonImmutable $month): array
-    {
-        $configured = collect(['commercials', 'delegations', 'area_manager'])
-            ->mapWithKeys(fn (string $scope): array => [
-                $scope => array_values($this->formulaConfig->commercialOpportunityExclusionsForMonth($month, $scope)),
-            ])
-            ->all();
+    private function auditCommercialOpportunityExclusions(
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+    ): void {
+        $configured = $this->formulaConfig->commercialOpportunityExclusionsForMonth($periodStart, 'commercials');
+        if ($configured === []) {
+            return;
+        }
 
-        return [
-            'month' => $month->format('Y-m'),
-            'configured' => $configured,
-            'configured_count' => collect($configured)->flatten(1)->count(),
-            'applied' => array_values($this->economicOpportunityExclusionEvidence),
-            'applied_count' => count($this->economicOpportunityExclusionEvidence),
-            'read_only' => true,
-        ];
+        $sourceQuery = $this->monthlyCommercialOperationsSource($periodStart, $periodEnd);
+        $filteredQuery = clone $sourceQuery;
+        $this->applyExactOpportunityExclusion($filteredQuery, array_keys($configured));
+        $candidateQuery = clone $sourceQuery;
+        $candidateQuery->where(function (Builder $builder) use ($configured): void {
+            $ids = array_keys($configured);
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            if (DB::connection()->getDriverName() === 'mysql') {
+                $builder->whereRaw("BINARY salesforce_id IN ({$placeholders})", $ids);
+
+                return;
+            }
+
+            $builder->whereIn('salesforce_id', $ids);
+        });
+        $candidateRows = $candidateQuery->get();
+        $this->registerEconomicOpportunityExclusionMetric(
+            $periodStart,
+            'commercials',
+            'commercial_operations',
+            $configured,
+            $candidateRows,
+            (clone $sourceQuery)->count(),
+            (clone $filteredQuery)->count(),
+            (clone $sourceQuery)->distinct()->count('salesforce_id'),
+            (clone $filteredQuery)->distinct()->count('salesforce_id'),
+        );
     }
 
     private function monthlyOpportunities(
@@ -4746,8 +4891,20 @@ class CommercialCommissionDashboardService
         CarbonImmutable $periodStart,
         CarbonImmutable $periodEnd,
     ): Builder {
+        $query = $this->monthlyCommercialOperationsSource($periodStart, $periodEnd);
+        $this->applyExactOpportunityExclusion(
+            $query,
+            $this->formulaConfig->commercialOpportunityExclusionIdsForMonth($periodStart, 'commercials'),
+        );
+
+        return $query;
+    }
+
+    private function monthlyCommercialOperationsSource(
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+    ): Builder {
         $authorizedEconomicAccountIds = $this->formulaConfig->commercialEconomicIdentityAccountIdsForMonth($periodStart);
-        $excludedOpportunityIds = $this->formulaConfig->commercialOpportunityExclusionIdsForMonth($periodStart, 'commercials');
 
         $query = $this->monthlyOpportunities($periodStart, $periodEnd, false)
             ->where(function (Builder $query) use ($authorizedEconomicAccountIds): void {
@@ -4758,11 +4915,34 @@ class CommercialCommissionDashboardService
                 }
             });
 
-        if ($excludedOpportunityIds !== []) {
-            $query->whereNotIn('salesforce_id', $excludedOpportunityIds);
+        return $query;
+    }
+
+    /** @param array<int, string> $excludedOpportunityIds */
+    private function applyExactOpportunityExclusion(Builder $query, array $excludedOpportunityIds): void
+    {
+        $excludedOpportunityIds = array_values(array_filter(
+            array_map(static fn (mixed $id): string => trim((string) $id), $excludedOpportunityIds),
+            static fn (string $id): bool => $id !== '',
+        ));
+
+        if ($excludedOpportunityIds === []) {
+            return;
         }
 
-        return $query;
+        $query->where(function (Builder $builder) use ($excludedOpportunityIds): void {
+            $builder->whereNull('salesforce_id');
+
+            $placeholders = implode(',', array_fill(0, count($excludedOpportunityIds), '?'));
+            $bindings = $excludedOpportunityIds;
+            if (DB::connection()->getDriverName() === 'mysql') {
+                $builder->orWhereRaw("BINARY salesforce_id NOT IN ({$placeholders})", $bindings);
+
+                return;
+            }
+
+            $builder->orWhereNotIn('salesforce_id', $excludedOpportunityIds);
+        });
     }
 
     private function monthlyDelegationDeliveryOpportunities(
@@ -4949,6 +5129,7 @@ class CommercialCommissionDashboardService
         // Only explicitly configured economic-equivalence accounts can enter
         // through an inactive source account for their authorised period.
         $baseQuery = $this->monthlyCommercialOperations($periodStart, $periodEnd);
+        $this->auditCommercialOpportunityExclusions($periodStart, $periodEnd);
 
         if ($this->usesMonthlyPurchaseCommission($periodStart)) {
             $monthlyOperations = (clone $baseQuery)->get();

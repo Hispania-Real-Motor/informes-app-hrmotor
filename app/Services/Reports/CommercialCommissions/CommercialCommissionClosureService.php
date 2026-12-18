@@ -553,6 +553,21 @@ class CommercialCommissionClosureService
 
     private function assertCandidateEconomicIntegrity(CommercialCommissionSnapshot $candidate, string $month, string $scope): void
     {
+        if (in_array($scope, [
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+        ], true)
+            && ! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+                (string) $candidate->formula_version,
+                $month,
+                $scope,
+            )) {
+            throw ValidationException::withMessages([
+                'snapshot' => 'El candidato económico no incorpora la versión de reglas vigente para su periodo y ámbito. Debe prepararse de nuevo.',
+            ]);
+        }
+
         if ($scope === CommercialCommissionClosure::SCOPE_COMMERCIALS) {
             $this->assertCommercialDashboardEconomicIntegrity(
                 $this->dashboardFromSnapshot($candidate->payload, $scope),
@@ -656,9 +671,13 @@ class CommercialCommissionClosureService
     /** @param array<string, mixed> $dashboard */
     private function assertStoreManagerDashboardEconomicIntegrity(array $dashboard, string $month, string $formulaVersion): void
     {
-        if ($formulaVersion !== CommercialCommissionFormulaConfigService::VERSION) {
+        if (! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+            $formulaVersion,
+            $month,
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+        )) {
             throw ValidationException::withMessages([
-                'snapshot' => 'El candidato no pertenece a la versión vigente del plan de jefes de tienda.',
+                'snapshot' => 'El candidato no incorpora la versión de reglas vigente para su periodo. Debe prepararse de nuevo.',
             ]);
         }
 

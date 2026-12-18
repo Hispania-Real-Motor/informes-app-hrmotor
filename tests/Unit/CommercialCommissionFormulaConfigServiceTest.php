@@ -107,4 +107,50 @@ class CommercialCommissionFormulaConfigServiceTest extends TestCase
         $this->assertNull($config->commercialOpportunityExclusionFor('0000abc Abarth 595 (pruebas)', '2026-11', 'delegations'));
         $this->assertNull($config->commercialOpportunityExclusionFor($opportunityId, '2026-11', 'stock'));
     }
+
+    public function test_previous_formula_version_is_compatible_only_when_the_bounded_exclusion_cannot_affect_the_candidate(): void
+    {
+        $config = app(CommercialCommissionFormulaConfigService::class);
+
+        $this->assertTrue($config->isEconomicFormulaVersionCompatibleForMonth(
+            CommercialCommissionFormulaConfigService::VERSION,
+            '2026-11',
+            'commercials',
+        ));
+        $this->assertFalse($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-11',
+            'commercials',
+        ));
+        $this->assertFalse($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-11',
+            'delegations',
+        ));
+        $this->assertFalse($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-11',
+            'area_manager',
+        ));
+        $this->assertTrue($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-10',
+            'commercials',
+        ));
+        $this->assertTrue($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-12',
+            'delegations',
+        ));
+        $this->assertTrue($config->isEconomicFormulaVersionCompatibleForMonth(
+            '2026-12-14.1',
+            '2026-11',
+            'financials',
+        ));
+        $this->assertFalse($config->isEconomicFormulaVersionCompatibleForMonth(
+            'synthetic-test',
+            '2026-10',
+            'commercials',
+        ));
+    }
 }
