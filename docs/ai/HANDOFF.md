@@ -5,12 +5,13 @@
 ### Resultado y alcance
 
 Se mantuvo la PR #196, la rama `codex/commission-exclusions-readiness` y el
-alcance autorizado. El commit funcional validado es `685cc3fa` (la referencia
-completa se obtiene con `git rev-parse 685cc3fa^{commit}`); el commit
-documental posterior solo actualiza trazabilidad y no debe interpretarse como
-un cambio adicional de fórmula. No se creó otra PR, no se hizo merge, no se
-desplegó, no se sincronizó Salesforce y no se modificaron datos productivos,
-objetivos, cierres ni snapshots.
+alcance autorizado. El commit funcional principal es `685cc3fa` y la
+corrección funcional posterior, limitada a una fixture de aprobación detectada
+por CI, es `b4e915e1` (las referencias completas se obtienen con
+`git rev-parse <sha>^{commit}`). El commit documental posterior solo actualiza
+trazabilidad y no debe interpretarse como un cambio adicional de fórmula. No
+se creó otra PR, no se hizo merge, no se desplegó, no se sincronizó Salesforce
+y no se modificaron datos productivos, objetivos, cierres ni snapshots.
 
 La Opportunity `006Qx00000cB9q6IAC` continúa excluida únicamente en noviembre
 de 2026 y en los ámbitos `commercials`, `delegations` y `area_manager`. La
@@ -48,6 +49,7 @@ ni la colación de la tabla.
 - `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
 - `tests/Feature/CommercialCommissionDashboardTest.php`
 - `tests/Feature/CommissionMonthClosureTest.php`
+- `tests/Feature/CommissionScopeApproverTest.php`
 - `tests/Unit/CommercialCommissionFormulaConfigServiceTest.php`
 
 Las regresiones cubren ID exacto, variante de mayúsculas, ID similar y mismo
@@ -75,7 +77,15 @@ auditoría, no una consulta por fila ni un nuevo universo económico.
 - API: 26/26 tests, 191 aserciones.
 - Organización: 20/20 tests, 80 aserciones.
 - Visibilidad/seguridad: 13/13 tests, 100 aserciones.
+- Aprobadores por ámbito: 27/27 tests, 261 aserciones.
 - Pint sobre los PHP afectados, `php -l` y `git diff --check`: correctos.
+
+El primer CI remoto sobre `1cde1f60` ejecutó 2.137 tests correctamente y
+falló únicamente en cuatro casos de `CommissionScopeApproverTest`: sus
+fixtures sintéticas seguían usando `formula_version=test`, por lo que la nueva
+guardia fail-closed las rechazó antes de probar la autorización. La fixture se
+alineó con `CommercialCommissionFormulaConfigService::VERSION`; no se relajó
+la validación. La suite focal de aprobadores quedó verde después del ajuste.
 
 La base local disponible solo proporciona SQLite. La compatibilidad MySQL y
 MariaDB debe quedar certificada por los checks remotos correspondientes; no se
