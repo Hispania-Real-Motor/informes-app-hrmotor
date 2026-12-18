@@ -1740,3 +1740,69 @@ de diagnóstico no sustituyen el gate server-side: `ready` sigue siendo
 necesario para mostrar Preparar y el cierre continúa fail-closed. Un live
 calculado no se etiqueta Definitivo; esa etiqueta se reserva al snapshot
 aprobado.
+
+## Preparación extraordinaria de Delegaciones de noviembre de 2026
+
+La preparación extraordinaria es una vía excepcional, explícita y separada del
+cierre ordinario de `Delegaciones`. Solo puede solicitarse para `2026-11`, por
+Administración y dentro del ámbito autorizado de Delegaciones. Se persiste con
+el scope técnico independiente `delegations_exceptional`; este scope no forma
+parte de `CLOSABLE_SCOPES` ni puede alcanzarse pasando un ámbito arbitrario a
+las rutas ordinarias de preparación, aprobación o reapertura.
+
+La pantalla muestra la acción **Preparar excepcionalmente** únicamente cuando
+la autorización server-side y la fuente live lo permiten. Antes de guardar, el
+servicio comprueba todos los objetivos físicos autorizados, una fila auditable
+por delegación, ausencia de incidencias globales o de conciliación no
+autorizadas, disponibilidad de los componentes esenciales y un importe visible
+determinado para cada fila. Conserva en el snapshot la fila live completa, los
+estados originales, los valores `NULL`, los incidentes y la configuración de
+fórmula. Los importes aceptados para la liquidación se guardan en un bloque
+separado y no sustituyen los campos originales.
+
+Los incidentes históricos de acreditación de responsables se conservan para
+auditoría y pueden formar parte de esta vía solo cuando el motivo está dentro
+del catálogo histórico autorizado. El equipo económico vacío de Castellón es
+la única excepción local adicional: requiere que el dashboard aporte la causa
+explícita de equipo económico vacío pendiente y exige una confirmación expresa
+independiente del aprobador. No se inventan miembros, objetivos, importes ni
+evidencias. Cualquier otra incidencia económica, de pertenencia, identidad,
+incertidumbre, conciliación o fuente bloquea la preparación.
+
+La aprobación extraordinaria la ejecuta exclusivamente el Director Comercial
+autorizado para el ámbito Delegaciones. Requiere una nueva razón, referencia y
+confirmación expresa del importe provisional y de Castellón. Se valida el
+snapshot almacenado, sin reconstruir el dashboard live ni consultar Salesforce,
+y se registra el evento de aprobación. El snapshot no se edita después: una
+rectificación futura debe abrir una revisión/diferencia autorizada nueva.
+El estado se distingue de `definitive` ordinario mediante las etiquetas
+`Preparado excepcionalmente` y `Aprobado extraordinariamente`; un cálculo live
+completo continúa siendo `calculated`.
+
+Las dos exportaciones de Delegaciones leen primero el snapshot extraordinario
+para usuarios autorizados. La hoja ejecutiva usa el total aceptado congelado y
+la hoja técnica conserva el desglose original y su trazabilidad. Los recortes
+por zona/delegación se aplican después de seleccionar la fuente y nunca se
+relajan por existir un snapshot extraordinario.
+
+### Procedimiento operativo controlado
+
+1. Administración abre Comisiones → Delegaciones con `month=2026-11`, revisa
+   el importe completo propuesto, las filas, los estados originales y todos los
+   incidentes, y confirma que no existe un bloqueo no autorizado.
+2. Administración introduce una justificación y una referencia de autorización
+   reales, marca la aceptación del importe provisional y la confirmación
+   específica de Castellón, y pulsa **Preparar excepcionalmente**. La respuesta
+   debe dejar un candidato `pending_approval`; no se ejecuta una liquidación
+   ordinaria.
+3. El Director Comercial autorizado revisa el snapshot y la auditoría fuera de
+   la petición live, introduce su motivo y referencia reales, vuelve a marcar
+   ambas confirmaciones y pulsa **Aprobar extraordinariamente**.
+4. Después se verifica el estado, el evento de auditoría, la exportación XLSX,
+   la correspondencia de filas y totales, y que los cierres ordinarios y los
+   snapshots históricos no hayan cambiado. Si falla cualquier gate, no se
+   aprueba; se conserva el incidente para una revisión autorizada.
+
+Esta vía no requiere migraciones, dependencias, build de frontend ni variables
+de entorno. La implementación no prepara, aprueba, sincroniza Salesforce ni
+escribe datos productivos por sí sola.

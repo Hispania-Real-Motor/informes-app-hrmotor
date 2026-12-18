@@ -16005,3 +16005,137 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]
 Docs-Outside-Reason: el escritor OOXML pertenece a la misma PR histórica y no cambia en esta corrección
 Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php
+
+## 2026-12-18 — preparación extraordinaria de Delegaciones de noviembre de 2026
+
+### Resumen y archivos
+
+Se añade una vía extraordinaria, separada e inmutable para preparar y aprobar
+el cierre de **Comisiones → Delegaciones** exclusivamente para `2026-11`. El
+ámbito técnico `delegations_exceptional` no forma parte de los cierres
+ordinarios ni se puede introducir mediante sus parámetros. Administración puede
+preparar un candidato después de aportar razón y referencia de autorización y
+confirmar explícitamente el importe provisional y Castellón. El Director
+Comercial con autorización efectiva del ámbito Delegaciones puede aprobarlo
+después de una segunda confirmación y una nueva razón/referencia.
+
+La preparación congela el dashboard local, objetivos físicos, filas, estados,
+valores originales e incidencias. Los importes aceptados viven en un bloque
+auditado separado y se comprueban contra los componentes congelados. Se
+conservan los incidentes históricos autorizados; el equipo económico vacío de
+Castellón solo se tolera con su causa explícita. Cualquier otro bloqueo
+económico, de identidad, pertenencia, incertidumbre, conciliación, global o de
+fuente detiene la operación. La aprobación valida el snapshot almacenado sin
+reconstruir el live ni consultar Salesforce y no modifica el snapshot posterior.
+
+Archivos de aplicación modificados:
+
+- `app/Models/CommercialCommissionClosure.php`
+- `app/Support/ReportUserAccess.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `resources/views/reports/commercial-commissions/partials/commission-management.blade.php`
+- `routes/web.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+
+Documentación modificada:
+
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+- `docs/matriz-trazabilidad-kpi.md`
+
+### Decisiones, seguridad y rendimiento
+
+No se introducen migraciones, cambios de esquema, dependencias, variables de
+entorno, assets ni build frontend. Se reutilizan `CommercialCommissionClosure`,
+`CommercialCommissionSnapshot` y los eventos de auditoría existentes, con una
+clave de ámbito nueva en la misma tabla. El cierre ordinario de Delegaciones y
+los cierres de Comerciales, Financieros, Call Center y demás ámbitos no se
+modifican.
+
+Las rutas POST comprueban rol, periodo exacto, referencia, longitud de motivos
+y confirmaciones; la vista no concede permisos. La exportación snapshot-first
+solo usa el snapshot extraordinario para Administración o para el Director
+autorizado y aplica después los recortes de zona/delegación. No hay consultas
+Salesforce, sincronizaciones, escrituras GET ni consultas N+1 nuevas. No se
+prepararon ni aprobaron liquidaciones reales y no se tocaron datos productivos.
+
+### Pruebas y verificaciones
+
+- `ExceptionalDelegationsClosureTest`: 5 tests, 28 assertions — correcto.
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 79 tests, 777 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- Sintaxis PHP de los archivos afectados — correcta.
+- Pint sobre los PHP y tests afectados — correcto.
+- `git diff --check` — correcto.
+
+La suite PHP completa se ejecutó en el runner aislado: 2.158 tests, 2.128
+correctos, 16 fallos, 13 errores, 1 omitido y 17 risky. Los fallos no están en
+los archivos ni módulos de esta tarea: corresponden a un umbral de rendimiento
+de Stock, `OperationalMonitorSchedulerTest`/`OperationalTaskReviewTest`, una
+reserva operacional de Campaigns y el transporte de correo de SEO. No se
+modificó código ajeno para ocultarlos; los módulos afectados por esta PR están
+cubiertos por las regresiones focalizadas anteriores.
+
+El intérprete Python no está instalado en el entorno local (el alias de
+Microsoft Store no ejecuta Python), por lo que el test del validador y
+`scripts/check_documentation_integrity.py` quedan pendientes de la ejecución
+del check remoto `docs-integrity`; no se deshabilitó ni modificó el validador.
+La primera ejecución remota detectó correctamente que el cuerpo inicial de la
+PR conservaba metadata `Docs-Outside-*` no aplicable y que `routes/web.php`
+requería declarar el aislamiento en los seis documentos funcionales. Se
+eliminó esa metadata de la descripción, se añadieron las cinco notas de
+aislamiento faltantes y se publicó un nuevo commit para relanzar el evento de
+validación con el contrato corregido.
+La revisión documental delegada no pudo resolver este worktree, así que el
+agente principal aplicó el fallback manual y revisó el diff funcional contra la
+matriz y la guía de mantenimiento.
+
+### Procedimiento manual controlado
+
+1. Administración abre la pestaña Delegaciones con `month=2026-11`, verifica
+   todas las filas, fuentes, objetivos, importes e incidencias y confirma que
+   los bloqueos son únicamente los autorizados.
+2. Introduce una razón y referencia reales, marca aceptación del importe
+   provisional y confirmación de Castellón, y ejecuta **Preparar
+   excepcionalmente**. Debe quedar un snapshot `pending_approval` en el scope
+   independiente.
+3. El Director Comercial autorizado revisa el snapshot y la auditoría,
+   introduce su motivo y referencia, vuelve a marcar ambas confirmaciones y
+   ejecuta **Aprobar extraordinariamente**.
+4. Se verifica el evento de auditoría, la etiqueta extraordinaria, el XLSX,
+   la suma de importes aceptados, la conservación de valores originales y que
+   ningún cierre ordinario/snapshot histórico haya cambiado. Ante cualquier
+   gate fallido se detiene el proceso; una corrección futura requiere una nueva
+   revisión autorizada.
+
+No hay migración, Composer, build frontend, invalidación específica de caché ni
+acción productiva requerida por el código. La PR debe mantenerse en draft; no
+se debe hacer merge, desplegar, sincronizar Salesforce ni aprobar una
+liquidación desde el procedimiento automático.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se separa la preparación extraordinaria y sus importes aceptados sin cambiar fórmulas ni importes de cierres previos
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: el flujo usa el cálculo existente y congela sus componentes; no crea una fórmula nueva
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: el cambio se limita a Comisiones → Delegaciones y su auditoría documental
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
