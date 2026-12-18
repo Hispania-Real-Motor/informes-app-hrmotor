@@ -122,6 +122,8 @@
                         <td>
                             @if ($status === 'pending_approval' && $isPrepared && $canApproveRow)
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.approve') }}">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button class="main-tab active" type="submit">Aprobar</button></form>
+                            @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady && $customRangeBlocksPrepare)
+                                <span class="small">Restablece el rango mensual para preparar</span>
                             @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady && ($canPrepareEconomicClosures ?? false) && $readiness !== null && ($readiness['ready'] ?? false))
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}">@csrf<input type="hidden" name="month" value="{{ $approvalMonth }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button type="submit" class="main-tab active">Preparar de nuevo {{ $management['label'] }}</button></form>
                             @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady)

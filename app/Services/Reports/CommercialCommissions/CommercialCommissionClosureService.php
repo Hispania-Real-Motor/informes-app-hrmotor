@@ -424,12 +424,11 @@ class CommercialCommissionClosureService
                         fn (string $component): bool => data_get($snapshotStatuses, $component, false) === true,
                     );
                 $formulaCompatible = ! $isCandidate
-                    || ($hasCandidateSnapshot
-                        && $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
-                            (string) $candidateFormulaVersion,
-                            $monthKey,
-                            $scope,
-                        ));
+                    || ($hasCandidateSnapshot && $this->isCandidateFormulaCompatible(
+                        (string) $candidateFormulaVersion,
+                        $monthKey,
+                        $scope,
+                    ));
                 $candidateIntegrityValid = ! $isCandidate;
                 $candidateBlockingMessage = null;
 
@@ -511,11 +510,11 @@ class CommercialCommissionClosureService
                     ? null
                     : $this->finalTotal($this->dashboardFromSnapshot($snapshotModel->payload, $scope), $scope),
                 'formula_compatible' => $status['status'] !== CommercialCommissionClosure::STATUS_PENDING_APPROVAL
-                    || $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
-                        (string) ($status['formula_version'] ?? ''),
+                    || ($snapshotModel !== null && $this->isCandidateFormulaCompatible(
+                        (string) $snapshotModel->formula_version,
                         $monthKey,
                         $scope,
-                    ),
+                    )),
             ];
         })->values()->all();
     }
@@ -622,6 +621,23 @@ class CommercialCommissionClosureService
         };
     }
 
+    private function isCandidateFormulaCompatible(string $candidateVersion, string $month, string $scope): bool
+    {
+        if (! in_array($scope, [
+            CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            CommercialCommissionClosure::SCOPE_AREA_MANAGER,
+        ], true)) {
+            return true;
+        }
+
+        return $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+            $candidateVersion,
+            $month,
+            $scope,
+        );
+    }
+
     /** @return array<int, string> */
     private function delegationManagerAlerts(array $dashboard, string $month): array
     {
@@ -686,7 +702,7 @@ class CommercialCommissionClosureService
             CommercialCommissionClosure::SCOPE_DELEGATIONS,
             CommercialCommissionClosure::SCOPE_AREA_MANAGER,
         ], true)
-            && ! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+            && ! $this->isCandidateFormulaCompatible(
                 (string) $candidate->formula_version,
                 $month,
                 $scope,
@@ -799,7 +815,7 @@ class CommercialCommissionClosureService
     /** @param array<string, mixed> $dashboard */
     private function assertStoreManagerDashboardEconomicIntegrity(array $dashboard, string $month, string $formulaVersion): void
     {
-        if (! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+        if (! $this->isCandidateFormulaCompatible(
             $formulaVersion,
             $month,
             CommercialCommissionClosure::SCOPE_DELEGATIONS,

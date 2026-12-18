@@ -15932,3 +15932,76 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]
 Docs-Outside-Reason: el escritor OOXML compartido no define la economía ni el cierre; su cobertura previa se conserva
 Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php
+
+## 2026-12-18 — corrección puntual del flujo de candidatos de PR #197
+
+### Resumen y archivos
+
+Se mantiene la misma rama y PR. El controlador conserva los importes del
+snapshot candidato/definitivo y obtiene readiness live únicamente del ámbito
+activo cuando el usuario puede preparar. Se evita reconstruir dashboards para
+cierres definitivos y se conserva el fallback live necesario cuando no existe
+snapshot para mostrar el informe.
+
+La compatibilidad de fórmula se centralizó en
+CommercialCommissionClosureService::isCandidateFormulaCompatible() y se usa
+tanto en la proyección como en la integridad server-side. Solo Comerciales,
+Delegaciones y Área Manager requieren compatibilidad por periodo; Financieros,
+Call Center y Contact Center mantienen sus contratos específicos. La vista
+bloquea también la re-preparación de candidatos inválidos cuando Call Center
+usa un rango contractual personalizado.
+
+Archivos modificados:
+
+- app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php
+- app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+- resources/views/reports/commercial-commissions/partials/commission-management.blade.php
+- tests/Feature/CommissionMonthClosureTest.php
+- docs/informe-comisiones.md
+- docs/informe-comisiones-financieras.md
+- docs/matriz-trazabilidad-kpi.md
+- docs/ai/DECISIONS.md
+- docs/ai/HANDOFF.md
+
+### Integridad, seguridad y rendimiento
+
+No hay migraciones, cambios de esquema, dependencias, configuración, assets ni
+variables de entorno. No se modifican fórmulas, objetivos, exclusiones,
+permisos, snapshots, cierres ni datos productivos. No hay escrituras GET,
+llamadas Salesforce, sincronizaciones ni consultas N+1 nuevas. Se conserva el
+POST fail-closed de preparación/aprobación y la exportación snapshot-first.
+
+### Pruebas
+
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 79 tests, 777 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+
+Las regresiones nuevas cubren snapshot inválido con readiness live válido,
+snapshot válido con live bloqueado, candidato inexistente, compatibilidad de
+Delegaciones, Área Manager y ámbitos históricos de Financieros/Call
+Center/Contact Center, además de los dos modos de rango personalizado de Call
+Center. Pint y `git diff --check` deben ejecutarse antes del commit final.
+
+### Acciones manuales y pendientes
+
+No requiere migración, Composer, build frontend ni limpieza de caché. La PR
+debe permanecer en draft. El administrador hará personalmente merge y
+despliegue; no se ejecutaron preparaciones, aprobaciones, sincronizaciones ni
+escrituras productivas.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/area_manager/financials/call_center/contact_center
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se corrige la selección de readiness y la guarda de candidato sin cambiar importes ni fórmulas
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: la compatibilidad reutiliza el contrato existente por ámbito y no cambia reglas económicas
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php
+Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]
+Docs-Outside-Reason: el escritor OOXML pertenece a la misma PR histórica y no cambia en esta corrección
+Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php

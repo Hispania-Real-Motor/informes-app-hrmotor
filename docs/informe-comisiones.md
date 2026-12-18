@@ -1,5 +1,26 @@
 # Informe de Comisiones
 
+## 2026-12-18 — readiness live y compatibilidad por ámbito de candidatos
+
+La tarjeta **Gestión de comisiones** conserva los importes del snapshot
+candidato o definitivo que está mostrando. Cuando Administración puede
+preparar, el readiness utilizado para ofrecer «Preparar de nuevo» se obtiene
+del dashboard live actual del único ámbito activo; no se sustituyen con él los
+importes congelados ni se construyen los seis dashboards. Los cierres
+definitivos no se recalculan para pintar la tarjeta.
+
+La compatibilidad de fórmula de la proyección reutiliza el mismo contrato que
+`assertCandidateEconomicIntegrity()`: se exige para Comerciales, Delegaciones
+y Área Manager; Financieros, Call Center y Contact Center no reciben una
+restricción de versión que su aprobación server-side no aplique. La existencia
+del snapshot, los componentes, la integridad económica y los permisos siguen
+siendo guardas independientes y fail-closed.
+
+En Call Center, un rango contractual personalizado bloquea tanto la
+preparación normal como la re-preparación de un candidato inválido. La vista
+mantiene el mensaje para restablecer el mes natural y el POST conserva sus
+validaciones.
+
 ## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
 
 La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la

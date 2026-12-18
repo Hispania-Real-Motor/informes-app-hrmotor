@@ -1,5 +1,13 @@
 # Matriz de trazabilidad de KPIs
 
+## Flujo de candidatos y readiness live — 2026-12-18
+
+| Contrato | Implementación y evidencia | Límite vigente |
+| --- | --- | --- |
+| Fuente de preparación | `CommercialCommissionDashboardController` conserva el snapshot para importes y pasa a `managementOverview()` el dashboard live del único ámbito activo cuando Administración puede preparar. `CommissionMonthClosureTest` cubre candidato inválido/validado con readiness live y snapshot congelado. | No se reconstruyen los seis dashboards, no se recalculan definitivos y una consulta GET no escribe ni modifica snapshots. |
+| Compatibilidad por ámbito | `CommercialCommissionClosureService::isCandidateFormulaCompatible()` se reutiliza por la proyección y `assertCandidateEconomicIntegrity()`. La versión por periodo se exige solo para Comerciales, Delegaciones y Área Manager; Financieros, Call Center y Contact Center mantienen su contrato server-side. | Snapshot, componentes, integridad económica y permisos continúan siendo guardas independientes y fail-closed. |
+| Call Center personalizado | `commission-management.blade.php` prioriza `customRangeBlocksPrepare` también para candidatos inválidos y muestra el restablecimiento del mes natural; las regresiones cubren preparación normal y re-preparación. | No se habilita preparación con filtros contractuales parciales; no cambia la aprobación server-side ni el cierre natural. |
+
 ## Corrección de identidad de matching y admisión operativa de Campañas — 2026-12-15
 
 | Contrato | Implementación y evidencia | Límite vigente |

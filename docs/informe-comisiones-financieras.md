@@ -1,5 +1,15 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-18 — readiness live sin sustituir el candidato financiero
+
+Para Financieros, la tarjeta de gestión conserva el importe del snapshot
+candidato que se está revisando. Si Administración puede preparar de nuevo, el
+readiness se consulta sobre el dashboard live actual del ámbito activo; una
+fuente live bloqueada no reinterpreta ni reemplaza el importe congelado de un
+candidato válido. La compatibilidad histórica de fórmula de Financieros sigue
+el contrato server-side vigente y no hereda la restricción específica de
+Comerciales, Delegaciones o Área Manager.
+
 ## 2026-12-18 — candidato real en Gestión de comisiones
 
 La fila de Financieros dentro de **Gestión de comisiones** conserva el contrato

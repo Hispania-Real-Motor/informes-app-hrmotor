@@ -1,5 +1,21 @@
 # Decisiones técnicas
 
+## 2026-12-18 — readiness live y contratos de fórmula por ámbito
+
+La preparación de un candidato inválido se decide con readiness live del
+ámbito activo, pero la pantalla continúa leyendo los importes del snapshot
+candidato o definitivo. Solo se construye el dashboard live necesario para el
+ámbito activo; un definitivo no se recalcula y un usuario sin permiso de
+preparación no provoca una lectura live adicional cuando ya existe snapshot.
+
+La compatibilidad de versión se centraliza en una única regla reutilizable:
+solo Comerciales, Delegaciones y Área Manager tienen validación de fórmula por
+periodo. Financieros, Call Center y Contact Center conservan sus contratos de
+aprobación actuales. La existencia del snapshot, componentes, integridad y
+permisos no se relaja. Un rango contractual personalizado de Call Center
+bloquea la preparación y la re-preparación en la interfaz, además del control
+server-side existente.
+
 ## 2026-12-18 — estados económicos de Delegaciones y candidato único de aprobación
 
 La presentación ejecutiva de Delegaciones mantiene categorías visibles

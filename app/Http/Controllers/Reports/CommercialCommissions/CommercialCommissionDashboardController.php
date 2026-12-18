@@ -124,6 +124,7 @@ class CommercialCommissionDashboardController extends Controller
         $canonicalCallCenterClosureSummary = $hasCustomCallCenterFilters
             ? $closureService->approvalSummary($payload['month'], 'call_center')
             : null;
+        $livePayload = $payload;
         $closureSnapshot = $closureScope ? $closureService->candidateOrDefinitiveSnapshot($payload['month'], $closureScope) : null;
         if ($closureSnapshot !== null && $closureScope === 'commercials') {
             $payload = $closureSnapshot['commercials'];
@@ -169,11 +170,30 @@ class CommercialCommissionDashboardController extends Controller
             $payload = $areaScope->commercialDashboardByUser($payload, $commercialScope);
         }
 
-        $callCenterPayload = $activeCommissionTab === 'call-center'
-            ? (($callCenterSnapshot ?? null) ?? $callCenterDashboard->build(
+        // Keep the live dataset for readiness checks when a frozen candidate is
+        // displayed. Only the active scope is built here; the snapshot remains
+        // the source of the amounts shown in the page.
+        $canPrepareEconomicClosures = ReportUserAccess::canPrepareEconomicClosures($request);
+        $needsLiveActiveClosureDashboard = $closureSnapshot === null
+            || ($canPrepareEconomicClosures && ($commissionClosure['status'] ?? null) !== CommercialCommissionClosure::STATUS_DEFINITIVE);
+        $liveActiveClosureDashboard = $needsLiveActiveClosureDashboard ? match ($closureScope) {
+            'commercials', 'delegations' => $livePayload,
+            'area_manager' => $areaManagerDashboard->build($payload['month'], $isAreaRestricted ? $areaZoneLabel : null),
+            'financials' => $financialDashboard->build($payload['month']),
+            'call_center' => $callCenterDashboard->build(
                 $payload['month'],
                 is_string($callCenterContractFrom) ? $callCenterContractFrom : null,
-                is_string($callCenterContractTo) ? $callCenterContractTo : null
+                is_string($callCenterContractTo) ? $callCenterContractTo : null,
+            ),
+            'contact_center' => $contactCenterDashboard->build($payload['month']),
+            default => null,
+        } : null;
+
+        $callCenterPayload = $activeCommissionTab === 'call-center'
+            ? (($callCenterSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $callCenterDashboard->build(
+                $payload['month'],
+                is_string($callCenterContractFrom) ? $callCenterContractFrom : null,
+                is_string($callCenterContractTo) ? $callCenterContractTo : null,
             ))
             : $this->emptyCallCenterDashboard(
                 $payload['month'],
@@ -182,16 +202,17 @@ class CommercialCommissionDashboardController extends Controller
                 is_string($callCenterContractTo) ? $callCenterContractTo : null
             );
         $contactCenterPayload = $activeCommissionTab === 'contact-center'
-            ? (($contactCenterSnapshot ?? null) ?? $contactCenterDashboard->build($payload['month']))
+            ? (($contactCenterSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $contactCenterDashboard->build($payload['month']))
             : $this->emptyContactCenterDashboard($payload['month'], $payload['month_label']);
         $areaManagerPayload = $activeCommissionTab === 'area-manager'
             ? (($isAreaRestricted
                 ? data_get($closureSnapshot, 'area_manager_by_zone.'.ReportUserAccess::areaZoneKey($request))
                 : ($closureSnapshot['area_manager'] ?? null))
+                ?? $liveActiveClosureDashboard
                 ?? $areaManagerDashboard->build($payload['month'], $isAreaRestricted ? $areaZoneLabel : null))
             : $this->emptyAreaManagerDashboard($payload['month'], $payload['month_label']);
         $financialPayload = $activeCommissionTab === 'financials'
-            ? (($financialSnapshot ?? null) ?? $financialDashboard->build($payload['month']))
+            ? (($financialSnapshot ?? null) ?? $liveActiveClosureDashboard ?? $financialDashboard->build($payload['month']))
             : $this->emptyFinancialDashboard($payload['month'], $payload['month_label']);
         $universeReconciliation = $this->universeReconciliation(
             $activeCommissionTab,
@@ -201,19 +222,11 @@ class CommercialCommissionDashboardController extends Controller
             $areaManagerPayload,
             $financialPayload,
         );
-        $activeClosureDashboard = match ($closureScope) {
-            'commercials', 'delegations' => $payload,
-            'area_manager' => $areaManagerPayload,
-            'financials' => $financialPayload,
-            'call_center' => $callCenterPayload,
-            'contact_center' => $contactCenterPayload,
-            default => null,
-        };
+        $activeClosureDashboard = $canPrepareEconomicClosures ? $liveActiveClosureDashboard : null;
         $approvalScopes = ReportUserAccess::commissionApprovalScopes($request);
         if ($role === ReportUser::ROLE_FINANCIAL) {
             $approvalScopes = array_values(array_intersect($approvalScopes, ['financials']));
         }
-        $canPrepareEconomicClosures = ReportUserAccess::canPrepareEconomicClosures($request);
         $commissionManagementOverview = $closureService->managementOverview(
             $payload['month'],
             $canPrepareEconomicClosures,
