@@ -64,6 +64,31 @@ Este ajuste es de presentación, trazabilidad y protección de la acción de
 aprobación. No cambia fórmulas, universos, objetivos, fuentes, permisos,
 snapshots aprobados ni cierres, y no requiere migraciones, dependencias nuevas
 ni build de frontend.
+## 2026-12-15 — Financieros: staging VN/VO y sustitución temporal de Cristina
+
+La pestaña **Financieros** conserva su universo mensual y sus fórmulas
+históricas, pero desde `2026-12-01` calcula por separado los segmentos VN y VO
+cuando existen datos locales válidos. La cartera VN financiada y la cartera VO
+original de Zona Cristina se atribuyen inicialmente a Denisse mediante
+vigencias locales; la cartera original se conserva para auditoría y no se
+reasignan otras pestañas de Comisiones.
+
+El contrato canónico Salesforce/API de esos dos campos de clasificación sigue
+pendiente. `financial_vehicle_segment` y `financial_financing_status` son
+columnas de staging local: el sincronizador vigente no las selecciona ni las
+persiste desde Salesforce y no se documenta ningún API name por conjetura. El
+flag de verificación está cerrado por defecto, por lo que diciembre y meses
+posteriores permanecen no listos para cierre/exportación hasta verificar la
+fuente externa. La discrepancia y la cadena completa están en la [guía de
+Financieros](informe-comisiones-financieras.md) y en la [matriz de
+trazabilidad](matriz-trazabilidad-kpi.md).
+
+La atribución temporal se resuelve por la fecha de firma de cada Opportunity
+con intervalos semiabiertos; un candidato financiero de diciembre que no
+contenga la evidencia VN/VO exigida se bloquea también en pantalla,
+aprobación y XLSX. Los snapshots definitivos históricos se conservan sin
+reinterpretarse. No se ha añadido una política de cancelaciones o
+regularizaciones.
 
 ## 2026-12-15 — rol Contact Center de solo lectura
 
@@ -1081,11 +1106,15 @@ Resumen funcional:
   citas y Opportunity por mes de evento; incluye además un bloque independiente
   de Responsable Contact Center basado en las entregas elegibles de compañía.
 - Área Manager: ámbito de zona y delegaciones normalizadas.
-- Financieros: ventas/cambios por fecha de firma y zona financiera. Los bloques 1
-  y 3 usan todo el universo elegible; el bloque 2 usa solo operaciones con interés
-  informado y no excluido. Carlos/Cristina conservan los tres bloques; desde
-  2026-06 Irene/Nuria usan exclusivamente comisión neta por 0,005. La comisión
-  final se recalcula sobre la réplica local.
+- Financieros: ventas/cambios por fecha de firma y zona financiera. Desde
+  `2026-12-01`, VN/VO se agrupan por segmento y responsable efectivo cuando la
+  clasificación local es válida; VN no financiada se excluye y una clasificación
+  ausente no se convierte en VO. Los bloques 1 y 3 usan todo el universo elegible;
+  el bloque 2 usa solo operaciones con interés informado y no excluido.
+  Carlos/Cristina conservan los tres bloques históricos; desde 2026-06 Irene/Nuria
+  usan exclusivamente comisión neta por 0,005. La comisión final se recalcula
+  sobre la réplica local y no se publica como definitiva si falta el contrato
+  externo de clasificación.
 
 La identidad principal de una persona es Salesforce User ID; el nombre es solo
 una etiqueta y no debe usarse para unir registros.
@@ -1191,8 +1220,10 @@ El Auditor de comisiones no recibe administración de usuarios, configuración d
 fórmulas ni cierres. Márgenes, penalizaciones y comisiones globales se filtran en
 servidor; ocultar una pestaña en Blade no sustituye la autorización de endpoint,
 exportación, fila y columna. El detalle financiero asignado no incluye la
-conciliación/diagnóstico interno, no habilita exportaciones ni se propaga a
-otros scopes. Una asignación inactiva, eliminada, incoherente o perteneciente a
+conciliación/diagnóstico interno ni se propaga a otros scopes. Como excepción
+acotada, un aprobador activo de `financials` puede descargar el XLSX financiero
+que sustenta esa aprobación; no puede descargar otros scopes ni CSV de
+auditoría. Una asignación inactiva, eliminada, incoherente o perteneciente a
 otro usuario falla cerrada.
 
 ## Penalizaciones financieras

@@ -16,10 +16,12 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardServ
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDelegationReviewsService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\ContactCenterCommissions\ContactCenterCommissionDashboardService;
+use App\Services\Reports\FinancialCommissions\FinancialCommissionAttributionService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -44,6 +46,12 @@ class CommercialCommissionDashboardTest extends TestCase
                 'average_rating' => null,
             ], 200),
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+        parent::tearDown();
     }
 
     public function test_store_manager_export_reserves_definitive_label_for_approved_snapshots(): void
@@ -1289,6 +1297,385 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertStringNotContainsString('Com. bloque 1', $section);
         $this->assertStringNotContainsString('Com. bloque 2', $section);
         $this->assertStringNotContainsString('Com. bloque 3', $section);
+    }
+
+    public function test_dashboard_financieros_separa_vn_vo_y_consolida_denisse_desde_diciembre(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        foreach ([
+            [
+                'id' => 'FIN-DEC-VN-CRISTINA', 'segment' => 'vn', 'financing_status' => 'financed',
+                'zone' => 'Zona Cristina', 'delegation' => 'Bilbao', 'total' => 100000,
+                'financed' => 50000, 'commission' => 10000, 'discount' => 1000, 'guarantee' => 3000,
+            ],
+            [
+                'id' => 'FIN-DEC-VN-CARLOS', 'segment' => 'vn', 'financing_status' => 'financed',
+                'zone' => 'Zona Carlos', 'delegation' => 'Rivas', 'total' => 20000,
+                'financed' => 10000, 'commission' => 2000, 'discount' => 200, 'guarantee' => 500,
+            ],
+            [
+                'id' => 'FIN-DEC-VN-NO-FIN', 'segment' => 'vn', 'financing_status' => 'not_financed',
+                'zone' => 'Zona Cristina', 'delegation' => 'Bilbao', 'total' => 10000,
+                'financed' => 0, 'commission' => 100, 'discount' => 0, 'guarantee' => 0,
+            ],
+            [
+                'id' => 'FIN-DEC-VO-CRISTINA', 'segment' => 'vo', 'financing_status' => null,
+                'zone' => 'Zona Cristina', 'delegation' => 'Bilbao', 'total' => 50000,
+                'financed' => 25000, 'commission' => 5000, 'discount' => 500, 'guarantee' => 2000,
+            ],
+            [
+                'id' => 'FIN-DEC-VO-CARLOS', 'segment' => 'vo', 'financing_status' => null,
+                'zone' => 'Zona Carlos', 'delegation' => 'Rivas', 'total' => 40000,
+                'financed' => 20000, 'commission' => 4000, 'discount' => 400, 'guarantee' => 1000,
+            ],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'opportunity_record_type_formula' => 'Venta',
+                'owner_delegation' => $operation['delegation'],
+                'financial_zone' => $operation['zone'],
+                'financial_vehicle_segment' => $operation['segment'],
+                'financial_financing_status' => $operation['financing_status'],
+                'opo_for_importe_total' => $operation['total'],
+                'importe_financiado' => $operation['financed'],
+                'financial_commission' => $operation['commission'],
+                'financial_discount' => $operation['discount'],
+                'garantia_total' => $operation['guarantee'],
+                'interest_rate' => '6,99%',
+                'cv_signed_date' => '2026-12-15',
+            ]);
+        }
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertTrue($payload['ready']);
+        $this->assertSame(4, $payload['diagnostics']['eligible_operations_count']);
+        $this->assertSame(1, $payload['diagnostics']['vn_not_financed_operations_count']);
+        $this->assertSame(3, $payload['diagnostics']['classified_vn_operations_count']);
+        $this->assertSame(2, $payload['diagnostics']['financed_vn_operations_count']);
+        $this->assertSame(2, $payload['diagnostics']['classified_vo_operations_count']);
+        $this->assertCount(2, $payload['summary_rows']);
+        $this->assertNull(collect($payload['summary_rows'])->firstWhere('responsible_key', 'zona_cristina'));
+
+        $denisseVn = collect($payload['segment_summary_rows'])
+            ->first(fn (array $row): bool => $row['responsible_key'] === 'denisse_aguirre' && $row['segment'] === 'vn');
+        $denisseVo = collect($payload['segment_summary_rows'])
+            ->first(fn (array $row): bool => $row['responsible_key'] === 'denisse_aguirre' && $row['segment'] === 'vo');
+        $denisse = collect($payload['summary_rows'])->firstWhere('responsible_key', 'denisse_aguirre');
+
+        $this->assertNotNull($denisseVn);
+        $this->assertNotNull($denisseVo);
+        $this->assertSame('denisse.aguirre@hrmotor.com', $denisseVn['responsible_email']);
+        $this->assertSame('denisse.aguirre@hrmotor.com', $denisseVo['responsible_email']);
+        $this->assertSame('vn_financiado', $denisseVn['portfolio_key']);
+        $this->assertSame('VN financiada (transversal)', $denisseVn['portfolio_label']);
+        $this->assertNull($denisseVn['original_responsible_label']);
+        $this->assertSame('zona_cristina', $denisseVo['portfolio_key']);
+        $this->assertSame('Cristina', $denisseVo['portfolio_label']);
+        $this->assertSame('Cristina', $denisseVo['original_responsible_label']);
+        $this->assertEqualsWithDelta(223.0, $denisseVn['final_commission'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $denisseVo['final_commission'], 0.001);
+        $this->assertEqualsWithDelta(323.0, $denisse['final_commission'], 0.001);
+        $this->assertEqualsWithDelta(
+            $denisse['final_commission'],
+            collect($payload['delegation_rows'])->where('responsible_key', 'denisse_aguirre')->sum('final_commission'),
+            0.001,
+        );
+        $this->assertEqualsWithDelta(
+            $denisseVn['final_commission'],
+            collect($payload['delegation_rows'])->where('responsible_key', 'denisse_aguirre')->where('segment', 'vn')->sum('final_commission'),
+            0.001,
+        );
+        $this->assertEqualsWithDelta(
+            $denisseVo['final_commission'],
+            collect($payload['delegation_rows'])->where('responsible_key', 'denisse_aguirre')->where('segment', 'vo')->sum('final_commission'),
+            0.001,
+        );
+        $this->assertEqualsCanonicalizing(
+            ['FIN-DEC-VN-CRISTINA', 'FIN-DEC-VN-CARLOS', 'FIN-DEC-VO-CRISTINA', 'FIN-DEC-VO-CARLOS'],
+            collect($payload['detail_rows'])->pluck('opportunity_id')->all(),
+        );
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales?tab=financials&month=2026-12')
+            ->assertOk()
+            ->assertSee('VN financiada (transversal)')
+            ->assertSee('Cartera original');
+    }
+
+    public function test_dashboard_financieros_aplica_tramos_independientes_por_segmento(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-SEGMENT-TRANCHE-VN',
+            'name' => 'VN con tramo alto',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'financial_vehicle_segment' => 'vn',
+            'financial_financing_status' => 'financed',
+            'opo_for_importe_total' => 1000,
+            'importe_financiado' => 600,
+            'financial_commission' => 100,
+            'financial_discount' => 0,
+            'garantia_total' => 60,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-12-15',
+        ]);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-SEGMENT-TRANCHE-VO',
+            'name' => 'VO con tramo bajo',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'financial_vehicle_segment' => 'vo',
+            'opo_for_importe_total' => 1000,
+            'importe_financiado' => 200,
+            'financial_commission' => 100,
+            'financial_discount' => 0,
+            'garantia_total' => 0,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-12-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+        $vn = collect($payload['segment_summary_rows'])->firstWhere('segment', 'vn');
+        $vo = collect($payload['segment_summary_rows'])->firstWhere('segment', 'vo');
+
+        $this->assertTrue($payload['ready']);
+        $this->assertEqualsWithDelta(0.0125, $vn['financed_incentive'], 0.0001);
+        $this->assertEqualsWithDelta(0.001, $vo['financed_incentive'], 0.0001);
+        $this->assertNotEquals($vn['financed_incentive'], $vo['financed_incentive']);
+        $this->assertEqualsWithDelta(
+            $vn['final_commission'] + $vo['final_commission'],
+            collect($payload['summary_rows'])->firstWhere('responsible_key', 'denisse_aguirre')['final_commission'],
+            0.001,
+        );
+    }
+
+    public function test_dashboard_financieros_usa_solo_financiado_elegible_para_rentabilidad_consolidada(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        foreach ([
+            ['id' => 'FIN-PROFIT-ELIGIBLE', 'interest' => '6,99%', 'financed' => 100, 'commission' => 100],
+            ['id' => 'FIN-PROFIT-EXCLUDED', 'interest' => '3,99%', 'financed' => 900, 'commission' => 900],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'opportunity_record_type_formula' => 'Venta',
+                'owner_delegation' => 'Bilbao',
+                'financial_zone' => 'Zona Cristina',
+                'financial_vehicle_segment' => 'vn',
+                'financial_financing_status' => 'financed',
+                'opo_for_importe_total' => 1000,
+                'importe_financiado' => $operation['financed'],
+                'financial_commission' => $operation['commission'],
+                'financial_discount' => 0,
+                'garantia_total' => 0,
+                'interest_rate' => $operation['interest'],
+                'cv_signed_date' => '2026-12-15',
+            ]);
+        }
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+        $segment = collect($payload['segment_summary_rows'])->firstWhere('segment', 'vn');
+        $consolidated = collect($payload['summary_rows'])->firstWhere('responsible_key', 'denisse_aguirre');
+
+        $this->assertSame(1, $payload['diagnostics']['profitability_eligible_operations_count']);
+        $this->assertEqualsWithDelta(100.0, $segment['profitability_eligible_amount_financed'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $segment['profitability_percentage'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $consolidated['profitability_eligible_amount_financed'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $consolidated['profitability_percentage'], 0.001);
+        $this->assertNull($consolidated['profitability_incentive']);
+    }
+
+    public function test_financial_aggregation_labels_mixed_portfolios_instead_of_selecting_the_first(): void
+    {
+        $method = (new \ReflectionClass(FinancialCommissionDashboardService::class))->getMethod('sourceSummary');
+        $method->setAccessible(true);
+
+        $summary = $method->invoke(app(FinancialCommissionDashboardService::class), collect([
+            ['portfolio_key' => 'vn_financiado', 'original_responsible_label' => null, 'zone_name' => 'Zona Cristina'],
+            ['portfolio_key' => 'zona_cristina', 'original_responsible_label' => 'Cristina', 'zone_name' => 'Zona Cristina'],
+        ]));
+
+        $this->assertNull($summary['portfolio_key']);
+        $this->assertSame('Varias carteras', $summary['portfolio_label']);
+        $this->assertSame(['vn_financiado', 'zona_cristina'], $summary['portfolio_keys']);
+        $this->assertSame('Cristina', $summary['original_responsible_label']);
+    }
+
+    public function test_dashboard_financieros_resuelve_el_beneficiario_por_fecha_de_operacion_en_un_mismo_mes(): void
+    {
+        CarbonImmutable::setTestNow('2027-07-05 10:00:00');
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        app(FinancialCommissionAttributionService::class)->transition(
+            'zona_cristina',
+            'vo',
+            '2027-06-15',
+            'zona_cristina',
+            'Cristina',
+            'Retorno futuro sintético para probar la frontera intra-mes.',
+        );
+
+        foreach ([
+            [
+                'id' => 'FIN-MIDMONTH-VO-DENISSE',
+                'date' => '2027-06-14',
+                'segment' => 'vo',
+                'status' => null,
+            ],
+            [
+                'id' => 'FIN-MIDMONTH-VO-CRISTINA',
+                'date' => '2027-06-15',
+                'segment' => 'vo',
+                'status' => null,
+            ],
+            [
+                'id' => 'FIN-MIDMONTH-VN-DENISSE',
+                'date' => '2027-06-20',
+                'segment' => 'vn',
+                'status' => 'financed',
+            ],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'opportunity_record_type_formula' => 'Venta',
+                'owner_delegation' => 'Bilbao',
+                'financial_zone' => 'Zona Cristina',
+                'financial_vehicle_segment' => $operation['segment'],
+                'financial_financing_status' => $operation['status'],
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => $operation['segment'] === 'vn' ? 5000 : 4000,
+                'financial_commission' => 100,
+                'financial_discount' => 0,
+                'garantia_total' => 0,
+                'interest_rate' => '6,99%',
+                'cv_signed_date' => $operation['date'],
+            ]);
+        }
+
+        $attributionQueries = 0;
+        DB::listen(function (object $query) use (&$attributionQueries): void {
+            if (str_contains((string) ($query->sql ?? ''), 'commercial_commission_financial_attributions')) {
+                $attributionQueries++;
+            }
+        });
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2027-06');
+        $details = collect($payload['detail_rows'])->keyBy('opportunity_id');
+
+        $this->assertTrue($payload['ready']);
+        $this->assertSame(1, $attributionQueries, 'La atribución temporal debe cargarse una sola vez por informe, sin N+1.');
+        $this->assertSame('Denisse Aguirre', $details['FIN-MIDMONTH-VO-DENISSE']['summary_label']);
+        $this->assertSame('Cristina', $details['FIN-MIDMONTH-VO-CRISTINA']['summary_label']);
+        $this->assertSame('Denisse Aguirre', $details['FIN-MIDMONTH-VN-DENISSE']['summary_label']);
+        $this->assertSame('2027-06-15', $details['FIN-MIDMONTH-VO-DENISSE']['attribution_effective_until']);
+        $this->assertSame('2027-06-15', $details['FIN-MIDMONTH-VO-CRISTINA']['attribution_effective_from']);
+        $this->assertCount(2, collect($payload['summary_rows']));
+    }
+
+    public function test_dashboard_financieros_bloquea_clasificacion_vn_vo_ausente_sin_convertirla_en_vo(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-DEC-UNKNOWN-SEGMENT',
+            'name' => 'Clasificacion pendiente',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'opo_for_importe_total' => 10000,
+            'importe_financiado' => 5000,
+            'financial_commission' => 1000,
+            'financial_discount' => 100,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-12-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertFalse($payload['ready']);
+        $this->assertEmpty($payload['summary_rows']);
+        $this->assertSame(1, $payload['diagnostics']['vehicle_classification_review_operations_count']);
+        $this->assertStringContainsString('no se asignan automáticamente a VO', implode(' ', $payload['issues']));
+        $this->assertSame(['FIN-DEC-UNKNOWN-SEGMENT'], $payload['diagnostics']['vehicle_classification_review_opportunity_ids']);
+    }
+
+    public function test_dashboard_financieros_conserva_el_comportamiento_historico_antes_de_diciembre(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', false);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-NOV-HISTORICAL',
+            'name' => 'Historica Cristina',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'opo_for_importe_total' => 10000,
+            'importe_financiado' => 5000,
+            'financial_commission' => 1000,
+            'financial_discount' => 100,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-11-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-11');
+        $row = collect($payload['summary_rows'])->firstWhere('responsible_key', 'zona_cristina');
+
+        $this->assertTrue($payload['ready']);
+        $this->assertNotNull($row);
+        $this->assertSame([], $payload['segment_summary_rows']);
+        $this->assertSame('legacy', $row['segment']);
+    }
+
+    public function test_dashboard_financieros_no_publica_diciembre_sin_contrato_validado_aunque_haya_datos_sinteticos(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', false);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-DEC-CONTRACT-PENDING',
+            'name' => 'Contrato pendiente',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Rivas',
+            'financial_zone' => 'Zona Carlos',
+            'financial_vehicle_segment' => 'vo',
+            'financial_financing_status' => 'financed',
+            'opo_for_importe_total' => 10000,
+            'importe_financiado' => 5000,
+            'financial_commission' => 1000,
+            'financial_discount' => 100,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-12-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertFalse($payload['ready']);
+        $this->assertStringContainsString('contrato de clasificación VN/VO', implode(' ', $payload['issues']));
     }
 
     public function test_dashboard_financieros_respeta_limites_tipo_y_etapa_del_universo_mensual(): void
