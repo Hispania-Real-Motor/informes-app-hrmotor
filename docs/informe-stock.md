@@ -479,3 +479,11 @@ cálculos, permisos, cierres o exportaciones del informe de Stock.
 Las rutas POST de preparación y aprobación extraordinarias pertenecen
 exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
 acciones, fuentes, permisos, cierres ni datos al informe de Stock.
+
+### Aislamiento de la clasificación financiera VN/VO — 2026-12-21
+
+La integración de comisiones financieras añade campos de staging local a
+`SalesforceOpportunity` para la atribución VN/VO. No cambia la fuente, el
+universo, los filtros, cálculos, cierres, snapshots, permisos ni exportaciones
+de Stock; el flag Salesforce permanece cerrado y no se ejecuta una
+sincronización externa desde esta PR.

@@ -51,6 +51,12 @@ atribución, `public/build/manifest.json` y el CSS generado, además de
 la matriz de trazabilidad. `PROJECT_CONTEXT.md` no se modifica: no cambia la
 arquitectura general ni una convención transversal.
 
+Por el mapeo compartido de `SalesforceOpportunity`, también se documentó el
+aislamiento sin impacto en `docs/informe-campanas.md`,
+`docs/informe-reservas-ventas.md` y `docs/informe-stock.md`: no cambian sus
+fuentes, universos, filtros, cálculos, cierres, snapshots, permisos ni
+exportaciones.
+
 ### Base de datos, seguridad y rendimiento
 
 Las únicas migraciones financieras son las ya introducidas por la rama de
