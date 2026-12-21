@@ -139,7 +139,7 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
             $periods = $this->periods($portfolio, $segment);
             $this->assertSame(3, $periods->count());
             $this->assertSame(
-                ['2026-01-01', '2027-01-01', '2027-03-01'],
+                $this->expectedEffectiveDates(['2026-01-01'], $outcomes, '2027-05-01'),
                 $periods->pluck('effective_from')->map(static fn (string $date): string => substr($date, 0, 10))->all(),
             );
             $this->assertSame(1, $periods->whereNull('effective_until')->count());
@@ -177,7 +177,7 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
             $periods = $this->periods($portfolio, $segment);
             $this->assertSame(4, $periods->count());
             $this->assertSame(
-                ['2026-01-01', '2027-01-01', '2027-04-01', '2027-06-01'],
+                $this->expectedEffectiveDates(['2026-01-01', '2027-01-01'], $outcomes, '2027-08-01'),
                 $periods->pluck('effective_from')->map(static fn (string $date): string => substr($date, 0, 10))->all(),
             );
             $this->assertNoOverlaps($periods);
@@ -294,7 +294,7 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
 
     /**
      * @param  array<int, array{0: string, 1: string, 2: string}>  $transitions
-     * @return array<int, array{exit_code: int, payload: array<string, mixed>}>
+     * @return array<int, array{effective_from: string, exit_code: int, payload: array<string, mixed>}>
      */
     private function runConcurrentTransitions(string $portfolio, string $segment, array $transitions): array
     {
@@ -323,7 +323,12 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
                     $responsibleLabel,
                     'Concurrent synthetic portfolio transition.',
                 );
-                $workers[] = compact('process', 'result', 'barrier');
+                $workers[] = [
+                    'process' => $process,
+                    'result' => $result,
+                    'barrier' => $barrier,
+                    'effective_from' => $effectiveFrom,
+                ];
             }
 
             touch($barrier);
@@ -343,7 +348,11 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
                     $this->assertStringContainsString('vigencia se solapa', $payload['message'] ?? '', $diagnostic);
                 }
 
-                $outcomes[] = ['exit_code' => $exitCode, 'payload' => $payload];
+                $outcomes[] = [
+                    'effective_from' => $worker['effective_from'],
+                    'exit_code' => $exitCode,
+                    'payload' => $payload,
+                ];
             }
 
             return $outcomes;
@@ -416,7 +425,7 @@ PHP;
         return $process;
     }
 
-    /** @param array<int, array{process: Process, result: string, barrier: string}> $workers */
+    /** @param array<int, array{process: Process, result: string, barrier: string, effective_from: string}> $workers */
     private function stopWorkers(array $workers): void
     {
         foreach ($workers as $worker) {
@@ -432,7 +441,7 @@ PHP;
         }
     }
 
-    /** @param array<int, array{exit_code: int, payload: array<string, mixed>}> $outcomes */
+    /** @param array<int, array{effective_from: string, exit_code: int, payload: array<string, mixed>}> $outcomes */
     private function retryAfterExpectedFutureOverlap(
         array $outcomes,
         string $portfolio,
@@ -457,6 +466,30 @@ PHP;
                 'Retry after the concurrent future overlap was rejected.',
             );
         }
+    }
+
+    /**
+     * @param  array<int, string>  $baseDates
+     * @param  array<int, array{effective_from: string, exit_code: int, payload: array<string, mixed>}>  $outcomes
+     * @return array<int, string>
+     */
+    private function expectedEffectiveDates(array $baseDates, array $outcomes, string $retryDate): array
+    {
+        $dates = $baseDates;
+
+        foreach ($outcomes as $outcome) {
+            if ($outcome['exit_code'] === 0) {
+                $dates[] = $outcome['effective_from'];
+            }
+        }
+
+        if (array_filter($outcomes, static fn (array $outcome): bool => $outcome['exit_code'] !== 0) !== []) {
+            $dates[] = $retryDate;
+        }
+
+        sort($dates);
+
+        return $dates;
     }
 
     private function periods(string $portfolio, string $segment)
