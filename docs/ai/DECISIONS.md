@@ -2947,3 +2947,19 @@ en `store_manager_issues`. El campo no se acepta por estar simplemente lleno:
 cualquier mensaje operativo distinto, reconocido pero no respaldado, o mezcla
 con otra incidencia mantiene el rechazo fail-closed. La excepción de Castellón
 y el resto de gates de cierre no cambian.
+
+## 2026-12-21 — disponibilidad parcial de la exportación general financiera
+
+La rama general de exportación para Dirección y Administración debe reutilizar
+el resolver financiero central y no construir un dashboard financiero paralelo.
+Un snapshot definitivo o candidato válido alimenta las hojas históricas y el
+desglose VN/VO desde el mismo payload que pantalla y auditoría; así se evita
+recalcular un periodo definitivo o contabilizar una operación dos veces.
+
+Cuando el ámbito Financieros no es certificable, el libro general conserva los
+ámbitos que sí son exportables y representa Financieros con una hoja textual
+pendiente, sin importes, ceros ni incidencias internas. La exportación dedicada
+de Financiero/Auditor sigue bloqueando fail-closed. Esta decisión mantiene la
+integridad financiera sin convertir un bloqueo de una pestaña en un bloqueo
+silencioso de los demás ámbitos, y no modifica permisos, cierres, migraciones,
+Salesforce ni la política de regularizaciones.

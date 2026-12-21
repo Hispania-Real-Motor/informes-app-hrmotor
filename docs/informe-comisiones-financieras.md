@@ -26,6 +26,36 @@ la interfaz no muestra Aprobar y ofrece preparar de nuevo solo cuando el
 readiness live del ámbito activo lo permite. `approve()` mantiene la validación
 server-side y el cierre fail-closed. No se modifican fórmulas financieras,
 permisos, snapshots definitivos ni cierres.
+
+## 2026-12-21 — exportación general P7: paridad y disponibilidad parcial
+
+La exportación general de Comisiones para Dirección y Administración reutiliza
+`financialExportPayload()` y el mismo resolver central que la pantalla, la
+auditoría y la exportación financiera asignada. La prioridad es un snapshot
+definitivo; después, un candidato válido con su integridad comprobada. Un
+periodo financiero definitivo no se recalcula en vivo.
+
+Cuando el payload financiero está listo, el libro general conserva la hoja
+histórica `Financieros` y añade `Financieros detalle` y `Detalle financieros`
+cuando existen filas, incluyendo el desglose VN/VO y sus Opportunity IDs. Las
+hojas de resumen, segmentos/delegaciones y detalle se generan desde ese único
+payload; no se suma de nuevo una operación entre niveles.
+
+Si Financieros no es certificable, la exportación general no bloquea los demás
+ámbitos autorizados. Conserva sus hojas y añade una hoja `Financieros` textual
+con estado **Pendiente de certificación**, periodo y la indicación de que no
+hay importes ni desglose disponibles. Esa hoja no contiene celdas numéricas ni
+expone importes parciales, ceros engañosos o el detalle técnico de las
+incidencias. La exportación dedicada de Financiero y del Auditor asignado
+mantiene su respuesta de conflicto cuando el payload no está listo.
+
+Con
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, el comportamiento
+de diciembre sigue siendo conservador: no se restaura automáticamente la
+lógica financiera anterior ni se inventa una clasificación VN/VO. Los demás
+ámbitos pueden exportarse si sus propios contratos son certificables; Financieros
+queda identificado como pendiente hasta disponer del contrato Salesforce real.
+
 ## Vigencia funcional 2026-12 — VN/VO y sustitucion temporal de Cristina
 
 Esta adenda describe el comportamiento implementado para los periodos desde
@@ -354,7 +384,7 @@ primera cartera cuando hay valores mixtos. El Blade solo presenta valores ya
 calculados; las filas en revision no entran en `detail_rows`, pero sus IDs se
 conservan en diagnostico.
 
-El XLSX de Financieros usa la misma fuente que la pantalla: `Financieros` para
+El XLSX financiero dedicado usa la misma fuente que la pantalla: `Financieros` para
 el consolidado histórico, `Financieros detalle` para segmentos/delegaciones y,
 cuando hay filas incluidas, `Detalle financieros` con estado de clasificacion,
 financiacion, responsable original/efectivo, cartera original y vigencia de atribucion. `Financieros detalle`
@@ -365,6 +395,14 @@ snapshot candidato/definitivo de `financials` si existe y, en su ausencia, el
 calculo live. Si `ready=false`, responde conflicto y no exporta. Un candidato
 obsoleto de diciembre no puede saltarse este control por ser una fila
 persistida; los snapshots definitivos históricos se conservan.
+
+La exportación general de Dirección y Administración aplica el mismo payload y
+las mismas tres hojas cuando está listo. Si `ready=false`, no responde conflicto
+por el ámbito financiero: conserva las hojas certificables de los demás ámbitos
+y sustituye Financieros por una hoja textual pendiente, sin importes ni celdas
+numéricas. La diferencia es únicamente de disponibilidad parcial del libro
+general; no relaja la integridad financiera ni cambia el contrato de la
+exportación dedicada.
 
 Por redondeo a centimos, la ultima delegacion de un responsable puede recibir un
 ajuste maximo de centimos para garantizar:
@@ -572,9 +610,10 @@ Un candidato financiero de diciembre de 2026 o posterior solo es válido si la
 configuración vigente mantiene `contract_verified=true` y el snapshot conserva
 los marcadores VN/VO, contadores de revisión y desglose exigidos. Si el flag se
 desactiva después de preparar el candidato, la pestaña general vacía el
-desglose económico, la auditoría no proyecta filas, la exportación devuelve
-conflicto y la aprobación falla cerrado. Esta revalidación no se aplica a un
-snapshot definitivo histórico.
+desglose económico, la auditoría no proyecta filas, la exportación dedicada
+devuelve conflicto y la exportación general representa Financieros como
+pendiente sin importes; la aprobación falla cerrado. Esta revalidación no se
+aplica a un snapshot definitivo histórico.
 
 Las vigencias se consultan una vez por informe y `activeIndex()` devuelve solo
 una atribución cuando la cartera/segmento no tiene solapamientos. Una transición

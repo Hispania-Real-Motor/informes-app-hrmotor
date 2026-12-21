@@ -28,6 +28,29 @@ preparación normal como la re-preparación de un candidato inválido. La vista
 mantiene el mensaje para restablecer el mes natural y el POST conserva sus
 validaciones.
 
+## 2026-12-21 — exportación general y disponibilidad financiera parcial
+
+La exportación general de `/informes/comisiones-comerciales/export/comisiones.xlsx`
+para Dirección y Administración resuelve también Financieros mediante el
+payload central usado por la pantalla y la auditoría. Prioriza el snapshot
+definitivo y, en su ausencia, un candidato válido; no reconstruye en vivo un
+periodo financiero definitivo. Cuando está listo, conserva la hoja histórica
+`Financieros` y sus hojas de detalle existentes, incluido el desglose VN/VO.
+
+Si Financieros no es certificable, el libro general sigue exportando los demás
+ámbitos que sí cumplen sus propios contratos y añade una hoja `Financieros`
+textual marcada como **Pendiente de certificación**. No proyecta importes
+parciales, ceros económicos ni desglose financiero; tampoco muestra las
+incidencias internas. La exportación dedicada de Financiero y del Auditor
+asignado conserva su bloqueo fail-closed, y ningún perfil obtiene acceso
+financiero nuevo.
+
+En diciembre, mientras
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, este fallback no
+reactiva la lógica financiera anterior ni clasifica VN/VO por heurísticas. Solo
+los ámbitos con evidencia y certificación propia se incluyen con importes; la
+certificación financiera queda pendiente hasta verificar el contrato Salesforce.
+
 ## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
 
 La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la

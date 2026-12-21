@@ -936,16 +936,14 @@ class CommercialCommissionDashboardController extends Controller
             unset($areaManagerPayload);
             gc_collect_cycles();
 
-            $financialPayload = $financialDashboard->build($month);
-            abort_unless($financialPayload['ready'], 409, implode(' | ', $financialPayload['issues']));
-            $sheets[] = $this->commissionSheet(
-                'Financieros',
-                'Responsable/Zona financiera',
-                $financialPayload['summary_rows'] ?? [],
-                'summary_label',
-                'final_commission',
-            );
-            unset($financialPayload);
+            $financialPayload = $this->financialExportPayload($request, $financialDashboard, $closureService, $monthResolver);
+            $financialSheets = ($financialPayload['ready'] ?? false) === true
+                ? $this->financialExportSheets($financialPayload)
+                : [$this->financialUnavailableSheet($financialPayload)];
+            foreach ($financialSheets as $financialSheet) {
+                $sheets[] = $financialSheet;
+            }
+            unset($financialPayload, $financialSheets);
             gc_collect_cycles();
 
             $path = $workbookWriter->write($sheets);
@@ -1457,6 +1455,20 @@ class CommercialCommissionDashboardController extends Controller
         }
 
         return $sheets;
+    }
+
+    /** @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string>>} */
+    private function financialUnavailableSheet(array $payload): array
+    {
+        return [
+            'name' => 'Financieros',
+            'headers' => ['Estado financiero', 'Periodo', 'Detalle'],
+            'rows' => [[
+                'Pendiente de certificación',
+                (string) ($payload['month'] ?? '-'),
+                'No disponible: no se exportan importes ni desglose financiero.',
+            ]],
+        ];
     }
 
     /** @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string|float>>} */

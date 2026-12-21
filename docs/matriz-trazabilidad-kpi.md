@@ -1,5 +1,18 @@
 # Matriz de trazabilidad de KPIs
 
+## Exportación general financiera P7 — 2026-12-21
+
+Esta ficha documenta la disponibilidad parcial del libro general; no cambia
+fórmulas, fuentes Salesforce, cierres ni permisos.
+
+| Contrato | Implementación y evidencia | Estado y límites |
+| --- | --- | --- |
+| Resolución única | `CommercialCommissionDashboardController::exportCommissionsXlsx()` reutiliza `financialExportPayload()` para la rama general y `financialExportSheets()` para las hojas financieras. | Se prioriza snapshot definitivo y después candidato válido; un definitivo no se recalcula en vivo. Pantalla, auditoría y XLSX reciben el mismo payload. |
+| Hojas financieras | `financialExportSheets()` conserva `Financieros` y genera `Financieros detalle`/`Detalle financieros` cuando hay filas; `CommercialCommissionDashboardTest::test_general_export_uses_definitive_financial_snapshot_for_director_and_admin_with_vn_vo_breakdown` inspecciona el ZIP real. | VN/VO e IDs proceden del snapshot. Los niveles incluyen una nota de no suma para evitar dobles contabilizaciones; no se añaden hojas históricas alternativas. |
+| Financieros no certificable | `financialUnavailableSheet()` produce una única hoja textual `Financieros` con estado pendiente cuando el payload no está listo. `test_general_export_keeps_other_scopes_when_december_financials_are_not_certifiable` comprueba el libro real. | Dirección/Administración conserva los demás ámbitos certificables. La hoja financiera no contiene celdas numéricas, ceros ni importes parciales y no expone incidencias internas. La exportación financiera dedicada sigue fail-closed con conflicto. |
+| Flag y autorización | `financialExportPayload()` conserva las guardas del servicio financiero y `canExportReport()`/la rama dedicada no cambian. | `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` no restaura la lógica anterior ni crea heurísticas. No se concede acceso a Comerciales, Delegaciones, Área Manager, Financiero o Auditor fuera de sus permisos vigentes. |
+| Candidatos y regresiones | `test_general_export_uses_a_valid_financial_candidate_and_replaces_a_stale_candidate_with_pending_sheet` cubre candidato válido y obsoleto; `CommissionScopeApproverTest` y `CommissionVisibilitySecurityTest` cubren alcance. | La evidencia local es sintética y no certifica el contrato Salesforce productivo. No hay migraciones ni sincronización Salesforce en esta corrección. |
+
 ## Corrección integral de Campañas: cobertura, presentación y revisiones — 2026-12-16
 
 Base contrastada: `origin/main` (`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y

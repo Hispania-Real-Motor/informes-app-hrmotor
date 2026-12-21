@@ -17494,3 +17494,103 @@ Docs-Matrix-Impact: updated
 Docs-Scope: financials, commissions
 Docs-Matrix-Reason: cierre de la validación remota de concurrencia y de la reproducibilidad de assets para la integración VN/VO.
 Docs-Matrix-Evidence: ["tests/Integration/FinancialCommissionAttributionMariaDbTest.php", "public/build/manifest.json", "docs/guia-mantenimiento-documental.md"]
+
+## 2026-12-21 — corrección final P7 de exportación financiera general
+
+### Resumen de la tarea
+
+Se corrigió la rama general de
+`CommercialCommissionDashboardController::exportCommissionsXlsx()` para que
+Dirección y Administración resuelvan Financieros mediante el mismo
+`financialExportPayload()` que la pantalla, la auditoría y la exportación
+financiera asignada. La resolución prioriza snapshots definitivos y candidatos
+válidos; no recalcula en vivo un periodo financiero definitivo.
+
+Cuando el payload está listo, el libro general conserva `Financieros` y añade
+`Financieros detalle` y `Detalle financieros` con el desglose VN/VO existente.
+Cuando Financieros no es certificable, los demás ámbitos certificables siguen
+exportándose y Financieros aparece como una hoja textual `Pendiente de
+certificación`, sin importes, ceros, desglose ni incidencias técnicas. La
+exportación dedicada de Financiero y del Auditor asignado mantiene el bloqueo
+fail-closed. No se modificaron los permisos ni se concedió acceso financiero a
+ningún perfil adicional.
+
+### Archivos modificados
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `docs/informe-comisiones-financieras.md`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+`docs/ai/PROJECT_CONTEXT.md` no cambia: P7 reutiliza la arquitectura y las
+convenciones de resolución de snapshots existentes y no introduce un módulo,
+una fuente o una política transversal nueva.
+
+### Decisiones adoptadas
+
+- La rama general usa el resolver central y `financialExportSheets()`; no se
+  mantiene una segunda construcción financiera directa.
+- La hoja textual pendiente es deliberadamente no económica: todos sus valores
+  son texto para que el XLSX no presente importes incompletos como cero,
+  definitivos o aprobados.
+- La exportación parcial solo afecta a la composición del libro general. La
+  integridad financiera, la exportación específica y la aprobación continúan
+  fallando cerrado cuando corresponde.
+- Con
+  `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, diciembre sigue
+  sin restaurar la lógica anterior y no se introducen heurísticas VN/VO. El
+  sincronizador Salesforce y el contrato/API externo no se modifican.
+
+### Cambios de base de datos y configuración
+
+No hay migraciones, cambios de esquema, datos productivos, variables nuevas ni
+activación del flag Salesforce. No se ejecutaron migraciones productivas,
+sincronizaciones, despliegues ni operaciones sobre usuarios o aprobadores.
+
+### Seguridad, integridad y rendimiento
+
+La autorización sigue siendo server-side y las ramas específicas de Financiero
+y Auditor mantienen su aislamiento. La hoja pendiente no serializa los
+mensajes internos del resolver. La generación evita una segunda construcción
+live del dashboard financiero y libera las variables grandes de la rama general
+antes de escribir el libro; no añade consultas N+1 ni llamadas externas.
+
+### Pruebas y verificaciones locales
+
+- `CommercialCommissionDashboardTest` completo: 90 tests, 884 assertions —
+  correcto.
+- Pruebas P7 `general_export`: 3 tests, 45 assertions — correcto; se inspeccionó
+  el contenido OOXML real de los XLSX mediante `ZipArchive`.
+- `CommissionScopeApproverTest`: 31 tests, 297 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommercialCommissionAuditProjectionServiceTest`: 7 tests, 56 assertions —
+  correcto.
+- `php -l` sobre el controlador y el test — correcto.
+- Pint sobre los PHP afectados y `git diff --check` — correctos.
+
+Las regresiones cubren snapshot definitivo con importe distinto del live,
+Administración, candidato válido, candidato obsoleto, VN/VO e IDs en hojas
+reales, ausencia de importes engañosos, no duplicidad, continuidad de los
+demás ámbitos en diciembre, flag desactivado y aislamiento de permisos.
+
+### Acciones manuales necesarias, riesgos y pendientes
+
+Tras publicar el SHA nuevo se deben comprobar los seis checks de CI sobre ese
+SHA y mantener la PR #200 en draft. No hacer merge ni desplegar. La certificación
+productiva de diciembre queda pendiente del contrato Salesforce real y de la
+activación autorizada del flag; el flag desactivado no recupera la lógica
+anterior. La política de regularizaciones tampoco se modifica.
+
+El agente personalizado `report_docs_maintainer` no devolvió una revisión en
+esta sesión; se aplicó el procedimiento documental como fallback del agente
+principal, contrastando controlador, servicio, configuración, tests, hojas XLSX
+y `docs/matriz-trazabilidad-kpi.md`. No se afirma una delegación efectiva.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: la exportación general cambia su fuente financiera y su disponibilidad parcial; se documentan prioridad de snapshots, desglose VN/VO y el fallback sin importes.
+Docs-Matrix-Evidence: ["app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "tests/Feature/CommercialCommissionDashboardTest.php", "docs/informe-comisiones-financieras.md"]

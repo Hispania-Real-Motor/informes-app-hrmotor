@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Reports\CommercialCommissions\CommercialCommissionDashboardController;
+use App\Models\CommercialCommissionApprover;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportSyncRun;
@@ -1815,6 +1816,146 @@ class CommercialCommissionDashboardTest extends TestCase
             '<v>'.number_format((float) $row['final_commission'], 2, '.', '').'</v>',
             $sheet
         );
+    }
+
+    public function test_general_export_uses_definitive_financial_snapshot_for_director_and_admin_with_vn_vo_breakdown(): void
+    {
+        $month = '2026-07';
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'LIVE-FINANCIAL-EXPORT',
+            'name' => 'Live financial amount must not replace the snapshot',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'opo_for_importe_total' => 100000,
+            'importe_financiado' => 50000,
+            'financial_commission' => 9999,
+            'financial_discount' => 0,
+            'garantia_total' => 0,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => $month.'-15',
+        ]);
+        $dashboard = $this->financialExportDashboard($month, 321.45);
+        $this->createFinancialSnapshot($month, CommercialCommissionClosure::STATUS_DEFINITIVE, $dashboard);
+
+        $auditorSession = $this->authenticatedSession(ReportUser::ROLE_COMMISSION_AUDITOR);
+        CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_FINANCIALS)
+            ->update([
+                'report_user_id' => $auditorSession['report_user_id'],
+                'configured_at' => now(),
+            ]);
+        $this->withSession($auditorSession)
+            ->get('/informes/comisiones-comerciales?tab=financials&audit_scope=financials&month='.$month)
+            ->assertOk()
+            ->assertSee('321,45')
+            ->assertSee('FIN-SNAPSHOT-VN')
+            ->assertSee('FIN-SNAPSHOT-VO');
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_DIRECTOR))
+            ->get('/informes/comisiones-comerciales?tab=financials&month='.$month)
+            ->assertOk()
+            ->assertSee('321,45');
+
+        foreach ([ReportUser::ROLE_DIRECTOR, ReportUser::ROLE_ADMIN] as $role) {
+            $response = $this->withSession($this->authenticatedSession($role))
+                ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month='.$month)
+                ->assertOk();
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+            $workbook = (string) $zip->getFromName('xl/workbook.xml');
+            $financialSheet = $this->xlsxSheetContaining($zip, 'Responsable/Zona financiera');
+            $breakdownSheet = $this->xlsxSheetContaining($zip, 'Segmento');
+            $detailSheet = $this->xlsxSheetContaining($zip, 'Opportunity ID</t></is></c><c r="I1"');
+            $zip->close();
+
+            $this->assertStringContainsString('Financieros', $workbook);
+            $this->assertStringContainsString('Financieros detalle', $workbook);
+            $this->assertStringContainsString('Detalle financieros', $workbook);
+            $financialSheetsXml = $financialSheet.$breakdownSheet.$detailSheet;
+            $this->assertSame(1, substr_count($financialSheetsXml, '<v>321.45</v>'));
+            $this->assertStringNotContainsString('<v>9999.00</v>', $financialSheetsXml);
+            $this->assertStringContainsString('VN', $breakdownSheet);
+            $this->assertStringContainsString('VO', $breakdownSheet);
+            $this->assertStringContainsString('FIN-SNAPSHOT-VN', $detailSheet);
+            $this->assertStringContainsString('FIN-SNAPSHOT-VO', $detailSheet);
+        }
+    }
+
+    public function test_general_export_uses_a_valid_financial_candidate_and_replaces_a_stale_candidate_with_pending_sheet(): void
+    {
+        $month = '2026-07';
+        $dashboard = $this->financialExportDashboard($month, 321.45);
+        $this->createFinancialSnapshot($month, CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $dashboard);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_DIRECTOR))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month='.$month)
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $validFinancialSheet = $this->xlsxSheetContaining($zip, 'Responsable/Zona financiera');
+        $zip->close();
+        $this->assertStringContainsString('<v>321.45</v>', $validFinancialSheet);
+
+        $snapshot = CommercialCommissionSnapshot::query()->firstOrFail();
+        $snapshotDashboard = $dashboard;
+        $snapshotDashboard['ready'] = false;
+        $snapshotDashboard['issues'] = ['El candidato financiero está obsoleto.'];
+        $snapshot->update(['payload' => ['financials' => $snapshotDashboard]]);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_DIRECTOR))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month='.$month)
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $pendingFinancialSheet = $this->xlsxSheetContaining($zip, 'Estado financiero');
+        $zip->close();
+
+        $this->assertStringContainsString('Pendiente de certificación', $pendingFinancialSheet);
+        $this->assertStringContainsString('No disponible: no se exportan importes ni desglose financiero.', $pendingFinancialSheet);
+        $this->assertStringNotContainsString('<v>', $pendingFinancialSheet);
+        $this->assertStringNotContainsString('321.45', $pendingFinancialSheet);
+    }
+
+    public function test_general_export_keeps_other_scopes_when_december_financials_are_not_certifiable(): void
+    {
+        $month = '2026-12';
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', false);
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'LIVE-DECEMBER-FINANCIAL',
+            'name' => 'December unverified classification',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'opo_for_importe_total' => 100000,
+            'importe_financiado' => 50000,
+            'financial_commission' => 5000,
+            'financial_discount' => 0,
+            'garantia_total' => 0,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => $month.'-15',
+        ]);
+        $this->createCertifiableContactCenterSnapshot($month);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_DIRECTOR))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month='.$month)
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $financialSheet = $this->xlsxSheetContaining($zip, 'Estado financiero');
+        $zip->close();
+
+        foreach (['Comerciales', 'Delegaciones', 'Call Center', 'Contact Center', 'Area Managers', 'Financieros'] as $sheetName) {
+            $this->assertStringContainsString($sheetName, $workbook);
+        }
+        $this->assertStringContainsString('Pendiente de certificación', $financialSheet);
+        $this->assertStringNotContainsString('<v>', $financialSheet);
+        $this->assertStringNotContainsString('5000.00', $financialSheet);
+        $this->assertFalse((bool) config('commercial_commissions.financial_vehicle_classification.contract_verified'));
     }
 
     public function test_export_contact_center_definitive_uses_snapshot_and_separates_responsible_sheet(): void
@@ -4635,6 +4776,242 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertNotNull($row);
 
         return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function financialExportDashboard(string $month, float $finalCommission): array
+    {
+        $segment = static function (string $segment, string $segmentLabel, string $portfolioLabel, float $commission): array {
+            return [
+                'summary_label' => 'Denisse',
+                'original_responsible_label' => 'Cristina',
+                'segment' => $segment,
+                'segment_label' => $segmentLabel,
+                'portfolio_label' => $portfolioLabel,
+                'commission_mode' => 'standard_blocks',
+                'special_responsible_percent' => 0.0,
+                'operations_count' => 1,
+                'amount_total' => 50000.0,
+                'amount_financed' => 25000.0,
+                'profitability_eligible_amount_financed' => 25000.0,
+                'financed_percentage' => 50.0,
+                'financial_commission_total' => 1000.0,
+                'financial_discount_total' => 0.0,
+                'net_commission' => 1000.0,
+                'financed_incentive' => 0.001,
+                'block_1_commission' => 25.0,
+                'profitability_percentage' => 4.0,
+                'profitability_incentive' => 0.0,
+                'block_2_commission' => 0.0,
+                'premium_guarantee_total' => 100.0,
+                'guarantee_percentage' => 0.4,
+                'guarantee_incentive' => 0.0,
+                'block_3_commission' => 0.0,
+                'final_commission' => $commission,
+            ];
+        };
+
+        return [
+            'month' => $month,
+            'month_label' => 'julio 2026',
+            'ready' => true,
+            'issues' => [],
+            'warnings' => [],
+            'diagnostics' => [
+                'universe_operations_count' => 2,
+                'eligible_operations_count' => 2,
+                'general_or_without_zone_operations_count' => 0,
+                'operations_without_delegation_count' => 0,
+                'unknown_financial_zone_operations_count' => 0,
+                'rounding_adjustments_count' => 0,
+                'financial_commission_included' => 2000.0,
+                'financial_commission_excluded' => 0.0,
+                'financial_discount_included' => 0.0,
+                'financial_discount_excluded' => 0.0,
+                'classified_vn_operations_count' => 1,
+                'financed_vn_operations_count' => 1,
+                'vn_not_financed_operations_count' => 0,
+                'vehicle_classification_review_operations_count' => 0,
+                'vehicle_classification_required' => false,
+                'vehicle_classification_contract_verified' => true,
+            ],
+            'summary_rows' => [[
+                'summary_label' => 'Denisse',
+                'responsible_key' => 'denisse_aguirre',
+                'responsible_email' => 'denisse.aguirre@hrmotor.com',
+                'original_responsible_label' => 'Cristina',
+                'commission_mode' => 'segmented',
+                'operations_count' => 2,
+                'amount_total' => 100000.0,
+                'amount_financed' => 50000.0,
+                'profitability_eligible_amount_financed' => 50000.0,
+                'financed_percentage' => 50.0,
+                'financial_commission_total' => 2000.0,
+                'financial_discount_total' => 0.0,
+                'net_commission' => 2000.0,
+                'financed_incentive' => 0.001,
+                'block_1_commission' => 200.0,
+                'profitability_percentage' => 4.0,
+                'profitability_incentive' => 0.0,
+                'block_2_commission' => 0.0,
+                'premium_guarantee_total' => 200.0,
+                'guarantee_percentage' => 0.4,
+                'guarantee_incentive' => 0.0,
+                'block_3_commission' => 0.0,
+                'final_commission' => $finalCommission,
+            ]],
+            'segment_summary_rows' => [
+                $segment('vn', 'VN', 'VN financiada (transversal)', 200.0),
+                $segment('vo', 'VO', 'Cristina', 121.45),
+            ],
+            'delegation_rows' => [],
+            'detail_rows' => [
+                [
+                    'summary_label' => 'Denisse',
+                    'responsible_email' => 'denisse.aguirre@hrmotor.com',
+                    'original_responsible_label' => 'Cristina',
+                    'segment' => 'vn',
+                    'segment_label' => 'VN',
+                    'portfolio_label' => 'VN financiada (transversal)',
+                    'delegation_name' => 'Bilbao',
+                    'opportunity_id' => 'FIN-SNAPSHOT-VN',
+                    'opportunity_name' => 'Frozen VN operation',
+                    'vehicle_classification_review' => false,
+                    'financial_financing_status' => 'financed',
+                    'interest_rate' => '6,99%',
+                    'profitability_reason' => 'Elegible',
+                    'amount_total' => 50000.0,
+                    'amount_financed' => 25000.0,
+                    'financial_commission' => 1000.0,
+                    'financial_discount' => 0.0,
+                    'premium_guarantee' => 100.0,
+                ],
+                [
+                    'summary_label' => 'Denisse',
+                    'responsible_email' => 'denisse.aguirre@hrmotor.com',
+                    'original_responsible_label' => 'Cristina',
+                    'segment' => 'vo',
+                    'segment_label' => 'VO',
+                    'portfolio_label' => 'Cristina',
+                    'delegation_name' => 'Bilbao',
+                    'opportunity_id' => 'FIN-SNAPSHOT-VO',
+                    'opportunity_name' => 'Frozen VO operation',
+                    'vehicle_classification_review' => false,
+                    'financial_financing_status' => null,
+                    'interest_rate' => '6,99%',
+                    'profitability_reason' => 'Elegible',
+                    'amount_total' => 50000.0,
+                    'amount_financed' => 25000.0,
+                    'financial_commission' => 1000.0,
+                    'financial_discount' => 0.0,
+                    'premium_guarantee' => 100.0,
+                ],
+            ],
+        ];
+    }
+
+    private function createFinancialSnapshot(string $month, string $status, array $dashboard): CommercialCommissionClosure
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => $month,
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => $status,
+            'component_statuses' => array_fill_keys(['sales', 'incentives'], true),
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => $month,
+            'version' => 1,
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'payload' => ['financials' => $dashboard],
+            'created_at' => now(),
+        ]);
+
+        return $closure;
+    }
+
+    private function createCertifiableContactCenterSnapshot(string $month): void
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => $month,
+            'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => array_fill_keys(['appointments', 'sales'], true),
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => $month,
+            'version' => 1,
+            'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'contact_center' => [
+                    'month' => $month,
+                    'plan' => 'roster_evidence',
+                    'summary_rows' => [[
+                        'agent_name' => 'Agente Contact Center',
+                        'salesforce_user_id' => '005-CONTACT-CENTER',
+                        'salesforce_created_date' => '2026-01-01T00:00:00+00:00',
+                        'conversion_threshold' => 7,
+                        'appointment_count' => 10,
+                        'reservation_count' => 1,
+                        'conversion_percent' => 10.0,
+                        'conversion_passed' => true,
+                        'delivery_count' => 12,
+                        'deliveries_1_9' => 9,
+                        'deliveries_10_20' => 3,
+                        'deliveries_21_plus' => 0,
+                        'delivery_incentive' => 135.0,
+                        'company_delivery_target' => 1000,
+                        'company_deliveries' => 1012,
+                        'company_compliance_percent' => 101.2,
+                        'company_bonus' => 50.0,
+                        'certifiable' => true,
+                        'final_total' => 10.0,
+                        'observations' => 'Snapshot sintético certificado',
+                    ]],
+                    'responsible_contact_center' => [
+                        'responsible_name' => 'Responsable Contact Center',
+                        'month' => $month,
+                        'company_delivery_target' => 1000,
+                        'actual_deliveries' => 1012,
+                        'compliance_percent' => 101.2,
+                        'bracket' => '>= 100 %',
+                        'base_amount' => 500.0,
+                        'additional_deliveries' => 12,
+                        'additional_amount' => 60.0,
+                        'certifiable' => true,
+                        'final_total' => 20.0,
+                    ],
+                ],
+                'formula_settings' => ['company_delivery_target' => 1000],
+            ],
+            'created_at' => now(),
+        ]);
+    }
+
+    private function xlsxSheetContaining(ZipArchive $zip, string $needle): string
+    {
+        for ($index = 1; $index <= $zip->numFiles; $index++) {
+            $path = 'xl/worksheets/sheet'.$index.'.xml';
+            if ($zip->locateName($path) === false) {
+                continue;
+            }
+
+            $sheet = (string) $zip->getFromName($path);
+            if (str_contains($sheet, $needle)) {
+                return $sheet;
+            }
+        }
+
+        $this->fail('No se encontró una hoja XLSX que contenga: '.$needle);
     }
 
     private function authenticatedSession(string $role): array
