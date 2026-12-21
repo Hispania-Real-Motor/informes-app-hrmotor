@@ -6,6 +6,7 @@
         'reopened' => 'Reabierto',
     ];
     $managementRows = $commissionManagementOverview ?? [];
+    $ordinaryDelegationBlocked = data_get($exceptionalDelegationsOverview ?? null, 'has_snapshot') === true;
 @endphp
 
 @if ($managementRows !== [])
@@ -54,6 +55,8 @@
                             && $formulaCompatible
                             && $candidateReady;
                         $approvalMetadataVisible = ($canSeeClosureApprovalMetadata ?? false) || $canApproveRow;
+                        $ordinaryDelegationBlockedForRow = $ordinaryDelegationBlocked
+                            && ($management['scope'] ?? null) === 'delegations';
                         $displayStatus = $isPrepared
                             ? (! $candidateReady
                                 ? ($formulaCompatible ? 'Candidato no aprobable' : 'Requiere nueva preparación')
@@ -120,7 +123,9 @@
                         <td>{{ $approvalMetadataVisible ? data_get($management, 'status.approved_by.name', '—') : '—' }}</td>
                         <td>{{ $approvalMetadataVisible && data_get($management, 'status.approved_at') ? \Carbon\CarbonImmutable::parse(data_get($management, 'status.approved_at'))->format('d/m/Y H:i') : '—' }}</td>
                         <td>
-                            @if ($status === 'pending_approval' && $isPrepared && $canApproveRow)
+                            @if ($ordinaryDelegationBlockedForRow)
+                                <span class="small commission-source-warning">Existe una liquidación extraordinaria de Delegaciones para noviembre de 2026; este cierre ordinario no puede prepararse, aprobarse ni reabrirse.</span>
+                            @elseif ($status === 'pending_approval' && $isPrepared && $canApproveRow)
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.approve') }}">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button class="main-tab active" type="submit">Aprobar</button></form>
                             @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady && $customRangeBlocksPrepare)
                                 <span class="small">Restablece el rango mensual para preparar</span>
@@ -146,7 +151,7 @@
                                 <span class="small">Pendiente de verificación</span>
                             @endif
 
-                            @if ($isPrepared && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
+                            @if (! $ordinaryDelegationBlockedForRow && $isPrepared && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
                                 <details class="commission-exception-actions">
                                     <summary>{{ $status === 'pending_approval' ? 'Reabrir preparación' : 'Reabrir' }}</summary>
                                     <form method="POST" action="{{ route('reports.commercial-commissions.closure.reopen') }}" class="commission-exception-form">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><label>Motivo de reapertura<input name="reason" minlength="10" required></label><button class="filter-reset" type="submit">Confirmar reapertura</button></form>
@@ -158,5 +163,103 @@
                 </tbody>
             </table>
         </div>
+    </section>
+@endif
+
+@if (($exceptionalDelegationsOverview ?? null) !== null)
+    @php
+        $exceptional = $exceptionalDelegationsOverview;
+        $exceptionalStatus = $exceptional['status'] ?? 'unprepared';
+        $exceptionalAcceptedRows = data_get($exceptional, 'accepted_amounts.rows', []);
+        $exceptionalTotal = $exceptional['proposed_visible_total'] ?? null;
+    @endphp
+    <section class="card panel commission-closure-panel" aria-labelledby="exceptional-delegations-title">
+        <div class="panel-title">
+            <div>
+                <h2 id="exceptional-delegations-title">Preparación extraordinaria · Delegaciones · noviembre 2026</h2>
+                <div class="small">Acción excepcional aislada del cierre ordinario. La preparación conserva la evidencia original y congela por separado los importes aceptados.</div>
+            </div>
+            <span class="type-pill {{ $exceptionalStatus === 'definitive' ? 'group' : 'pending' }}">{{ $exceptional['label'] }}</span>
+        </div>
+
+        <div class="kpi-grid">
+            <div class="kpi-card"><span>Importe completo propuesto</span><strong>{{ is_numeric($exceptionalTotal) ? number_format((float) $exceptionalTotal, 2, ',', '.') . ' EUR' : 'Pendiente' }}</strong></div>
+            <div class="kpi-card"><span>Delegaciones con importe aceptado</span><strong>{{ count($exceptionalAcceptedRows) }}</strong></div>
+            <div class="kpi-card"><span>Snapshot</span><strong>{{ $exceptional['snapshot_version'] ?? '—' }}</strong></div>
+        </div>
+
+        @if (($exceptional['blocking'] ?? []) !== [])
+            <div class="notice commission-warning" role="alert">
+                <strong>Preparación bloqueada</strong>
+                @foreach ($exceptional['blocking'] as $blocking)
+                    <div class="small">{{ $blocking }}</div>
+                @endforeach
+            </div>
+        @endif
+
+        @if ($exceptionalAcceptedRows !== [])
+            <div class="table-shell commission-closure-table-shell">
+                <table class="commission-closure-table">
+                    <thead><tr><th>Delegación</th><th>Estado original</th><th class="num">Importe aceptado</th><th>Origen</th></tr></thead>
+                    <tbody>
+                    @foreach ($exceptionalAcceptedRows as $acceptedRow)
+                        <tr>
+                            <td>{{ $acceptedRow['delegation'] ?? $acceptedRow['store_key'] ?? '—' }}</td>
+                            <td>{{ data_get($acceptedRow, 'original_status.store_manager_status') ?? '—' }} · {{ data_get($acceptedRow, 'original_status.store_manager_operational_status') ?? '—' }}</td>
+                            <td class="num">{{ is_numeric($acceptedRow['visible_amount'] ?? null) ? number_format((float) $acceptedRow['visible_amount'], 2, ',', '.') . ' EUR' : 'Pendiente' }}</td>
+                            <td>{{ $acceptedRow['source_field'] ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        @if (($exceptional['original_incidents'] ?? []) !== [])
+            <details class="commission-exception-actions">
+                <summary>Incidencias originales conservadas ({{ count($exceptional['original_incidents']) }})</summary>
+                @foreach ($exceptional['original_incidents'] as $incident)
+                    <div class="small commission-source-warning">{{ $incident['delegation'] ? $incident['delegation'] . ' · ' : '' }}{{ $incident['type'] }}: {{ $incident['message'] }}</div>
+                @endforeach
+            </details>
+        @endif
+
+        @if ($exceptionalStatus === 'unprepared' && ($exceptional['can_prepare'] ?? false))
+            <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare-exceptional-delegations') }}" class="commission-exception-form">
+                @csrf
+                <input type="hidden" name="month" value="2026-11">
+                <input type="hidden" name="dataset_fingerprint" value="{{ $exceptional['dataset_fingerprint'] ?? '' }}">
+                <div class="small">La confirmación queda vinculada a la huella del dataset mostrado; si cambia algún importe, identidad, objetivo, componente o incidencia deberá revisarse de nuevo.</div>
+                <label>Justificación de autorización
+                    <textarea name="authorization_reason" minlength="10" maxlength="2000" required></textarea>
+                </label>
+                <label>Referencia de autorización
+                    <input name="authorization_reference" maxlength="255" required>
+                </label>
+                <label><input type="checkbox" name="accept_provisional_amounts" value="1" required> Acepto expresamente los importes operativos provisionales propuestos.</label>
+                <label><input type="checkbox" name="accept_castellon" value="1" required> Confirmo expresamente el importe propuesto para Castellón.</label>
+                <button class="main-tab active" type="submit">Preparar excepcionalmente</button>
+            </form>
+        @elseif ($exceptionalStatus === 'pending_approval' && ($exceptional['can_approve'] ?? false))
+            <form method="POST" action="{{ route('reports.commercial-commissions.closure.approve-exceptional-delegations') }}" class="commission-exception-form">
+                @csrf
+                <input type="hidden" name="month" value="2026-11">
+                <label>Motivo de aprobación extraordinaria
+                    <textarea name="approval_reason" minlength="10" maxlength="2000" required></textarea>
+                </label>
+                <label>Referencia de aprobación
+                    <input name="approval_reference" maxlength="255" required>
+                </label>
+                <label><input type="checkbox" name="accept_provisional_amounts" value="1" required> Confirmo los importes operativos provisionales congelados.</label>
+                <label><input type="checkbox" name="accept_castellon" value="1" required> Confirmo el importe extraordinario congelado de Castellón.</label>
+                <button class="main-tab active" type="submit">Aprobar extraordinariamente</button>
+            </form>
+        @elseif ($exceptionalStatus === 'pending_approval')
+            <div class="small">Preparado excepcionalmente; pendiente de aprobación explícita del Director Comercial autorizado.</div>
+        @elseif ($exceptionalStatus === 'definitive')
+            <div class="small">Aprobación extraordinaria definitiva. El importe aceptado y el snapshot permanecen congelados; las incidencias originales siguen disponibles para auditoría.</div>
+        @elseif (($exceptional['can_prepare'] ?? false) === false && ($exceptional['blocking'] ?? []) === [])
+            <div class="small">La preparación extraordinaria solo está disponible para Administración, Delegaciones y noviembre de 2026.</div>
+        @endif
     </section>
 @endif

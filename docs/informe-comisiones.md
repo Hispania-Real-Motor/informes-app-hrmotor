@@ -2239,3 +2239,92 @@ escritor XLSX genera dimensión explícita —incluida la fila de totales—,
 negativos/positivos. No se modifican fórmulas, universos, permisos, cierres,
 snapshots, fuentes remotas ni datos productivos; no se requieren migraciones,
 dependencias, build de frontend ni invalidación global de caché.
+
+### Preparación extraordinaria de Delegaciones — noviembre de 2026
+
+La preparación extraordinaria es un flujo acotado a `2026-11` y al ámbito
+Delegaciones. No sustituye el cierre ordinario ni reabre sus cierres. Se
+identifica mediante el scope independiente `delegations_exceptional`, que queda
+fuera de los ámbitos ordinarios y no puede activarse desde sus formularios o
+rutas genéricas.
+
+Administración es el único rol que puede prepararla. La acción server-side
+comprueba el conjunto completo de objetivos autorizados, los componentes de
+fuente, las incidencias globales, la conciliación económica, las filas físicas
+y el importe visible de cada delegación. La preparación exige razón,
+referencia, aceptación explícita de los importes provisionales y confirmación
+específica de Castellón. Los incidentes históricos de acreditación se
+conservan; la excepción del equipo económico vacío de Castellón solo es válida
+con la causa explícita autorizada. Cualquier otro incidente económico,
+identitario, de pertenencia, incertidumbre o fuente bloquea.
+
+El candidato congela un snapshot inmutable de las filas y componentes
+originales, incluidos valores nulos, incidencias y estados. Los importes
+aceptados se almacenan separadamente y se comprueban contra los componentes
+congelados. La aprobación extraordinaria requiere Director Comercial con
+autorización efectiva para Delegaciones, una nueva razón y referencia, y las
+dos confirmaciones explícitas. Se valida el snapshot sin reconstruir datos live
+ni consultar Salesforce y se registra una auditoría diferenciada. La etiqueta
+`Aprobado extraordinariamente` no equivale a alterar un cierre ordinario; una
+rectificación posterior requiere una nueva revisión autorizada.
+
+Para usuarios autorizados, la pantalla y las exportaciones priorizan el
+snapshot extraordinario válido. La exportación ejecutiva muestra el importe
+aceptado congelado; la exportación técnica conserva el desglose original y los
+incidentes. Los filtros de ámbito se aplican después de seleccionar la fuente.
+Los demás roles continúan viendo el contrato ordinario sin recibir acceso por
+el mero hecho de existir el snapshot extraordinario.
+
+Procedimiento: (1) Administración selecciona noviembre, revisa todas las filas
+e incidentes, aporta razón/referencia y marca ambas confirmaciones; (2) pulsa
+**Preparar excepcionalmente** y verifica el candidato pendiente; (3) el Director
+autorizado revisa el snapshot, aporta sus datos de aprobación, vuelve a marcar
+ambas confirmaciones y pulsa **Aprobar extraordinariamente**; (4) se verifica la
+auditoría, el XLSX, los totales y la inmutabilidad de cierres ordinarios. No se
+ejecutan acciones productivas de forma automática, no se alteran snapshots
+aprobados y no se requieren migraciones, dependencias, build ni limpieza global
+de caché.
+
+#### Integridad adicional de la preparación extraordinaria
+
+Las seis causas históricas admitidas se comparan mediante una clasificación
+semántica estricta y se conservan como incidencias originales. No se aceptan
+incidencias económicas, globales, de identidad, pertenencia o incertidumbre por
+parecido textual; la excepción del equipo económico vacío solo corresponde a
+Castellón y requiere confirmación propia.
+
+El botón de preparación transporta una huella SHA-256 del dataset que
+Administración ha revisado. Incluye periodo, objetivos, identidades, importes,
+componentes e incidencias relevantes. Si el dataset cambia entre la vista y el
+POST, el servidor rechaza la operación. La aprobación usa exclusivamente el
+snapshot persistido y vuelve a comprobar su huella, filas, importes y
+componentes; no reconstruye datos live ni consulta Salesforce.
+
+La fila de control de Delegaciones se bloquea en la transacción para que el
+cierre ordinario y el extraordinario no puedan competir. La existencia de una
+liquidación extraordinaria pendiente o aprobada bloquea preparar, aprobar o
+reabrir el cierre ordinario de noviembre, y una liquidación ordinaria existente
+bloquea crear la extraordinaria. Diciembre y los demás ámbitos permanecen
+aislados.
+
+#### Readiness real y mensajes agregados
+
+`CommercialCommissionSourceReadinessService::inspect()` conserva los bloqueos
+del flujo ordinario y expone además `blocking_details` para distinguir fuentes,
+dashboard, conciliación global y filas locales derivadas. La preparación
+extraordinaria solo puede excluir un mensaje local cuando la fila asociada
+contiene causas históricas autorizadas o la excepción específica de Castellón.
+Un texto genérico de componentes económicos pendientes nunca es suficiente;
+las causas económicas, de identidad, pertenencia, incertidumbre, conciliación
+y las fuentes bloqueadas continúan siendo fail-closed.
+
+La compatibilidad con la salida real de producción exige que cada mensaje de
+`store_manager_issues` esté respaldado por el campo estructurado que explica
+su origen. Las incidencias históricas agregadas solo son tolerables cuando
+coinciden con `store_manager_certification_issues`; el único mensaje
+económico tolerable es la causa explícita de equipo vacío de Castellón,
+presente también en `store_manager_economic_issues` y sujeta a confirmación
+independiente. Los mensajes desconocidos y las incidencias operativas,
+económicas adicionales, de pertenencia, incertidumbre, identidad o globales
+siguen bloqueando. `blocking_details` expone el agregado y las causas
+estructuradas sin modificar el snapshot ni ocultar la evidencia original.

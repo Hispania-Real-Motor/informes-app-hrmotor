@@ -2745,3 +2745,94 @@ importes negativos/positivos se serializan como celdas numéricas cuando son
 datos económicos; los valores desconocidos permanecen no numéricos. Es una
 decisión de compatibilidad de presentación y OOXML, sin cambio de fórmula,
 dependencia, migración, fuente remota o dato productivo.
+
+## 2026-12-18 — preparación extraordinaria e inmutable de Delegaciones
+
+La excepción solicitada para Delegaciones de noviembre de 2026 se modela como
+un scope de cierre independiente, `delegations_exceptional`, en lugar de
+relajar el cierre ordinario `delegations`. El nuevo scope queda fuera de
+`CLOSABLE_SCOPES`, no se expone como un ámbito arbitrario en las rutas genéricas
+y solo acepta exactamente `2026-11`. Esta separación protege los cierres de
+Comerciales, Financieros, Call Center y los demás ámbitos, además de conservar
+los snapshots ordinarios y definitivos existentes.
+
+La preparación es exclusiva de Administración y congela una sola lectura del
+dashboard local: filas físicas, objetivos, estados, valores originales,
+incidencias y configuración de fórmula. El importe aceptado se registra en un
+bloque separado, con deduplicación y comprobación de todas las delegaciones,
+para no convertir un subtotal provisional o una excepción local en un nuevo
+campo económico de origen. Se conserva el incidente original; solo se permite
+la acreditación histórica autorizada y la causa explícita del equipo vacío de
+Castellón. Cualquier otro bloqueo económico, de identidad, pertenencia,
+incertidumbre, conciliación o fuente produce un rechazo fail-closed.
+
+La aprobación corresponde únicamente al Director Comercial autorizado para
+Delegaciones. Se ejecuta contra el snapshot almacenado, nunca reconstruye el
+live ni consulta Salesforce, exige una nueva razón/referencia y ambas
+confirmaciones explícitas, y deja el snapshot inmutable. Una corrección futura
+debe ser una revisión/diferencia autorizada nueva. La pantalla y las
+exportaciones etiquetan por separado `Preparado excepcionalmente` y `Aprobado
+extraordinariamente`; no reinterpretan un cálculo live como definitivo.
+
+No se introduce migración, dependencia, variable de entorno, asset ni escritura
+productiva. La decisión requiere pruebas de autorización, inmutabilidad,
+exportación snapshot-first, integridad de objetivos/filas y regresión del flujo
+ordinario.
+
+## 2026-12-19 — aceptación estricta de incidencias históricas y serialización extraordinaria
+
+La vía extraordinaria de noviembre reconoce únicamente el catálogo semántico
+de incidencias históricas de acreditación de responsables: evidencia no
+verificada por intervalo, cobertura histórica continua de un usuario, falta de
+acreditación retrospectiva de confirmación/asignación provisional, ausencia de
+miembros históricos verificables y adscripción histórica no verificada. La
+clasificación normaliza acentos y puntuación, pero no acepta coincidencias
+genéricas de texto. Las incidencias económicas, globales, de identidad,
+pertenencia e incertidumbre siguen bloqueando; el equipo económico vacío solo
+se exceptúa para Castellón con su causa explícita y confirmación separada.
+
+La confirmación de Administración queda vinculada a una huella SHA-256
+determinista del mes, objetivos, filas, importes, componentes e incidencias
+mostrados. Los números se normalizan solo para que la serialización JSON
+preserve la igualdad entre enteros y decimales equivalentes; no se eliminan
+campos económicos. Un cambio entre GET y POST rechaza la preparación y obliga a
+revisar de nuevo el dataset.
+
+El cierre ordinario `delegations` y el extraordinario
+`delegations_exceptional` comparten la fila de control de asignación de
+Delegaciones bloqueada dentro de la transacción. Así se serializan preparación,
+aprobación y reapertura y se impide una carrera que produzca doble liquidación
+en noviembre de 2026. La aprobación extraordinaria exige además que el
+Director Comercial asignado siga siendo el actor autorizado. Diciembre y los
+demás ámbitos no participan en esta guarda.
+
+El snapshot extraordinario mantiene su importe aceptado congelado y se expone
+como fotografía extraordinaria no certificable en pantalla y exportaciones;
+`definitive` continúa reservado al cierre ordinario aprobado. No se
+reconstruye live durante la aprobación, no se consulta Salesforce y no se
+modifican snapshots históricos.
+
+## 2026-12-19 — clasificación estructurada de readiness local
+
+El readiness conserva el contrato ordinario `blocking` y expone además
+`blocking_details` para distinguir fuentes, dashboard, conciliación global y
+filas locales derivadas. La preparación extraordinaria no autoriza mensajes por
+su texto: únicamente puede excluir un bloqueo `local_store_manager` cuando la
+fila asociada contiene solo causas históricas acreditadas o la excepción
+específica de equipo vacío de Castellón. Cualquier causa económica, identidad,
+pertenencia, incertidumbre, conciliación o fuente conserva el rechazo
+fail-closed.
+
+## 2026-12-21 — incidencias agregadas respaldadas por campos estructurados
+
+La salida productiva puede repetir en `store_manager_issues` las incidencias
+que ya están clasificadas en campos estructurados. La vía extraordinaria no
+puede rechazar esa duplicación legítima ni aceptar texto libre. Por ello,
+`isAuthorizedExceptionalLocalReadinessRow()` normaliza cada mensaje agregado
+y exige que coincida con una causa histórica presente en
+`store_manager_certification_issues`, o, únicamente para Castellón, con la
+causa económica explícita presente en `store_manager_economic_issues` y su
+estado `empty_pending` autorizado. Mensajes agregados sin correspondencia y
+cualquier campo estructurado bloqueante mantienen el comportamiento
+fail-closed. `blocking_details.underlying` conserva los agregados para
+auditoría; no se eliminan incidencias ni se cambia el importe.

@@ -16005,3 +16005,370 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php"]
 Docs-Outside-Reason: el escritor OOXML pertenece a la misma PR histórica y no cambia en esta corrección
 Docs-Outside-Evidence: app/Support/SimpleXlsxWorkbookWriter.php
+
+## 2026-12-18 — preparación extraordinaria de Delegaciones de noviembre de 2026
+
+### Resumen y archivos
+
+Se añade una vía extraordinaria, separada e inmutable para preparar y aprobar
+el cierre de **Comisiones → Delegaciones** exclusivamente para `2026-11`. El
+ámbito técnico `delegations_exceptional` no forma parte de los cierres
+ordinarios ni se puede introducir mediante sus parámetros. Administración puede
+preparar un candidato después de aportar razón y referencia de autorización y
+confirmar explícitamente el importe provisional y Castellón. El Director
+Comercial con autorización efectiva del ámbito Delegaciones puede aprobarlo
+después de una segunda confirmación y una nueva razón/referencia.
+
+La preparación congela el dashboard local, objetivos físicos, filas, estados,
+valores originales e incidencias. Los importes aceptados viven en un bloque
+auditado separado y se comprueban contra los componentes congelados. Se
+conservan los incidentes históricos autorizados; el equipo económico vacío de
+Castellón solo se tolera con su causa explícita. Cualquier otro bloqueo
+económico, de identidad, pertenencia, incertidumbre, conciliación, global o de
+fuente detiene la operación. La aprobación valida el snapshot almacenado sin
+reconstruir el live ni consultar Salesforce y no modifica el snapshot posterior.
+
+Archivos de aplicación modificados:
+
+- `app/Models/CommercialCommissionClosure.php`
+- `app/Support/ReportUserAccess.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `resources/views/reports/commercial-commissions/partials/commission-management.blade.php`
+- `routes/web.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+
+Documentación modificada:
+
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+- `docs/matriz-trazabilidad-kpi.md`
+
+### Decisiones, seguridad y rendimiento
+
+No se introducen migraciones, cambios de esquema, dependencias, variables de
+entorno, assets ni build frontend. Se reutilizan `CommercialCommissionClosure`,
+`CommercialCommissionSnapshot` y los eventos de auditoría existentes, con una
+clave de ámbito nueva en la misma tabla. El cierre ordinario de Delegaciones y
+los cierres de Comerciales, Financieros, Call Center y demás ámbitos no se
+modifican.
+
+Las rutas POST comprueban rol, periodo exacto, referencia, longitud de motivos
+y confirmaciones; la vista no concede permisos. La exportación snapshot-first
+solo usa el snapshot extraordinario para Administración o para el Director
+autorizado y aplica después los recortes de zona/delegación. No hay consultas
+Salesforce, sincronizaciones, escrituras GET ni consultas N+1 nuevas. No se
+prepararon ni aprobaron liquidaciones reales y no se tocaron datos productivos.
+
+### Pruebas y verificaciones
+
+- `ExceptionalDelegationsClosureTest`: 5 tests, 28 assertions — correcto.
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 79 tests, 777 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- Sintaxis PHP de los archivos afectados — correcta.
+- Pint sobre los PHP y tests afectados — correcto.
+- `git diff --check` — correcto.
+
+La suite PHP completa se ejecutó en el runner aislado: 2.158 tests, 2.128
+correctos, 16 fallos, 13 errores, 1 omitido y 17 risky. Los fallos no están en
+los archivos ni módulos de esta tarea: corresponden a un umbral de rendimiento
+de Stock, `OperationalMonitorSchedulerTest`/`OperationalTaskReviewTest`, una
+reserva operacional de Campaigns y el transporte de correo de SEO. No se
+modificó código ajeno para ocultarlos; los módulos afectados por esta PR están
+cubiertos por las regresiones focalizadas anteriores.
+
+El intérprete Python no está instalado en el entorno local (el alias de
+Microsoft Store no ejecuta Python), por lo que el test del validador y
+`scripts/check_documentation_integrity.py` quedan pendientes de la ejecución
+del check remoto `docs-integrity`; no se deshabilitó ni modificó el validador.
+La primera ejecución remota detectó correctamente que el cuerpo inicial de la
+PR conservaba metadata `Docs-Outside-*` no aplicable y que `routes/web.php`
+requería declarar el aislamiento en los seis documentos funcionales. Se
+eliminó esa metadata de la descripción, se añadieron las cinco notas de
+aislamiento faltantes y se publicó un nuevo commit para relanzar el evento de
+validación con el contrato corregido.
+La revisión documental delegada no pudo resolver este worktree, así que el
+agente principal aplicó el fallback manual y revisó el diff funcional contra la
+matriz y la guía de mantenimiento.
+
+### Procedimiento manual controlado
+
+1. Administración abre la pestaña Delegaciones con `month=2026-11`, verifica
+   todas las filas, fuentes, objetivos, importes e incidencias y confirma que
+   los bloqueos son únicamente los autorizados.
+2. Introduce una razón y referencia reales, marca aceptación del importe
+   provisional y confirmación de Castellón, y ejecuta **Preparar
+   excepcionalmente**. Debe quedar un snapshot `pending_approval` en el scope
+   independiente.
+3. El Director Comercial autorizado revisa el snapshot y la auditoría,
+   introduce su motivo y referencia, vuelve a marcar ambas confirmaciones y
+   ejecuta **Aprobar extraordinariamente**.
+4. Se verifica el evento de auditoría, la etiqueta extraordinaria, el XLSX,
+   la suma de importes aceptados, la conservación de valores originales y que
+   ningún cierre ordinario/snapshot histórico haya cambiado. Ante cualquier
+   gate fallido se detiene el proceso; una corrección futura requiere una nueva
+   revisión autorizada.
+
+No hay migración, Composer, build frontend, invalidación específica de caché ni
+acción productiva requerida por el código. La PR debe mantenerse en draft; no
+se debe hacer merge, desplegar, sincronizar Salesforce ni aprobar una
+liquidación desde el procedimiento automático.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se separa la preparación extraordinaria y sus importes aceptados sin cambiar fórmulas ni importes de cierres previos
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: el flujo usa el cálculo existente y congela sus componentes; no crea una fórmula nueva
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: el cambio se limita a Comisiones → Delegaciones y su auditoría documental
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-19 — correcciones finales PR #198 con casuística de producción
+
+### Resumen
+
+Se completó la corrección del flujo extraordinario de Delegaciones de noviembre
+de 2026 sobre la misma rama y PR. La causa histórica
+«La adscripción del equipo contiene evidencia no verificada; cada intervalo
+debe quedar acreditado.» y las otras cinco causas acreditadas se reconocen con
+clasificación estricta, mientras que los bloqueos económicos, globales, de
+identidad, pertenencia e incertidumbre siguen rechazando la preparación.
+
+La confirmación de Administración queda ligada al dataset visible mediante una
+huella determinista. La aprobación usa el snapshot almacenado. Se añadió una
+guarda transaccional compartida para evitar que el cierre ordinario y el
+extraordinario de Delegaciones compitan en noviembre.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Support/ReportUserAccess.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `resources/views/reports/commercial-commissions/partials/commission-management.blade.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones e integridad
+
+- La excepción sigue limitada a `2026-11` y al scope
+  `delegations_exceptional`; no se modifica ninguna fórmula ni snapshot
+  histórico.
+- `exceptionalDatasetFingerprint()` cubre mes, objetivos, filas, importes,
+  componentes e incidencias. La canonización numérica corrige únicamente la
+  diferencia entero/decimal de JSON y no elimina datos.
+- El snapshot mantiene importes originales, `NULL`, incidencias y el total
+  aceptado separado. La interfaz y XLSX etiquetan la fotografía como
+  extraordinaria y no técnicamente certificada.
+- La fila de control de aprobación de Delegaciones se bloquea dentro de las
+  transacciones de preparación/aprobación/reapertura para impedir doble
+  liquidación. Director Comercial solo puede aprobar si sigue siendo el
+  asignado configurado.
+
+### Base de datos, seguridad y rendimiento
+
+No hay migraciones, dependencias, configuración, assets ni variables de
+entorno. No se escribieron Salesforce ni bases de datos productivas, no se
+ejecutaron sincronizaciones y no se añadieron consultas remotas o N+1. Los GET
+siguen siendo de lectura; el POST valida rol, periodo, huella, confirmaciones,
+snapshot e integridad server-side.
+
+### Pruebas ejecutadas
+
+- `scripts/test-preflight.ps1` — correcto.
+- `scripts/run-testing-tests.ps1 -Runner artisan -TestFile tests/Feature/ExceptionalDelegationsClosureTest.php -NoAnsi` — 10 tests, 78 assertions, correcto.
+- La regresión incluye seis causas históricas, dataset representativo de 35
+  delegaciones (16 calculadas, 18 operativas provisionales y Castellón
+  parcial cero), readiness ordinario bloqueado, cambio GET/POST, rechazo de
+  bloqueos no autorizados, exclusión de doble liquidación y flujo HTTP
+  completo Administración → Director.
+- Pint y `git diff --check` — correctos. También pasaron las regresiones de
+  dashboard, cierre, permisos, readiness y escritor XLSX: `CommercialCommissionDashboardTest`
+  (79/777), `CommissionMonthClosureTest` (32/259), `CommissionScopeApproverTest`
+  (27/261), `CommissionVisibilitySecurityTest` (13/100),
+  `CommercialCommissionSourceReadinessTest` (33/100) y
+  `SimpleXlsxWorkbookWriterTest` (3/29).
+- El validador documental local no pudo ejecutarse porque Windows resolvió
+  `python` al alias de Microsoft Store sin intérprete instalado; la validación
+  definitiva queda a cargo del check remoto `Documentation integrity`.
+
+### Acciones manuales y pendientes
+
+1. Administración debe abrir noviembre de 2026, revisar filas, objetivos,
+   importes e incidencias, aportar razón/referencia reales y confirmar ambas
+   casillas antes de preparar.
+2. El Director Comercial asignado debe revisar el snapshot pendiente, aportar
+   razón/referencia y confirmar de nuevo ambos importes antes de aprobar.
+3. Tras la revisión remota, verificar los seis checks sobre el SHA final de la
+   PR #198. No hacer merge, desplegar, sincronizar Salesforce ni ejecutar la
+   preparación productiva desde esta tarea.
+
+No se requiere migración, Composer, build frontend ni invalidación específica
+de caché por este cambio. Si una huella no coincide, se debe volver a cargar la
+vista y revisar el dataset; no se debe forzar el POST.
+
+### Riesgos o elementos pendientes
+
+La prueba local usa valores sintéticos y no certifica el estado productivo. La
+clasificación continúa siendo fail-closed para cualquier mensaje no incluido
+en el catálogo; una nueva causa requiere decisión de negocio y prueba
+explícita. El agente documental personalizado no se invocó para no crear otro
+worktree, por lo que la actualización documental se realizó manualmente como
+fallback y debe ser revisada por `docs-integrity`.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se corrigen gates, huella, permisos y serialización del cierre extraordinario sin cambiar fórmulas ni importes
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: solo se clasifica evidencia histórica y se protege el snapshot; no se modifica ninguna fórmula
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-19 — readiness real y contrato estructurado de incidencias PR #198
+
+`CommercialCommissionSourceReadinessService::inspect()` conserva el array
+`blocking` del flujo ordinario, pero añade `blocking_details` con el tipo,
+componente, delegación, clave física, estado esperado/real y causas subyacentes.
+Las fuentes imprescindibles, incidencias globales y mensajes no clasificados
+siguen siendo bloqueos. El candidato extraordinario solo puede ignorar un
+mensaje `local_store_manager` cuando la fila correspondiente contiene
+exclusivamente causas históricas autorizadas o la excepción expresa de
+Castellón; no existe una autorización textual genérica para componentes
+económicos pendientes.
+
+Se añadió una integración con `inspect()` real: run sintético completo de
+Salesforce, 35 objetivos, 35 filas, 19 mensajes locales agregados y reseñas
+verificadas. La readiness ordinaria permanece bloqueada, mientras el flujo
+extraordinario completo Administración → snapshot → Director asignado conserva
+la huella y el importe congelados. Las incidencias, fuentes bloqueadas,
+globales, económicas y confirmaciones siguen siendo fail-closed.
+
+### Archivos adicionales
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+
+### Verificación de esta adenda
+
+- `ExceptionalDelegationsClosureTest`: 11 tests, 97 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- No se ejecutó ninguna comprobación contra producción: la validación de
+  `is_prepared`, `snapshot_version`, la fila de control y la asignación del
+  Director queda como procedimiento read-only del operador.
+- No hay migraciones, dependencias, assets, build ni cambios de rutas; no se
+  requiere regenerar la caché de rutas.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se clasifica el origen de bloqueos derivados sin cambiar fórmulas, objetivos ni importes
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: app/Support/ReportUserAccess.php
+Docs-Outside-Reason: autorización transversal revisada como dependencia del flujo, sin cambios en permisos
+Docs-Outside-Evidence: app/Support/ReportUserAccess.php
+
+## 2026-12-21 — compatibilidad con incidencias agregadas de producción en PR #198
+
+### Resumen y archivos
+
+Se corrigió exclusivamente la clasificación de las filas locales que consume
+`isAuthorizedExceptionalLocalReadinessRow()`. `store_manager_issues` ya no se
+trata como un bloqueo autónomo ni se elimina: cada mensaje agregado debe ser
+una coincidencia semántica normalizada con una incidencia histórica presente
+en `store_manager_certification_issues`, o con la causa estructurada y
+autorizada del equipo económico vacío de Castellón. Cualquier mensaje sin
+origen estructurado, y toda incidencia económica, operativa, de pertenencia,
+incertidumbre, identidad o global no autorizada, conserva el rechazo
+fail-closed.
+
+Los detalles de `blocking_details.underlying` exponen también los mensajes
+agregados y las incidencias operativas para auditoría. La fixture de readiness
+real representa 35 delegaciones: 16 calculadas, 18 provisionales y Castellón
+parcial, con los mensajes históricos duplicados en `store_manager_issues` y
+la cuarta incidencia económica de Castellón. El snapshot conserva las filas y
+sus incidencias originales sin reinterpretarlas.
+
+Archivos modificados:
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- La autorización se basa en campos estructurados y coincidencia semántica;
+  no se amplía el catálogo de excepciones económicas ni se acepta texto libre.
+- La confirmación explícita de Castellón permanece obligatoria y separada.
+- Se conserva el contrato ordinario `blocking`, el snapshot inmutable, los
+  permisos server-side, el cierre fail-closed y todos los mensajes originales.
+- No hay migraciones, dependencias, cambios de configuración, assets, llamadas
+  Salesforce, escrituras productivas ni consultas nuevas/N+1.
+
+### Pruebas y verificaciones
+
+- `ExceptionalDelegationsClosureTest`: 20 tests, 119 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 79 tests, 777 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- Pint y `git diff --check` — correctos.
+- El validador documental local no pudo ejecutarse porque Windows resolvió
+  `python` al alias de Microsoft Store sin intérprete instalado; queda como
+  verificación obligatoria el check remoto `Documentation integrity`.
+
+### Acciones manuales y pendientes
+
+No se requiere migración, Composer, build frontend, regeneración de assets ni
+limpieza de caché. No hacer merge, despliegue, preparación productiva ni
+sincronización Salesforce. Tras publicar el SHA final, comprobar los seis
+checks de PR #198 y que todos correspondan a ese SHA.
+
+El agente documental personalizado fue invocado, pero no devolvió un resultado
+antes del cierre de la sesión; se aplicó el procedimiento fallback directamente
+por el agente principal y se revisará el diff documental con
+`check_documentation_integrity.py`/`docs-integrity`.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se clasifica la evidencia agregada de readiness sin cambiar fórmulas, importes, objetivos ni cierres
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: la corrección solo valida el origen estructurado de incidencias y mantiene las reglas económicas vigentes
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: todos los archivos funcionales y documentales modificados pertenecen al flujo de Comisiones
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php

@@ -1306,8 +1306,12 @@ cierres. La ruta administrativa compartida solo entrega configuración del
 informe de Comisiones; los objetivos y evidencias de jefes de tienda no
 alimentan este informe ni sustituyen sus reglas de disponibilidad.
 
-### Aislamiento de la exportación ejecutiva de Delegaciones — 2026-12-17
+### Aislamiento de la exportación ejecutiva de Delegaciones y preparación extraordinaria — 2026-12-18
 
 La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
 Comisiones → Delegaciones. No consume ni modifica Opportunity, atribución,
 disponibilidad, permisos, cierres o exportaciones de Reservas/Ventas.
+
+Las rutas POST de preparación y aprobación extraordinarias pertenecen
+exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
+acciones, fuentes, permisos, cierres ni datos al informe de Reservas/Ventas.

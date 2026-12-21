@@ -148,6 +148,20 @@ class CommercialCommissionDashboardController extends Controller
             $contactCenterSnapshot = $closureSnapshot['contact_center'] ?? null;
         }
 
+        $canApproveExceptionalDelegations = ReportUserAccess::canApproveExceptionalDelegations($request);
+        $canViewExceptionalDelegationsSnapshot = ReportUserAccess::isAdmin($request) || $canApproveExceptionalDelegations;
+        $exceptionalDelegationsSnapshotForView = $activeCommissionTab === 'delegations'
+            && $canViewExceptionalDelegationsSnapshot
+            ? $closureService->exceptionalDelegationsSnapshot($payload['month'])
+            : null;
+        if ($exceptionalDelegationsSnapshotForView !== null) {
+            $payload = $exceptionalDelegationsSnapshotForView['payload']['delegations'];
+            $payload['economic_status'] = 'exceptional_'.$exceptionalDelegationsSnapshotForView['closure']['status'];
+            $payload['dataset_cutoff_at'] = $exceptionalDelegationsSnapshotForView['closure']['data_cutoff_at'];
+            $payload['formula_version'] = $exceptionalDelegationsSnapshotForView['closure']['formula_version'];
+            $payload['settlement_mode'] = CommercialCommissionClosureService::EXCEPTIONAL_SETTLEMENT_MODE;
+        }
+
         if ($isAreaRestricted) {
             if ($areaZoneLabel === null) {
                 $payload['summary_rows'] = [];
@@ -234,6 +248,15 @@ class CommercialCommissionDashboardController extends Controller
             $closureScope,
             $activeClosureDashboard,
         );
+        $exceptionalDelegationsOverview = $activeCommissionTab === 'delegations'
+            && ($canPrepareEconomicClosures || $canApproveExceptionalDelegations)
+            ? $closureService->exceptionalDelegationsOverview(
+                $payload['month'],
+                $canPrepareEconomicClosures ? $payload : null,
+                $canPrepareEconomicClosures,
+                $canApproveExceptionalDelegations,
+            )
+            : null;
         // Keep the existing view data contracts for audit helpers and tests,
         // while the page renders the single merged management card.
         $directorApprovalOverview = collect($commissionManagementOverview)
@@ -271,6 +294,7 @@ class CommercialCommissionDashboardController extends Controller
             'canManageEconomicClosures' => ReportUserAccess::canManageEconomicClosures($request),
             'canPrepareEconomicClosures' => $canPrepareEconomicClosures,
             'canApproveEconomicClosures' => $closureScope !== null && ReportUserAccess::canApproveCommissionClosure($request, $closureScope),
+            'canApproveExceptionalDelegations' => $canApproveExceptionalDelegations,
             'approvalScopes' => $approvalScopes,
             'canReopenEconomicClosures' => ReportUserAccess::canReopenEconomicClosures($request),
             'canSeeClosureApprovalMetadata' => ReportUserAccess::isAdmin($request) || $approvalScopes !== [],
@@ -292,6 +316,9 @@ class CommercialCommissionDashboardController extends Controller
             'isDirectorApprovalView' => ReportUserAccess::isDirector($request),
             'adminPreparationOverview' => $adminPreparationOverview,
             'commissionManagementOverview' => $commissionManagementOverview,
+            'exceptionalDelegationsOverview' => $exceptionalDelegationsOverview,
+            'exceptionalDelegationsSnapshot' => $exceptionalDelegationsSnapshotForView,
+            'isExceptionalDelegationsView' => $exceptionalDelegationsSnapshotForView !== null,
             'delegationEconomicSummary' => $activeCommissionTab === 'delegations' && $isNewStoreManagerPlan
                 ? $this->storeManagerEconomicPresentation(
                     $payload['delegation_rows'] ?? [],
@@ -584,8 +611,14 @@ class CommercialCommissionDashboardController extends Controller
         $month = $monthResolver->resolve($request->query('month'))->format('Y-m');
         $closure = null;
         $snapshot = null;
+        $exceptionalSnapshot = (ReportUserAccess::isAdmin($request) || ReportUserAccess::canApproveExceptionalDelegations($request))
+            ? $closureService->exceptionalDelegationsSnapshot($month)
+            : null;
 
-        if (in_array(CommercialCommissionClosure::SCOPE_DELEGATIONS, $closureService->availableScopes($month), true)) {
+        if ($exceptionalSnapshot !== null) {
+            $closure = $exceptionalSnapshot['closure'];
+            $snapshot = $exceptionalSnapshot['payload'];
+        } elseif (in_array(CommercialCommissionClosure::SCOPE_DELEGATIONS, $closureService->availableScopes($month), true)) {
             $closure = $closureService->status($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
             $snapshot = $closureService->candidateOrDefinitiveSnapshot($month, CommercialCommissionClosure::SCOPE_DELEGATIONS);
         }
@@ -624,11 +657,17 @@ class CommercialCommissionDashboardController extends Controller
             $payload,
             $closure,
         );
+        $exceptionalAcceptedTotal = $exceptionalSnapshot === null
+            ? null
+            : (is_numeric(data_get($snapshot, 'exceptional.accepted_amounts.total'))
+                ? (float) data_get($snapshot, 'exceptional.accepted_amounts.total')
+                : null);
         $path = $workbookWriter->write([$this->storeManagerExecutiveCommissionSheet(
             $payload['delegation_rows'] ?? [],
             $month,
             $exportStatusLabel,
             $economicPresentation,
+            $exceptionalAcceptedTotal,
         )]);
 
         return response()
@@ -722,10 +761,15 @@ class CommercialCommissionDashboardController extends Controller
             );
             $commercialSnapshot = $closureService->definitiveSnapshot($commercialDashboard['month'], 'commercials');
             $delegationSnapshot = $closureService->definitiveSnapshot($commercialDashboard['month'], 'delegations');
+            $exceptionalDelegationSnapshot = (ReportUserAccess::isAdmin($request) || ReportUserAccess::canApproveExceptionalDelegations($request))
+                ? $closureService->exceptionalDelegationsSnapshot($commercialDashboard['month'])
+                : null;
             if ($commercialSnapshot !== null) {
                 $commercialDashboard = array_replace($commercialDashboard, $commercialSnapshot['commercials']);
             }
-            if ($delegationSnapshot !== null) {
+            if ($exceptionalDelegationSnapshot !== null) {
+                $commercialDashboard['delegation_rows'] = data_get($exceptionalDelegationSnapshot, 'payload.delegations.delegation_rows', []);
+            } elseif ($delegationSnapshot !== null) {
                 $commercialDashboard['delegation_rows'] = data_get($delegationSnapshot, 'delegations.delegation_rows', []);
             }
             if ($isAreaRestricted) {
@@ -754,6 +798,12 @@ class CommercialCommissionDashboardController extends Controller
                 'final_commission',
             );
             $delegationRows = $commercialDashboard['delegation_rows'] ?? [];
+            $isExceptionalDelegationExport = $exceptionalDelegationSnapshot !== null;
+            $isDefinitiveDelegationSnapshot = ! $isExceptionalDelegationExport && $delegationSnapshot !== null;
+            $exceptionalAcceptedTotal = $isExceptionalDelegationExport
+                && is_numeric(data_get($exceptionalDelegationSnapshot, 'payload.exceptional.accepted_amounts.total'))
+                ? (float) data_get($exceptionalDelegationSnapshot, 'payload.exceptional.accepted_amounts.total')
+                : null;
             $sheets[] = collect($delegationRows)->contains(
                 fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026'
             )
@@ -761,7 +811,9 @@ class CommercialCommissionDashboardController extends Controller
                     $delegationRows,
                     $commercialDashboard['delegation_global_issues'] ?? [],
                     ReportUserAccess::canAudit($request),
-                    $delegationSnapshot !== null,
+                    $isDefinitiveDelegationSnapshot,
+                    $isExceptionalDelegationExport,
+                    $exceptionalAcceptedTotal,
                 )
                 : $this->commissionSheet(
                     'Delegaciones',
@@ -905,6 +957,12 @@ class CommercialCommissionDashboardController extends Controller
     /** @param array<string, mixed>|null $closure */
     private function delegationExportStatusLabel(?array $closure, array $payload): string
     {
+        if (($closure['closure_scope'] ?? null) === CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL) {
+            return ($closure['status'] ?? null) === CommercialCommissionClosure::STATUS_DEFINITIVE
+                ? 'Aprobado extraordinariamente'
+                : 'Preparado excepcionalmente';
+        }
+
         return match ($closure['status'] ?? null) {
             CommercialCommissionClosure::STATUS_DEFINITIVE => 'Definitivo',
             CommercialCommissionClosure::STATUS_PENDING_APPROVAL => 'Pendiente de aprobación',
@@ -1112,6 +1170,7 @@ class CommercialCommissionDashboardController extends Controller
         string $month,
         string $statusLabel,
         ?array $economicPresentation = null,
+        ?float $exceptionalAcceptedTotal = null,
     ): array {
         $headers = [
             'Tienda',
@@ -1177,6 +1236,9 @@ class CommercialCommissionDashboardController extends Controller
         $total = array_fill(0, count($headers), null);
         if ($rows === []) {
             $total[0] = 'Sin datos';
+        } elseif ($exceptionalAcceptedTotal !== null) {
+            $total[0] = $statusLabel;
+            $total[12] = round($exceptionalAcceptedTotal, 2);
         } elseif (($economicPresentation['definitive_total'] ?? null) !== null) {
             $total[0] = 'Total definitivo';
             $total[12] = $economicPresentation['definitive_total'];
@@ -1217,6 +1279,10 @@ class CommercialCommissionDashboardController extends Controller
             'name' => 'Delegaciones',
             'title' => 'Comisiones de Delegaciones',
             'metadata' => [
+                ...($exceptionalAcceptedTotal !== null ? [[
+                    'label' => 'Liquidación',
+                    'value' => 'Extraordinaria · snapshot congelado · no certificación técnica',
+                ]] : []),
                 ['label' => 'Periodo seleccionado', 'value' => $month],
                 ['label' => 'Estado', 'value' => $statusLabel],
                 ['label' => 'Calculado', 'value' => $countMetadata($economicPresentation['calculated_count'] ?? 0, $economicPresentation['calculated_subtotal'] ?? null)],
@@ -1225,7 +1291,9 @@ class CommercialCommissionDashboardController extends Controller
                 ['label' => 'Estimación parcial no aprobable', 'value' => $countMetadata($economicPresentation['partial_estimate_count'] ?? 0, $economicPresentation['partial_estimate_subtotal'] ?? null)],
                 ['label' => 'Subtotal aritmético parcial · auditoría', 'value' => $countMetadata($economicPresentation['partial_arithmetic_audit_count'] ?? 0, $economicPresentation['partial_arithmetic_subtotal'] ?? null)],
                 ['label' => 'Ajuste total de reseñas', 'value' => $moneyMetadata($economicPresentation['review_adjustment_subtotal'] ?? null)],
-                ['label' => 'Importe visible · '.(($economicPresentation['definitive_total'] ?? null) !== null ? 'snapshot definitivo' : 'no certificable'), 'value' => $moneyMetadata($economicPresentation['visible_amount_sum'] ?? null)],
+                ['label' => 'Importe visible · '.($exceptionalAcceptedTotal !== null
+                    ? 'preparación extraordinaria'
+                    : (($economicPresentation['definitive_total'] ?? null) !== null ? 'snapshot definitivo' : 'no certificable')), 'value' => $moneyMetadata($exceptionalAcceptedTotal ?? ($economicPresentation['visible_amount_sum'] ?? null))],
                 ['label' => 'Delegaciones sin importe visible', 'value' => (string) ((int) ($economicPresentation['no_visible_amount_count'] ?? 0))],
                 ['label' => 'Delegaciones pendientes de certificación', 'value' => (string) ((int) ($economicPresentation['pending_certification_count'] ?? 0))],
                 ['label' => 'Total operativo completo', 'value' => $moneyMetadata($economicPresentation['complete_operational_total'] ?? null)],
@@ -1316,16 +1384,31 @@ class CommercialCommissionDashboardController extends Controller
         array $globalIssues = [],
         bool $includeEmploymentDates = false,
         bool $isDefinitiveSnapshot = false,
+        bool $isExceptionalSettlement = false,
+        ?float $exceptionalAcceptedTotal = null,
     ): array {
         $money = static fn (mixed $value): string|float => is_numeric($value) ? round((float) $value, 2) : 'Pendiente';
+        $totalHeader = $isExceptionalSettlement
+            ? 'Total extraordinario aceptado · no certificable'
+            : ($isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado');
+        $extraordinaryTotals = null;
+        if ($isExceptionalSettlement && $exceptionalAcceptedTotal !== null) {
+            $extraordinaryTotals = array_fill(0, 44, null);
+            $extraordinaryTotals[0] = 'TOTAL EXTRAORDINARIO ACEPTADO · NO CERTIFICACIÓN TÉCNICA';
+            $extraordinaryTotals[35] = round($exceptionalAcceptedTotal, 2);
+        }
 
         return [
             'name' => 'Delegaciones',
+            'metadata' => $isExceptionalSettlement ? [
+                ['label' => 'Liquidación', 'value' => 'Extraordinaria · snapshot congelado · no certificación técnica'],
+                ['label' => 'Total aceptado', 'value' => $exceptionalAcceptedTotal === null ? 'Pendiente' : number_format($exceptionalAcceptedTotal, 2, ',', '.').' EUR'],
+            ] : [],
             'headers' => [
                 'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Estado objetivo', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Estado técnico reseñas', 'Motivo reseñas', 'Estado económico reseñas', 'Excepción reseñas', 'Localización reseñas', 'HTTP reseñas', 'Última obtención reseñas', 'Ajuste reseñas',
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
-                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
+                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $totalHeader,
                 'Incidencias certificación', 'Incidencias económicas', 'Incidencias incertidumbre', 'Incidencias globales',
                 'Incidencias pertenencia', 'Exclusiones CreatedDate', 'Causas subtotales pendientes', 'Diagnóstico económico',
             ],
@@ -1451,6 +1534,7 @@ class CommercialCommissionDashboardController extends Controller
                     json_encode($row['store_manager_economic_data_diagnostics'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ];
             })->values()->all(),
+            'totals' => $extraordinaryTotals,
         ];
     }
 
