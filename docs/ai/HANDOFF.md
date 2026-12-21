@@ -17594,3 +17594,13 @@ Docs-Matrix-Impact: updated
 Docs-Scope: financials, commissions
 Docs-Matrix-Reason: la exportación general cambia su fuente financiera y su disponibilidad parcial; se documentan prioridad de snapshots, desglose VN/VO y el fallback sin importes.
 Docs-Matrix-Evidence: ["app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "tests/Feature/CommercialCommissionDashboardTest.php", "docs/informe-comisiones-financieras.md"]
+
+### Validación remota del SHA publicado
+
+El commit funcional `63c6add5aeaa04489d4840af78a1118841f0124b` fue validado por
+los seis checks de CI, todos con conclusión `success` y apuntando al mismo
+`head_sha`: `test`, `october-provisional-mysql`, `stock-mysql-8-0`,
+`october-provisional-mariadb`, `stock-mariadb-10-6` y `docs-integrity`.
+Esta anotación se añade antes de la actualización documental final; el SHA que
+la contiene debe volver a pasar los mismos seis checks antes de cerrar la
+entrega.
