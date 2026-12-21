@@ -275,6 +275,16 @@ Estas ejecuciones usan los motores reales efímeros de cada job y acreditan la
 comparación exacta de IDs, la auditoría aplicada/no presente y los recortes de
 Área Manager; no sustituyen la suite SQLite ni crean un workflow adicional.
 
+La atribución temporal de Financieros mantiene además
+`tests/Integration/FinancialCommissionAttributionMariaDbTest.php` en esos mismos
+jobs MariaDB 11 y MySQL 8.4. La prueba usa procesos PHP con conexiones
+independientes y una base efímera, y comprueba FK, seed idempotente, rechazo sin
+fila ancla, altas y transiciones concurrentes, intervalos sin solapamiento,
+rollback, reintento y fechas duplicadas. El flag
+`FINANCIAL_COMMISSION_CI_TEST=1` junto con `CI=true`, `GITHUB_ACTIONS=true` y la
+base `informes_testing` impide dirigirla accidentalmente a producción. Esta
+cobertura no sustituye la suite SQLite ni acredita Salesforce real.
+
 Los jobs aislados `stock-mariadb-10-6` y `stock-mysql-8-0` ejercen la migración
 de identidades de Stock, los tests de consolidación/mutex y
 `tests/Integration/StockDelegationMariaDbTest.php` con `pdo_mysql`, bases de

@@ -197,9 +197,11 @@ protegida por `FINANCIAL_COMMISSION_CI_TEST=1`, `CI=true` y
 
 En local se validaron sintaxis, Pint y `git diff --check`; los tests SQLite
 financieros, de dashboard, cierre, permisos/exportación y la suite histórica
-constan como correctos en la sección anterior. La prueba de motor, `docs-integrity`
-con Python 3.12 y los checks completos deben quedar confirmados por GitHub
-Actions después del push del SHA final.
+constan como correctos en la sección anterior. El validador de controles exige
+que cualquier ampliación de `ci.yml` se acompañe de la guía y de una regresión
+en `tests/documentation/`; por eso se añadieron ambas referencias para este
+job financiero. La prueba de motor, `docs-integrity` con Python 3.12 y los
+checks completos deben quedar confirmados por GitHub Actions sobre el SHA final.
 
 ## Integración final de `main` y actualización segura de Vite
 
