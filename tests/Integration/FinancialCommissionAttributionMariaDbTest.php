@@ -293,7 +293,7 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
     }
 
     /**
-     * @param array<int, array{0: string, 1: string, 2: string}> $transitions
+     * @param  array<int, array{0: string, 1: string, 2: string}>  $transitions
      * @return array<int, array{exit_code: int, payload: array<string, mixed>}>
      */
     private function runConcurrentTransitions(string $portfolio, string $segment, array $transitions): array
