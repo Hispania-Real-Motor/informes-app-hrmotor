@@ -17440,3 +17440,57 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: []
 Docs-Outside-Reason: las rutas modificadas pertenecen a Comisiones y su documentación
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-21 — validación final de la PR de comisiones financieras VN/VO
+
+### Correcciones de cierre
+
+La prueba de concurrencia financiera ahora deriva las fechas esperadas de los
+resultados reales de los dos workers. Si el orden de bloqueo produce el rechazo
+fail-closed de una vigencia futura, el test valida el reintento posterior en vez
+de asumir que ambos workers conservaron sus fechas iniciales. La comprobación
+mantiene la garantía de una sola vigencia abierta y de ausencia de solapamientos.
+
+El build frontend se regeneró después de limpiar las vistas Blade compiladas
+con `php artisan view:clear`, reproduciendo el entorno limpio de CI. Se
+versionó el CSS resultante `app-nsHzapZ0.css` junto con el `manifest.json`; no
+se conservaron artefactos obsoletos.
+
+### Validación local y remota
+
+- `FinancialCommissionAttributionServiceTest`: 9 tests, 22 assertions — correcto.
+- `php -l tests/Integration/FinancialCommissionAttributionMariaDbTest.php` — correcto.
+- Pint sobre el test de integración — correcto.
+- `npm run build` con vistas compiladas limpias — correcto.
+- `npm run verify:assets` — correcto.
+- `git diff --check` — correcto.
+- CI remoto sobre el commit funcional `5ca56baf730f6ad8dfd86d061e303b8a231333ef`:
+  `docs-integrity`, `test`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6` y `stock-mysql-8-0` — todos
+  completados con `success`.
+
+La prueba dedicada de atribución financiera pasó en MariaDB 11 y MySQL 8.4;
+la suite PHP general pasó en CI y los checks de assets, JavaScript, Pint y
+whitespace quedaron verdes. No se ocultó ni se relajó ningún fallo ajeno a la
+feature.
+
+### Entrega y límites
+
+La rama `codex/phase4-main-integration` continúa sobre
+`origin/main`=`ef97e64031cdea99479f06297a129c421f21f007`. La PR #200 permanece
+en draft. No se hizo merge, despliegue, migración persistente, activación del
+flag Salesforce, sincronización externa, creación de usuarios/aprobadores ni
+alteración de cierres o snapshots históricos. El flag
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` permanece en `false`.
+
+El contrato/API real de clasificación Salesforce y la política de
+regularizaciones siguen pendientes de decisión y validación de negocio. La
+activación futura requiere evidencia Salesforce, aprobación autorizada y un
+plan de rollback que restaure código, migraciones, manifests y assets como una
+unidad.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: cierre de la validación remota de concurrencia y de la reproducibilidad de assets para la integración VN/VO.
+Docs-Matrix-Evidence: ["tests/Integration/FinancialCommissionAttributionMariaDbTest.php", "public/build/manifest.json", "docs/guia-mantenimiento-documental.md"]
