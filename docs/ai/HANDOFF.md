@@ -1,5 +1,187 @@
 # Handoff para agentes
 
+## Fase 4 — integración sobre `origin/main` actualizado y cierre de auditoría — 2026-12-21
+
+### Estado de la integración
+
+Se ejecutó `git fetch origin main` antes de integrar y se verificó
+`origin/main` en `ef97e64031cdea99479f06297a129c421f21f007`. La rama final es
+`codex/phase4-main-integration`, creada sobre ese SHA en el worktree existente
+`phase3-integration`. Las ramas `codex/phase3-main-integration` en
+`53b9e70e47399d5ad671cb0fda13ef913e063356` y
+`codex/financial-commissions-denisse` en
+`8716961a62a5730ac79d153073dd97ca9368d5b1` permanecen intactas.
+
+La implementación financiera se integró mediante un merge normal controlado,
+sin cherry-pick ciego ni sobrescritura de archivos completos. El commit local
+de integración es `84a7a4a9` antes de este bloque documental. Se resolvieron
+conflictos en `CommercialCommissionClosureService.php` y en cuatro documentos;
+el servicio conserva tanto la compatibilidad de fórmula y organización de
+`main` como la integridad específica de Financieros VN/VO. No se hizo push,
+merge a `main`, despliegue ni reescritura de historia.
+
+### Alcance funcional conservado
+
+- Desde diciembre de 2026, VN financiada se atribuye a Denisse; VN no financiada
+  no se transforma en VO y los casos contradictorios quedan en revisión.
+- La sustitución de Cristina se limita a su cartera VO; las demás carteras VO
+  conservan su responsable y Cristina permanece como responsable original para
+  auditoría.
+- VN y VO mantienen índices, ratios y tramos independientes. El consolidado es
+  informativo y no recalcula incentivos ni selecciona coeficientes.
+- La sustitución no tiene retorno automático; una transición futura exige una
+  acción administrativa autorizada con fecha efectiva, motivo, actor y cartera.
+- El flag `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` continúa en
+  `false` por defecto. No se inventó API name, no se activó la clasificación y
+  no hubo sincronización Salesforce.
+- Las aprobaciones, exportaciones, auditoría, permisos y candidatos financieros
+  siguen fail-closed. Los snapshots definitivos históricos no se reinterpretan.
+  La política de regularizaciones permanece como decisión pendiente, sin reglas
+  nuevas en esta fase.
+
+### Archivos funcionales y documentales incluidos
+
+Se conservaron los cambios concurrentes de `main` y se añadieron los archivos
+financieros de la fase anterior en estos grupos: dashboard y cierre de
+Comisiones, servicios de atribución y dashboard financiero, modelo y dos
+migraciones de staging/atribuciones, permisos de acceso, configuración,
+partial Blade financiero, pruebas de dashboard/cierre/aprobador/migración/
+atribución, `public/build/manifest.json` y el CSS generado, además de
+`docs/Calculo_comisiones_comerciales.txt`, los cuatro documentos de informe y
+la matriz de trazabilidad. `PROJECT_CONTEXT.md` no se modifica: no cambia la
+arquitectura general ni una convención transversal.
+
+### Base de datos, seguridad y rendimiento
+
+Las únicas migraciones financieras son las ya introducidas por la rama de
+Denisse: columnas de clasificación local e índices en
+`salesforce_opportunities`, y la tabla de vigencias
+`commercial_commission_financial_attributions` con unicidad e índices. Se
+validaron sus `up`/`down` en SQLite efímero mediante 2 tests; no se ejecutaron
+migraciones persistentes ni se tocaron cierres, snapshots o datos productivos.
+
+La lectura carga las vigencias una vez por periodo y resuelve en memoria; las
+transiciones mantienen transacción, bloqueo `lockForUpdate()`, fila ancla y
+unicidad. Las entradas web mantienen autorización server-side, exportación por
+ámbito y ocultación de diagnóstico. No se agregaron llamadas externas ni
+consultas N+1. El benchmark completo de octubre registró
+`validation_ms=8638.21`, `overview_ms=0.86`, `http_ms=124.23`,
+`http_queries=17` y `peak_memory_mb=214.0`.
+
+### Auditoría Composer
+
+En el lock final de `ef97e640`:
+
+```text
+composer audit --locked --no-dev --format=json -> advisories: []
+composer audit --locked --no-dev --format=plain -> No security vulnerability advisories found.
+```
+
+El audit histórico de la fase 3 comunicó 28 avisos sobre siete paquetes. Se
+identifican individualmente a continuación contra el lock histórico
+(`53b9e70e`, versiones instaladas antes de la actualización ya presente en
+`main`). Todos eran dependencias transitivas del proyecto (requeridas por
+`laravel/framework`, o por otro componente Symfony); ninguno está en el
+`require` directo de `composer.json`. La ruta de impacto es condicional a que
+la aplicación use esa superficie en producción.
+
+| # | Paquete y versión histórica | Aviso / severidad | Corrección en el lock final | Impacto/ruta potencial |
+| ---: | --- | --- | --- | --- |
+| 1 | `symfony/http-foundation` 8.2.1 | CVE-2026-149628 / GHSA-37r6-p6wq-5762 — HIGH | 8.2.2 | `UriSigner` y parámetros de URI firmados; petición web |
+| 2 | `symfony/http-foundation` 8.2.1 | CVE-2026-151726 / GHSA-h97q-4pp5-xh9v — HIGH | 8.2.2 | `PdoSessionHandler`, opciones TLS y credenciales de sesión |
+| 3 | `symfony/http-foundation` 8.2.1 | CVE-2026-151222 / GHSA-f6gg-v967-vm35 — MEDIUM | 8.2.2 | `HttpCache` y discrepancia de query string |
+| 4 | `symfony/http-foundation` 8.2.1 | CVE-2026-150267 / GHSA-x8q7-mw72-xcc7 — LOW | 8.2.2 | sesiones Sodium y actualización de timestamp |
+| 5 | `symfony/http-foundation` 8.2.1 | CVE-2026-149622 / GHSA-qv5c-256r-43qx — MEDIUM | 8.2.2 | trusted proxies y cabeceras forwarded |
+| 6 | `symfony/http-foundation` 8.2.1 | CVE-2026-149603 / GHSA-6gx6-v73q-47p5 — HIGH | 8.2.2 | `FileBag`/multipart y archivos subidos |
+| 7 | `symfony/http-foundation` 8.2.1 | CVE-2026-149602 / GHSA-m4pr-6pc7-mv3m — MEDIUM | 8.2.2 | `Forwarded` y resolución de IP |
+| 8 | `symfony/http-foundation` 8.2.1 | CVE-2026-149601 / GHSA-x5cx-7px6-whv4 — MEDIUM | 8.2.2 | handlers de sesión y carreras de logout |
+| 9 | `symfony/http-kernel` 8.2.1 | CVE-2026-151743 / GHSA-vj7g-jh3g-vg7m — LOW | 8.2.2 | atributo `Cache` y respuestas privadas en CDN |
+| 10 | `symfony/http-kernel` 8.2.1 | CVE-2026-150097 / GHSA-vcxm-79rx-h3w3 — MEDIUM | 8.2.2 | orden `Cache`/`IsGranted` y control de acceso |
+| 11 | `symfony/http-kernel` 8.2.1 | CVE-2026-149646 / GHSA-4hr6-6q26-j77q — MEDIUM | 8.2.2 | colisiones de `HttpCache` |
+| 12 | `symfony/http-kernel` 8.2.1 | CVE-2026-149636 / GHSA-2563-v3g9-73rj — MEDIUM | 8.2.2 | serializer y agotamiento de memoria |
+| 13 | `symfony/http-kernel` 8.2.1 | CVE-2026-149630 / GHSA-2hvp-j574-xwc3 — MEDIUM | 8.2.2 | `ErrorListener`/`ErrorHandler` y logs de excepciones |
+| 14 | `symfony/http-kernel` 8.2.1 | CVE-2026-149617 / GHSA-f86g-j348-2m4q — HIGH | 8.2.2 | ESI/`HttpCache`, disponibilidad y markup |
+| 15 | `symfony/http-kernel` 8.2.1 | CVE-2026-149618 / GHSA-83g4-qcjw-vqpp — MEDIUM | 8.2.2 | `HttpCache`, respuestas privadas servidas públicamente |
+| 16 | `symfony/http-kernel` 8.2.1 | CVE-2026-149623 / GHSA-5r3j-4v8m-2cj3 — MEDIUM | 8.2.2 | validación condicional de respuestas cacheadas |
+| 17 | `symfony/error-handler` 8.2.1 | CVE-2026-149630 / GHSA-2hvp-j574-xwc3 — MEDIUM | 8.2.2 | mensajes de excepción y logging de producción |
+| 18 | `symfony/routing` 8.2.1 | CVE-2026-149619 / GHSA-6hj3-p7rv-3rqf — MEDIUM | 8.2.2 | `RouteCompiler` y `access_control` |
+| 19 | `symfony/routing` 8.2.1 | CVE-2026-149620 / GHSA-9379-7gwm-r37r — MEDIUM | 8.2.2 | rutas localizadas y `access_control` |
+| 20 | `symfony/routing` 8.2.1 | CVE-2026-149621 / GHSA-xg54-hm27-cc7c — LOW | 8.2.2 | `RedirectController` y host de redirección |
+| 21 | `symfony/mime` 8.2.1 | CVE-2026-149604 / GHSA-ccrv-mvvc-r998 — HIGH | 8.2.2 | parser de cabeceras de email y memoria |
+| 22 | `symfony/mime` 8.2.1 | CVE-2026-149605 / GHSA-4wh3-jg2c-wgp3 — HIGH | 8.2.2 | display names y backtracking de email |
+| 23 | `symfony/mime` 8.2.1 | CVE-2026-149606 / GHSA-6g86-9gc6-82p4 — HIGH | 8.2.2 | whitespace en cabeceras y coste cuadrático |
+| 24 | `symfony/mime` 8.2.1 | CVE-2026-149607 / GHSA-hf6m-5222-9hwj — HIGH | 8.2.2 | direcciones y dominio de envío |
+| 25 | `symfony/mime` 8.2.1 | CVE-2026-149608 / GHSA-x6ch-gcfq-43v6 — LOW | 8.2.2 | firma DKIM y cabeceras del body |
+| 26 | `symfony/mailer` 8.2.1 | CVE-2026-151733 / GHSA-rpwr-p5vx-g652 — LOW | 8.2.2 | S/MIME y exposición de BCC |
+| 27 | `symfony/mailer` 8.2.1 | CVE-2026-149610 / GHSA-2784-qcgm-6hwq — MEDIUM | 8.2.2 | `SmtpTransport` y comandos SMTP |
+| 28 | `guzzlehttp/guzzle` 7.17.5 | GHSA-jxpx-53gf-mvvw — HIGH | 7.19.1 | handler HTTP/proxy en clientes salientes y CLI |
+
+El lock de `main` ya contiene las correcciones compatibles (`symfony/*`
+8.2.2, Guzzle 7.19.1 y PSR-7 2.13.8); esta fase no realizó una actualización
+indiscriminada de dependencias. La auditoría se verificó también en el
+worktree temporal del commit `53b9e70e`; el resultado actual del proveedor de
+advisories ya devuelve cero para ese lock histórico, por lo que la tabla
+conserva la evidencia comunicada en la fecha de la fase 3 sin presentarla como
+un resultado pendiente del lock final.
+
+### Validación ejecutada
+
+- Atribución financiera: 9 tests/22 assertions; migraciones: 2/16.
+- Dashboard financiero: 87/839; cierres mensuales: 33/265; aprobador y
+  exportaciones: 31/297; visibilidad: 13/100; auditoría: 7/56; sincronización
+  Salesforce: 22/157. Todas correctas.
+- Suites de convivencia de `main`: alcance 3/9, exportación 4/8, fórmulas
+  14/98, organización 20/80, readiness 33/100, gobernanza 24/97 y API
+  26/191. Todas correctas.
+- Suite completa oficial: 2.209 tests, 2.180 pasados, 15 fallos, 13 errores,
+  1 omitido, 17 risky, 18.848 assertions y 551.865 ms. Los 15 fallos son
+  `OperationalMonitorSchedulerTest`/`OperationalTaskReviewTest`; los 13
+  errores son esos grupos operacionales, `CampaignPublicationRetryTest` y
+  `SeoExecutiveDailyEmailTest` por transporte SMTP vacío. No hay un fallo o
+  error financiero nuevo y no se relajaron expectativas.
+- Comparativa contra la evidencia de `main` conservada en su handoff (2.185
+  tests, 2.156 correctos, 15 fallos, 13 errores, 17 risky): el conjunto de
+  fallos/errores y sus nombres coincide; los 24 tests adicionales presentes en
+  la integración final pasan. Un checkout temporal de `ef97e640` no completó el
+  `composer dump-autoload` dentro del límite de la sesión, por lo que no se
+  presenta como un benchmark independiente ni se oculta esa limitación.
+- JavaScript: 122/122. `npm ci`, `npm run build` con Vite 8.3.7,
+  `npm run verify:assets`, Composer validate, Pint focalizado, `php -l` y
+  `git diff --check`: correctos.
+- El preflight valida aislamiento, PHP 8.4.28, Node 22.12.0, locks,
+  dependencias y estado Git. Permanece `PREFLIGHT_STATUS=BLOCKED` únicamente
+  porque `setup-worktree.ps1` no llegó a escribir su provenance al quedar
+  detenido por red; no existe `.env` ni se heredaron credenciales.
+
+### Concurrencia, documentación y acciones pendientes
+
+No hay cliente ni servidor MySQL/MariaDB local y Docker no tiene el daemon
+activo. No se sustituyó esa evidencia por SQLite. La concurrencia de
+creaciones/transiciones, solapamientos, `lockForUpdate()`, rollback y reintento
+debe certificarse en los jobs CI existentes de MariaDB 11 y MySQL 8.4 sobre el
+SHA final; no se pudo disparar CI desde esta sesión porque no se hizo push.
+
+El validador documental requiere Python 3.12 y el entorno solo expone el alias
+de Microsoft Store; queda pendiente el job `docs-integrity` de CI. Se invocó
+`report_docs_maintainer` para revisar únicamente documentación, pero no devolvió
+resultado antes del cierre de la sesión y no modificó archivos. Se aplicó el
+fallback manual: se contrastaron implementación, configuración, sincronizador,
+normalización, pruebas, informes y matriz, sin afirmar delegación efectiva.
+
+No ejecutar migraciones persistentes, activar la clasificación Salesforce,
+crear usuarios/aprobadores reales, sincronizar Salesforce, reabrir cierres ni
+modificar snapshots definitivos. Para despliegue, publicar código, migraciones,
+manifests y assets como una unidad tras los checks CI del SHA final. El
+rollback restaura el commit final anterior como unidad, sin `git reset --hard`
+ni `git clean -fdx`; cualquier migración persistente debe revertirse mediante
+el procedimiento de migraciones aprobado y backup verificado.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: Integración de la atribución temporal VN/VO, cierre fail-closed, permisos financieros, assets versionados y actualización de main.
+Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php", "docs/informe-comisiones-financieras.md"]
+
 ## Integración final de `main` y actualización segura de Vite
 
 `origin/main` se verificó en `cfb39256cc998485cb3773fbfac744e053befd6e` y se
