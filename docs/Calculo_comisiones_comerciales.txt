@@ -1845,3 +1845,18 @@ la causa expresa del equipo vacío de Castellón. No se autoriza por coincidenci
 textual con «componentes económicos pendientes»; fuentes, incidencias globales
 y cualquier causa económica, de identidad, pertenencia o incertidumbre siguen
 bloqueando. Las incidencias originales se conservan para auditoría.
+
+#### Clasificación de incidencias agregadas de readiness
+
+La réplica/dashboard puede exponer en `store_manager_issues` una lista
+agregada que repite incidencias de acreditación o la causa económica local de
+Castellón. Esa lista no se interpreta por texto libre: cada elemento debe
+coincidir, tras normalizar acentos, puntuación y espacios, con su incidencia
+estructurada autorizada. Las causas históricas solo se aceptan si están
+presentes en `store_manager_certification_issues`; el equipo económico vacío
+solo se acepta para Castellón si está presente en
+`store_manager_economic_issues`, el estado y motivo son los autorizados y la
+confirmación específica se aporta en la preparación. Un mensaje desconocido o
+una incidencia estructurada económica, operativa, de pertenencia,
+incertidumbre, identidad o global bloquea. El campo agregado y todos los
+campos estructurados se conservan en el snapshot para auditoría.

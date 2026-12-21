@@ -2317,3 +2317,14 @@ contiene causas históricas autorizadas o la excepción específica de Castelló
 Un texto genérico de componentes económicos pendientes nunca es suficiente;
 las causas económicas, de identidad, pertenencia, incertidumbre, conciliación
 y las fuentes bloqueadas continúan siendo fail-closed.
+
+La compatibilidad con la salida real de producción exige que cada mensaje de
+`store_manager_issues` esté respaldado por el campo estructurado que explica
+su origen. Las incidencias históricas agregadas solo son tolerables cuando
+coinciden con `store_manager_certification_issues`; el único mensaje
+económico tolerable es la causa explícita de equipo vacío de Castellón,
+presente también en `store_manager_economic_issues` y sujeta a confirmación
+independiente. Los mensajes desconocidos y las incidencias operativas,
+económicas adicionales, de pertenencia, incertidumbre, identidad o globales
+siguen bloqueando. `blocking_details` expone el agregado y las causas
+estructuradas sin modificar el snapshot ni ocultar la evidencia original.

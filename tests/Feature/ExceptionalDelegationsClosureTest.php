@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ExceptionalDelegationsClosureTest extends TestCase
@@ -266,6 +267,14 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $this->assertCount(19, collect($readiness['blocking_details'])->where('type', 'local_store_manager'));
         $this->assertSame([], collect($readiness['blocking_details'])->where('type', 'source')->all());
         $this->assertSame([], $dashboard['delegation_global_issues']);
+        $castellonReadinessDetail = collect($readiness['blocking_details'])
+            ->first(fn (array $detail): bool => ($detail['type'] ?? null) === 'local_store_manager'
+                && ($detail['delegation'] ?? null) === 'Castellón');
+        $this->assertIsArray($castellonReadinessDetail);
+        $this->assertSame(
+            $dashboard['delegation_rows'][34]['store_manager_issues'],
+            data_get($castellonReadinessDetail, 'underlying.store_manager_issues'),
+        );
 
         $sourceBlockedDashboard = $dashboard;
         $sourceBlockedDashboard['delegation_rows'][0]['reviews_technical_status'] = 'remote_error';
@@ -297,6 +306,16 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $this->assertSame($fingerprint, data_get($snapshot, 'exceptional.dataset_fingerprint'));
         $this->assertSame($fingerprint, $service->exceptionalDatasetFingerprint(data_get($snapshot, 'delegations')));
         $acceptedTotal = data_get($snapshot, 'exceptional.accepted_amounts.total');
+        $snapshotCastellon = collect(data_get($snapshot, 'delegations.delegation_rows', []))->firstWhere('store_manager_target_key', 'castellon');
+        $this->assertSame(
+            $dashboard['delegation_rows'][34]['store_manager_issues'],
+            $snapshotCastellon['store_manager_issues'],
+        );
+        $snapshotProvisional = collect(data_get($snapshot, 'delegations.delegation_rows', []))->firstWhere('store_manager_target_key', 'synthetic-provisional-01');
+        $this->assertSame(
+            $dashboard['delegation_rows'][16]['store_manager_issues'],
+            $snapshotProvisional['store_manager_issues'],
+        );
 
         CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
             'report_user_id' => $director->id,
@@ -360,6 +379,92 @@ class ExceptionalDelegationsClosureTest extends TestCase
         }
 
         $this->assertDatabaseCount('commercial_commission_closures', 0);
+    }
+
+    public function test_castellon_requires_explicit_confirmation_even_with_production_aggregated_incidents(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $dashboard = $this->bindRealExceptionalDashboard($this->representativeProductionDashboard());
+        $service = app(CommercialCommissionClosureService::class);
+
+        try {
+            $service->prepareExceptionalDelegations(
+                '2026-11',
+                'Autorización extraordinaria documentada por Dirección Comercial.',
+                'DIR-2026-11-AGGREGATED-NO-CASTELLON',
+                $service->exceptionalDatasetFingerprint($dashboard),
+                true,
+                false,
+                $admin,
+            );
+            $this->fail('Castellón debe requerir una confirmación explícita aunque las incidencias agregadas estén autorizadas.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('accept_castellon', $exception->errors());
+        }
+
+        $this->assertDatabaseCount('commercial_commission_closures', 0);
+    }
+
+    #[DataProvider('unauthorizedProductionIssueScenarios')]
+    public function test_production_aggregated_incidents_remain_fail_closed_when_not_structurally_authorized(string $scenario): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $dashboard = $this->representativeProductionDashboard();
+        $castellonIndex = 34;
+        $provisionalIndex = 16;
+        $unknownMessage = 'Mensaje agregado sin origen estructurado.';
+
+        match ($scenario) {
+            'economic' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_economic_issues'][] = 'Financiación no conciliada para la tienda.',
+            'identity' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_identity_issues'][] = 'Identidad económica ambigua.',
+            'membership' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_membership_issues'][] = 'Pertenencia económica no autorizada.',
+            'global' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_global_issues'][] = 'Conciliación global local incompleta.',
+            'operational' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_operational_issues'][] = 'Incidencia operativa bloqueante.',
+            'unknown_castellon' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = $unknownMessage,
+            'unknown_provisional' => $dashboard['delegation_rows'][$provisionalIndex]['store_manager_issues'][] = $unknownMessage,
+            'unmirrored_historical' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = $this->historicalAccreditationIssues()[3],
+            default => throw new \InvalidArgumentException('Escenario no reconocido: '.$scenario),
+        };
+        if ($scenario === 'economic') {
+            $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = 'Financiación no conciliada para la tienda.';
+        }
+
+        $dashboard = $this->bindRealExceptionalDashboard($dashboard);
+        $service = app(CommercialCommissionClosureService::class);
+
+        try {
+            $service->prepareExceptionalDelegations(
+                '2026-11',
+                'Autorización extraordinaria documentada por Dirección Comercial.',
+                'DIR-2026-11-AGGREGATED-BLOCK-'.$scenario,
+                $service->exceptionalDatasetFingerprint($dashboard),
+                true,
+                true,
+                $admin,
+            );
+            $this->fail('La incidencia no autorizada debe bloquear: '.$scenario);
+        } catch (ValidationException $exception) {
+            $this->assertNotEmpty($exception->errors(), 'Debe conservarse el bloqueo para '.$scenario.'.');
+        }
+
+        $this->assertDatabaseCount('commercial_commission_closures', 0);
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function unauthorizedProductionIssueScenarios(): array
+    {
+        return [
+            'economic' => ['economic'],
+            'identity' => ['identity'],
+            'membership' => ['membership'],
+            'global' => ['global'],
+            'operational' => ['operational'],
+            'unknown castellon' => ['unknown_castellon'],
+            'unknown provisional' => ['unknown_provisional'],
+            'unmirrored historical' => ['unmirrored_historical'],
+        ];
     }
 
     public function test_preparation_rejects_a_dataset_changed_between_display_and_post(): void
@@ -836,6 +941,25 @@ class ExceptionalDelegationsClosureTest extends TestCase
         }
     }
 
+    /** @param array<string, mixed> $dashboard
+     * @return array<string, mixed>
+     */
+    private function bindRealExceptionalDashboard(array $dashboard): array
+    {
+        $dashboard['delegation_rows'] = collect($dashboard['delegation_rows'] ?? [])
+            ->map(fn (array $row): array => [...$row, 'reviews_fetched_at' => now()->toIso8601String()])
+            ->all();
+        $this->seedRealNovemberReadiness($dashboard);
+        $this->mockExceptionalDependenciesForRequests($dashboard);
+        $this->app->instance(
+            CommercialCommissionSourceReadinessService::class,
+            new CommercialCommissionSourceReadinessService(app(CommercialCommissionFormulaConfigService::class)),
+        );
+        $this->app->forgetInstance(CommercialCommissionClosureService::class);
+
+        return $dashboard;
+    }
+
     /** @return array<int, string> */
     private function historicalAccreditationIssues(): array
     {
@@ -886,6 +1010,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
             ]);
         }
         $historicalMessages = $this->historicalAccreditationIssues();
+        $castellonEmptyTeamIssue = 'Equipo económico vacío pendiente: no existe evidencia suficiente para justificar la ausencia de miembros económicos en el periodo.';
         for ($index = 1; $index <= 18; $index++) {
             $key = 'synthetic-provisional-'.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
             $name = 'Delegación provisional '.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
@@ -904,6 +1029,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
                 'store_manager_operational_status' => 'estimated_provisional',
                 'store_manager_economic_team_status' => 'populated',
                 'store_manager_certification_issues' => [$historicalMessages[($index - 1) % count($historicalMessages)]],
+                'store_manager_issues' => [$historicalMessages[($index - 1) % count($historicalMessages)]],
                 'store_manager_operational_total' => 10.0,
                 'total_commission_local_provisional' => 10.0,
             ]);
@@ -923,8 +1049,10 @@ class ExceptionalDelegationsClosureTest extends TestCase
             'store_manager_status_code' => 'pending_economic',
             'store_manager_operational_status' => 'partial',
             'store_manager_economic_team_status' => 'empty_pending',
-            'store_manager_economic_team_empty_reason' => 'Equipo económico vacío pendiente: no existe evidencia suficiente para justificar la ausencia de miembros económicos en el periodo.',
-            'store_manager_economic_issues' => ['Equipo económico vacío pendiente: no existe evidencia suficiente para justificar la ausencia de miembros económicos en el periodo.'],
+            'store_manager_economic_team_empty_reason' => $castellonEmptyTeamIssue,
+            'store_manager_certification_issues' => array_slice($historicalMessages, 0, 3),
+            'store_manager_economic_issues' => [$castellonEmptyTeamIssue],
+            'store_manager_issues' => [...array_slice($historicalMessages, 0, 3), $castellonEmptyTeamIssue],
             'store_manager_partial_total' => -150.0,
             'store_manager_partial_estimate_total' => 0.0,
         ]);
@@ -987,6 +1115,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
             'store_manager_blocking_membership_issues' => [],
             'store_manager_uncertainty_issues' => [],
             'store_manager_blocking_uncertainty_issues' => [],
+            'store_manager_operational_issues' => [],
             'store_manager_identity_issues' => [],
             'store_manager_global_issues' => [],
             'store_manager_plan' => 'october_2026',

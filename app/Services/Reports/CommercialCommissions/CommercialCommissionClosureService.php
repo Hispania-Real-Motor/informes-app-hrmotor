@@ -1584,13 +1584,23 @@ class CommercialCommissionClosureService
             && collect($economicIssues)->every(fn (string $issue): bool => Str::contains(Str::ascii(mb_strtolower($issue)), 'equipo economico vacio pendiente'));
     }
 
-    private function isHistoricalAccreditationIssue(string $issue): bool
+    private function normalizeExceptionalIssue(string $issue): string
     {
-        $normalized = preg_replace(
+        return preg_replace(
             '/\s+/',
             ' ',
             trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::ascii(mb_strtolower($issue)))),
         ) ?? '';
+    }
+
+    private function sameExceptionalIssue(string $left, string $right): bool
+    {
+        return $this->normalizeExceptionalIssue($left) === $this->normalizeExceptionalIssue($right);
+    }
+
+    private function isHistoricalAccreditationIssue(string $issue): bool
+    {
+        $normalized = $this->normalizeExceptionalIssue($issue);
 
         return $normalized === 'la adscripcion del equipo contiene evidencia no verificada cada intervalo debe quedar acreditado'
             || (bool) preg_match('/^el usuario salesforce [a-z0-9]+ no tiene cobertura historica verificada continua para el periodo$/', $normalized)
@@ -1612,20 +1622,6 @@ class CommercialCommissionClosureService
             return false;
         }
 
-        foreach ([
-            'store_manager_issues',
-            'store_manager_membership_issues',
-            'store_manager_blocking_membership_issues',
-            'store_manager_uncertainty_issues',
-            'store_manager_blocking_uncertainty_issues',
-            'store_manager_identity_issues',
-            'store_manager_global_issues',
-        ] as $field) {
-            if (collect($row[$field] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->isNotEmpty()) {
-                return false;
-            }
-        }
-
         $economicIssues = collect($row['store_manager_economic_issues'] ?? [])
             ->map(fn (mixed $issue): string => trim((string) $issue))
             ->filter()
@@ -1634,8 +1630,40 @@ class CommercialCommissionClosureService
             (string) ($row['delegation_name'] ?? ''),
             (string) ($row['store_manager_target_key'] ?? ''),
         );
+        $castellonEmptyTeamIsAuthorized = $isCastellon
+            && $this->isAuthorizedCastellonEmptyEconomicTeam($row, $economicIssues->all());
+
+        $aggregatedIssues = collect($row['store_manager_issues'] ?? [])
+            ->map(fn (mixed $issue): string => trim((string) $issue))
+            ->filter()
+            ->values();
+        foreach ($aggregatedIssues as $issue) {
+            $isMirroredHistoricalIssue = $this->isHistoricalAccreditationIssue($issue)
+                && $certificationIssues->contains(fn (string $structuredIssue): bool => $this->sameExceptionalIssue($issue, $structuredIssue));
+            $isMirroredCastellonEconomicIssue = $castellonEmptyTeamIsAuthorized
+                && $economicIssues->contains(fn (string $structuredIssue): bool => $this->sameExceptionalIssue($issue, $structuredIssue));
+
+            if (! $isMirroredHistoricalIssue && ! $isMirroredCastellonEconomicIssue) {
+                return false;
+            }
+        }
+
+        foreach ([
+            'store_manager_membership_issues',
+            'store_manager_blocking_membership_issues',
+            'store_manager_uncertainty_issues',
+            'store_manager_blocking_uncertainty_issues',
+            'store_manager_identity_issues',
+            'store_manager_global_issues',
+            'store_manager_operational_issues',
+        ] as $field) {
+            if (collect($row[$field] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->isNotEmpty()) {
+                return false;
+            }
+        }
+
         if ($isCastellon) {
-            return $this->isAuthorizedCastellonEmptyEconomicTeam($row, $economicIssues->all());
+            return $castellonEmptyTeamIsAuthorized;
         }
 
         return $economicIssues->isEmpty() && $certificationIssues->isNotEmpty();

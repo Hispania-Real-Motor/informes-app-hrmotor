@@ -2822,3 +2822,17 @@ fila asociada contiene solo causas históricas acreditadas o la excepción
 específica de equipo vacío de Castellón. Cualquier causa económica, identidad,
 pertenencia, incertidumbre, conciliación o fuente conserva el rechazo
 fail-closed.
+
+## 2026-12-21 — incidencias agregadas respaldadas por campos estructurados
+
+La salida productiva puede repetir en `store_manager_issues` las incidencias
+que ya están clasificadas en campos estructurados. La vía extraordinaria no
+puede rechazar esa duplicación legítima ni aceptar texto libre. Por ello,
+`isAuthorizedExceptionalLocalReadinessRow()` normaliza cada mensaje agregado
+y exige que coincida con una causa histórica presente en
+`store_manager_certification_issues`, o, únicamente para Castellón, con la
+causa económica explícita presente en `store_manager_economic_issues` y su
+estado `empty_pending` autorizado. Mensajes agregados sin correspondencia y
+cualquier campo estructurado bloqueante mantienen el comportamiento
+fail-closed. `blocking_details.underlying` conserva los agregados para
+auditoría; no se eliminan incidencias ni se cambia el importe.

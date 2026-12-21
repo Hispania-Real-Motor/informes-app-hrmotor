@@ -135,12 +135,14 @@ class CommercialCommissionSourceReadinessService
             });
             $localPendingDetails = $localPendingRows->map(function (array $row): array {
                 $underlying = collect([
+                    'store_manager_issues' => $row['store_manager_issues'] ?? [],
                     'certification' => $row['store_manager_certification_issues'] ?? [],
                     'economic' => $row['store_manager_economic_issues'] ?? [],
                     'membership' => $row['store_manager_membership_issues'] ?? [],
                     'membership_blocking' => $row['store_manager_blocking_membership_issues'] ?? [],
                     'uncertainty' => $row['store_manager_uncertainty_issues'] ?? [],
                     'uncertainty_blocking' => $row['store_manager_blocking_uncertainty_issues'] ?? [],
+                    'operational' => $row['store_manager_operational_issues'] ?? [],
                     'identity' => $row['store_manager_identity_issues'] ?? [],
                     'global' => $row['store_manager_global_issues'] ?? [],
                 ])->map(fn (mixed $issues): array => array_values(array_filter((array) $issues, fn (mixed $issue): bool => trim((string) $issue) !== '')))

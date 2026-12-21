@@ -16291,3 +16291,84 @@ Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/Comme
 Docs-Outside-Paths: app/Support/ReportUserAccess.php
 Docs-Outside-Reason: autorización transversal revisada como dependencia del flujo, sin cambios en permisos
 Docs-Outside-Evidence: app/Support/ReportUserAccess.php
+
+## 2026-12-21 — compatibilidad con incidencias agregadas de producción en PR #198
+
+### Resumen y archivos
+
+Se corrigió exclusivamente la clasificación de las filas locales que consume
+`isAuthorizedExceptionalLocalReadinessRow()`. `store_manager_issues` ya no se
+trata como un bloqueo autónomo ni se elimina: cada mensaje agregado debe ser
+una coincidencia semántica normalizada con una incidencia histórica presente
+en `store_manager_certification_issues`, o con la causa estructurada y
+autorizada del equipo económico vacío de Castellón. Cualquier mensaje sin
+origen estructurado, y toda incidencia económica, operativa, de pertenencia,
+incertidumbre, identidad o global no autorizada, conserva el rechazo
+fail-closed.
+
+Los detalles de `blocking_details.underlying` exponen también los mensajes
+agregados y las incidencias operativas para auditoría. La fixture de readiness
+real representa 35 delegaciones: 16 calculadas, 18 provisionales y Castellón
+parcial, con los mensajes históricos duplicados en `store_manager_issues` y
+la cuarta incidencia económica de Castellón. El snapshot conserva las filas y
+sus incidencias originales sin reinterpretarlas.
+
+Archivos modificados:
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones, seguridad y rendimiento
+
+- La autorización se basa en campos estructurados y coincidencia semántica;
+  no se amplía el catálogo de excepciones económicas ni se acepta texto libre.
+- La confirmación explícita de Castellón permanece obligatoria y separada.
+- Se conserva el contrato ordinario `blocking`, el snapshot inmutable, los
+  permisos server-side, el cierre fail-closed y todos los mensajes originales.
+- No hay migraciones, dependencias, cambios de configuración, assets, llamadas
+  Salesforce, escrituras productivas ni consultas nuevas/N+1.
+
+### Pruebas y verificaciones
+
+- `ExceptionalDelegationsClosureTest`: 20 tests, 119 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 79 tests, 777 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- Pint y `git diff --check` — correctos.
+- El validador documental local no pudo ejecutarse porque Windows resolvió
+  `python` al alias de Microsoft Store sin intérprete instalado; queda como
+  verificación obligatoria el check remoto `Documentation integrity`.
+
+### Acciones manuales y pendientes
+
+No se requiere migración, Composer, build frontend, regeneración de assets ni
+limpieza de caché. No hacer merge, despliegue, preparación productiva ni
+sincronización Salesforce. Tras publicar el SHA final, comprobar los seis
+checks de PR #198 y que todos correspondan a ese SHA.
+
+El agente documental personalizado fue invocado, pero no devolvió un resultado
+antes del cierre de la sesión; se aplicó el procedimiento fallback directamente
+por el agente principal y se revisará el diff documental con
+`check_documentation_integrity.py`/`docs-integrity`.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se clasifica la evidencia agregada de readiness sin cambiar fórmulas, importes, objetivos ni cierres
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: la corrección solo valida el origen estructurado de incidencias y mantiene las reglas económicas vigentes
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: todos los archivos funcionales y documentales modificados pertenecen al flujo de Comisiones
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
