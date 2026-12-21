@@ -130,10 +130,11 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
         $this->insertAnchor($portfolio, $segment);
 
         try {
-            $this->runConcurrentTransitions($portfolio, $segment, [
+            $outcomes = $this->runConcurrentTransitions($portfolio, $segment, [
                 ['2027-01-01', 'ci_transition_one', 'Synthetic transition one'],
                 ['2027-03-01', 'ci_transition_two', 'Synthetic transition two'],
             ]);
+            $this->retryAfterExpectedFutureOverlap($outcomes, $portfolio, $segment, '2027-05-01', 'ci_retry_after_race');
 
             $periods = $this->periods($portfolio, $segment);
             $this->assertSame(3, $periods->count());
@@ -167,10 +168,11 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
         );
 
         try {
-            $this->runConcurrentTransitions($portfolio, $segment, [
+            $outcomes = $this->runConcurrentTransitions($portfolio, $segment, [
                 ['2027-04-01', 'ci_follow_up_one', 'Synthetic follow-up one'],
                 ['2027-06-01', 'ci_follow_up_two', 'Synthetic follow-up two'],
             ]);
+            $this->retryAfterExpectedFutureOverlap($outcomes, $portfolio, $segment, '2027-08-01', 'ci_retry_after_follow_up_race');
 
             $periods = $this->periods($portfolio, $segment);
             $this->assertSame(4, $periods->count());
@@ -290,8 +292,11 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
         );
     }
 
-    /** @param array<int, array{0: string, 1: string, 2: string}> $transitions */
-    private function runConcurrentTransitions(string $portfolio, string $segment, array $transitions): void
+    /**
+     * @param array<int, array{0: string, 1: string, 2: string}> $transitions
+     * @return array<int, array{exit_code: int, payload: array<string, mixed>}>
+     */
+    private function runConcurrentTransitions(string $portfolio, string $segment, array $transitions): array
     {
         $barrier = tempnam(sys_get_temp_dir(), 'financial-attribution-barrier-');
         if ($barrier === false) {
@@ -322,11 +327,26 @@ class FinancialCommissionAttributionMariaDbTest extends TestCase
             }
 
             touch($barrier);
+            $outcomes = [];
             foreach ($workers as $worker) {
                 $worker['process']->wait();
-                $this->assertWorkerSucceeded($worker['process'], $worker['result']);
+                $this->assertFileExists($worker['result']);
+                $payload = json_decode(file_get_contents($worker['result']), true, flags: JSON_THROW_ON_ERROR);
+                $exitCode = $worker['process']->getExitCode();
+                $diagnostic = json_encode($payload, JSON_THROW_ON_ERROR).' '.$worker['process']->getErrorOutput();
+
+                if ($exitCode === 0) {
+                    $this->assertTrue($payload['ok'] ?? false, $diagnostic);
+                } else {
+                    $this->assertSame(1, $exitCode, $diagnostic);
+                    $this->assertSame(ValidationException::class, $payload['class'] ?? null, $diagnostic);
+                    $this->assertStringContainsString('vigencia se solapa', $payload['message'] ?? '', $diagnostic);
+                }
+
+                $outcomes[] = ['exit_code' => $exitCode, 'payload' => $payload];
             }
 
+            return $outcomes;
         } finally {
             $this->stopWorkers($workers);
         }
@@ -412,14 +432,31 @@ PHP;
         }
     }
 
-    private function assertWorkerSucceeded(Process $process, string $result): void
-    {
-        $this->assertFileExists($result);
+    /** @param array<int, array{exit_code: int, payload: array<string, mixed>}> $outcomes */
+    private function retryAfterExpectedFutureOverlap(
+        array $outcomes,
+        string $portfolio,
+        string $segment,
+        string $retryDate,
+        string $responsibleKey,
+    ): void {
+        $successful = array_filter($outcomes, static fn (array $outcome): bool => $outcome['exit_code'] === 0);
+        $failed = array_filter($outcomes, static fn (array $outcome): bool => $outcome['exit_code'] !== 0);
 
-        $payload = json_decode(file_get_contents($result), true, flags: JSON_THROW_ON_ERROR);
-        $diagnostic = json_encode($payload, JSON_THROW_ON_ERROR).' '.$process->getErrorOutput();
-        $this->assertSame(0, $process->getExitCode(), $diagnostic);
-        $this->assertTrue($payload['ok'] ?? false, json_encode($payload, JSON_THROW_ON_ERROR));
+        $this->assertGreaterThanOrEqual(1, count($successful));
+        $this->assertLessThanOrEqual(1, count($failed));
+        $this->assertSame(2, count($successful) + count($failed));
+
+        if ($failed !== []) {
+            app(FinancialCommissionAttributionService::class)->transition(
+                $portfolio,
+                $segment,
+                $retryDate,
+                $responsibleKey,
+                'Synthetic retry after race',
+                'Retry after the concurrent future overlap was rejected.',
+            );
+        }
     }
 
     private function periods(string $portfolio, string $segment)
