@@ -414,10 +414,11 @@ PHP;
 
     private function assertWorkerSucceeded(Process $process, string $result): void
     {
-        $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         $this->assertFileExists($result);
 
         $payload = json_decode(file_get_contents($result), true, flags: JSON_THROW_ON_ERROR);
+        $diagnostic = json_encode($payload, JSON_THROW_ON_ERROR).' '.$process->getErrorOutput();
+        $this->assertSame(0, $process->getExitCode(), $diagnostic);
         $this->assertTrue($payload['ok'] ?? false, json_encode($payload, JSON_THROW_ON_ERROR));
     }
 
