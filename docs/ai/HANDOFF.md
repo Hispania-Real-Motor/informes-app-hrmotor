@@ -156,10 +156,11 @@ un resultado pendiente del lock final.
 ### Concurrencia, documentación y acciones pendientes
 
 No hay cliente ni servidor MySQL/MariaDB local y Docker no tiene el daemon
-activo. No se sustituyó esa evidencia por SQLite. La concurrencia de
-creaciones/transiciones, solapamientos, `lockForUpdate()`, rollback y reintento
-debe certificarse en los jobs CI existentes de MariaDB 11 y MySQL 8.4 sobre el
-SHA final; no se pudo disparar CI desde esta sesión porque no se hizo push.
+activo. No se sustituyó esa evidencia por SQLite. La prueba dedicada se añadió
+al worktree y la concurrencia de creaciones/transiciones, solapamientos,
+`lockForUpdate()`, rollback y reintento debe certificarse en los jobs CI
+existentes de MariaDB 11 y MySQL 8.4 sobre el SHA final; no se pudo disparar CI
+desde esta sesión porque no se hizo push.
 
 El validador documental requiere Python 3.12 y el entorno solo expone el alias
 de Microsoft Store; queda pendiente el job `docs-integrity` de CI. Se invocó
@@ -180,7 +181,25 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: financials, commissions
 Docs-Matrix-Reason: Integración de la atribución temporal VN/VO, cierre fail-closed, permisos financieros, assets versionados y actualización de main.
-Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php", "docs/informe-comisiones-financieras.md"]
+Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php", "tests/Integration/FinancialCommissionAttributionMariaDbTest.php", "docs/informe-comisiones-financieras.md"]
+
+## Validación final — cobertura MariaDB/MySQL añadida
+
+La prueba `tests/Integration/FinancialCommissionAttributionMariaDbTest.php` se
+ejecuta explícitamente en los jobs existentes `october-provisional-mariadb`
+(MariaDB 11) y `october-provisional-mysql` (MySQL 8.4). Usa dos procesos PHP,
+cada uno con su propia conexión PDO, y una base efímera `informes_testing`.
+Verifica integridad referencial, seed idempotente, rechazo fail-closed sin fila
+ancla, altas/transiciones concurrentes con fechas diferentes, ausencia de
+solapamientos, rollback, reintento y rechazo de fecha duplicada. La prueba está
+protegida por `FINANCIAL_COMMISSION_CI_TEST=1`, `CI=true` y
+`GITHUB_ACTIONS=true`; no puede dirigirse accidentalmente a producción.
+
+En local se validaron sintaxis, Pint y `git diff --check`; los tests SQLite
+financieros, de dashboard, cierre, permisos/exportación y la suite histórica
+constan como correctos en la sección anterior. La prueba de motor, `docs-integrity`
+con Python 3.12 y los checks completos deben quedar confirmados por GitHub
+Actions después del push del SHA final.
 
 ## Integración final de `main` y actualización segura de Vite
 
