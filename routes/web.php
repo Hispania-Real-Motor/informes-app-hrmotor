@@ -150,12 +150,15 @@ Route::middleware('reports.auth')->group(function () {
         ->group(function () {
             Route::get('/', [CommercialCommissionDashboardController::class, 'index'])->name('index');
             Route::get('/export/comisiones.xlsx', [CommercialCommissionDashboardController::class, 'exportCommissionsXlsx'])->name('export.commissions');
+            Route::get('/export/delegaciones.xlsx', [CommercialCommissionDashboardController::class, 'exportDelegationsXlsx'])->name('export.delegations');
             Route::get('/export/call-center-missing-captador.csv', [CommercialCommissionDashboardController::class, 'exportCallCenterMissingCaptadorCsv'])->name('export.call-center-missing-captador');
             Route::get('/export/delegation-deliveries.csv', [CommercialCommissionDashboardController::class, 'exportDelegationDeliveriesCsv'])->name('export.delegation-deliveries');
             Route::get('/export/reviews-audit.csv', [CommercialCommissionDashboardController::class, 'exportReviewsAuditCsv'])->name('export.reviews-audit');
             Route::get('/data/closure', [CommercialCommissionClosureController::class, 'status'])->name('closure.status');
             Route::post('/closure/prepare', [CommercialCommissionClosureController::class, 'prepare'])->name('closure.prepare');
+            Route::post('/closure/prepare-exceptional-delegations', [CommercialCommissionClosureController::class, 'prepareExceptionalDelegations'])->name('closure.prepare-exceptional-delegations');
             Route::post('/closure/approve', [CommercialCommissionClosureController::class, 'approve'])->name('closure.approve');
+            Route::post('/closure/approve-exceptional-delegations', [CommercialCommissionClosureController::class, 'approveExceptionalDelegations'])->name('closure.approve-exceptional-delegations');
             Route::post('/closure/reopen', [CommercialCommissionClosureController::class, 'reopen'])->name('closure.reopen');
             Route::post('/adjustments', [CommercialCommissionClosureController::class, 'storeAdjustment'])->name('adjustments.store');
         });

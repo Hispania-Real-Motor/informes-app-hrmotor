@@ -170,6 +170,16 @@ class CommercialCommissionSourceReadinessTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-11-10 10:00:00');
         $this->completedRunFor('salesforce_opportunities', '2026-10-01 00:00:00', '2026-11-01 00:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-10',
+            'zone' => 'Norte',
+            'store_key' => 'norte-test',
+            'store_name' => 'Norte Test',
+            'delivery_target' => 10,
+            'purchase_target' => 10,
+            'source_sha256' => hash('sha256', 'readiness-global-presentation'),
+            'source_label' => 'fixture de readiness',
+        ]);
 
         $state = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-10', [
             'issues' => [],
@@ -254,6 +264,77 @@ class CommercialCommissionSourceReadinessTest extends TestCase
         $this->assertFalse($state['ready']);
         $this->assertContains('Compra física pendiente: APPRAISAL-1 carece de evidencia.', $state['blocking']);
         $this->assertSame([], data_get($state, 'dashboard.delegation_rows.0.store_manager_issues', []));
+    }
+
+    public function test_global_block_does_not_reclassify_a_locally_calculated_store_as_pending(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-10 10:00:00');
+        $this->completedRunFor('salesforce_opportunities', '2026-11-01 00:00:00', '2026-12-01 00:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Norte',
+            'store_key' => 'norte-test',
+            'store_name' => 'Norte Test',
+            'delivery_target' => 10,
+            'purchase_target' => 10,
+            'source_sha256' => hash('sha256', 'readiness-global-presentation'),
+            'source_label' => 'fixture de readiness',
+        ]);
+
+        $state = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', [
+            'issues' => [],
+            'delegation_global_issues' => ['Incidencia física global'],
+            'delegation_rows' => [[
+                'delegation_name' => 'Norte Test',
+                'store_manager_plan' => 'october_2026',
+                'store_manager_status' => 'pending_source',
+                'store_manager_local_status_code' => 'calculated',
+                'store_manager_issues' => [],
+                'reviews_technical_status' => 'available',
+                'reviews_fetched_at' => now()->toIso8601String(),
+            ]],
+        ]);
+
+        $this->assertFalse($state['ready']);
+        $this->assertSame('sources_verified_global_block', $state['presentation_status']);
+        $this->assertSame('Fuentes verificadas con bloqueos globales', $state['presentation_status_label']);
+        $this->assertSame(0, $state['local_pending_store_count']);
+        $this->assertNotContains('La tienda Norte Test tiene componentes económicos pendientes.', $state['blocking']);
+    }
+
+    public function test_local_economic_incident_has_a_distinct_readiness_presentation(): void
+    {
+        CarbonImmutable::setTestNow('2026-11-10 10:00:00');
+        $this->completedRunFor('salesforce_opportunities', '2026-11-01 00:00:00', '2026-12-01 00:00:00');
+        StoreManagerCommissionTarget::query()->create([
+            'month' => '2026-11',
+            'zone' => 'Norte',
+            'store_key' => 'castellon',
+            'store_name' => 'Castellón',
+            'delivery_target' => 10,
+            'purchase_target' => 10,
+            'source_sha256' => hash('sha256', 'readiness-local-presentation'),
+            'source_label' => 'fixture de readiness',
+        ]);
+
+        $state = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', [
+            'issues' => [],
+            'delegation_rows' => [[
+                'delegation_name' => 'Castellón',
+                'store_manager_plan' => 'october_2026',
+                'store_manager_status' => 'pending_source',
+                'store_manager_local_status_code' => 'pending_economic',
+                'store_manager_issues' => ['Equipo económico pendiente.'],
+                'reviews_technical_status' => 'available',
+                'reviews_fetched_at' => now()->toIso8601String(),
+            ]],
+        ]);
+
+        $this->assertFalse($state['ready']);
+        $this->assertSame('sources_verified_local_economic_block', $state['presentation_status']);
+        $this->assertSame('Fuentes verificadas con incidencias económicas locales', $state['presentation_status_label']);
+        $this->assertSame(1, $state['local_pending_store_count']);
+        $this->assertContains('La tienda Castellón tiene componentes económicos pendientes.', $state['blocking']);
     }
 
     public function test_stale_available_delegation_review_still_blocks(): void

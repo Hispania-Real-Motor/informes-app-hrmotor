@@ -7,6 +7,63 @@ aisladas por su prefijo y middleware de acceso. La ampliación de esta entrega
 solo añade endpoints de revisión de cierres bajo `/informes/campanas`; no
 habilita acceso a Comisiones ni modifica sus permisos, fórmulas, cierres o
 exportaciones.
+## 2026-12-18 — readiness live y compatibilidad por ámbito de candidatos
+
+La tarjeta **Gestión de comisiones** conserva los importes del snapshot
+candidato o definitivo que está mostrando. Cuando Administración puede
+preparar, el readiness utilizado para ofrecer «Preparar de nuevo» se obtiene
+del dashboard live actual del único ámbito activo; no se sustituyen con él los
+importes congelados ni se construyen los seis dashboards. Los cierres
+definitivos no se recalculan para pintar la tarjeta.
+
+La compatibilidad de fórmula de la proyección reutiliza el mismo contrato que
+`assertCandidateEconomicIntegrity()`: se exige para Comerciales, Delegaciones
+y Área Manager; Financieros, Call Center y Contact Center no reciben una
+restricción de versión que su aprobación server-side no aplique. La existencia
+del snapshot, los componentes, la integridad económica y los permisos siguen
+siendo guardas independientes y fail-closed.
+
+En Call Center, un rango contractual personalizado bloquea tanto la
+preparación normal como la re-preparación de un candidato inválido. La vista
+mantiene el mensaje para restablecer el mes natural y el POST conserva sus
+validaciones.
+
+## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
+
+La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la
+categoría económica visible de la certificación. Cada fila pertenece a una sola
+categoría visible: `calculated`, `definitive`, `operational_provisional`,
+`partial_estimate` o `no_visible_amount`. El contador independiente
+`pending_certification_count` suma las filas que aún no son certificables; por
+eso puede ser mayor que `no_visible_amount_count` cuando existen importes
+operativos provisionales o estimaciones parciales visibles.
+
+La pantalla y la hoja XLSX ejecutiva reutilizan la misma presentación y
+exponen, con etiquetas explícitas, el ajuste total de reseñas, los subtotales
+calculado/operativo provisional/parcial, el subtotal aritmético parcial de
+auditoría sobre **todas** las filas con `store_manager_partial_total` numérico,
+la suma visible no certificable, el total operativo completo, el total
+calculado certificable, el total definitivo, y los contadores de delegaciones
+definitivas, sin importe visible y pendientes de certificación. Una fila que
+solo tiene subtotal aritmético se muestra una vez como estimación parcial con
+suelo cero; el valor negativo original sigue disponible para auditoría y no se
+convierte en una comisión aprobable.
+
+El total visible de una vista live es informativo y no equivale a aprobación ni
+a certificación. Solo un snapshot efectivamente aprobado puede producir el
+total definitivo. La tarjeta **Gestión de comisiones** lee el snapshot candidato
+real asociado a `snapshot_version`, comprueba sus componentes requeridos, la
+versión compatible con el mes y la integridad económica específica del ámbito.
+Un candidato inexistente, incompatible o inválido se muestra como no aprobable
+y no ofrece el botón Aprobar; la validación server-side de `approve()` se
+mantiene como segunda guarda. El ámbito activo sigue siendo el único que puede
+consultar readiness live para preparar de nuevo, sin construir los seis
+dashboards para pintar la tarjeta.
+
+Este ajuste es de presentación, trazabilidad y protección de la acción de
+aprobación. No cambia fórmulas, universos, objetivos, fuentes, permisos,
+snapshots aprobados ni cierres, y no requiere migraciones, dependencias nuevas
+ni build de frontend.
 
 ## 2026-12-15 — rol Contact Center de solo lectura
 
@@ -201,6 +258,12 @@ Barbara`. Se mantienen los alias históricos Málaga y Málaga Centro sin fusion
 identidades físicas ni económicas. El mapeo no crea objetivos ni reasigna
 compras; la única incorporación transitoria de Santa Bárbara es la alta
 administrativa 0/0 descrita arriba.
+
+Manresa usa la localización confirmada `HR Motor Manresa`. En noviembre de
+2026 la respuesta válida acreditada devuelve 9 reseñas y valoración media
+4,11; la fórmula existente produce el ajuste positivo de `+150 EUR`. Este
+alias solo corrige la localización del endpoint: no crea una excepción
+económica ni modifica objetivos, identidades, cierres o snapshots.
 
 Desde `2026-11`, si Badajoz (`HR Motor || Badajoz`) devuelve un error remoto o
 de transporte, se aplica la excepción centralizada de delegación cerrada:
@@ -1974,3 +2037,313 @@ de diez. El incentivo teórico de un traslado también incluye las compartidas
 propias elegibles, pero la distribución interdelegación sigue pendiente cuando
 la atribución mensual requiere revisión manual. Octubre y snapshots definitivos
 anteriores no se reinterpretan.
+
+### Simplificación ejecutiva de Comisiones → Delegaciones — 2026-12-17
+
+La pestaña **Delegaciones** conserva los datos y contratos económicos existentes,
+pero presenta una tabla ejecutiva más compacta. El orden visible es: **Tienda,
+Jefe, Meta entregas, Entregas, Ventas, Meta compras, Compras, Incentivo
+entregas, Incentivo compras, Reseñas, Equipo económico, Total e Incidencias**.
+Solo se eliminan de esta tabla las columnas redundantes **Compartidas** y
+**Estado**. «Entregas» y «Ventas» son etiquetas de presentación: no cambian
+`deliveries_count`, `individual_deliveries_count`, los universos ni ninguna
+fórmula.
+
+El jefe se muestra como nombre en la celda ejecutiva; la procedencia,
+rotaciones y evidencias siguen disponibles en el contrato interno y en los
+controles de auditoría. Los incentivos muestran únicamente el importe. La
+columna **Reseñas** mantiene el importe en la primera línea y el recuento,
+valoración o estado técnico en la segunda, distinguiendo cero válido,
+pendiente, localización no mapeada y error remoto. Una comisión incompleta se
+presenta como **Pendiente** y nunca como importe aprobable; el subtotal
+aritmético parcial permanece en el desglose técnico.
+
+El desglose económico usa **Ventas como propietario**, **Ventas compartidas
+propias**, **Total ventas**, **Incentivo ventas**, **Financiación**,
+**Garantías**, **Penalización ordinaria**, **Fecha laboral**, **Antigüedad** y
+**Subtotal**. Desde noviembre de 2026 no repite el contador histórico de ventas
+computables; los periodos históricos conservan su semántica cuando es
+necesario para auditoría.
+
+El botón ejecutivo de Delegaciones genera una hoja XLSX nativa `Delegaciones`
+con **Tienda, Jefe, Meta entregas, Entregas, Ventas, Meta compras, Compras,
+Incentivo entregas, Incentivo compras, Reseñas — importe, Número de reseñas,
+Valoración media y Total**. No exporta el equipo económico ni las incidencias
+de la interfaz ejecutiva, ni IDs, campos técnicos o evidencia individual. Los
+importes son numéricos con formato EUR, los contadores son enteros, la
+valoración conserva decimales y los valores desconocidos permanecen nulos.
+El resultado usa el mismo ámbito, permisos, mes, snapshot aprobado o cálculo
+live que la pantalla; no existe una segunda fórmula. Las filas incompletas no
+se convierten en liquidaciones y el total de una exportación incompleta se
+identifica como subtotal conocido.
+
+Los avisos globales extensos de la pestaña se concentran en un diálogo
+**Incidencias globales (N)**; el backend conserva todas las incidencias y los
+controles de certificación. Conciliación del universo y diagnóstico de datos
+base siguen disponibles fuera de la vista ejecutiva de Delegaciones. No se
+modifican fórmulas, fuentes, permisos, cierres definitivos, exportadores
+históricos ni datos productivos.
+
+### Revisión final de importes y compatibilidad histórica — 2026-12-17
+
+La columna **Total** selecciona el primer valor numérico disponible, sin
+recalcularlo, en este orden explícito:
+`total_commission` → `store_manager_operational_total` →
+`store_manager_partial_estimate_total` → `store_manager_partial_total` →
+`Pendiente`. El último valor conserva el subtotal aritmético sin suelo para
+auditoría; la pantalla aplica el suelo de presentación solo a la estimación o
+subtotal parcial. Un cálculo live completo sigue siendo no aprobado: solo el
+snapshot de Delegaciones efectivamente aprobado se etiqueta **Definitivo**.
+Los estados **Calculada · pendiente de aprobación**, **Cálculo reabierto**,
+**Cálculo provisional**, **Operativo provisional**, **Estimación parcial · no
+aprobable**, **Subtotal parcial · no aprobable** y **Pendiente** no constituyen
+una liquidación aprobable.
+
+La exportación ejecutiva aplica la misma prioridad sin convertir importes
+conocidos en texto. La celda **Total** conserva el número y recibe un formato
+EUR cuyo sufijo identifica **Definitivo**, **Pendiente de aprobación**,
+**Cálculo reabierto**, **Cálculo provisional**, **Operativo provisional** o
+**Estimación parcial · no aprobable**; los contadores son enteros y la media de
+reseñas conserva decimales. Un importe desconocido permanece nulo en el payload
+y se entrega como celda no numérica/vacía, nunca como cero. La fila final se
+rotula **Total** cuando todas las filas tienen `total_commission`;
+**Subtotal conocido** cuando solo hay una parte de esos importes; **Total
+operativo provisional**/**Subtotal operativo conocido** cuando no hay total
+final pero sí importes operativos; **Estimación parcial · no aprobable**/**Estimación
+parcial conocida · no aprobable** cuando solo hay parciales; **Pendiente** sin
+importes y **Sin datos** sin filas. No mezcla niveles de prioridad ni crea un
+cero ficticio; un cero acreditado continúa siendo numérico. Los campos del plan
+histórico se leen con sus equivalencias de presentación y no se reutilizan como
+campos del plan Store Manager vigente.
+
+Para filas cuyo `store_manager_plan` no es `october_2026`, la compatibilidad
+histórica solo completa celdas de presentación cuando falta el campo vigente:
+`deliveries_count` puede alimentar **Ventas**, `prima_final` **Incentivo
+entregas** y `reviews_commission_amount` **Reseñas — importe**. No cambia la
+fórmula ni reinterpreta los snapshots históricos.
+
+La selección de snapshot candidato/definitivo y el recorte de permisos no
+cambian. Los snapshots definitivos siguen siendo la fuente de exportación y no
+se reconstruyen ni recalculan.
+
+### Comprobación técnica previa al merge — 2026-12-17
+
+La agregación de columnas históricas del XLSX reutiliza los valores ya
+resueltos para cada fila, incluidas las equivalencias legacy de
+`deliveries_count`, `prima_final` y `reviews_commission_amount`. Los totales no
+mezclan campos activos con valores de presentación históricos; los nulos siguen
+siendo desconocidos y los ceros acreditados se suman como cero.
+
+La exportación resuelve primero el mes con `CommissionMonthResolver` y consulta
+el snapshot candidato o definitivo de Delegaciones antes de construir el
+dashboard live. Si no hay snapshot válido, usa el cálculo live existente. El
+recorte server-side por zona o delegación se aplica después de seleccionar la
+fuente, sin cambiar permisos, cierres ni datos económicos.
+
+### Exclusión económica autorizada y preparación de Delegaciones — 2026-12-17
+
+Para noviembre de 2026, la Opportunity Salesforce exacta
+`006Qx00000cB9q6IAC` (`0000abc Abarth 595 (pruebas)`) se excluye del cálculo
+económico únicamente en los scopes `commercials`, `delegations` y
+`area_manager`. La entrada vive en el catálogo versionado de
+`CommercialCommissionFormulaConfigService` y exige simultáneamente ID exacto,
+mes `2026-11`, scope autorizado y estado `authorized`. El nombre es evidencia
+informativa, no una regla de coincidencia; el mismo nombre con otro ID y un ID
+similar siguen el flujo normal de incidencias.
+
+El filtro se aplica antes de atribución, conciliación y agregación. Por tanto,
+la fila excluida no suma entregas, compras, contadores individuales,
+objetivos, incentivos, financiación o garantías en esos universos. La
+Opportunity local, su nombre y el motivo de configuración permanecen en la
+trazabilidad read-only; no se modifica Salesforce, no se crea una tienda, no
+se inventa un objetivo y no se cambia la atribución física de otras
+operaciones. Stock, Campañas, Reservas/Ventas, Llamadas y Contact Center no
+consumen esta exclusión.
+
+El diagnóstico expone la configuración y las exclusiones aplicadas por
+universo sin credenciales ni datos de cliente. La tabla de preparación separa
+«Fuentes pendientes», «Fuentes verificadas con bloqueos globales», «Fuentes
+verificadas con incidencias económicas locales» y «Fuentes verificadas y
+bloque listo para preparar». El estado `ready` y el botón Preparar continúan
+siendo decisiones server-side; un cálculo live, aunque esté completo, no es
+un cierre definitivo. Los snapshots candidatos y definitivos conservan
+prioridad y no se reescriben.
+
+La tabla ejecutiva de Delegaciones mantiene el orden y las columnas económicas
+vigentes, alinea numéricos a la derecha y conserva Tienda, Jefe y Equipo
+económico como contenido textual. Es una modificación de presentación y no
+altera fórmulas, permisos, exportación XLSX, cierres ni snapshots.
+
+### Revisión técnica final de PR #196 — 2026-12-18
+
+La exclusión económica autorizada se compara por el Salesforce ID completo y
+con sensibilidad a mayúsculas. MySQL y MariaDB fuerzan comparación binaria en
+la consulta; SQLite conserva su comparación binaria local. No se cambia la
+colación ni el esquema, y las filas sin ID no se eliminan por el filtro.
+
+El diagnóstico read-only distingue configuración, aplicación, configuración no
+presente, universo, motivo y decisión, recuentos antes/después, IDs únicos y
+afectaciones económicas. Una misma Opportunity puede aparecer en más de un
+universo económico, pero los contadores globales de IDs aplicados y no
+presentes la cuentan una sola vez; la afectación por universo permanece
+visible para auditoría. Comerciales consulta solo los IDs configurados y las
+vistas restringidas no reciben evidencia global fuera de su zona, delegación o
+identidad autorizada.
+
+La transición de `2026-12-14.1` a `2026-12-17.1` no invalida candidatos
+anteriores de octubre/diciembre cuando la exclusión no puede afectarles. Un
+candidato anterior de noviembre en un ámbito autorizado queda bloqueado para
+evitar aprobarlo silenciosamente; las versiones desconocidas siguen
+fail-closed. Esta guardia no reabre, reescribe ni reinterpreta snapshots
+definitivos.
+
+Las pruebas focalizadas cubren ID exacto, variantes de mayúsculas, IDs
+similares y nombres iguales, ausencia en el universo, entrega y compra de la
+misma Opportunity, evidencia por zona y compatibilidad de cierres. No se
+añaden migraciones, llamadas Salesforce, fórmulas, dependencias, assets ni
+consultas N+1.
+
+### Gestión unificada de cierres y representación económica — 2026-12-18
+
+La pantalla de Comisiones utiliza una única tarjeta **Gestión de comisiones ·
+<mes>** para los ámbitos de cierre disponibles. Cada fila procede de
+`CommercialCommissionClosureService::managementOverview()` y conserva el
+ámbito, las fuentes, el estado, el importe, la metadata de aprobación y la
+acción autorizada. Administración ve los ámbitos que el contrato de cierre
+permite preparar; los demás roles solo reciben los ámbitos de aprobación que
+les corresponden. Esta proyección no construye los seis dashboards live para
+mostrar el estado: solo inspecciona el cierre/snapshot existente y la readiness
+del ámbito activo.
+
+Los estados de la tarjeta son informativos y no sustituyen los gates de
+servidor: una fuente pendiente o con incidencias no ofrece Preparar; un bloque
+listo permite preparar únicamente al rol autorizado; un candidato pendiente de
+aprobación usa el snapshot congelado y solo puede aprobarse si la versión de
+reglas es compatible; **Definitivo** queda reservado al snapshot efectivamente
+aprobado; y una reapertura o incompatibilidad exige preparar de nuevo. La
+metadata de aprobación se mantiene limitada por rol y ámbito. Las validaciones
+de readiness, certificación y cierre siguen siendo fail-closed.
+
+En Delegaciones, la representación económica comparte una sola proyección entre
+la tabla y el XLSX. Las categorías son mutuamente excluyentes por fila:
+`calculated`/definitive, operativo provisional adicional, estimación parcial no
+aprobable y pendiente. `visible_amount_sum` se obtiene una sola vez por fila;
+el subtotal aritmético parcial (`store_manager_partial_total`) se conserva por
+separado para auditoría, incluidos valores negativos, mientras que la
+estimación visible parcial aplica el suelo de cero sin convertirla en comisión
+aprobada. El diagnóstico muestra el número de delegaciones pendientes, el total
+certificable solo cuando procede y el definitivo solo para un snapshot aprobado.
+
+Las incidencias de preparación de Delegaciones se presentan separando bloqueos
+globales, incidencias locales por tienda y advertencias/fuentes. El backend
+conserva las claves técnicas y todos los motivos; el cambio de etiqueta y
+agrupación no elimina incidencias ni transforma un valor desconocido en cero.
+
+La exportación ejecutiva sigue resolviendo primero el mes y el snapshot válido;
+solo construye el dashboard live si no existe un snapshot exportable. El
+escritor XLSX genera dimensión explícita —incluida la fila de totales—,
+`bookViews`, congelación, filtro y celdas numéricas para ceros y valores
+negativos/positivos. No se modifican fórmulas, universos, permisos, cierres,
+snapshots, fuentes remotas ni datos productivos; no se requieren migraciones,
+dependencias, build de frontend ni invalidación global de caché.
+
+### Preparación extraordinaria de Delegaciones — noviembre de 2026
+
+La preparación extraordinaria es un flujo acotado a `2026-11` y al ámbito
+Delegaciones. No sustituye el cierre ordinario ni reabre sus cierres. Se
+identifica mediante el scope independiente `delegations_exceptional`, que queda
+fuera de los ámbitos ordinarios y no puede activarse desde sus formularios o
+rutas genéricas.
+
+Administración es el único rol que puede prepararla. La acción server-side
+comprueba el conjunto completo de objetivos autorizados, los componentes de
+fuente, las incidencias globales, la conciliación económica, las filas físicas
+y el importe visible de cada delegación. La preparación exige razón,
+referencia, aceptación explícita de los importes provisionales y confirmación
+específica de Castellón. Los incidentes históricos de acreditación se
+conservan; la excepción del equipo económico vacío de Castellón solo es válida
+con la causa explícita autorizada. Cualquier otro incidente económico,
+identitario, de pertenencia, incertidumbre o fuente bloquea.
+
+El candidato congela un snapshot inmutable de las filas y componentes
+originales, incluidos valores nulos, incidencias y estados. Los importes
+aceptados se almacenan separadamente y se comprueban contra los componentes
+congelados. La aprobación extraordinaria requiere Director Comercial con
+autorización efectiva para Delegaciones, una nueva razón y referencia, y las
+dos confirmaciones explícitas. Se valida el snapshot sin reconstruir datos live
+ni consultar Salesforce y se registra una auditoría diferenciada. La etiqueta
+`Aprobado extraordinariamente` no equivale a alterar un cierre ordinario; una
+rectificación posterior requiere una nueva revisión autorizada.
+
+Para usuarios autorizados, la pantalla y las exportaciones priorizan el
+snapshot extraordinario válido. La exportación ejecutiva muestra el importe
+aceptado congelado; la exportación técnica conserva el desglose original y los
+incidentes. Los filtros de ámbito se aplican después de seleccionar la fuente.
+Los demás roles continúan viendo el contrato ordinario sin recibir acceso por
+el mero hecho de existir el snapshot extraordinario.
+
+Procedimiento: (1) Administración selecciona noviembre, revisa todas las filas
+e incidentes, aporta razón/referencia y marca ambas confirmaciones; (2) pulsa
+**Preparar excepcionalmente** y verifica el candidato pendiente; (3) el Director
+autorizado revisa el snapshot, aporta sus datos de aprobación, vuelve a marcar
+ambas confirmaciones y pulsa **Aprobar extraordinariamente**; (4) se verifica la
+auditoría, el XLSX, los totales y la inmutabilidad de cierres ordinarios. No se
+ejecutan acciones productivas de forma automática, no se alteran snapshots
+aprobados y no se requieren migraciones, dependencias, build ni limpieza global
+de caché.
+
+#### Integridad adicional de la preparación extraordinaria
+
+Las seis causas históricas admitidas se comparan mediante una clasificación
+semántica estricta y se conservan como incidencias originales. No se aceptan
+incidencias económicas, globales, de identidad, pertenencia o incertidumbre por
+parecido textual; la excepción del equipo económico vacío solo corresponde a
+Castellón y requiere confirmación propia.
+
+El botón de preparación transporta una huella SHA-256 del dataset que
+Administración ha revisado. Incluye periodo, objetivos, identidades, importes,
+componentes e incidencias relevantes. Si el dataset cambia entre la vista y el
+POST, el servidor rechaza la operación. La aprobación usa exclusivamente el
+snapshot persistido y vuelve a comprobar su huella, filas, importes y
+componentes; no reconstruye datos live ni consulta Salesforce.
+
+La fila de control de Delegaciones se bloquea en la transacción para que el
+cierre ordinario y el extraordinario no puedan competir. La existencia de una
+liquidación extraordinaria pendiente o aprobada bloquea preparar, aprobar o
+reabrir el cierre ordinario de noviembre, y una liquidación ordinaria existente
+bloquea crear la extraordinaria. Diciembre y los demás ámbitos permanecen
+aislados.
+
+#### Readiness real y mensajes agregados
+
+`CommercialCommissionSourceReadinessService::inspect()` conserva los bloqueos
+del flujo ordinario y expone además `blocking_details` para distinguir fuentes,
+dashboard, conciliación global y filas locales derivadas. La preparación
+extraordinaria solo puede excluir un mensaje local cuando la fila asociada
+contiene causas históricas autorizadas o la excepción específica de Castellón.
+Un texto genérico de componentes económicos pendientes nunca es suficiente;
+las causas económicas, de identidad, pertenencia, incertidumbre, conciliación
+y las fuentes bloqueadas continúan siendo fail-closed.
+
+La compatibilidad con la salida real de producción exige que cada mensaje de
+`store_manager_issues` esté respaldado por el campo estructurado que explica
+su origen. Las incidencias históricas agregadas solo son tolerables cuando
+coinciden con `store_manager_certification_issues`; el único mensaje
+económico tolerable es la causa explícita de equipo vacío de Castellón,
+presente también en `store_manager_economic_issues` y sujeta a confirmación
+independiente. Los mensajes desconocidos y las incidencias operativas,
+económicas adicionales, de pertenencia, incertidumbre, identidad o globales
+siguen bloqueando. `blocking_details` expone el agregado y las causas
+estructuradas sin modificar el snapshot ni ocultar la evidencia original.
+
+#### Incidencias operativas históricas duplicadas
+
+El diagnóstico productivo puede repetir en `store_manager_operational_issues`
+las incidencias emitidas por los estados `confirmed_closing` y
+`provisional_closing`. La preparación extraordinaria solo las tolera cuando
+son exactamente la confirmación de cierre o la asignación provisional de
+cierre, están reconocidas por `isHistoricalAccreditationIssue()` y aparecen
+también, con equivalencia semántica, en `store_manager_certification_issues` y
+`store_manager_issues`. Cualquier otra incidencia operativa o falta de
+respaldo estructurado mantiene el bloqueo fail-closed; la evidencia original
+permanece en el snapshot.

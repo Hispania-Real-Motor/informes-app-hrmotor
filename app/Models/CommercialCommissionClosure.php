@@ -14,6 +14,13 @@ class CommercialCommissionClosure extends Model
 
     public const SCOPE_DELEGATIONS = 'delegations';
 
+    /**
+     * Extraordinary November 2026 settlement preparation. This scope is
+     * intentionally not part of CLOSABLE_SCOPES: it must never be reached by
+     * the ordinary preparation, approval or reopen endpoints.
+     */
+    public const SCOPE_DELEGATIONS_EXCEPTIONAL = 'delegations_exceptional';
+
     public const SCOPE_AREA_MANAGER = 'area_manager';
 
     public const SCOPE_FINANCIALS = 'financials';

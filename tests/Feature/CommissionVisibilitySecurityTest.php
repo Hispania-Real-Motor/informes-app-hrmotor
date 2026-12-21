@@ -50,7 +50,7 @@ class CommissionVisibilitySecurityTest extends TestCase
             ->assertOk()
             ->assertViewHas('activeCommissionTab', 'contact-center')
             ->assertSee('Comisiones Contact Center')
-            ->assertSee('Preparación de comisiones · julio de 2026')
+            ->assertSee('Gestión de comisiones · julio de 2026')
             ->assertDontSee('name="components[', false)
             ->assertDontSee('Aprobar como definitivo');
     }
@@ -108,7 +108,7 @@ class CommissionVisibilitySecurityTest extends TestCase
             ->assertDontSee('Opportunity');
     }
 
-    public function test_director_has_a_consolidated_approval_action_for_each_prepared_scope(): void
+    public function test_director_keeps_scope_metadata_but_no_approval_action_without_a_valid_candidate(): void
     {
         foreach (CommercialCommissionClosure::CLOSABLE_SCOPES as $scope) {
             CommercialCommissionClosure::query()->create([
@@ -129,7 +129,7 @@ class CommissionVisibilitySecurityTest extends TestCase
         foreach (['Comerciales', 'Delegaciones', 'Área Manager', 'Financieros', 'Call Center', 'Contact Center'] as $label) {
             $response->assertSee($label);
         }
-        $response->assertSee('Aprobar');
+        $response->assertDontSee('>Aprobar<', false);
     }
 
     public function test_director_consolidated_surface_shows_definitive_approval_metadata_and_reopen_action(): void
@@ -279,6 +279,7 @@ class CommissionVisibilitySecurityTest extends TestCase
 
         $this->actingAsReportUser($director)->get('/informes/comisiones-comerciales/export/call-center-missing-captador.csv?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07')->assertForbidden();
+        $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/comisiones-comerciales/export/reviews-audit.csv?month=2026-07')->assertForbidden();
         $this->actingAsReportUser($auditor)->get('/informes/penalizaciones-financiacion')->assertForbidden();
     }

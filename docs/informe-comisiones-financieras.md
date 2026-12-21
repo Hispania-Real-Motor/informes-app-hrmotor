@@ -1,5 +1,32 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-18 — readiness live sin sustituir el candidato financiero
+
+Para Financieros, la tarjeta de gestión conserva el importe del snapshot
+candidato que se está revisando. Si Administración puede preparar de nuevo, el
+readiness se consulta sobre el dashboard live actual del ámbito activo; una
+fuente live bloqueada no reinterpreta ni reemplaza el importe congelado de un
+candidato válido. La compatibilidad histórica de fórmula de Financieros sigue
+el contrato server-side vigente y no hereda la restricción específica de
+Comerciales, Delegaciones o Área Manager.
+
+## 2026-12-18 — candidato real en Gestión de comisiones
+
+La fila de Financieros dentro de **Gestión de comisiones** conserva el contrato
+específico de su ámbito: la vista comprueba el snapshot candidato real, sus
+componentes obligatorios, la versión compatible con el mes y las validaciones
+económicas que correspondan a Financieros. No se le aplican las restricciones
+del plan de Delegaciones ni se construyen dashboards live adicionales para
+mostrar la tarjeta.
+
+La existencia de una fila o un importe en la presentación no concede permiso de
+aprobación. Si falta el snapshot candidato, sus componentes no están
+confirmados, la versión no es compatible o la integridad del candidato falla,
+la interfaz no muestra Aprobar y ofrece preparar de nuevo solo cuando el
+readiness live del ámbito activo lo permite. `approve()` mantiene la validación
+server-side y el cierre fail-closed. No se modifican fórmulas financieras,
+permisos, snapshots definitivos ni cierres.
+
 ## Alcance
 
 La pestana `Financieros` calcula comisiones mensuales desde la replica local de
@@ -336,3 +363,17 @@ financieras, sus coeficientes económicos ni la fuente de importes. Los
 objetivos de beneficio y prima se conservan; una confirmación o evidencia
 provisional no puede aprobar ni alterar cierres financieros previamente
 certificados.
+
+### Fila de Financieros en la gestión unificada — 2026-12-18
+
+Financieros aparece como una fila del bloque común **Gestión de comisiones**
+cuando el ámbito está disponible y el usuario dispone del permiso de
+preparación o aprobación correspondiente. La fila reutiliza el estado del
+cierre, la fuente/snapshot, el importe y la metadata de aprobación del servicio
+de cierres; no construye un dashboard adicional ni cambia el cálculo financiero.
+
+La presentación de `pendiente`, candidato pendiente de aprobación y definitivo
+continúa separada de la autorización efectiva del cierre. Los permisos y gates
+server-side permanecen intactos. Este ajuste no modifica fuentes, fórmulas,
+objetivos, cierres, snapshots, tablas ni datos productivos y no requiere
+migración ni configuración nueva.

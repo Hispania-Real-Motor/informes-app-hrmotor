@@ -13,7 +13,7 @@ class CommercialCommissionSourceReadinessService
         private readonly CommercialCommissionFormulaConfigService $formulaConfig,
     ) {}
 
-    /** @return array{ready: bool, components: array<string, array<string, mixed>>, blocking: array<int, string>, warnings: array<int, string>, source_state: array<string, mixed>} */
+    /** @return array{ready: bool, components: array<string, array<string, mixed>>, blocking: array<int, string>, blocking_details: array<int, array<string, mixed>>, warnings: array<int, string>, source_state: array<string, mixed>} */
     public function inspect(string $scope, string $month, array $dashboard): array
     {
         $period = CarbonImmutable::createFromFormat('!Y-m', $month)->startOfMonth();
@@ -60,7 +60,35 @@ class CommercialCommissionSourceReadinessService
 
         $dashboardIssues = collect($dashboard['issues'] ?? [])->map(fn ($issue): string => trim((string) $issue))->filter()->values();
         $blocking = collect($components)->where('blocking', true)->pluck('message')->filter()->merge($dashboardIssues)->unique()->values()->all();
+        $blockingDetails = collect($components)
+            ->filter(fn (array $state): bool => ($state['blocking'] ?? false) === true && filled($state['message'] ?? null))
+            ->map(fn (array $state, string $component): array => [
+                'type' => 'source',
+                'component' => $component,
+                'delegation' => null,
+                'store_key' => null,
+                'message' => trim((string) $state['message']),
+            ])
+            ->values();
+        $blockingDetails = $blockingDetails->merge($dashboardIssues->map(fn (string $message): array => [
+            'type' => 'dashboard',
+            'component' => null,
+            'delegation' => null,
+            'store_key' => null,
+            'message' => $message,
+        ]));
         $warnings = collect($dashboard['warnings'] ?? [])->map(fn ($warning): string => trim((string) $warning))->filter();
+        $presentationStatus = collect($components)->contains(fn (array $state): bool => ($state['blocking'] ?? false)) || $dashboardIssues->isNotEmpty()
+            ? 'sources_pending'
+            : 'sources_verified_ready';
+        $presentationStatusLabel = $presentationStatus === 'sources_pending'
+            ? 'Fuentes pendientes'
+            : 'Fuentes verificadas y bloque listo para preparar';
+        $presentationMessage = $presentationStatus === 'sources_pending'
+            ? 'Fuentes pendientes.'
+            : 'Fuentes verificadas y el bloque está listo para preparar.';
+        $globalIssues = collect();
+        $localPendingRows = collect();
 
         if ($scope === 'delegations') {
             $delegationRows = collect($dashboard['delegation_rows'] ?? []);
@@ -68,6 +96,13 @@ class CommercialCommissionSourceReadinessService
                 ->map(fn (mixed $issue): string => trim((string) $issue))
                 ->filter();
             $blocking = collect($blocking)->merge($globalIssues);
+            $blockingDetails = $blockingDetails->merge($globalIssues->map(fn (string $message): array => [
+                'type' => 'global_reconciliation',
+                'component' => null,
+                'delegation' => null,
+                'store_key' => null,
+                'message' => $message,
+            ]));
             $managerAlerts = $delegationRows->pluck('store_manager_alert')->filter();
             $validManagerAlerts = $delegationRows
                 ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) >= 2)
@@ -80,8 +115,10 @@ class CommercialCommissionSourceReadinessService
                     ->pluck('store_manager_alert')
                     ->filter();
 
-            $pendingRows = $delegationRows->filter(function (array $row) use ($period): bool {
-                if (! isset($row['store_manager_status'])) {
+            $localPendingRows = $delegationRows->filter(function (array $row) use ($period): bool {
+                if (! array_key_exists('store_manager_local_status_code', $row)
+                    && ! array_key_exists('store_manager_local_status', $row)
+                    && ! array_key_exists('store_manager_status', $row)) {
                     return false;
                 }
 
@@ -89,10 +126,45 @@ class CommercialCommissionSourceReadinessService
                     && ($row['store_manager_plan'] ?? null) === 'october_2026'
                     ? 'calculated'
                     : 'ready';
+                $localStatus = $row['store_manager_local_status_code']
+                    ?? (($row['store_manager_local_status'] ?? null) === 'calculated_provisional'
+                        ? 'calculated'
+                        : ($row['store_manager_status'] ?? null));
 
-                return $row['store_manager_status'] !== $expectedStatus;
+                return $localStatus !== $expectedStatus;
             });
-            $blocking = collect($blocking)->merge($pendingRows->map(fn (array $row): string => 'La tienda '.($row['delegation_name'] ?? 'desconocida').' tiene componentes económicos pendientes.'));
+            $localPendingDetails = $localPendingRows->map(function (array $row): array {
+                $underlying = collect([
+                    'store_manager_issues' => $row['store_manager_issues'] ?? [],
+                    'certification' => $row['store_manager_certification_issues'] ?? [],
+                    'economic' => $row['store_manager_economic_issues'] ?? [],
+                    'membership' => $row['store_manager_membership_issues'] ?? [],
+                    'membership_blocking' => $row['store_manager_blocking_membership_issues'] ?? [],
+                    'uncertainty' => $row['store_manager_uncertainty_issues'] ?? [],
+                    'uncertainty_blocking' => $row['store_manager_blocking_uncertainty_issues'] ?? [],
+                    'operational' => $row['store_manager_operational_issues'] ?? [],
+                    'identity' => $row['store_manager_identity_issues'] ?? [],
+                    'global' => $row['store_manager_global_issues'] ?? [],
+                ])->map(fn (mixed $issues): array => array_values(array_filter((array) $issues, fn (mixed $issue): bool => trim((string) $issue) !== '')))
+                    ->filter(fn (array $issues): bool => $issues !== [])
+                    ->all();
+
+                return [
+                    'type' => 'local_store_manager',
+                    'component' => 'store_manager_economic_team',
+                    'delegation' => (string) ($row['delegation_name'] ?? 'desconocida'),
+                    'store_key' => (string) ($row['store_manager_target_key'] ?? ''),
+                    'message' => 'La tienda '.($row['delegation_name'] ?? 'desconocida').' tiene componentes económicos pendientes.',
+                    'expected_status' => 'calculated',
+                    'actual_status' => $row['store_manager_local_status_code']
+                        ?? (($row['store_manager_local_status'] ?? null) === 'calculated_provisional'
+                            ? 'calculated'
+                            : ($row['store_manager_status'] ?? null)),
+                    'underlying' => $underlying,
+                ];
+            });
+            $blocking = collect($blocking)->merge($localPendingDetails->pluck('message'));
+            $blockingDetails = $blockingDetails->merge($localPendingDetails);
             // From the October 2026 Store Manager plan onward, the closing
             // manager owns the whole monthly attribution. Multiple historical
             // managers remain an audit warning and must not block preparation
@@ -103,15 +175,55 @@ class CommercialCommissionSourceReadinessService
             $warnings = $warnings
                 ->reject(fn (string $warning): bool => $managerAlerts->contains($warning))
                 ->merge($effectiveManagerAlerts);
+
+            $hasSourceBlocks = collect($components)->contains(fn (array $state): bool => ($state['blocking'] ?? false));
+            if ($hasSourceBlocks) {
+                $presentationStatus = 'sources_pending';
+                $presentationStatusLabel = 'Fuentes pendientes';
+                $presentationMessage = 'Fuentes pendientes.';
+            } elseif ($dashboardIssues->isNotEmpty() || $globalIssues->isNotEmpty()) {
+                $presentationStatus = 'sources_verified_global_block';
+                $presentationStatusLabel = 'Fuentes verificadas con bloqueos globales';
+                $presentationMessage = 'Fuentes verificadas. Preparación bloqueada por bloqueos globales.';
+            } elseif ($localPendingRows->isNotEmpty()) {
+                $presentationStatus = 'sources_verified_local_economic_block';
+                $presentationStatusLabel = 'Fuentes verificadas con incidencias económicas locales';
+                $presentationMessage = 'Fuentes verificadas. Preparación bloqueada por incidencias económicas locales.';
+            } else {
+                $presentationStatus = 'sources_verified_ready';
+                $presentationStatusLabel = 'Fuentes verificadas y bloque listo para preparar';
+                $presentationMessage = 'Fuentes verificadas y el bloque está listo para preparar.';
+            }
         }
 
         $blocking = collect($blocking)->unique()->values()->all();
+        $blockingDetails = $blockingDetails
+            ->filter(fn (mixed $detail): bool => is_array($detail) && trim((string) ($detail['message'] ?? '')) !== '')
+            ->unique(fn (array $detail): string => implode('|', [
+                (string) ($detail['type'] ?? ''),
+                (string) ($detail['component'] ?? ''),
+                (string) ($detail['delegation'] ?? ''),
+                (string) ($detail['store_key'] ?? ''),
+                (string) ($detail['message'] ?? ''),
+            ]))
+            ->values()
+            ->all();
 
         return [
             'ready' => $blocking === [],
             'components' => $components,
             'blocking' => $blocking,
+            'blocking_details' => $blockingDetails,
             'warnings' => $warnings->unique()->values()->all(),
+            'presentation_status' => $presentationStatus,
+            'presentation_status_label' => $presentationStatusLabel,
+            'presentation_message' => $presentationMessage,
+            'global_issues' => $globalIssues->unique()->values()->all(),
+            'local_pending_store_count' => $localPendingRows->count(),
+            'local_pending_stores' => $localPendingRows
+                ->map(fn (array $row): string => (string) ($row['delegation_name'] ?? 'desconocida'))
+                ->values()
+                ->all(),
             'source_state' => collect($components)->map(fn (array $state): array => [
                 'status' => $state['status'],
                 'checked_at' => $state['checked_at'],

@@ -83,6 +83,362 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertSame('Objetivo no aplicable', $liveSheet['rows'][0][array_search('Estado objetivo', $liveSheet['headers'], true)]);
     }
 
+    public function test_store_manager_executive_sheet_uses_the_confirmed_columns_without_technical_fields(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+        $rows = [
+            [
+                'delegation_name' => 'Rivas',
+                'store_manager_name' => 'Jefe Rivas',
+                'target_deliveries' => 10,
+                'deliveries_count' => 18,
+                'individual_deliveries_count' => 17,
+                'target_purchases' => 5,
+                'purchases_count' => 5,
+                'store_deliveries_incentive' => 120.0,
+                'store_purchases_incentive' => 80.0,
+                'store_reviews_adjustment' => 150.0,
+                'reviews_count' => 6,
+                'reviews_average_rating' => 5.0,
+                'total_commission' => 350.0,
+            ],
+            [
+                'delegation_name' => 'Castellón',
+                'store_manager_name' => null,
+                'target_deliveries' => 10,
+                'deliveries_count' => 9,
+                'individual_deliveries_count' => 9,
+                'target_purchases' => 5,
+                'purchases_count' => 4,
+                'store_deliveries_incentive' => 60.0,
+                'store_purchases_incentive' => null,
+                'store_reviews_adjustment' => null,
+                'reviews_count' => null,
+                'reviews_average_rating' => null,
+                'total_commission' => null,
+            ],
+        ];
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), $rows, '2026-11', 'Calculada · pendiente de aprobación');
+
+        $this->assertSame([
+            'Tienda', 'Jefe', 'Meta entregas', 'Entregas', 'Ventas', 'Meta compras', 'Compras',
+            'Incentivo entregas', 'Incentivo compras', 'Reseñas — importe', 'Número de reseñas',
+            'Valoración media', 'Total',
+        ], $sheet['headers']);
+        $this->assertSame('Jefe Rivas', $sheet['rows'][0][1]);
+        $this->assertSame(17, $sheet['rows'][0][4]);
+        $this->assertNull($sheet['rows'][1][8]);
+        $this->assertNull($sheet['rows'][1][10]);
+        $this->assertSame('Importe visible · pendiente de certificación', $sheet['totals'][0]);
+        $this->assertSame(350.0, $sheet['totals'][12]);
+        $this->assertNull($sheet['totals'][11]);
+        $this->assertSame('currency_pending', $sheet['cell_formats'][0][12]);
+        $this->assertSame([], $sheet['cell_formats'][1]);
+        $this->assertSame('2026-11', $sheet['metadata'][0]['value']);
+        $this->assertNotContains('Compartidas', $sheet['headers']);
+        $this->assertNotContains('Estado', $sheet['headers']);
+        $this->assertNotContains('Equipo económico', $sheet['headers']);
+        $this->assertNotContains('Incidencias', $sheet['headers']);
+    }
+
+    public function test_store_manager_executive_sheet_preserves_operational_partial_unknown_zero_and_empty_amounts(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+        $controller = app(CommercialCommissionDashboardController::class);
+
+        $operational = $method->invoke($controller, [[
+            'delegation_name' => 'Rivas',
+            'store_manager_operational_total' => 410.0,
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame(410.0, $operational['rows'][0][12]);
+        $this->assertSame('currency_operational', $operational['cell_formats'][0][12]);
+        $this->assertSame('Total operativo provisional · pendiente de certificación', $operational['totals'][0]);
+        $this->assertSame(410.0, $operational['totals'][12]);
+
+        $partial = $method->invoke($controller, [[
+            'delegation_name' => 'Castellón',
+            'store_manager_partial_total' => -150.0,
+            'store_manager_partial_estimate_total' => 0.0,
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame(0.0, $partial['rows'][0][12]);
+        $this->assertSame('currency_partial', $partial['cell_formats'][0][12]);
+        $this->assertSame('Estimación parcial · no aprobable', $partial['totals'][0]);
+        $this->assertSame(0.0, $partial['totals'][12]);
+
+        $unknown = $method->invoke($controller, [[
+            'delegation_name' => 'Badajoz',
+            'total_commission' => null,
+        ]], '2026-11', 'Cálculo provisional');
+        $this->assertSame('Pendiente', $unknown['rows'][0][12]);
+        $this->assertSame([], $unknown['cell_formats'][0]);
+        $this->assertSame('Importe visible · pendiente de certificación', $unknown['totals'][0]);
+        $this->assertNull($unknown['totals'][12]);
+
+        $zero = $method->invoke($controller, [[
+            'delegation_name' => 'Manresa',
+            'total_commission' => 0.0,
+        ]], '2026-11', 'Definitivo');
+        $this->assertSame(0.0, $zero['rows'][0][12]);
+        $this->assertSame('currency_definitive', $zero['cell_formats'][0][12]);
+        $this->assertSame('Total definitivo', $zero['totals'][0]);
+        $this->assertSame(0.0, $zero['totals'][12]);
+
+        $empty = $method->invoke($controller, [], '2026-11', 'Cálculo provisional');
+        $this->assertSame([], $empty['rows']);
+        $this->assertSame('Sin datos', $empty['totals'][0]);
+        $this->assertNull($empty['totals'][12]);
+    }
+
+    public function test_store_manager_economic_presentation_keeps_categories_exclusive_and_preserves_partial_audit_values(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            [
+                ['total_commission' => 100.0],
+                ['store_manager_operational_total' => 200.0],
+                ['store_manager_partial_total' => -150.0, 'store_manager_partial_estimate_total' => 0.0],
+                [],
+            ],
+            false,
+            ['ready' => true],
+            null,
+        );
+
+        $this->assertSame(1, $presentation['calculated_count']);
+        $this->assertSame(100.0, $presentation['calculated_subtotal']);
+        $this->assertSame(1, $presentation['operational_provisional_count']);
+        $this->assertSame(200.0, $presentation['operational_provisional_additional_subtotal']);
+        $this->assertSame(1, $presentation['partial_estimate_count']);
+        $this->assertSame(0.0, $presentation['partial_estimate_subtotal']);
+        $this->assertSame(-150.0, $presentation['partial_arithmetic_subtotal']);
+        $this->assertSame(1, $presentation['partial_arithmetic_audit_count']);
+        $this->assertSame(300.0, $presentation['visible_amount_sum']);
+        $this->assertSame(3, $presentation['pending_delegation_count']);
+        $this->assertSame(3, $presentation['pending_certification_count']);
+        $this->assertSame(1, $presentation['no_visible_amount_count']);
+        $this->assertSame(0, $presentation['partial_arithmetic_count']);
+        $this->assertNull($presentation['complete_operational_total']);
+        $this->assertNull($presentation['certifiable_calculated_total']);
+        $this->assertNull($presentation['definitive_total']);
+    }
+
+    public function test_store_manager_economic_presentation_exposes_certifiable_and_definitive_totals_only_for_complete_rows(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+        $controller = app(CommercialCommissionDashboardController::class);
+        $rows = [['total_commission' => 100.0], ['total_commission' => 50.0]];
+
+        $calculated = $method->invoke($controller, $rows, false, ['ready' => true], null);
+        $this->assertSame(150.0, $calculated['complete_operational_total']);
+        $this->assertSame(150.0, $calculated['certifiable_calculated_total']);
+        $this->assertNull($calculated['definitive_total']);
+
+        $definitive = $method->invoke($controller, $rows, true, ['ready' => true], null);
+        $this->assertSame(150.0, $definitive['definitive_total']);
+        $this->assertSame('Total definitivo', $definitive['status_label']);
+    }
+
+    public function test_store_manager_economic_presentation_separates_visible_states_from_pending_certification_and_keeps_full_raw_audit_universe(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+        $rows = [];
+
+        for ($index = 0; $index < 16; $index++) {
+            $rows[] = [
+                'total_commission' => 100.0,
+                'store_manager_partial_total' => 10.0,
+                'store_reviews_adjustment' => 5.0,
+                'store_manager_status' => 'calculated',
+                'store_manager_status_code' => 'calculated',
+                'store_manager_certification_issues' => [],
+                'store_manager_economic_issues' => [],
+                'store_manager_global_issues' => [],
+            ];
+        }
+        for ($index = 0; $index < 18; $index++) {
+            $rows[] = [
+                'store_manager_operational_total' => 200.0,
+                'store_manager_partial_total' => 20.0,
+                'store_reviews_adjustment' => 0.0,
+                'store_manager_status' => 'pending_source',
+                'store_manager_status_code' => 'pending_source',
+                'store_manager_certification_issues' => ['roster_pending'],
+            ];
+        }
+        $rows[] = [
+            'store_manager_partial_total' => -150.0,
+            'store_reviews_adjustment' => 0.0,
+            'store_manager_status' => 'pending_source',
+            'store_manager_status_code' => 'pending_source',
+            'store_manager_certification_issues' => ['reviews_pending'],
+        ];
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            $rows,
+            false,
+            ['ready' => true],
+            null,
+        );
+
+        $this->assertSame(35, $presentation['delegation_count']);
+        $this->assertSame(16, $presentation['calculated_count']);
+        $this->assertSame(18, $presentation['operational_provisional_count']);
+        $this->assertSame(1, $presentation['partial_estimate_count']);
+        $this->assertSame(0, $presentation['definitive_count']);
+        $this->assertSame(35, $presentation['visible_amount_count']);
+        $this->assertSame(0, $presentation['no_visible_amount_count']);
+        $this->assertSame(19, $presentation['pending_certification_count']);
+        $this->assertSame(19, $presentation['pending_delegation_count']);
+        $this->assertSame(5200.0, $presentation['visible_amount_sum']);
+        $this->assertSame(370.0, $presentation['partial_arithmetic_subtotal']);
+        $this->assertSame(35, $presentation['partial_arithmetic_audit_count']);
+        $this->assertSame(80.0, $presentation['review_adjustment_subtotal']);
+        $this->assertNull($presentation['complete_operational_total']);
+        $this->assertNull($presentation['certifiable_calculated_total']);
+        $this->assertSame('partial_estimate', $presentation['rows'][34]['category']);
+        $this->assertSame(0.0, $presentation['rows'][34]['visible_value']);
+    }
+
+    public function test_store_manager_economic_presentation_uses_definitive_snapshot_total_and_keeps_zero_as_a_real_amount(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerEconomicPresentation');
+        $method->setAccessible(true);
+
+        $presentation = $method->invoke(
+            app(CommercialCommissionDashboardController::class),
+            [
+                ['total_commission' => 0.0, 'store_manager_partial_total' => 0.0],
+                ['total_commission' => 150.0, 'store_manager_partial_total' => 150.0],
+            ],
+            true,
+            ['ready' => false],
+            ['status' => CommercialCommissionClosure::STATUS_DEFINITIVE],
+        );
+
+        $this->assertSame(2, $presentation['definitive_count']);
+        $this->assertSame(150.0, $presentation['definitive_total']);
+        $this->assertSame(150.0, $presentation['visible_amount_sum']);
+        $this->assertSame(2, $presentation['partial_arithmetic_audit_count']);
+        $this->assertNull($presentation['visible_non_certified_sum']);
+        $this->assertSame('Total definitivo', $presentation['status_label']);
+    }
+
+    public function test_store_manager_executive_sheet_keeps_historical_fields_without_reusing_active_plan_fields(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerExecutiveCommissionSheet');
+        $method->setAccessible(true);
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), [[
+            'delegation_name' => 'Alicante',
+            'store_manager_plan' => null,
+            'target_deliveries' => 10,
+            'deliveries_count' => 12,
+            'prima_final' => 240.0,
+            'reviews_commission_amount' => 150.0,
+            'target_purchases' => null,
+            'purchases_count' => 0,
+            'store_purchases_incentive' => 0.0,
+            'reviews_count' => 0,
+            'total_commission' => 390.0,
+        ], [
+            'delegation_name' => 'Elche',
+            'store_manager_plan' => null,
+            'target_deliveries' => 0,
+            'deliveries_count' => 0,
+            'prima_final' => 0.0,
+            'reviews_commission_amount' => 0.0,
+            'target_purchases' => null,
+            'purchases_count' => 0,
+            'store_purchases_incentive' => 0.0,
+            'reviews_count' => 0,
+            'total_commission' => 0.0,
+        ]], '2026-09', 'Calculada · pendiente de aprobación');
+
+        $this->assertSame(12, $sheet['rows'][0][4]);
+        $this->assertSame(240.0, $sheet['rows'][0][7]);
+        $this->assertSame(150.0, $sheet['rows'][0][9]);
+        $this->assertSame(0, $sheet['rows'][1][4]);
+        $this->assertSame(0.0, $sheet['rows'][1][7]);
+        $this->assertSame(0.0, $sheet['rows'][1][9]);
+        $this->assertSame(12, $sheet['totals'][4]);
+        $this->assertSame(240.0, $sheet['totals'][7]);
+        $this->assertSame(150.0, $sheet['totals'][9]);
+        $this->assertSame(390.0, $sheet['rows'][0][12]);
+        $this->assertSame(0.0, $sheet['rows'][1][12]);
+        $this->assertSame(390.0, $sheet['totals'][12]);
+        $this->assertSame('Total calculado · pendiente de aprobación', $sheet['totals'][0]);
+    }
+
+    public function test_delegations_export_prefers_definitive_and_candidate_snapshots_before_live_build(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+
+        foreach ([
+            ['2026-09', CommercialCommissionClosure::STATUS_DEFINITIVE, 'Delegación congelada', 390.0],
+            ['2026-10', CommercialCommissionClosure::STATUS_PENDING_APPROVAL, 'Delegación candidata', 410.0],
+        ] as [$month, $status, $delegationName, $total]) {
+            $closure = CommercialCommissionClosure::query()->create([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'status' => $status,
+                'snapshot_version' => 1,
+                'formula_version' => 'synthetic-test',
+                'data_cutoff_at' => now(),
+            ]);
+            CommercialCommissionSnapshot::query()->create([
+                'closure_id' => $closure->id,
+                'month' => $month,
+                'version' => 1,
+                'formula_version' => 'synthetic-test',
+                'data_cutoff_at' => now(),
+                'payload' => [
+                    'delegations' => [
+                        'month' => $month,
+                        'ready' => true,
+                        'delegation_rows' => [[
+                            'delegation_name' => $delegationName,
+                            'store_manager_plan' => null,
+                            'deliveries_count' => 12,
+                            'prima_final' => 240.0,
+                            'reviews_commission_amount' => 150.0,
+                            'total_commission' => $total,
+                        ]],
+                    ],
+                ],
+                'source_state' => ['synthetic' => true],
+                'created_at' => now(),
+            ]);
+        }
+
+        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')->never();
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        foreach (['2026-09' => 'Delegación congelada', '2026-10' => 'Delegación candidata'] as $month => $delegationName) {
+            $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+                ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month='.$month)
+                ->assertOk();
+            $zip = new ZipArchive;
+            $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+            $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+            $zip->close();
+
+            $this->assertStringContainsString($delegationName, $sheet);
+            $this->assertStringContainsString('<v>'.($month === '2026-09' ? '390.00' : '410.00').'</v>', $sheet);
+        }
+    }
+
     public function test_admin_ve_tab_y_puede_entrar_a_comisiones_comerciales(): void
     {
         config()->set('services.informes_auth.enabled', true);
@@ -357,10 +713,195 @@ class CommercialCommissionDashboardTest extends TestCase
 
             $response->assertOk()
                 ->assertSee('El informe no esta listo para calculo final.')
-                ->assertSee('Incidencias globales de Delegaciones')
+                ->assertSee('Incidencias de preparación de Delegaciones')
                 ->assertSee('GLOBAL-TECHNICAL-ISSUE')
                 ->assertSee('Estas incidencias bloquean la certificación del periodo');
         }
+    }
+
+    public function test_delegations_view_uses_the_executive_columns_and_compact_incident_access(): void
+    {
+        config()->set('services.informes_auth.enabled', true);
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: true,
+            includeDetails: true,
+        );
+        $payload['ready'] = false;
+        $payload['issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
+        $payload['warnings'] = [];
+        $payload['delegation_global_issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
+        $payload['store_manager_plan'] = 'october_2026';
+        $payload['delegation_rows'] = [[
+            'delegation_name' => 'Rivas',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => 'Jefe visible',
+            'store_manager_alert' => 'Revisar rotación',
+            'store_manager_manager_operational_status_label' => 'Cierre histórico verificado',
+            'target_deliveries' => 10,
+            'deliveries_count' => 18,
+            'individual_deliveries_count' => 17,
+            'target_purchases' => 5,
+            'purchases_count' => 5,
+            'store_deliveries_incentive' => 120.0,
+            'store_purchases_incentive' => 80.0,
+            'store_reviews_adjustment' => 150.0,
+            'reviews_count' => 6,
+            'reviews_average_rating' => 5.0,
+            'reviews_technical_status' => 'available',
+            'reviews_exception_applied' => false,
+            'team_components' => [
+                '005-TEAM' => [
+                    'member_name' => 'Comercial visible',
+                    'own_non_shared_deliveries' => 10,
+                    'own_shared_deliveries' => 7,
+                    'owner_total_deliveries' => 17,
+                    'computable_individual_deliveries' => 17,
+                    'owner_shared_delivery_credit_enabled' => true,
+                    'delivery_incentive' => 120.0,
+                    'financing' => 80.0,
+                    'guarantee' => 20.0,
+                    'penalty' => 0.0,
+                    'subtotal' => 220.0,
+                ],
+            ],
+            'store_manager_economic_team_status_label' => 'Equipo económico con miembros',
+            'store_manager_issues' => [],
+            'total_commission' => 350.0,
+        ], [
+            'delegation_name' => 'Castellón',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => 10,
+            'deliveries_count' => 9,
+            'individual_deliveries_count' => 9,
+            'target_purchases' => 5,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => 60.0,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'remote_error',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'store_manager_operational_total' => 410.0,
+            'store_manager_partial_total' => null,
+            'store_manager_partial_estimate_total' => null,
+            'total_commission' => null,
+        ], [
+            'delegation_name' => 'Badajoz',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => 10,
+            'deliveries_count' => null,
+            'individual_deliveries_count' => null,
+            'target_purchases' => null,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => null,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'remote_error',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'store_manager_partial_total' => -150.0,
+            'store_manager_partial_estimate_total' => 0.0,
+            'total_commission' => null,
+        ], [
+            'delegation_name' => 'Málaga Santa Bárbara',
+            'store_manager_plan' => 'october_2026',
+            'store_manager_name' => null,
+            'target_deliveries' => null,
+            'deliveries_count' => null,
+            'individual_deliveries_count' => null,
+            'target_purchases' => null,
+            'purchases_count' => null,
+            'store_deliveries_incentive' => null,
+            'store_purchases_incentive' => null,
+            'store_reviews_adjustment' => null,
+            'reviews_count' => null,
+            'reviews_average_rating' => null,
+            'reviews_technical_status' => 'not_mapped',
+            'team_components' => [],
+            'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_issues' => [],
+            'total_commission' => null,
+        ]];
+
+        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard->shouldReceive('build')->withAnyArgs()->andReturn($payload);
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
+
+        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([]);
+        $closure->shouldReceive('exceptionalDelegationsOverview')->withAnyArgs()->andReturn(null);
+        $closure->shouldReceive('exceptionalDelegationsSnapshot')->withAnyArgs()->andReturn(null);
+        $this->app->instance(CommercialCommissionClosureService::class, $closure);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
+            ->assertOk()
+            ->assertSee('Exportar comisiones de delegaciones')
+            ->assertDontSee('Descargar CSV de auditoria de entregas')
+            ->assertSee('GLOBAL-TECHNICAL-ISSUE')
+            ->assertDontSee('Conciliacion del universo')
+            ->assertDontSee('Diagnostico de datos base')
+            ->assertDontSee('El informe no esta listo para calculo final.')
+            ->assertDontSee('Pendiente EUR');
+        $response->assertSee('Incidencias de preparación (4)');
+        $response->assertSee('Málaga Santa Bárbara: Reseñas: not_mapped');
+        $html = $response->getContent();
+        preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
+        $table = $matches[0] ?? '';
+
+        $expectedHeaders = [
+            'Tienda', 'Jefe', 'Meta entregas', 'Entregas', 'Ventas', 'Meta compras', 'Compras',
+            'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Equipo económico', 'Total', 'Incidencias',
+        ];
+        $previousPosition = -1;
+        foreach ($expectedHeaders as $header) {
+            $position = strpos($table, '>'.$header.'</th>');
+            $this->assertNotFalse($position, "No se encontró la cabecera {$header}.");
+            $this->assertGreaterThan($previousPosition, $position, "La cabecera {$header} está fuera de orden.");
+            $previousPosition = $position;
+        }
+        $this->assertStringContainsString('<th class="num">Meta entregas</th>', $table);
+        $this->assertStringContainsString('<th class="team">Equipo económico</th>', $table);
+        $this->assertStringContainsString('<td class="commission-team-cell">', $table);
+        $this->assertStringNotContainsString('>Compartidas</th>', $table);
+        $this->assertStringNotContainsString('>Estado</th>', $table);
+        $this->assertStringContainsString('Jefe visible', $table);
+        $this->assertStringNotContainsString('Cierre histórico verificado', $table);
+        $this->assertStringNotContainsString('Revisar rotación', $table);
+        $this->assertStringContainsString('Ventas como propietario', $table);
+        $this->assertStringContainsString('Ventas compartidas propias', $table);
+        $this->assertStringContainsString('Total ventas', $table);
+        $this->assertStringContainsString('Incentivo ventas', $table);
+        $this->assertStringNotContainsString('Ventas computables', $table);
+        $this->assertStringContainsString('Calculada · pendiente de aprobación', $table);
+        $this->assertStringContainsString('Operativo provisional', $table);
+        $this->assertStringContainsString('Estimación parcial · no aprobable', $table);
+        $this->assertStringContainsString('Subtotal aritmético: -150,00 €', $table);
+
+        $export = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-11')
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($export->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertSame(1, substr_count($workbook, '<sheet '));
+        $this->assertStringContainsString('Comisiones de Delegaciones', $sheet);
+        $this->assertStringContainsString('Reseñas — importe', $sheet);
+        $this->assertStringNotContainsString('Equipo económico', $sheet);
+        $this->assertStringNotContainsString('Incidencias', $sheet);
     }
 
     public function test_dashboard_renderiza_el_detalle_mensual_de_junio_sin_tablas_historicas(): void
@@ -1112,6 +1653,130 @@ class CommercialCommissionDashboardTest extends TestCase
 
         $this->assertNull($commercialB);
         $this->assertNull($commercialZ);
+    }
+
+    public function test_commercials_excludes_only_the_authorized_opportunity_id_for_the_valid_month(): void
+    {
+        $this->createCommercialUser('005-COMMERCIAL-EXCLUSION', 'Comercial con exclusión');
+
+        foreach ([
+            [
+                'salesforce_id' => '006Qx00000cB9q6IAC',
+                'name' => '0000abc Abarth 595 (pruebas)',
+            ],
+            [
+                'salesforce_id' => 'COMMERCIAL-VALID-1',
+                'name' => 'Venta válida',
+            ],
+        ] as $opportunity) {
+            SalesforceOpportunity::create([
+                ...$opportunity,
+                'owner_id' => '005-COMMERCIAL-EXCLUSION',
+                'owner_name' => 'Comercial con exclusión',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Rivas',
+                'delivery_store' => 'Rivas',
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 5000,
+                'garantia_total' => 1000,
+                'beneficio_financiacion_comercial' => 1000,
+                'gestion_de_venta' => false,
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: false,
+            includeDetails: true,
+        );
+        $row = collect($payload['summary_rows'])->firstWhere('commercial_id', '005-COMMERCIAL-EXCLUSION');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1, $row['operations_count']);
+        $this->assertSame(1, $row['deliveries_count']);
+        $this->assertSame(['COMMERCIAL-VALID-1'], collect($row['details']['operations'])->pluck('opportunity_id')->all());
+        $this->assertSame([
+            '006Qx00000cB9q6IAC',
+        ], collect($payload['diagnostics']['economic_exclusions']['configured']['commercials'])
+            ->pluck('salesforce_id')
+            ->all());
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.economic_affectation_count'));
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.universes.0.source_count_before_exclusion'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.source_count_after_exclusion'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.unique_excluded_count'));
+    }
+
+    public function test_commercial_exclusion_compares_salesforce_ids_case_sensitively_and_ignores_name_similarity(): void
+    {
+        $this->createCommercialUser('005-COMMERCIAL-CASE', 'Comercial prueba exactitud');
+
+        foreach ([
+            ['salesforce_id' => '006Qx00000cb9q6iac', 'name' => '0000abc Abarth 595 (pruebas)'],
+            ['salesforce_id' => '006Qx00000cB9q6IAA', 'name' => '0000abc Abarth 595 (pruebas)'],
+        ] as $opportunity) {
+            SalesforceOpportunity::create([
+                ...$opportunity,
+                'owner_id' => '005-COMMERCIAL-CASE',
+                'owner_name' => 'Comercial prueba exactitud',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Rivas',
+                'delivery_store' => 'Rivas',
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 5000,
+                'garantia_total' => 1000,
+                'beneficio_financiacion_comercial' => 1000,
+                'gestion_de_venta' => false,
+            ]);
+        }
+
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: true,
+            includeDelegationRows: false,
+            includeDetails: true,
+        );
+        $row = collect($payload['summary_rows'])->firstWhere('commercial_id', '005-COMMERCIAL-CASE');
+
+        $this->assertNotNull($row);
+        $this->assertSame(2, $row['operations_count']);
+        $this->assertEqualsCanonicalizing([
+            '006Qx00000cb9q6iac',
+            '006Qx00000cB9q6IAA',
+        ], collect($row['details']['operations'])->pluck('opportunity_id')->sort()->values()->all());
+        $this->assertSame(0, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_count'));
+        $this->assertSame('configured_not_present_in_universe', data_get(
+            $payload,
+            'diagnostics.economic_exclusions.not_present.0.classification',
+        ));
+    }
+
+    public function test_commercial_exclusion_diagnostics_count_unique_ids_once_when_a_source_is_not_present(): void
+    {
+        $payload = app(CommercialCommissionDashboardService::class)->build(
+            '2026-11',
+            includeSummaryRows: false,
+            includeDelegationRows: false,
+            includeDetails: false,
+        );
+
+        $this->assertSame(0, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.not_present_universe_count'));
+        $this->assertSame('006Qx00000cB9q6IAC', data_get(
+            $payload,
+            'diagnostics.economic_exclusions.not_present.0.salesforce_id',
+        ));
     }
 
     public function test_dashboard_aplica_penalizacion_de_resenas_excluyente_y_financiacion_incluye_tasaciones(): void
@@ -2567,6 +3232,118 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(580.0, $row['automatic_total']);
     }
 
+    public function test_authorized_opportunity_exclusion_is_not_consumed_by_area_manager_economic_universes(): void
+    {
+        app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-11', [
+            'area_manager' => [
+                'assignments' => [
+                    'bilbao' => [
+                        'label' => 'Bilbao',
+                        'manager_key' => 'kosta-plamenov',
+                        'active' => true,
+                        'objectives' => [
+                            'deliveries' => 1,
+                            'benefit' => 100,
+                            'guarantee' => 50,
+                            'purchases' => 1,
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        foreach ([
+            ['id' => '006Qx00000cB9q6IAC', 'name' => '0000abc Abarth 595 (pruebas)', 'record_type' => 'Cambio'],
+            ['id' => 'AM-NOVEMBER-KEEP', 'name' => 'Entrega válida noviembre', 'record_type' => 'Venta'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['name'],
+                'owner_id' => '005-AM-NOV',
+                'owner_name' => 'Comercial Area Manager',
+                'owner_is_active' => true,
+                'owner_delegation' => 'Bilbao',
+                'delivery_store' => 'Bilbao',
+                'stage_name' => 'Contrato',
+                'record_type_name' => $operation['record_type'],
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-10',
+                'beneficio_financiacion_comercial' => 100,
+                'garantia_total' => 50,
+            ]);
+        }
+
+        $payload = app(AreaManagerCommissionDashboardService::class)->build('2026-11');
+        $row = collect($payload['summary_rows'])->firstWhere('manager_key', 'kosta-plamenov');
+
+        $this->assertNotNull($row);
+        $this->assertSame(1.0, $row['deliveries_actual']);
+        $this->assertSame(0.0, $row['purchases_actual']);
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.source_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.source_purchase_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_delivery_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.excluded_purchase_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.applied_count'));
+        $this->assertSame(2, data_get($payload, 'diagnostics.economic_exclusions.economic_affectation_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.configured_unique_opportunity_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.0.unique_excluded_count'));
+        $this->assertSame(1, data_get($payload, 'diagnostics.economic_exclusions.universes.1.unique_excluded_count'));
+    }
+
+    public function test_area_manager_zone_diagnostic_does_not_expose_exclusions_from_another_zone(): void
+    {
+        app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-11', [
+            'area_manager' => [
+                'assignments' => [
+                    'bilbao' => [
+                        'label' => 'Bilbao',
+                        'manager_key' => 'kosta-plamenov',
+                        'active' => true,
+                        'objectives' => ['deliveries' => 1, 'benefit' => 100, 'guarantee' => 50, 'purchases' => 1],
+                    ],
+                    'malaga' => [
+                        'label' => 'Malaga',
+                        'manager_key' => 'david-baeza',
+                        'active' => true,
+                        'objectives' => ['deliveries' => 1, 'benefit' => 100, 'guarantee' => 50, 'purchases' => 1],
+                    ],
+                ],
+            ],
+        ]);
+
+        foreach ([
+            ['id' => '006Qx00000cB9q6IAC', 'delegation' => 'Malaga', 'name' => '0000abc Abarth 595 (pruebas)'],
+            ['id' => 'AM-NOVEMBER-NORTH', 'delegation' => 'Bilbao', 'name' => 'Entrega norte válida'],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['name'],
+                'owner_id' => '005-AM-'.$operation['delegation'],
+                'owner_name' => 'Manager '.$operation['delegation'],
+                'owner_is_active' => true,
+                'owner_delegation' => $operation['delegation'],
+                'delivery_store' => $operation['delegation'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-11-15',
+                'beneficio_financiacion_comercial' => 100,
+                'garantia_total' => 50,
+            ]);
+        }
+
+        $global = app(AreaManagerCommissionDashboardService::class)->build('2026-11');
+        $north = app(AreaManagerCommissionDashboardService::class)->build('2026-11', 'Zona Norte');
+
+        $this->assertTrue(collect(data_get($global, 'diagnostics.economic_exclusions.applied', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertFalse(collect(data_get($north, 'diagnostics.economic_exclusions.applied', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertFalse(collect(data_get($north, 'diagnostics.economic_exclusions.configured', []))
+            ->contains(fn (array $item): bool => $item['salesforce_id'] === '006Qx00000cB9q6IAC'));
+        $this->assertSame(0, data_get($north, 'diagnostics.economic_exclusions.applied_count'));
+    }
+
     public function test_dashboard_area_manager_recalcula_solo_la_zona_solicitada(): void
     {
         app(CommercialCommissionFormulaConfigService::class)->saveForMonth('2026-01', [
@@ -3517,11 +4294,13 @@ class CommercialCommissionDashboardTest extends TestCase
             'approved_at' => null,
         ]);
         $closure->shouldReceive('candidateOrDefinitiveSnapshot')->withAnyArgs()->andReturn(null);
-        $closure->shouldReceive('approvalOverview')->withAnyArgs()->andReturn([[
+        $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([[
             'scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
             'label' => 'Comerciales',
             'month' => '2026-06',
             'final_total' => 123.45,
+            'can_approve' => true,
+            'formula_compatible' => true,
             'status' => [
                 'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
                 'is_prepared' => true,
@@ -3530,7 +4309,6 @@ class CommercialCommissionDashboardTest extends TestCase
             ],
             'alerts' => [],
         ]]);
-        $closure->shouldReceive('preparationOverview')->withAnyArgs()->andReturn([]);
         $this->app->instance(CommercialCommissionClosureService::class, $closure);
     }
 

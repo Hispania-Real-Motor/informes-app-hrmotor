@@ -268,6 +268,13 @@ mantener PHPUnit completo, Pint, build y la validación documental. Ni esta
 suite ni SQLite acreditan la cobertura real de UTM, cierres económicos o
 relaciones Opportunity en producción.
 
+La cobertura de exclusiones económicas de Comisiones mantiene la suite completa
+en SQLite y añade `CommercialCommissionDashboardTest --filter=exclusion` a los
+jobs existentes `october-provisional-mariadb` y `october-provisional-mysql`.
+Estas ejecuciones usan los motores reales efímeros de cada job y acreditan la
+comparación exacta de IDs, la auditoría aplicada/no presente y los recortes de
+Área Manager; no sustituyen la suite SQLite ni crean un workflow adicional.
+
 Los jobs aislados `stock-mariadb-10-6` y `stock-mysql-8-0` ejercen la migración
 de identidades de Stock, los tests de consolidación/mutex y
 `tests/Integration/StockDelegationMariaDbTest.php` con `pdo_mysql`, bases de

@@ -844,3 +844,13 @@ no altera la identificación de propietarios ni los filtros de Intereses y no
 convierte ausencia de datos en cero. Sus confirmaciones de responsables y
 objetivos se almacenan en los mecanismos ya existentes de Comisiones, sin
 modificar fuentes, cierres, exportaciones o fórmulas de este informe.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones y preparación extraordinaria — 2026-12-18
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica el universo de Leads,
+Intereses, sus filtros, cálculos, permisos, cierres o exportaciones.
+
+Las rutas POST de preparación y aprobación extraordinarias pertenecen
+exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
+acciones, fuentes, permisos, cierres ni datos al universo de Leads o Intereses.

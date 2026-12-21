@@ -1685,3 +1685,13 @@ responsables, objetivos y evidencias de Comisiones. La ruta administrativa
 compartida no lee ni modifica atribuciones de Campañas, sus cierres,
 permisos, cálculos, exportaciones o fuentes operativas; las divergencias de
 objetivos de Comisiones no se convierten en objetivos de Campañas.
+
+### Aislamiento de la exportación ejecutiva de Delegaciones y preparación extraordinaria — 2026-12-18
+
+La ruta añadida en `routes/web.php` solo sirve la exportación ejecutiva de
+Comisiones → Delegaciones. No consume ni modifica fuentes, cálculos, permisos,
+cierres o exportaciones del informe de Campañas.
+
+Las rutas POST de preparación y aprobación extraordinarias pertenecen
+exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
+acciones, fuentes, permisos, cierres ni datos al informe de Campañas.

@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDelegationReviewsService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
+use App\Services\Reports\CommercialCommissions\StoreManagerCommissionPlanCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -55,6 +56,30 @@ class CommercialCommissionDelegationReviewsServiceTest extends TestCase
         $this->assertSame('malaga-almacha', $formula->delegationKey('Málaga Almacha'));
         $this->assertSame('malaga-ortega', $formula->delegationKey('Málaga Ortega'));
         $this->assertSame('malaga-santa-barbara', $formula->delegationKey('Málaga Santa Bárbara'));
+    }
+
+    public function test_manresa_uses_the_confirmed_location_and_valid_reviews_keep_the_existing_positive_adjustment(): void
+    {
+        Http::fake([
+            '*' => Http::response(['reviews_count' => 9, 'average_rating' => 4.11], 200),
+        ]);
+
+        $formula = app(CommercialCommissionFormulaConfigService::class);
+        $this->assertSame('HR Motor Manresa', $formula->googleReviewsLocationForDelegation('Manresa'));
+        $this->assertNull($formula->storeManagerReviewExceptionFor('Manresa', '2026-11', 'remote_error'));
+
+        $payload = app(CommercialCommissionDelegationReviewsService::class)
+            ->forMonthAndDelegations(CarbonImmutable::parse('2026-11-01'), collect(['Manresa']))['Manresa'];
+
+        $this->assertSame('HR Motor Manresa', $payload['mapping_location']);
+        $this->assertSame('available', $payload['technical_status']);
+        $this->assertSame(200, $payload['remote_status']);
+        $this->assertSame(9, $payload['reviews_count']);
+        $this->assertSame(4.11, $payload['average_rating']);
+        $this->assertSame(150.0, app(StoreManagerCommissionPlanCalculator::class)->storeReviewAdjustment(
+            $payload['reviews_count'],
+            $payload['average_rating'],
+        ));
     }
 
     public function test_badajoz_review_exception_is_centralized_by_delegation_period_and_technical_status(): void

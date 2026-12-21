@@ -20,7 +20,10 @@
     $summaryRows = collect($dashboard['summary_rows'] ?? []);
     $delegationRows = collect($dashboard['delegation_rows'] ?? []);
     $isNewStoreManagerPlan = $delegationRows->contains(fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026');
-    $globalStoreManagerIssues = collect($dashboard['delegation_global_issues'] ?? [])
+    $globalStoreManagerIssues = collect([
+        ...($dashboard['delegation_global_issues'] ?? []),
+        ...$delegationRows->flatMap(fn (array $row): array => $row['store_manager_global_issues'] ?? [])->all(),
+    ])
         ->map(fn (mixed $issue): string => trim((string) $issue))
         ->filter()
         ->unique()
@@ -36,7 +39,7 @@
     $contactCenterTabUrl = request()->fullUrlWithQuery(['tab' => 'contact-center']);
     $areaManagerTabUrl = request()->fullUrlWithQuery(['tab' => 'area-manager']);
     $financialsTabUrl = request()->fullUrlWithQuery(['tab' => 'financials']);
-    $delegationDeliveriesAuditUrl = route('reports.commercial-commissions.export.delegation-deliveries', [
+    $delegationsExportUrl = route('reports.commercial-commissions.export.delegations', [
         'month' => $dashboard['month'] ?? null,
     ]);
     $commissionExportUrl = route('reports.commercial-commissions.export.commissions', array_filter([
@@ -63,21 +66,28 @@
 
         return round((float) $delegationRows->sum($field), 2);
     };
-    $formatPending = static fn (mixed $value, int $decimals = 2): string => $value === null
+    $formatEuro = static fn (mixed $value): string => $value === null
         ? 'Pendiente'
-        : number_format((float) $value, $decimals, ',', '.');
+        : number_format((float) $value, 2, ',', '.').' €';
     $newStoreDeliveriesIncentive = $pendingSafeSum('store_deliveries_incentive');
     $newStorePurchasesIncentive = $pendingSafeSum('store_purchases_incentive');
-    $newStoreManagerStatus = $delegationRows->first()['store_manager_status'] ?? null;
     $newStoreReviewsAdjustment = $pendingSafeSum('store_reviews_adjustment');
     $newStoreTotal = $pendingSafeSum('total_commission');
     $newStoreOperationalTotal = $pendingSafeSum('store_manager_operational_total');
+    $delegationEconomicSummary = is_array($delegationEconomicSummary ?? null) ? $delegationEconomicSummary : null;
+    $isExceptionalDelegationsView = ($isExceptionalDelegationsView ?? false) === true;
+    if ($delegationEconomicSummary !== null) {
+        $newStoreTotal = $delegationEconomicSummary['visible_amount_sum'] ?? null;
+        $newStoreOperationalTotal = $delegationEconomicSummary['operational_provisional_additional_subtotal'] ?? null;
+    }
     $hasDefinitiveStoreManagerSnapshot = $isNewStoreManagerPlan
         && $closureScope === 'delegations'
         && ($commissionClosure['status'] ?? null) === 'definitive';
-    $newStorePartialTotal = $delegationRows
-        ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_total'] ?? null))
-        ->sum('store_manager_partial_total');
+    $partialTotalRows = $delegationRows
+        ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_total'] ?? null));
+    $newStorePartialTotal = $partialTotalRows->isEmpty()
+        ? null
+        : round((float) $partialTotalRows->sum('store_manager_partial_total'), 2);
     $partialEstimateRows = $delegationRows
         ->filter(fn (array $row): bool => is_numeric($row['store_manager_partial_estimate_total'] ?? null))
         ->values();
@@ -127,6 +137,63 @@
             ->filter(fn (array $row): bool => (int) ($row['store_manager_distinct_count'] ?? 0) >= 2)
             ->pluck('store_manager_alert')->filter()->unique()->values()
         : collect($dashboard['warnings'] ?? []);
+    $delegationPreparationIssues = collect($adminPreparationOverview ?? [])
+        ->filter(fn (array $preparation): bool => ($preparation['scope'] ?? null) === 'delegations')
+        ->flatMap(fn (array $preparation) => collect(data_get($preparation, 'readiness.blocking', []))
+            ->concat(data_get($preparation, 'readiness.warnings', [])))
+        ->map(fn (mixed $issue): string => trim((string) $issue))
+        ->filter()
+        ->values();
+    $delegationLocalIncidentIssues = $delegationRows
+        ->flatMap(function (array $row): array {
+            $store = (string) ($row['delegation_name'] ?? 'Tienda desconocida');
+            $issues = collect([
+                ...($row['store_manager_certification_issues'] ?? []),
+                ...($row['store_manager_economic_issues'] ?? []),
+                ...($row['store_manager_blocking_membership_issues'] ?? []),
+                ...($row['store_manager_blocking_uncertainty_issues'] ?? []),
+                ...($row['store_manager_operational_issues'] ?? []),
+                ...($row['store_manager_subtotal_pending_causes'] ?? []),
+                (($row['store_manager_local_status_code'] ?? 'calculated') !== 'calculated'
+                    ? 'Estado local: '.($row['store_manager_local_status_label'] ?? $row['store_manager_local_status_code'])
+                    : null),
+                (($row['store_manager_economic_team_status'] ?? 'complete') !== 'complete'
+                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'])
+                    : null),
+                (($row['reviews_exception_applied'] ?? false) !== true
+                    && ($row['reviews_technical_status'] ?? 'available') !== 'available'
+                    ? 'Reseñas: '.($row['reviews_technical_reason'] ?? $row['reviews_technical_status'])
+                    : null),
+            ])
+                ->flatten()
+                ->map(fn (mixed $issue): string => trim((string) $issue))
+                ->filter()
+                ->unique()
+                ->map(fn (string $issue): string => $store.': '.$issue)
+                ->all();
+
+            return $issues;
+        })
+        ->unique()
+        ->values()
+        ->all();
+    $delegationPreparationWarningIssues = collect([
+        ...($dashboard['warnings'] ?? []),
+        ...$delegationPreparationIssues->all(),
+    ])
+        ->map(fn (mixed $issue): string => trim((string) $issue))
+        ->filter()
+        ->unique()
+        ->values()
+        ->all();
+    $delegationIncidentIssues = collect([
+        ...($dashboard['issues'] ?? []),
+        ...$globalStoreManagerIssues,
+        ...$delegationLocalIncidentIssues,
+        ...$delegationPreparationWarningIssues,
+    ])->unique()->values()->all();
+    $delegationIncidentDialogId = 'delegation-global-issues-dialog';
+    $delegationIncidentCount = count($delegationIncidentIssues);
 @endphp
 <div class="wrap">
     <main>
@@ -147,7 +214,11 @@
                     <div class="filter-actions commission-filter-actions">
                         <button type="submit" class="main-tab">Cargar informe</button>
                         <a href="{{ route('reports.commercial-commissions.index', ['month' => '2026-10', 'tab' => $activeCommissionTab]) }}" class="main-tab">Octubre 2026</a>
-                        <a id="commissionExport" href="{{ $commissionExportUrl }}" class="main-tab active">Exportar comisiones</a>
+                        @if ($activeCommissionTab === 'delegations')
+                            <a id="commissionExport" href="{{ $delegationsExportUrl }}" class="main-tab active">Exportar comisiones de delegaciones</a>
+                        @else
+                            <a id="commissionExport" href="{{ $commissionExportUrl }}" class="main-tab active">Exportar comisiones</a>
+                        @endif
                         @if ($canAuditEconomicReviews)
                             <a href="{{ route('reports.commercial-commissions.export.reviews-audit', ['month' => $dashboard['month']]) }}" class="main-tab">Auditar reseñas</a>
                         @endif
@@ -155,7 +226,7 @@
                 </form>
             </section>
 
-            @if ($canSeeUniverseReconciliation)
+            @if ($canSeeUniverseReconciliation && $activeCommissionTab !== 'delegations')
             <section class="card panel commission-universe-panel">
                 <div class="panel-title">
                     <div>
@@ -175,79 +246,7 @@
             </section>
             @endif
 
-            @if (($adminPreparationOverview ?? []) !== [])
-                <section class="card panel commission-closure-panel" aria-labelledby="admin-preparation-title">
-                    <div class="panel-title">
-                        <div>
-                            <h2 id="admin-preparation-title">Preparación de comisiones · {{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->locale('es')->translatedFormat('F \d\e Y') }}</h2>
-                            <div class="small">Las fuentes se validan en el servidor. No se aceptan confirmaciones manuales del navegador.</div>
-                        </div>
-                    </div>
-                    @if (($hasCustomCallCenterFilters ?? false) && $closureScope === 'call_center')
-                        <div class="notice commission-warning" role="alert">
-                            La vista contiene filtros contractuales personalizados. El cierre siempre congelará el mes natural completo
-                            ({{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->startOfMonth()->format('d/m/Y') }} -
-                            {{ \Carbon\CarbonImmutable::createFromFormat('!Y-m', $dashboard['month'])->endOfMonth()->format('d/m/Y') }})
-                            por {{ number_format(data_get($canonicalCallCenterClosureSummary, 'final_total', 0), 2, ',', '.') }} EUR. Restablece el rango mensual antes de preparar.
-                        </div>
-                    @endif
-                    <div class="table-shell commission-closure-table-shell">
-                        <table class="commission-closure-table">
-                            <thead><tr><th>Bloque</th><th>Fuentes</th><th>Estado</th><th>Acción</th></tr></thead>
-                            <tbody>
-                                @foreach ($adminPreparationOverview as $preparation)
-                                    @php
-                                        $status = data_get($preparation, 'status.status');
-                                        $displayStatus = data_get($preparation, 'status.is_prepared') ? ($closureStatusLabels[$status] ?? $status) : 'Sin preparar';
-                                        $readiness = $preparation['readiness'] ?? null;
-                                        $isActiveScope = $preparation['scope'] === $closureScope;
-                                        $customRangeBlocksPrepare = $isActiveScope && $preparation['scope'] === 'call_center' && ($hasCustomCallCenterFilters ?? false);
-                                    @endphp
-                                    <tr>
-                                        <td><strong>{{ $preparation['label'] }}</strong></td>
-                                        <td>
-                                            @if ($readiness === null)
-                                                <span class="small">Abre el bloque para verificar sus fuentes.</span>
-                                            @else
-                                                @foreach (($readiness['components'] ?? []) as $source)
-                                                    <div class="commission-source-state"><span class="type-pill {{ $source['blocking'] ? 'pending' : 'group' }}">{{ $source['blocking'] ? 'Revisar' : 'OK' }}</span> {{ $source['label'] }}@if($source['updated_at']) · {{ \Carbon\CarbonImmutable::parse($source['updated_at'])->format('d/m/Y H:i') }}@endif</div>
-                                                @endforeach
-                                                @foreach (($readiness['blocking'] ?? []) as $blocking)<div class="small commission-source-error">{{ $blocking }}</div>@endforeach
-                                                @foreach (($readiness['warnings'] ?? []) as $warning)<div class="small commission-source-warning">{{ $warning }}</div>@endforeach
-                                            @endif
-                                        </td>
-                                        <td><span class="type-pill {{ $status === 'definitive' ? 'group' : 'pending' }}">{{ $displayStatus }}</span></td>
-                                        <td>
-                                            @if ($status === 'pending_approval' && data_get($preparation, 'status.is_prepared'))
-                                                <span class="small">Pendiente del aprobador</span>
-                                            @elseif ($status === 'definitive')
-                                                <span class="small">Cierre definitivo</span>
-                                            @elseif (! $isActiveScope)
-                                                <span class="small">Selecciona su pestaña</span>
-                                            @elseif ($customRangeBlocksPrepare)
-                                                <span class="small">Restablece el rango mensual para preparar</span>
-                                            @elseif ($readiness !== null && $readiness['ready'])
-                                                <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}">@csrf<input type="hidden" name="month" value="{{ $dashboard['month'] }}"><input type="hidden" name="closure_scope" value="{{ $preparation['scope'] }}"><button type="submit" class="main-tab active">Preparar {{ $preparation['label'] }}</button></form>
-                                            @else
-                                                <span class="small">Fuentes pendientes</span>
-                                            @endif
-
-                                            @if (data_get($preparation, 'status.is_prepared') && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
-                                                <details class="commission-exception-actions">
-                                                    <summary>Acciones excepcionales</summary>
-                                                        <form method="POST" action="{{ route('reports.commercial-commissions.closure.reopen') }}" class="commission-exception-form">@csrf<input type="hidden" name="month" value="{{ $dashboard['month'] }}"><input type="hidden" name="closure_scope" value="{{ $preparation['scope'] }}"><label>Motivo de reapertura<input name="reason" minlength="10" required></label><button type="submit" class="filter-reset">{{ $status === 'pending_approval' ? 'Reabrir preparación' : 'Reabrir' }}</button></form>
-                                                </details>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            @endif
-
-            @include('reports.commercial-commissions.partials.closure-approval', ['approvalMonth' => $dashboard['month']])
+            @include('reports.commercial-commissions.partials.commission-management', ['approvalMonth' => $dashboard['month']])
 
             @if ($errors->has('export'))
                 <div class="notice commission-warning" role="alert">
@@ -255,31 +254,33 @@
                 </div>
             @endif
 
-            @if (! ($isDirectorApprovalView ?? false) && ! $dashboard['ready'])
+            @if ($activeCommissionTab !== 'delegations' && ! ($isDirectorApprovalView ?? false) && ! $dashboard['ready'])
                 <div class="notice">
                     El informe no esta listo para calculo final. Hay bloqueos de configuracion o logica que impiden sacar comisiones definitivas.
                 </div>
             @endif
 
-            @foreach ($dashboard['issues'] as $issue)
-                @if (! in_array((string) $issue, $globalStoreManagerIssues, true))
-                    <div class="notice">{{ $issue }}</div>
+            @if ($activeCommissionTab !== 'delegations')
+                @foreach ($dashboard['issues'] as $issue)
+                    @if (! in_array((string) $issue, $globalStoreManagerIssues, true))
+                        <div class="notice">{{ $issue }}</div>
+                    @endif
+                @endforeach
+
+                @if (! ($isDirectorApprovalView ?? false) && $globalStoreManagerIssues !== [])
+                    <section class="notice commission-warning" aria-labelledby="delegation-global-issues-title">
+                        <strong id="delegation-global-issues-title">Incidencias de preparación de Delegaciones</strong>
+                        <ul>
+                            @foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach
+                        </ul>
+                        <small>Estas incidencias bloquean la certificación del periodo, pero no se contabilizan como incidencias locales de cada tienda.</small>
+                    </section>
                 @endif
-            @endforeach
 
-            @if (! ($isDirectorApprovalView ?? false) && $globalStoreManagerIssues !== [])
-                <section class="notice commission-warning" aria-labelledby="delegation-global-issues-title">
-                    <strong id="delegation-global-issues-title">Incidencias globales de Delegaciones</strong>
-                    <ul>
-                        @foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach
-                    </ul>
-                    <small>Estas incidencias bloquean la certificación del periodo, pero no se contabilizan como incidencias locales de cada tienda.</small>
-                </section>
+                @foreach ($visibleDashboardWarnings as $warning)
+                    <div class="notice commission-warning">{{ $warning }}</div>
+                @endforeach
             @endif
-
-            @foreach ($visibleDashboardWarnings as $warning)
-                <div class="notice commission-warning">{{ $warning }}</div>
-            @endforeach
 
             <section class="kpis dashboard-kpis">
                 <article class="card campaign-kpi">
@@ -299,7 +300,7 @@
                 </article>
             </section>
 
-            @if ($canSeeSyncDiagnostics ?? false)
+            @if (($canSeeSyncDiagnostics ?? false) && $activeCommissionTab !== 'delegations')
                 <section class="card panel">
                     <div class="panel-title">
                         <div>
@@ -564,29 +565,67 @@
                             </article>
                             <article class="card campaign-context-card">
                                 <span>{{ $isNewStoreManagerPlan ? 'Incentivos entregas tienda' : 'Prima final delegaciones' }}</span>
-                                <strong>{{ $isNewStoreManagerPlan ? $formatPending($newStoreDeliveriesIncentive).' EUR' : number_format($totalDelegationPrimaFinal, 2, ',', '.').' EUR' }}</strong>
-                                @if ($isNewStoreManagerPlan && $newStoreDeliveriesIncentive !== null && $newStoreManagerStatus !== 'calculated')<small class="commission-provisional-note">Provisional</small>@endif
+                                <strong>{{ $isNewStoreManagerPlan ? $formatEuro($newStoreDeliveriesIncentive) : number_format($totalDelegationPrimaFinal, 2, ',', '.').' EUR' }}</strong>
                             </article>
                             <article class="card campaign-context-card">
                                 <span>{{ $isNewStoreManagerPlan ? 'Incentivos compras tienda' : 'Comisiones delegaciones' }}</span>
-                                <strong>{{ $isNewStoreManagerPlan ? $formatPending($newStorePurchasesIncentive).' EUR' : number_format($totalDelegationCommissions, 2, ',', '.').' EUR' }}</strong>
-                                @if ($isNewStoreManagerPlan && $newStorePurchasesIncentive !== null && $newStoreManagerStatus !== 'calculated')<small class="commission-provisional-note">Provisional</small>@endif
+                                <strong>{{ $isNewStoreManagerPlan ? $formatEuro($newStorePurchasesIncentive) : number_format($totalDelegationCommissions, 2, ',', '.').' EUR' }}</strong>
                             </article>
                         </section>
+
+                        @if ($activeCommissionTab === 'delegations')
+                            <div class="filter-actions commission-filter-actions">
+                                <span class="small">Estado del bloque: <strong>{{ $closureStatusLabels[$closureStatus] ?? 'Cálculo provisional' }}</strong></span>
+                                @if ($isExceptionalDelegationsView)
+                                    <span class="small commission-source-warning">Fotografía extraordinaria congelada · no certificación técnica</span>
+                                @endif
+                                @if (! ($isDirectorApprovalView ?? false) && $delegationIncidentCount > 0)
+                                    <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Incidencias de preparación ({{ $delegationIncidentCount }})</button>
+                                    <dialog id="{{ $delegationIncidentDialogId }}" class="commission-incident-dialog" aria-labelledby="{{ $delegationIncidentDialogId }}-title">
+                                        <div class="commission-incident-dialog-header">
+                                            <div>
+                                                <h2 id="{{ $delegationIncidentDialogId }}-title">Incidencias de preparación de Delegaciones</h2>
+                                                <p>Se separan los bloqueos globales de las causas locales por tienda; todas las validaciones de certificación permanecen activas.</p>
+                                            </div>
+                                            <form method="dialog"><button type="submit" class="filter-reset">Cerrar</button></form>
+                                        </div>
+                                        @if ($globalStoreManagerIssues !== [])
+                                            <strong>Bloqueos globales</strong>
+                                            <ul>@foreach ($globalStoreManagerIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
+                                        @if ($delegationLocalIncidentIssues !== [])
+                                            <strong>Incidencias locales por tienda</strong>
+                                            <ul>@foreach ($delegationLocalIncidentIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
+                                        @if ($delegationPreparationWarningIssues !== [])
+                                            <strong>Advertencias y fuentes</strong>
+                                            <ul>@foreach ($delegationPreparationWarningIssues as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                                        @endif
+                                    </dialog>
+                                @endif
+                            </div>
+                        @endif
 
                         <section class="platform-comparison-grid commission-overview-grid">
                             @if ($isNewStoreManagerPlan)
                                 <article class="card platform-comparison-card">
                                     <div class="platform-comparison-head">
-                                        <strong>{{ $hasDefinitiveStoreManagerSnapshot ? 'Liquidación económica definitiva' : 'Liquidación económica calculada' }}</strong>
-                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'El cálculo live no es definitivo hasta la aprobación del snapshot.' }}</span>
+                                        <strong>Totales económicos de Delegaciones</strong>
+                                        <span>{{ $isExceptionalDelegationsView ? 'Snapshot extraordinario congelado; el importe aceptado no equivale a certificación técnica.' : ($hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'Categorías mutuamente excluyentes; las estimaciones parciales no son aprobables.') }}</span>
                                     </div>
                                     <div class="platform-comparison-metrics">
-                                        <div class="platform-metric-item"><span>Reseñas</span><strong>{{ $formatPending($newStoreReviewsAdjustment) }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Total operativo</span><strong>{{ $formatPending($newStoreOperationalTotal) }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Subtotal parcial conocido</span><strong>{{ number_format((float) $newStorePartialTotal, 2, ',', '.') }} EUR</strong></div>
-                                        <div class="platform-metric-item"><span>Estimación parcial visible</span><strong>{{ $formatPending($newStorePartialEstimateTotal) }} EUR</strong>@if ($newStorePartialEstimateTotal !== null)<small class="commission-provisional-note">No aprobable</small>@endif</div>
-                                        <div class="platform-metric-item"><span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Total definitivo' : 'Total calculado' }}</span><strong>{{ $formatPending($newStoreTotal) }} EUR</strong></div>
+                                        <div class="platform-metric-item"><span>Calculado ({{ (int) ($delegationEconomicSummary['calculated_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['calculated_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Operativo provisional adicional ({{ (int) ($delegationEconomicSummary['operational_provisional_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['operational_provisional_additional_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Estimación parcial no aprobable ({{ (int) ($delegationEconomicSummary['partial_estimate_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_estimate_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Subtotal aritmético parcial · auditoría ({{ (int) ($delegationEconomicSummary['partial_arithmetic_audit_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_arithmetic_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Ajuste total de reseñas</span><strong>{{ $formatEuro($delegationEconomicSummary['review_adjustment_subtotal'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Importe visible · {{ $isExceptionalDelegationsView ? 'fotografía extraordinaria · no certificable' : ($hasDefinitiveStoreManagerSnapshot ? 'snapshot definitivo' : 'no certificable') }} ({{ (int) ($delegationEconomicSummary['visible_amount_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['visible_amount_sum'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones definitivas</span><strong>{{ number_format((int) ($delegationEconomicSummary['definitive_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones sin importe visible</span><strong>{{ number_format((int) ($delegationEconomicSummary['no_visible_amount_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Delegaciones pendientes de certificación</span><strong>{{ number_format((int) ($delegationEconomicSummary['pending_certification_count'] ?? 0), 0, ',', '.') }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total operativo completo</span><strong>{{ $formatEuro($delegationEconomicSummary['complete_operational_total'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total calculado certificable</span><strong>{{ $formatEuro($delegationEconomicSummary['certifiable_calculated_total'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Total definitivo</span><strong>{{ $formatEuro($delegationEconomicSummary['definitive_total'] ?? null) }}</strong></div>
                                     </div>
                                 </article>
                             @else
@@ -609,12 +648,6 @@
                             Entregas: oportunidades con contrato CV firmado y fecha de firma en el mes, no cerradas perdidas, de tipo Venta o Cambio; tambien se incluye cualquier oportunidad cuyo nombre contenga Facilitea. La delegacion se obtiene de Tienda de entrega-compra.
                         </div>
 
-                        @if ($canAuditDelegationDeliveries)
-                            <div class="filter-actions commission-filter-actions">
-                                <a class="main-tab" href="{{ $delegationDeliveriesAuditUrl }}">Descargar CSV de auditoria de entregas</a>
-                            </div>
-                        @endif
-
                         <div class="commission-delegation-table-wrap">
                             <div class="table-scrollbar-top" id="commissionDelegationTableScrollTop" aria-hidden="true">
                                 <div class="table-scrollbar-spacer" id="commissionDelegationTableScrollTopSpacer"></div>
@@ -624,8 +657,8 @@
                             @if ($isNewStoreManagerPlan)
                             <table data-sortable-table="commission-delegations" id="commissionDelegationTable">
                                 <thead><tr>
-                                    <th>Tienda</th><th>Jefe</th><th>Meta entregas</th><th>Entregas físicas</th><th>Entregas individuales</th><th>Compartidas</th><th>Meta compras</th><th>Compras</th>
-                                    <th>Incentivo entregas</th><th>Incentivo compras</th><th>Reseñas</th><th>Equipo económico</th><th>Estado</th><th>Total</th><th>Incidencias</th>
+                                    <th>Tienda</th><th>Jefe</th><th class="num">Meta entregas</th><th class="num">Entregas</th><th class="num">Ventas</th><th class="num">Meta compras</th><th class="num">Compras</th>
+                                    <th class="num">Incentivo entregas</th><th class="num">Incentivo compras</th><th class="num">Reseñas</th><th class="team">Equipo económico</th><th class="num">Total</th><th class="num">Incidencias</th>
                                 </tr></thead>
                                 <tbody data-sort-body="commission-delegations">
                                 @foreach ($delegationRows as $row)
@@ -633,54 +666,58 @@
                                         $storeManagerIssues = array_values(array_filter($row['store_manager_issues'] ?? [], static fn ($issue) => filled($issue)));
                                         $storeManagerIssueCount = count($storeManagerIssues);
                                         $storeManagerIssueDialogId = 'store-manager-issues-'.\Illuminate\Support\Str::slug(($row['delegation_name'] ?? 'store').'-'.$loop->index);
-                                        $teamRosterVerified = ($row['team_roster_status'] ?? null) === 'verified';
-                                        $teamProvisionalMemberCount = $row['team_provisional_member_count'] ?? 0;
-                                        $teamOperationalMemberCount = $row['team_operational_member_count'] ?? 0;
-                                        $teamOperationalVerifiedCount = $row['team_operational_verified_member_count'] ?? 0;
-                                        $teamExternalParticipantCount = $row['team_external_participant_count'] ?? 0;
-                                        $teamUnresolvedParticipantCount = $row['team_unresolved_participant_count'] ?? 0;
+                                         $executiveTotalValue = null;
+                                         $executiveTotalStatus = 'Pendiente';
+                                         $executivePartialArithmetic = is_numeric($row['store_manager_partial_total'] ?? null)
+                                             ? (float) $row['store_manager_partial_total']
+                                             : null;
+                                         if (is_numeric($row['total_commission'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['total_commission'];
+                                             $executiveTotalStatus = $hasDefinitiveStoreManagerSnapshot
+                                                 ? 'Definitivo'
+                                                 : (($commissionClosure['status'] ?? null) === \App\Models\CommercialCommissionClosure::STATUS_REOPENED
+                                                     ? 'Cálculo reabierto'
+                                                     : 'Calculada · pendiente de aprobación');
+                                         } elseif (is_numeric($row['store_manager_operational_total'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['store_manager_operational_total'];
+                                             $executiveTotalStatus = 'Operativo provisional';
+                                         } elseif (is_numeric($row['store_manager_partial_estimate_total'] ?? null)) {
+                                             $executiveTotalValue = max(0.0, (float) $row['store_manager_partial_estimate_total']);
+                                             $executiveTotalStatus = 'Estimación parcial · no aprobable';
+                                         } elseif ($executivePartialArithmetic !== null) {
+                                             $executiveTotalValue = max(0.0, $executivePartialArithmetic);
+                                             $executiveTotalStatus = 'Subtotal parcial · no aprobable';
+                                         }
                                     @endphp
                                     <tr>
                                         <td>{{ $row['delegation_name'] }}</td>
-                                        <td>
-                                            {{ $row['store_manager_name'] ?? 'Pendiente' }}
-                                            <small>{{ $row['store_manager_manager_operational_status_label'] ?? 'Responsable pendiente' }} · {{ $row['store_manager_operational_source'] ?? 'sin procedencia' }}</small>
-                                            @if (filled($row['store_manager_alert'] ?? null))
-                                                <span class="type-pill pending" title="{{ $row['store_manager_alert'] }}">Revisar rotación</span>
-                                            @endif
-                                        </td>
+                                        <td>{{ $row['store_manager_name'] ?? 'Pendiente' }}</td>
                                         <td class="num">{{ number_format($row['target_deliveries'], 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['deliveries_count'], 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['individual_deliveries_count'] ?? 0, 0, ',', '.') }}</td>
-                                        <td class="num">{{ number_format($row['shared_deliveries_count'] ?? 0, 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['target_purchases'], 0, ',', '.') }}</td>
                                         <td class="num">{{ number_format($row['purchases_count'], 0, ',', '.') }}</td>
                                         <td class="num">
-                                            {{ $row['store_deliveries_incentive'] === null ? 'Pendiente' : number_format($row['store_deliveries_incentive'], 2, ',', '.').' €' }}
-                                            @if ($row['store_deliveries_incentive'] !== null && ($row['store_manager_status'] ?? null) !== 'calculated')<small class="commission-provisional-note">Provisional</small>@endif
+                                            {{ $formatEuro($row['store_deliveries_incentive'] ?? null) }}
                                         </td>
                                         <td class="num">
-                                            {{ $row['store_purchases_incentive'] === null ? 'Pendiente' : number_format($row['store_purchases_incentive'], 2, ',', '.').' €' }}
-                                            @if ($row['store_purchases_incentive'] !== null && ($row['store_manager_status'] ?? null) !== 'calculated')<small class="commission-provisional-note">Provisional</small>@endif
+                                            {{ $formatEuro($row['store_purchases_incentive'] ?? null) }}
                                         </td>
                                          <td class="num">
-                                             {{ $row['store_reviews_adjustment'] === null ? 'Pendiente' : number_format($row['store_reviews_adjustment'], 2, ',', '.').' €' }}
-                                              @if (($row['reviews_exception_applied'] ?? false) === true)
-                                                  <small>{{ $row['reviews_exception_label'] ?? 'No aplicable' }}</small>
-                                                  <small>Auditoría técnica: {{ $row['reviews_technical_status'] ?? 'no disponible' }} · {{ $row['reviews_technical_reason'] ?? 'sin motivo' }}</small>
-                                              @else
-                                                  <small>{{ $row['reviews_count'] === null ? 'reseñas pendientes' : $row['reviews_count'].' reseñas · '.($row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 3, ',', '.')) }}</small>
-                                              @endif
+                                             <div>{{ $formatEuro($row['store_reviews_adjustment'] ?? null) }}</div>
+                                             @if (($row['reviews_exception_applied'] ?? false) === true)
+                                                 <small>{{ $row['reviews_exception_label'] ?? 'No aplicable' }}</small>
+                                             @elseif (($row['reviews_technical_status'] ?? null) === 'remote_error')
+                                                 <small>Error técnico · reseñas pendientes</small>
+                                             @elseif (($row['reviews_technical_status'] ?? null) === 'not_mapped')
+                                                 <small>Reseñas pendientes · localización no mapeada</small>
+                                             @elseif ($row['reviews_count'] === null)
+                                                 <small>Reseñas pendientes</small>
+                                             @else
+                                                 <small>{{ (int) $row['reviews_count'] }} reseñas · {{ $row['reviews_average_rating'] === null ? 'sin media' : number_format($row['reviews_average_rating'], 2, ',', '.') }}</small>
+                                             @endif
                                          </td>
-                                          <td class="num">
-                                               {{ number_format((int) $teamOperationalMemberCount, 0, ',', '.') }} económicos
-                                               <small> · {{ number_format((int) $teamOperationalVerifiedCount, 0, ',', '.') }} verificados · {{ number_format((int) $teamProvisionalMemberCount, 0, ',', '.') }} provisionales</small>
-                                               @if ($teamExternalParticipantCount > 0)
-                                                   <small> · {{ number_format((int) $teamExternalParticipantCount, 0, ',', '.') }} participantes externos (no económicos)</small>
-                                               @endif
-                                               @if ($teamUnresolvedParticipantCount > 0)
-                                                   <small> · {{ number_format((int) $teamUnresolvedParticipantCount, 0, ',', '.') }} adscripciones sin resolver</small>
-                                              @endif
+                                          <td class="commission-team-cell">
                                               @if (! empty($row['team_components']))
                                                   <details class="commission-team-details">
                                                       <summary>Ver desglose</summary>
@@ -689,25 +726,18 @@
                                                                   ->contains(fn (mixed $teamComponent): bool => is_array($teamComponent)
                                                                       && ($teamComponent['owner_shared_delivery_credit_enabled'] ?? false) === true);
                                                           @endphp
-                                                           <small class="commission-team-component-secondary">
-                                                               @if ($ownerSharedDeliveryCreditEnabled)
-                                                                   Las entregas propias compartidas computan para el incentivo y el mínimo de entregas del propietario; las participaciones secundarias no computan.
-                                                               @else
-                                                                   Las entregas propias compartidas aportan a financiación y garantías del propietario, pero no incrementan el contador computable en este periodo; las participaciones secundarias no computan.
-                                                               @endif
-                                                           </small>
                                                        @foreach ($row['team_components'] as $memberId => $component)
                                                            @php
                                                                $componentAgeMonths = $component['employment_age_months'] ?? null;
                                                                $componentEmploymentStatus = $component['employment_status'] ?? null;
-                                                                $componentIndividualDeliveries = $component['individual_deliveries']
-                                                                    ?? $component['deliveries']
-                                                                    ?? 0;
+                                                               $componentIndividualDeliveries = $component['individual_deliveries']
+                                                                   ?? $component['deliveries']
+                                                                   ?? 0;
                                                            @endphp
                                                             <div class="commission-team-component">
                                                                 <div class="commission-team-component-heading">
                                                                     <strong>{{ $component['member_name'] ?? 'Miembro sin nombre' }}</strong>
-                                                                    <strong>Subtotal: {{ $formatPending($component['subtotal'] ?? null) }} €</strong>
+                                                                    <strong>Subtotal: {{ $formatEuro($component['subtotal'] ?? null) }}</strong>
                                                                 </div>
                                                                 @if (is_array($component['economic_exception'] ?? null))
                                                                     <div class="commission-team-component-line commission-team-component-secondary">
@@ -715,37 +745,39 @@
                                                                         <strong>Excepción autorizada · {{ $component['economic_exception']['delegation_name'] ?? 'periodo configurado' }}</strong>
                                                                     </div>
                                                                 @endif
-                                                                 <div class="commission-team-component-line">
-                                                                     <span>Entregas propias no compartidas</span>
-                                                                     <strong>{{ $component['own_non_shared_deliveries'] ?? ($component['primary_deliveries'] ?? $componentIndividualDeliveries) }}</strong>
-                                                                 </div>
                                                                 <div class="commission-team-component-line">
-                                                                     <span>Entregas propias compartidas</span>
-                                                                     <strong>{{ $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0) }}</strong>
-                                                                </div>
-                                                                 <div class="commission-team-component-line">
-                                                                     <span>Total entregas como propietario</span>
-                                                                     <strong>{{ $component['owner_total_deliveries'] ?? (($component['individual_deliveries'] ?? 0) + ($component['owner_shared_deliveries'] ?? 0)) }}</strong>
-                                                                 </div>
-                                                                 <div class="commission-team-component-line">
-                                                                     <span>Entregas propias computables</span>
-                                                                     <strong>{{ $component['computable_individual_deliveries'] ?? $componentIndividualDeliveries }}</strong>
+                                                                    <span>Ventas como propietario</span>
+                                                                    <strong>{{ $component['own_non_shared_deliveries'] ?? ($component['primary_deliveries'] ?? $componentIndividualDeliveries) }}</strong>
                                                                 </div>
                                                                 <div class="commission-team-component-line">
-                                                                    <span>Entregas</span>
-                                                                    <strong>{{ $formatPending($component['delivery_incentive'] ?? null) }} €</strong>
+                                                                    <span>Ventas compartidas propias</span>
+                                                                    <strong>{{ $component['own_shared_deliveries'] ?? ($component['owner_shared_deliveries'] ?? 0) }}</strong>
+                                                                </div>
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Total ventas</span>
+                                                                    <strong>{{ $component['owner_total_deliveries'] ?? (($component['individual_deliveries'] ?? 0) + ($component['owner_shared_deliveries'] ?? 0)) }}</strong>
+                                                                </div>
+                                                                @if (! $ownerSharedDeliveryCreditEnabled)
+                                                                    <div class="commission-team-component-line commission-team-component-secondary">
+                                                                        <span>Ventas computables (histórico)</span>
+                                                                        <strong>{{ $component['computable_individual_deliveries'] ?? $componentIndividualDeliveries }}</strong>
+                                                                    </div>
+                                                                @endif
+                                                                <div class="commission-team-component-line">
+                                                                    <span>Incentivo ventas</span>
+                                                                    <strong>{{ $formatEuro($component['delivery_incentive'] ?? null) }}</strong>
                                                                 </div>
                                                                 <div class="commission-team-component-line">
                                                                     <span>Financiación</span>
-                                                                    <strong>{{ $formatPending($component['financing'] ?? null) }} €</strong>
+                                                                    <strong>{{ $formatEuro($component['financing'] ?? null) }}</strong>
                                                                 </div>
                                                                 <div class="commission-team-component-line">
                                                                     <span>Garantías</span>
-                                                                    <strong>{{ $formatPending($component['guarantee'] ?? null) }} €</strong>
+                                                                    <strong>{{ $formatEuro($component['guarantee'] ?? null) }}</strong>
                                                                 </div>
                                                                 <div class="commission-team-component-line">
                                                                     <span>Penalización ordinaria</span>
-                                                                    <strong>{{ $formatPending($component['penalty'] ?? null) }} €</strong>
+                                                                    <strong>{{ $formatEuro($component['penalty'] ?? null) }}</strong>
                                                                 </div>
                                                                 @if (($canViewEmploymentDates ?? false) && filled($component['employment_date'] ?? null))
                                                                     <div class="commission-team-component-line">
@@ -765,36 +797,17 @@
                                                            </div>
                                                       @endforeach
                                                   </details>
-                                              @endif
-                                               @if (! empty($row['team_external_participants']))
-                                                   <details class="commission-team-details">
-                                                       <summary>Participantes compartidos externos</summary>
-                                                       @foreach ($row['team_external_participants'] as $participant)
-                                                           <div>
-                                                                <strong>{{ $participant['member_name'] ?? 'Participante sin nombre' }}</strong>
-                                                               · no pertenece al equipo económico de {{ $row['delegation_name'] }}
-                                                               · {{ $participant['physical_shared_deliveries'] ?? 0 }} entrega(s) física(s)
-                                                               @if (($participant['economic_role'] ?? 'secondary') !== 'secondary') · rol económico {{ $participant['economic_role'] }} @endif
-                                                           </div>
-                                                       @endforeach
-                                                   </details>
-                                               @endif
-                                          </td>
-                                          <td>
-                                               <span>{{ $row['store_manager_display_status_label'] ?? ($row['store_manager_local_status_label'] ?? ($row['store_manager_status_label'] ?? 'Pendiente')) }}</span>
-                                              @if (($row['store_manager_global_status'] ?? 'clear') !== 'clear')
-                                                  <small> · {{ $row['store_manager_global_status_label'] ?? 'Incidencias globales pendientes' }}</small>
+                                              @else
+                                                  <span class="small">{{ $row['store_manager_economic_team_status_label'] ?? 'Sin miembros económicos' }}</span>
                                               @endif
                                           </td>
-                                         <td class="num">
-                                             @if ($row['total_commission'] !== null)
-                                                 {{ number_format($row['total_commission'], 2, ',', '.').' €' }}
-                                                 @if (! $hasDefinitiveStoreManagerSnapshot)<small class="commission-provisional-note">Calculada; pendiente de aprobación</small>@endif
-                                               @elseif (($row['store_manager_operational_total'] ?? null) !== null)
-                                                   {{ number_format($row['store_manager_operational_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Operativo provisional</small>
-                                               @elseif (($row['store_manager_partial_estimate_total'] ?? null) !== null)
-                                                   {{ number_format($row['store_manager_partial_estimate_total'], 2, ',', '.').' €' }}<small class="commission-provisional-note">Estimación parcial; no aprobable</small>
-                                                   <small>Subtotal aritmético: {{ number_format((float) ($row['store_manager_partial_total'] ?? 0), 2, ',', '.') }} €</small>
+                                         <td class="num" data-sort-value="{{ $executiveTotalValue ?? -1 }}">
+                                             @if ($executiveTotalValue !== null)
+                                                 <strong>{{ number_format($executiveTotalValue, 2, ',', '.').' €' }}</strong>
+                                                 <small class="commission-provisional-note">{{ $executiveTotalStatus }}</small>
+                                                 @if (in_array($executiveTotalStatus, ['Estimación parcial · no aprobable', 'Subtotal parcial · no aprobable'], true) && $executivePartialArithmetic !== null)
+                                                     <small>Subtotal aritmético: {{ number_format($executivePartialArithmetic, 2, ',', '.') }} €</small>
+                                                 @endif
                                              @else
                                                  Pendiente
                                              @endif
