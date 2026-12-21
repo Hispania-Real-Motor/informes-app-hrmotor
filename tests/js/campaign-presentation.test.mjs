@@ -160,7 +160,7 @@ test('generic operational notices are omitted while actionable availability warn
     assert.match(warnings.innerHTML, /cobertura de resultados comerciales/);
 });
 
-test('real detail rendering preserves shared rows, hides empty rows and escapes campaign names', () => {
+test('real detail rendering preserves valid advertising rows, including zero spend, and escapes campaign names', () => {
     sandbox.document.getElementById = (id) => id === 'campaignTables' ? root : null;
     vm.runInContext('renderColumnsPopover = () => {}; applyColumnVisibility = () => {};', sandbox);
     sandbox.rows = [
@@ -170,7 +170,7 @@ test('real detail rendering preserves shared rows, hides empty rows and escapes 
     ];
     const before = JSON.stringify(sandbox.rows);
     vm.runInContext('renderCampaignTables(rows)', sandbox);
-    assert.ok(!root.innerHTML.includes('EMPTY'));
+    assert.ok(root.innerHTML.includes('EMPTY'));
     assert.ok(root.innerHTML.includes('&lt;script&gt;paused&lt;/script&gt;'));
     assert.ok(!root.innerHTML.includes('Estado actual'));
     assert.ok(root.innerHTML.includes('>—</td>'));
@@ -255,7 +255,7 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     isolated.localStorage = { getItem: () => null, setItem() {} };
     vm.runInContext('campaignRows = [{ platform: "meta", campaign_name: "VISIBLE", spend: 20, sales: 1 }, { platform: "meta", campaign_name: "HIDDEN", spend: 20, sales: 0 }]; currentContext = "all"; visibleColumns = ["campaign"]; renderCampaignTables(campaignRows); bindColumns();', isolated);
     assert.ok(isolatedRoot.innerHTML.includes('VISIBLE'));
-    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
+    assert.ok(isolatedRoot.innerHTML.includes('HIDDEN'));
 
     const enable = new FakeHTMLInputElement();
     enable.dataset = { columnToggle: 'spend' };
@@ -263,7 +263,7 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     enable.checked = true;
     listeners.change({ target: enable });
     assert.ok(isolatedRoot.innerHTML.includes('<th data-column="spend"'));
-    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
+    assert.ok(isolatedRoot.innerHTML.includes('HIDDEN'));
     assert.ok(!isolatedRoot.innerHTML.includes('data-table-scroll-proxy'));
     assert.equal(wrap.scrollLeft, 37);
 
@@ -273,7 +273,7 @@ test('a real checkbox change rerenders the table and retains its natural scroll'
     disable.checked = false;
     listeners.change({ target: disable });
     assert.ok(!isolatedRoot.innerHTML.includes('<th data-column="spend"'));
-    assert.ok(!isolatedRoot.innerHTML.includes('HIDDEN'));
+    assert.ok(isolatedRoot.innerHTML.includes('HIDDEN'));
     assert.equal(wrap.scrollLeft, 37);
 });
 
@@ -412,10 +412,11 @@ test('state selector has compact label while retaining historical option values'
 });
 
 
-test('advertising eligibility requires verified positive spend and never infers it from commerce', () => {
+test('advertising eligibility requires verified numeric spend and never infers it from commerce', () => {
     for (const platform of ['meta', 'google_ads']) {
         for (const spend of [1, 0.01, '2.50', '1e2']) assert.equal(advertisingEligibility({platform, spend}).eligible, true);
-        for (const spend of [0, -1, null, undefined, '', ' ', 'bad', '0x10', NaN, Infinity, true, {}, []]) {
+        assert.equal(advertisingEligibility({platform, spend: 0}).eligible, true);
+        for (const spend of [-1, null, undefined, '', ' ', 'bad', '0x10', NaN, Infinity, true, {}, []]) {
             assert.equal(advertisingEligibility({platform, spend, sales: 4, leads_salesforce: 20}).eligible, false);
         }
     }
@@ -424,9 +425,9 @@ test('advertising eligibility requires verified positive spend and never infers 
     const source = [{platform: 'meta', spend: 10}, {platform: 'meta', spend: 0}, {platform: 'google_ads', spend: -1}, {platform: 'salesforce', spend: 100}];
     const before = JSON.stringify(source);
     const detail = advertisingDetailRows(source);
-    assert.equal(detail.rows.length, 1);
-    assert.equal(detail.excludedTotal, 3);
-    assert.deepEqual(detail.excludedByReason, {zero_spend: 1, negative_spend: 1, other_platform: 1});
+    assert.equal(detail.rows.length, 2);
+    assert.equal(detail.excludedTotal, 2);
+    assert.deepEqual(detail.excludedByReason, {negative_spend: 1, other_platform: 1});
     assert.equal(JSON.stringify(source), before);
 });
 
@@ -487,7 +488,7 @@ test('only detail monetary cells use a dash while preserving reasons, valid zero
     assert.equal(costDisplay(null, {spend: 10, purchases: 0}, 'cost_per_purchase', money), 'No calculable');
 });
 
-test('review cards exclude Salesforce and zero spend before limiting to eight', () => {
+test('review cards exclude Salesforce but preserve valid zero-spend campaigns', () => {
     const reviewRoot = {innerHTML: ''};
     sandbox.document.getElementById = (id) => id === 'reviewCampaigns' ? reviewRoot : null;
     sandbox.reviewRows = [
@@ -498,14 +499,14 @@ test('review cards exclude Salesforce and zero spend before limiting to eight', 
     const before = JSON.stringify(sandbox.reviewRows);
     vm.runInContext('renderReviewCampaigns(reviewRows)', sandbox);
     assert.ok(!reviewRoot.innerHTML.includes('SF-EXCLUDED'));
-    assert.ok(!reviewRoot.innerHTML.includes('NO-SPEND'));
+    assert.ok(reviewRoot.innerHTML.includes('NO-SPEND'));
     assert.ok(reviewRoot.innerHTML.includes('&lt;b&gt;paid&lt;/b&gt;'));
-    assert.equal((reviewRoot.innerHTML.match(/class="review-card"/g) || []).length, 1);
+    assert.equal((reviewRoot.innerHTML.match(/class="review-card"/g) || []).length, 2);
     assert.equal(JSON.stringify(sandbox.reviewRows), before);
 });
 
 
-test('real advertising detail keeps only commercial-result rows without displaying exclusion counters', () => {
+test('real advertising detail keeps valid advertising rows without displaying exclusion counters', () => {
     const detailRoot = {innerHTML: ''};
     sandbox.document.getElementById = (id) => id === 'campaignTables' ? detailRoot : null;
     sandbox.detailRows = [
@@ -518,18 +519,18 @@ test('real advertising detail keeps only commercial-result rows without displayi
     ];
     const before = JSON.stringify(sandbox.detailRows);
     vm.runInContext('renderCampaignTables(detailRows)', sandbox);
-    assert.ok(detailRoot.innerHTML.includes('PARTIAL'));
-    for (const name of ['SPEND-NO-CONVERSIONS', 'SF-HIDDEN', 'COMMERCIAL-WITHOUT-SPEND', 'NEGATIVE', 'UNKNOWN']) assert.ok(!detailRoot.innerHTML.includes(name));
+    for (const name of ['SPEND-NO-CONVERSIONS', 'PARTIAL', 'COMMERCIAL-WITHOUT-SPEND']) assert.ok(detailRoot.innerHTML.includes(name));
+    for (const name of ['SF-HIDDEN', 'NEGATIVE', 'UNKNOWN']) assert.ok(!detailRoot.innerHTML.includes(name));
     assert.ok(!detailRoot.innerHTML.includes('Filas excluidas del detalle publicitario'));
     assert.ok(!detailRoot.innerHTML.includes('inversión negativa:'));
-    assert.equal(advertisingDetailRows(sandbox.detailRows).excludedTotal, 4);
+    assert.equal(advertisingDetailRows(sandbox.detailRows).excludedTotal, 3);
     assert.equal(JSON.stringify(sandbox.detailRows), before);
     for (const value of [true, '0x10', [], {}]) {
         assert.equal(detailMoneyPresentation(value, {spend: 10, purchases: 2}, 'cost_per_purchase', money).text, '—');
     }
 });
 
-test('campaign detail permanently shows commercial results without changing the dataset', () => {
+test('campaign detail preserves campaigns without commercial results without changing the dataset', () => {
     const detailRoot = {innerHTML: ''};
     const isolated = createDashboardSandbox({
         getElementById: (id) => id === 'campaignTables' ? detailRoot : null,
@@ -543,7 +544,7 @@ test('campaign detail permanently shows commercial results without changing the 
     const before = JSON.stringify(isolated.detailRows);
     vm.runInContext('renderCampaignTables(detailRows)', isolated);
     assert.ok(detailRoot.innerHTML.includes('RESULT'));
-    assert.ok(!detailRoot.innerHTML.includes('NO-RESULT'));
+    assert.ok(detailRoot.innerHTML.includes('NO-RESULT'));
     assert.equal(JSON.stringify(isolated.detailRows), before);
 });
 
@@ -1340,6 +1341,44 @@ test('reset filters restores the current natural month and clears campaign state
     assert.deepEqual(Array.from(vm.runInContext('visibleRankings', isolated)), [
         'top_spend', 'top_impressions', 'top_leads_salesforce', 'best_ctr', 'best_cpc',
     ]);
+});
+
+test('changing business scope clears incompatible filters before reloading', async () => {
+    const listeners = {};
+    const elements = {
+        businessScope: { value: 'hr_new_cars' },
+        startDate: { value: '2026-11-01' },
+        endDate: { value: '2026-11-30' },
+        platform: { value: 'meta' },
+        campaignStatus: { value: 'active' },
+        leadType: { value: 'venta' },
+        campaignSearch: { value: 'incompatible' },
+        campaignType: { value: 'venta' },
+        saleSubcategory: { value: 'ventas' },
+        campaignDataSource: { value: 'operational' },
+    };
+    Object.entries(elements).forEach(([id, element]) => {
+        element.addEventListener = (event, handler) => { listeners[id] = handler; };
+    });
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => elements[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.listeners = listeners;
+    vm.runInContext("reloads = 0; currentContext = 'venta'; currentBusinessScope = 'hr_new_cars'; syncCampaignTypeSelect = () => {}; syncSaleSubcategorySelect = () => {}; syncCampaignOperationalSelector = () => {}; renderRankingsPopover = () => {}; applyColumnVisibility = () => {}; reloadAllData = async () => { reloads += 1; };", isolated);
+    vm.runInContext('bindFilters()', isolated);
+
+    elements.businessScope.value = 'hr_renting';
+    await vm.runInContext("listeners.businessScope({ target: { value: 'hr_renting' } })", isolated);
+
+    assert.equal(elements.businessScope.value, 'hr_renting');
+    for (const id of ['platform', 'campaignStatus', 'leadType', 'campaignSearch']) assert.equal(elements[id].value, '');
+    assert.equal(elements.campaignType.value, 'all');
+    assert.equal(elements.saleSubcategory.value, 'venta');
+    assert.equal(elements.campaignDataSource.value, 'official');
+    assert.equal(vm.runInContext('currentContext', isolated), 'all');
+    assert.equal(vm.runInContext('reloads', isolated), 1);
 });
 
 test('noncommercial business scopes expose acquisition-only funnel and rankings', () => {

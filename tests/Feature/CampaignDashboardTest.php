@@ -59,7 +59,7 @@ class CampaignDashboardTest extends TestCase
     public function test_business_scope_uses_exact_provider_accounts_and_isolates_equal_campaign_ids(): void
     {
         $campaign = 'same-campaign-id';
-        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: ['3255621857981389']);
 
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'account_id' => '404401023373564',
@@ -104,6 +104,60 @@ class CampaignDashboardTest extends TestCase
         $this->assertSame($campaign, $response['campaigns'][0]['campaign_id']);
     }
 
+    public function test_advertising_campaign_with_spend_and_no_commercial_results_remains_visible(): void
+    {
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'paid-without-results',
+            'campaign_name' => 'Campaña con inversión sin resultados',
+            'spend' => 500,
+            'impressions' => 5000,
+            'clicks' => 250,
+        ]));
+
+        $summary = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&campaign_status=')
+            ->assertOk()
+            ->json();
+
+        $campaign = collect($summary['campaigns'])->firstWhere('campaign_id', 'paid-without-results');
+        $this->assertNotNull($campaign);
+        $this->assertSame(500.0, (float) $campaign['spend']);
+        $this->assertSame(5000, (int) $campaign['impressions']);
+        $this->assertSame(250, (int) $campaign['clicks']);
+        $this->assertSame(0, $campaign['opportunities']);
+        $this->assertSame(0, $campaign['sales']);
+        $this->assertSame(0, $campaign['purchases']);
+    }
+
+    public function test_missing_campaign_status_means_all_and_explicit_status_filters_remain_narrow(): void
+    {
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'active-campaign',
+            'campaign_name' => 'Campaña activa',
+            'campaign_status' => 'ENABLED',
+            'campaign_effective_status' => 'ACTIVE',
+            'spend' => 10,
+        ]));
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'inactive-campaign',
+            'campaign_name' => 'Campaña inactiva',
+            'campaign_status' => 'PAUSED',
+            'campaign_effective_status' => 'PAUSED',
+            'spend' => 20,
+        ]));
+
+        $all = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery())
+            ->assertOk()
+            ->json('campaigns');
+        $this->assertEqualsCanonicalizing(['active-campaign', 'inactive-campaign'], array_column($all, 'campaign_id'));
+
+        $active = $this->getJson('/informes/campanas/data/summary?'.$this->campaignQuery().'&campaign_status=active')
+            ->assertOk()
+            ->json('campaigns');
+        $this->assertSame(['active-campaign'], array_column($active, 'campaign_id'));
+    }
+
     public function test_business_scope_rejects_an_account_from_another_business(): void
     {
         $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=hr_new_cars&platform=meta&account_id=404401023373564')
@@ -112,7 +166,7 @@ class CampaignDashboardTest extends TestCase
 
     public function test_consolidated_scope_recomputes_acquisition_ratios_from_aggregate_numerators(): void
     {
-        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: ['404401023373564', '3255621857981389', '3623386994636303']);
         foreach ([
             ['account_id' => '404401023373564', 'spend' => 10, 'impressions' => 100, 'clicks' => 10, 'interest_id' => '00Q-consolidated-motor'],
             ['account_id' => '3255621857981389', 'spend' => 20, 'impressions' => 200, 'clicks' => 20, 'interest_id' => '00Q-consolidated-new-cars'],
@@ -131,6 +185,15 @@ class CampaignDashboardTest extends TestCase
                 'campaign_name' => 'Consolidated campaign',
             ]));
         }
+        // The consolidated scope requires auditable coverage for every configured
+        // account, even when one account has no investment in the period.
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'account_id' => '3623386994636303',
+            'campaign_id' => 'consolidated-coverage-only',
+            'spend' => 0,
+            'impressions' => 0,
+            'clicks' => 0,
+        ]));
 
         $summary = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=consolidated')
             ->assertOk()
@@ -148,7 +211,7 @@ class CampaignDashboardTest extends TestCase
 
     public function test_omitted_business_scope_is_hr_motor_and_only_explicit_consolidated_merges_all_businesses(): void
     {
-        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: ['404401023373564', '3255621857981389', '3623386994636303']);
         foreach ([
             ['account_id' => '404401023373564', 'campaign_id' => 'scope-hr', 'spend' => 10],
             ['account_id' => '3255621857981389', 'campaign_id' => 'scope-new-cars', 'spend' => 20],
@@ -175,7 +238,7 @@ class CampaignDashboardTest extends TestCase
     {
         $rentingAccount = '3623386994636303';
         $motorAccount = '404401023373564';
-        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: [$rentingAccount, $motorAccount]);
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: [$rentingAccount, $motorAccount, '3255621857981389']);
 
         foreach ([
             ['account_id' => $rentingAccount, 'campaign_id' => 'renting-hrrenting', 'campaign_name' => 'hrrenting'],
@@ -214,7 +277,7 @@ class CampaignDashboardTest extends TestCase
 
     public function test_noncommercial_business_scope_hides_commercial_metrics_from_payload_charts_rankings_and_csv(): void
     {
-        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00');
+        $this->platformRun('meta', '2026-04-30 22:00:00', '2026-06-01 00:00:00', accountIds: ['3255621857981389']);
         CampaignPlatformDailyMetric::query()->create($this->metricRow([
             'account_id' => '3255621857981389',
             'campaign_id' => 'new-cars-commercial',
@@ -396,9 +459,12 @@ class CampaignDashboardTest extends TestCase
             ->assertOk()
             ->json();
 
-        $this->assertSame('blocked', $summary['availability']['platforms']['meta']['status']);
-        $this->assertStringContainsString('2026-10-01', $summary['availability']['platforms']['meta']['reason']);
-        $this->assertSame([], $summary['campaigns']);
+        $this->assertSame('partial', $summary['availability']['platforms']['meta']['status']);
+        $this->assertStringContainsString('3623386994636303', $summary['availability']['platforms']['meta']['reason']);
+        $this->assertEqualsCanonicalizing(['404401023373564', '3255621857981389'], $summary['availability']['platforms']['meta']['available_accounts']);
+        $this->assertSame(['404401023373564'], $summary['availability']['platforms']['meta']['available_accounts_by_month']['2026-10-01']);
+        $this->assertEqualsCanonicalizing(['404401023373564', '3255621857981389'], $summary['availability']['platforms']['meta']['available_accounts_by_month']['2026-11-01']);
+        $this->assertEqualsCanonicalizing(['october-hr-motor-only', 'november-hr-motor', 'november-new-cars'], array_column($summary['campaigns'], 'campaign_id'));
         $this->assertSame($octoberSnapshot, DB::table('campaign_investment_closure_snapshots as s')
             ->join('campaign_investment_closures as c', 'c.id', '=', 's.closure_id')
             ->where('c.month', '2026-10-01')
@@ -991,7 +1057,7 @@ class CampaignDashboardTest extends TestCase
         $this->assertStringContainsString('Evolución de tasaciones y compras', $campaignJs);
         $this->assertStringContainsString("select.value = 'current_month';", $campaignJs);
         $this->assertStringContainsString("'campaigns.detailFilter.v1'", $campaignJs);
-        $this->assertStringContainsString('const visibleRows = commercialResultDetailRows(detail.rows);', $campaignJs);
+        $this->assertStringContainsString('const visibleRows = detail.rows;', $campaignJs);
         $this->assertStringNotContainsString('campaignDetailFilter', $campaignJs);
         $this->assertStringNotContainsString('campaign-detail-filter', $campaignJs);
         $this->assertStringContainsString('width: 170px;', $campaignCss);
@@ -1324,6 +1390,12 @@ class CampaignDashboardTest extends TestCase
         $directorSession = $this->authenticatedSession(ReportUser::ROLE_DIRECTOR);
         $this->withSession($directorSession)
             ->postJson('/informes/campanas/investment-closure/reopen', ['month' => '2026-05-01', 'reason' => 'Correccion de datos de inversion'])
+            ->assertForbidden();
+        $this->withSession($directorSession)
+            ->postJson('/informes/campanas/investment-closure/review', [])
+            ->assertForbidden();
+        $this->withSession($directorSession)
+            ->postJson('/informes/campanas/investment-closure/review/approve', [])
             ->assertForbidden();
 
         $this->withSession($adminSession)
@@ -3807,6 +3879,166 @@ class CampaignDashboardTest extends TestCase
         foreach ($tables as $table) {
             $this->assertSame($before[$table], DB::table($table)->orderBy('id')->get()->toJson(), $table);
         }
+    }
+
+    public function test_approved_economic_review_adds_accounts_without_reopening_or_overwriting_certified_snapshot(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'account_id' => '404401023373564',
+            'campaign_id' => 'review-motor',
+            'campaign_name' => 'Campaña corregida Motor',
+            'spend' => 10,
+        ]));
+
+        $this->postJson('/informes/campanas/investment-closure', ['month' => '2026-05-01'])
+            ->assertOk();
+        $snapshotBefore = DB::table('campaign_investment_closure_snapshots')
+            ->where('version', 1)
+            ->value('economic_rows');
+
+        $reviewRows = [
+            [
+                'platform' => 'meta', 'account_id' => '3255621857981389',
+                'campaign_id' => 'review-new-cars', 'campaign_name' => 'Campaña New Cars',
+                'spend' => 30, 'impressions' => 200, 'clicks' => 20,
+                'platform_leads' => 2, 'platform_leads_rows' => 2, 'platform_conversions' => 0,
+            ],
+        ];
+
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01',
+            'reason' => 'Corrección de cuentas y métricas publicitarias',
+            'source_cutoff_at' => '2026-06-01 00:00:00',
+            'base_version' => 0,
+            'source_type' => 'manual_adjustment',
+            'authorization_reference' => 'AUDIT-2026-05-REVIEW-001',
+            'rows' => $reviewRows,
+        ])->assertOk()->assertJsonPath('status', 'prepared');
+
+        $beforeApproval = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->assertJsonPath('kpis.spend', 10)
+            ->assertJsonPath('investment_closure.economic_review.status', 'prepared')
+            ->json();
+        $this->assertSame(1, count($beforeApproval['campaigns']));
+
+        $this->postJson('/informes/campanas/investment-closure/review/approve', [
+            'month' => '2026-05-01', 'version' => 1,
+        ])->assertOk()->assertJsonPath('status', 'approved');
+
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Intento de revisión con base obsoleta',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 0,
+            'source_type' => 'manual_adjustment', 'authorization_reference' => 'AUDIT-STALE-BASE-001',
+            'rows' => [$reviewRows[0]],
+        ])->assertUnprocessable();
+
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Incorporación autorizada de la cuenta Renting',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 1,
+            'source_type' => 'manual_adjustment', 'authorization_reference' => 'AUDIT-2026-05-REVIEW-002',
+            'rows' => [[
+                'platform' => 'meta', 'account_id' => '3623386994636303', 'campaign_id' => 'review-renting',
+                'campaign_name' => 'Campaña Renting', 'spend' => 40, 'impressions' => 300, 'clicks' => 30,
+                'platform_leads' => 3, 'platform_leads_rows' => 3, 'platform_conversions' => 0,
+            ]],
+        ])->assertOk()->assertJsonPath('status', 'prepared');
+        $this->postJson('/informes/campanas/investment-closure/review/approve', [
+            'month' => '2026-05-01', 'version' => 2,
+        ])->assertOk()->assertJsonPath('status', 'approved');
+
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Corrección posterior de la campaña Motor',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 2,
+            'source_type' => 'manual_adjustment', 'authorization_reference' => 'AUDIT-2026-05-REVIEW-003',
+            'rows' => [[
+                'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'review-motor',
+                'campaign_name' => 'Campaña Motor renombrada', 'spend' => 20, 'impressions' => 150, 'clicks' => 15,
+                'platform_leads' => 2, 'platform_leads_rows' => 2, 'platform_conversions' => 0,
+            ]],
+        ])->assertOk()->assertJsonPath('status', 'prepared');
+        $this->postJson('/informes/campanas/investment-closure/review/approve', [
+            'month' => '2026-05-01', 'version' => 3,
+        ])->assertOk()->assertJsonPath('status', 'approved');
+
+        $summary = $this->getJson('/informes/campanas/data/summary?start_date=2026-05-01&end_date=2026-05-31&campaign_status=&business_scope=consolidated')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame(90.0, (float) $summary['kpis']['spend']);
+        $campaignIds = array_column($summary['campaigns'], 'campaign_id');
+        sort($campaignIds);
+        $this->assertSame(['review-motor', 'review-new-cars', 'review-renting'], $campaignIds);
+        $this->assertSame(20.0, (float) collect($summary['campaigns'])->firstWhere('campaign_id', 'review-motor')['spend']);
+        $this->assertSame('Campaña Motor renombrada', collect($summary['campaigns'])->firstWhere('campaign_id', 'review-motor')['campaign_name']);
+        $this->assertSame('closed', DB::table('campaign_investment_closures')->where('month', '2026-05-01')->value('status'));
+        $this->assertSame($snapshotBefore, DB::table('campaign_investment_closure_snapshots')->where('version', 1)->value('economic_rows'));
+        $this->assertSame(3, DB::table('campaign_investment_closure_reviews')->where('status', 'approved')->count());
+        $this->assertSame(3, DB::table('campaign_investment_closure_review_rows')->count());
+    }
+
+    public function test_provider_review_requires_a_completed_run_and_matches_local_campaign_metrics(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'provider-review', 'spend' => 12.5, 'impressions' => 120, 'clicks' => 12,
+            'platform_leads' => 2, 'platform_conversions' => 1,
+        ]));
+        $this->postJson('/informes/campanas/investment-closure', ['month' => '2026-05-01'])->assertOk();
+        $runId = DB::table('report_sync_runs')->insertGetId([
+            'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
+            'period_start_at' => '2026-04-30 22:00:00', 'period_end_at' => '2026-06-01 00:00:00',
+            'source_cutoff_at' => '2026-06-01 01:00:00', 'started_at' => '2026-06-01 01:00:00',
+            'completed_at' => '2026-06-01 01:01:00', 'timezone' => 'Europe/Madrid',
+            'stats' => json_encode(['account_ids' => ['404401023373564'], 'range_start' => '2026-05-01', 'range_end_exclusive' => '2026-06-01']),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Revisión con evidencia de proveedor verificable',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 0, 'source_type' => 'provider',
+            'source_run_ids' => [$runId], 'rows' => [[
+                'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'provider-review',
+                'campaign_name' => 'Campana', 'spend' => 12.5, 'impressions' => 120, 'clicks' => 12,
+                'platform_leads' => 2, 'platform_leads_rows' => 1, 'platform_conversions' => 1,
+            ]],
+        ])->assertOk()->assertJsonPath('status', 'prepared');
+
+        $review = DB::table('campaign_investment_closure_reviews')->first();
+        $this->assertSame('provider', $review->source_type);
+        $this->assertSame('provider_verified', json_decode(DB::table('campaign_investment_closure_review_rows')->value('economic_row'), true)['economic_source_type']);
+    }
+
+    public function test_provider_review_rejects_unverifiable_amounts_and_negative_adjustments(): void
+    {
+        CampaignPlatformDailyMetric::query()->create($this->metricRow([
+            'campaign_id' => 'provider-review-invalid', 'spend' => 12.5,
+        ]));
+        $this->postJson('/informes/campanas/investment-closure', ['month' => '2026-05-01'])->assertOk();
+        $runId = DB::table('report_sync_runs')->insertGetId([
+            'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
+            'period_start_at' => '2026-04-30 22:00:00', 'period_end_at' => '2026-06-01 00:00:00',
+            'source_cutoff_at' => '2026-06-01 01:00:00', 'started_at' => '2026-06-01 01:00:00',
+            'completed_at' => '2026-06-01 01:01:00', 'timezone' => 'Europe/Madrid',
+            'stats' => json_encode(['account_ids' => ['404401023373564'], 'range_start' => '2026-05-01', 'range_end_exclusive' => '2026-06-01']),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $row = [
+            'platform' => 'meta', 'account_id' => '404401023373564', 'campaign_id' => 'provider-review-invalid',
+            'campaign_name' => 'Campana', 'spend' => 99, 'impressions' => 0, 'clicks' => 0,
+            'platform_leads' => 0, 'platform_leads_rows' => 0, 'platform_conversions' => 0,
+        ];
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Revisión que no coincide con proveedor',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 0, 'source_type' => 'provider',
+            'source_run_ids' => [$runId], 'rows' => [$row],
+        ])->assertUnprocessable();
+
+        $row['spend'] = -1;
+        $this->postJson('/informes/campanas/investment-closure/review', [
+            'month' => '2026-05-01', 'reason' => 'Corrección manual negativa inválida',
+            'source_cutoff_at' => '2026-06-01 00:00:00', 'base_version' => 0, 'source_type' => 'manual_adjustment',
+            'authorization_reference' => 'AUDIT-INVALID-NEGATIVE', 'rows' => [$row],
+        ])->assertUnprocessable();
     }
 
     public function test_current_status_sync_changes_only_additive_metadata_outside_economic_cache_and_csv(): void

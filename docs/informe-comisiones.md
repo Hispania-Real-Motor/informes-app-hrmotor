@@ -1,5 +1,12 @@
 # Informe de Comisiones
 
+## Aislamiento del registro central de rutas — 2026-12-16
+
+El registro compartido `routes/web.php` mantiene las rutas de cada informe
+aisladas por su prefijo y middleware de acceso. La ampliación de esta entrega
+solo añade endpoints de revisión de cierres bajo `/informes/campanas`; no
+habilita acceso a Comisiones ni modifica sus permisos, fórmulas, cierres o
+exportaciones.
 ## 2026-12-18 — readiness live y compatibilidad por ámbito de candidatos
 
 La tarjeta **Gestión de comisiones** conserva los importes del snapshot

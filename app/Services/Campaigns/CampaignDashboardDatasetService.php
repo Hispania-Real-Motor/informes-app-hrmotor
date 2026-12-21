@@ -413,14 +413,7 @@ class CampaignDashboardDatasetService
         $period = $this->period($filters);
         $economicEvidence = $this->economicEvidence($period, $filters);
         $availability = $this->platformAvailability($economicEvidence, $filters);
-        $availablePlatforms = array_keys(array_filter(
-            $availability['platforms'],
-            static fn (array $platform): bool => $platform['status'] === 'available'
-        ));
-        $rows = array_values(array_filter(
-            $this->metricRows($filters, $economicEvidence),
-            static fn (array $row): bool => in_array($row['platform'] ?? null, $availablePlatforms, true)
-        ));
+        $rows = $this->availablePlatformRows($this->metricRows($filters, $economicEvidence), $availability);
         $rows = $this->applyOperationalClassifications($this->mergeRows($rows, [], $filters));
         $rows = $this->mainCampaignRows($rows, $filters);
         $rows = array_map(fn (array $row): array => $this->withoutInterestDependentMetrics($row), $rows);
@@ -498,10 +491,11 @@ class CampaignDashboardDatasetService
     }
 
     /** Economic evidence for a pinned operational month; never invokes the official Interest reader. */
-    public function operationalEconomicContext(string $month, string $endDate): array
+    public function operationalEconomicContext(string $month, string $endDate, string $businessScope = CampaignBusinessScope::CONSOLIDATED): array
     {
+        $businessScope = CampaignBusinessScope::normalize($businessScope);
         $request = Request::create('/informes/campanas', 'GET', [
-            'start_date' => $month.'-01', 'end_date' => $endDate, 'campaign_status' => '',
+            'start_date' => $month.'-01', 'end_date' => $endDate, 'campaign_status' => '', 'business_scope' => $businessScope,
         ]);
         $filters = $this->filters($request);
         $period = $this->period($filters);
@@ -544,9 +538,6 @@ class CampaignDashboardDatasetService
     {
         abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
         $filters = $this->filters($request);
-        if ($filters['business_scope'] !== CampaignBusinessScope::HR_MOTOR) {
-            return $this->operationalBlockedPayload($request, 'La cobertura operativa publicada todavía solo está certificada para HR Motor.');
-        }
         $month = substr($filters['start_date'], 0, 7);
         abort_unless($filters['start_date'] === $month.'-01'
             && MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS) !== null
@@ -568,7 +559,7 @@ class CampaignDashboardDatasetService
         }
         try {
             $source = app(OperationalInterestSourceReader::class)->open((int) substr($month, 0, 4), (int) substr($month, 5, 2), true);
-            $economic = $this->operationalEconomicContext($month, $endDate);
+            $economic = $this->operationalEconomicContext($month, $endDate, CampaignBusinessScope::CONSOLIDATED);
             if ($source['run_id'] !== (int) $run->interest_run_id || $source['projection_key'] !== $run->projection_key
                 || $source['utm_contract_version'] !== (int) $run->utm_contract_version
                 || $economic['fingerprint'] !== $run->economic_fingerprint
@@ -587,9 +578,12 @@ class CampaignDashboardDatasetService
             $period = $this->period($renderFilters);
             $availablePlatforms = $economic['closure_status'] === 'closed'
                 ? array_values(array_unique(array_column($economic['snapshot_rows'], 'platform')))
-                : array_keys(array_filter($base['availability']['platforms'], static fn (array $state): bool => $state['status'] === 'available'));
+                : array_keys(array_filter($base['availability']['platforms'], static fn (array $state): bool => in_array($state['status'] ?? null, ['available', 'partial'], true)));
             $metricRows = array_values(array_filter(
-                $this->metricRows($renderFilters, $this->economicEvidence($period, $renderFilters)),
+                $this->availablePlatformRows(
+                    $this->metricRows($renderFilters, $this->economicEvidence($period, $renderFilters)),
+                    $base['availability'],
+                ),
                 static fn (array $row): bool => in_array($row['platform'] ?? null, $availablePlatforms, true)
             ));
             $attributions = $this->operationalAttributionRows((int) $run->id, $renderFilters);
@@ -714,7 +708,7 @@ class CampaignDashboardDatasetService
             app(OperationalInterestSourceReader::class)->assertCurrent($source);
             $current = DB::table('campaign_operational_months')->where('month_key', $month)->value('active_run_id');
             if ((int) $current !== (int) $run->id
-                || $this->operationalEconomicContext($month, $endDate)['fingerprint'] !== $run->economic_fingerprint
+                || $this->operationalEconomicContext($month, $endDate, CampaignBusinessScope::CONSOLIDATED)['fingerprint'] !== $run->economic_fingerprint
                 || ! $this->operationalRelationshipCurrent($run)) {
                 return $this->operationalBlockedPayload($request, 'Las fuentes cambiaron durante la lectura.');
             }
@@ -864,60 +858,60 @@ class CampaignDashboardDatasetService
 
             $closureMonths = $economicEvidence['closure_months_by_platform'][$platform];
             $requiredAccounts = CampaignBusinessScope::accounts($filters['business_scope'], $platform);
-            $missingSnapshotAccountsByMonth = [];
-            foreach ($economicEvidence['closed_months'] as $closedMonth) {
-                $snapshotAccounts = $economicEvidence['snapshot_accounts_by_month_and_platform'][$platform][$closedMonth] ?? [];
-                $missingSnapshotAccounts = array_values(array_diff($requiredAccounts, $snapshotAccounts));
-                if ($missingSnapshotAccounts !== []) {
-                    $missingSnapshotAccountsByMonth[$closedMonth] = $missingSnapshotAccounts;
-                }
-            }
-            if ($missingSnapshotAccountsByMonth !== []) {
-                $missingSnapshotAccounts = array_values(array_unique(array_merge(...array_values($missingSnapshotAccountsByMonth))));
-                $states[$platform] = [
-                    'status' => 'blocked',
-                    'reason' => sprintf(
-                        'El snapshot certificado de los meses cerrados no contiene por mes todas las cuentas %s para %s (%s); no se reabre ni se sustituye el histórico certificado.',
-                        implode(', ', $missingSnapshotAccounts),
-                        CampaignBusinessScope::label($filters['business_scope']),
-                        implode('; ', array_map(
-                            static fn (string $month, array $accounts): string => $month.': '.implode(', ', $accounts),
-                            array_keys($missingSnapshotAccountsByMonth),
-                            array_values($missingSnapshotAccountsByMonth),
-                        )),
-                    ),
-                    'synced_at' => null,
-                    'run_id' => null,
-                    'evidence' => 'closure_snapshot',
-                    'missing_accounts' => $missingSnapshotAccounts,
-                ];
-
-                continue;
-            }
-            if ($economicEvidence['closed_months'] !== [] && $closureMonths !== $economicEvidence['closed_months']) {
-                $states[$platform] = [
-                    'status' => 'blocked',
-                    'reason' => 'El cierre económico no respalda esta plataforma durante todo el mes cerrado solicitado.',
-                    'synced_at' => null,
-                    'run_id' => null,
-                    'evidence' => 'closure_snapshot',
-                ];
-
-                continue;
-            }
-
             $syncEvidence = $this->platformSyncEvidence(
                 $platform,
                 $economicEvidence['open_segments'],
-                CampaignBusinessScope::accounts($filters['business_scope'], $platform),
+                $requiredAccounts,
             );
-            if (! $syncEvidence['available']) {
+            $availableAccountsByMonth = [];
+            foreach ($economicEvidence['closed_months'] as $closedMonth) {
+                $availableAccountsByMonth[$closedMonth] = array_values(array_unique(array_map(
+                    'strval',
+                    $economicEvidence['snapshot_accounts_by_month_and_platform'][$platform][$closedMonth] ?? [],
+                )));
+            }
+            $availableAccountsByMonth = array_replace($availableAccountsByMonth, $syncEvidence['available_accounts_by_month']);
+            $allMonths = array_values(array_unique(array_merge(
+                $economicEvidence['closed_months'],
+                array_keys($syncEvidence['available_accounts_by_month']),
+            )));
+            $missingByMonth = [];
+            $unionAvailableAccounts = [];
+            foreach ($allMonths as $month) {
+                $covered = array_values(array_intersect($requiredAccounts, $availableAccountsByMonth[$month] ?? []));
+                $availableAccountsByMonth[$month] = $covered;
+                $unionAvailableAccounts = array_values(array_unique(array_merge($unionAvailableAccounts, $covered)));
+                $missing = array_values(array_diff($requiredAccounts, $covered));
+                if ($missing !== []) {
+                    $missingByMonth[$month] = $missing;
+                }
+            }
+            $unionMissingAccounts = array_values(array_diff($requiredAccounts, $unionAvailableAccounts));
+            $hasAnyCoverage = $unionAvailableAccounts !== [];
+            $complete = $allMonths !== [] && $missingByMonth === [] && $syncEvidence['available'];
+            $status = $complete ? 'available' : ($hasAnyCoverage ? 'partial' : 'blocked');
+            $evidence = $economicEvidence['closed_months'] === []
+                ? 'sync_run'
+                : ($economicEvidence['open_segments'] === [] ? 'closure_snapshot' : 'mixed');
+            $filterRows = $status === 'partial'
+                || ($status === 'blocked' && ($economicEvidence['closed_months'] !== [] || $syncEvidence['filter_rows']));
+            if ($status !== 'available') {
+                $reason = $status === 'partial'
+                    ? sprintf('Cobertura parcial por mes de %s: %s. Las cuentas sin evidencia no se representan como inversión cero.', $platform, implode('; ', array_map(static fn (string $month, array $accounts): string => $month.': faltan '.implode(', ', $accounts), array_keys($missingByMonth), array_values($missingByMonth))))
+                    : ($economicEvidence['closed_months'] !== [] && $economicEvidence['open_segments'] === []
+                        ? 'El snapshot certificado de los meses cerrados no contiene cobertura para la cuenta solicitada; no se reabre ni se sustituye el histórico certificado.'
+                        : ($syncEvidence['reason'] ?? 'No existe cobertura auditable para el período solicitado.'));
                 $states[$platform] = [
-                    'status' => 'blocked',
-                    'reason' => $syncEvidence['reason'],
-                    'synced_at' => null,
-                    'run_id' => null,
-                    'evidence' => null,
+                    'status' => $status,
+                    'reason' => $reason,
+                    'synced_at' => $syncEvidence['synced_at']?->toDateTimeString(),
+                    'run_id' => $syncEvidence['run_ids'][0] ?? null,
+                    'evidence' => $evidence,
+                    'available_accounts' => $unionAvailableAccounts,
+                    'missing_accounts' => $unionMissingAccounts,
+                    'available_accounts_by_month' => $availableAccountsByMonth,
+                    'coverage_by_month' => $missingByMonth,
+                    'filter_rows' => $filterRows,
                 ];
 
                 continue;
@@ -934,6 +928,9 @@ class CampaignDashboardDatasetService
                 'run_id' => $syncEvidence['run_ids'][0] ?? null,
                 'evidence' => $closureMonths === [] ? 'sync_run' : ($economicEvidence['open_segments'] === [] ? 'closure_snapshot' : 'mixed'),
                 'closure_months' => $closureMonths,
+                'available_accounts' => $unionAvailableAccounts,
+                'available_accounts_by_month' => $availableAccountsByMonth,
+                'filter_rows' => false,
             ];
         }
 
@@ -1104,9 +1101,7 @@ class CampaignDashboardDatasetService
             'business_scope_explicit' => $request->query->has('business_scope'),
             'search' => $request->string('search')->toString(),
             'context' => $this->normalizeContext($context),
-            'campaign_status' => $request->exists('campaign_status')
-                ? $request->string('campaign_status')->toString()
-                : 'active',
+            'campaign_status' => $this->normalizeCampaignStatus($request->string('campaign_status')->toString()),
             'campaign_source_type' => $request->string('campaign_source_type')->toString(),
             'source_acquired' => $request->string('source_acquired')->toString(),
             'medium_acquired' => $request->string('medium_acquired')->toString(),
@@ -1137,6 +1132,13 @@ class CampaignDashboardDatasetService
         }
 
         return $filters;
+    }
+
+    private function normalizeCampaignStatus(string $status): string
+    {
+        $status = strtolower(trim($status));
+
+        return in_array($status, ['active', 'inactive'], true) ? $status : '';
     }
 
     private function buildPayload(array $filters, array $period, bool $includeDiagnostics = true, bool $includeFilters = true): array
@@ -1204,19 +1206,33 @@ class CampaignDashboardDatasetService
     /** @param array<int, array<string, mixed>> $rows */
     private function availablePlatformRows(array $rows, array $availability): array
     {
-        $blockedSnapshotPlatforms = array_keys(array_filter(
-            $availability['platforms'] ?? [],
-            static fn (array $state): bool => ($state['status'] ?? null) === 'blocked'
-                && ($state['evidence'] ?? null) === 'closure_snapshot',
-        ));
-
-        if ($blockedSnapshotPlatforms === []) {
-            return $rows;
-        }
-
         return array_values(array_filter(
             $rows,
-            static fn (array $row): bool => ! in_array($row['platform'] ?? null, $blockedSnapshotPlatforms, true),
+            static function (array $row) use ($availability): bool {
+                $state = $availability['platforms'][$row['platform'] ?? ''] ?? null;
+                if (! is_array($state)) {
+                    return false;
+                }
+
+                if (($state['status'] ?? null) === 'blocked'
+                    && ! ($state['filter_rows'] ?? false)
+                    && ($state['evidence'] ?? null) !== 'closure_snapshot') {
+                    return true;
+                }
+                if (($state['status'] ?? null) === 'blocked') {
+                    return false;
+                }
+
+                $availableAccounts = $state['available_accounts'] ?? null;
+                $coverageAccountId = $row['coverage_account_id'] ?? $row['account_id'] ?? null;
+                $coverageMonth = $row['_coverage_month'] ?? null;
+                if (is_array($state['available_accounts_by_month'] ?? null) && $coverageMonth !== null) {
+                    $availableAccounts = $state['available_accounts_by_month'][$coverageMonth] ?? [];
+                }
+
+                return ! is_array($availableAccounts)
+                    || in_array((string) $coverageAccountId, array_map('strval', $availableAccounts), true);
+            },
         ));
     }
 
@@ -1426,6 +1442,7 @@ class CampaignDashboardDatasetService
                 DB::raw('MIN(advertising_channel_type) as advertising_channel_type'),
                 DB::raw('MIN(advertising_channel_sub_type) as advertising_channel_sub_type'),
                 DB::raw('MAX(CASE WHEN COALESCE(spend, 0) > 0 THEN metric_date ELSE NULL END) as last_spend_date'),
+                DB::raw('SUBSTR(metric_date, 1, 7) as coverage_year_month'),
                 DB::raw("'platform_campaign' as campaign_source_type"),
                 DB::raw('SUM(COALESCE(spend, 0)) as spend'),
                 DB::raw('SUM(COALESCE(impressions, 0)) as impressions'),
@@ -1435,8 +1452,14 @@ class CampaignDashboardDatasetService
                 DB::raw('SUM(COALESCE(platform_conversions, 0)) as platform_conversions'),
             ])
             ->groupBy('platform', 'account_id', 'campaign_id', 'campaign_name')
+            ->groupByRaw('SUBSTR(metric_date, 1, 7)')
             ->get()
-            ->map(fn ($row) => $this->normalizeDashboardRow((array) $row))
+            ->map(function ($row): array {
+                $row = $this->normalizeDashboardRow((array) $row);
+                $row['_coverage_month'] = filled($row['coverage_year_month'] ?? null) ? $row['coverage_year_month'].'-01' : null;
+
+                return $row;
+            })
             ->filter(fn (array $row): bool => $this->includeCampaignForContext($row, $filters))
             ->values()
             ->all();
@@ -1456,7 +1479,7 @@ class CampaignDashboardDatasetService
             })
             ->where('cic.status', 'closed')
             ->whereBetween('cic.month', [$start->startOfMonth()->toDateString(), $endExclusive->subDay()->startOfMonth()->toDateString()])
-            ->get(['cic.month', 's.economic_rows'])
+            ->get(['cic.id', 'cic.month', 'cic.snapshot_version', 's.economic_rows'])
             ->keyBy(fn ($closure): string => (string) $closure->month);
 
         $snapshotRows = [];
@@ -1483,8 +1506,10 @@ class CampaignDashboardDatasetService
                 if ($rows === null) {
                     return $this->blockedEconomicEvidence('El cierre económico solicitado no tiene un snapshot válido y no se sustituye con datos diarios.');
                 }
+                $rows = $this->investmentClosures->effectiveEconomicRows((int) $closure->id, $rows, (int) $closure->snapshot_version);
                 $closedMonths[] = $month;
                 foreach ($rows as $row) {
+                    $row['_coverage_month'] = $month;
                     if (! CampaignBusinessScope::matches($businessScope, $row['platform'] ?? null, $row['account_id'] ?? null)) {
                         continue;
                     }
@@ -1584,24 +1609,31 @@ class CampaignDashboardDatasetService
         return true;
     }
 
-    /** @return array{available: bool, reason: ?string, synced_at: ?CarbonImmutable, run_ids: array<int, int>} */
+    /** @return array{available: bool, partial: bool, reason: ?string, synced_at: ?CarbonImmutable, run_ids: array<int, int>, available_accounts: array<int, string>, available_accounts_by_month: array<string, array<int, string>>, missing_accounts: array<int, string>, filter_rows: bool} */
     private function platformSyncEvidence(string $platform, array $segments, array $accountIds): array
     {
         if ($segments === []) {
-            return ['available' => true, 'reason' => null, 'synced_at' => null, 'run_ids' => []];
+            return ['available' => true, 'partial' => false, 'reason' => null, 'synced_at' => null, 'run_ids' => [], 'available_accounts' => $accountIds, 'available_accounts_by_month' => [], 'missing_accounts' => [], 'filter_rows' => false];
         }
 
         if ($accountIds === []) {
             return [
                 'available' => false,
+                'partial' => false,
                 'reason' => sprintf('No hay cuentas publicitarias configuradas para %s.', $platform),
                 'synced_at' => null,
                 'run_ids' => [],
+                'available_accounts' => [],
+                'available_accounts_by_month' => [],
+                'missing_accounts' => $accountIds,
+                'filter_rows' => true,
             ];
         }
 
         $latest = null;
         $runIds = [];
+        $coveredBySegment = [];
+        $coverageReasons = [];
         $runs = DB::table('report_sync_runs')
             ->where('dataset', 'campaign_platform_daily_metrics')
             ->where('source', $platform)
@@ -1621,10 +1653,10 @@ class CampaignDashboardDatasetService
         foreach ($segments as $segment) {
             $run = $runs->first(fn (object $candidate): bool => $this->syncRunCoversSegment($candidate, $segment));
             if ($run === null) {
-                return ['available' => false, 'reason' => 'No existe una ejecución de plataforma que cubra el período solicitado.', 'synced_at' => null, 'run_ids' => []];
+                return ['available' => false, 'partial' => false, 'reason' => 'No existe una ejecución de plataforma que cubra el período solicitado.', 'synced_at' => null, 'run_ids' => [], 'available_accounts' => [], 'available_accounts_by_month' => [], 'missing_accounts' => $accountIds, 'filter_rows' => $runs->isNotEmpty()];
             }
             if ($run->status !== 'completed' || $run->completed_at === null) {
-                return ['available' => false, 'reason' => 'La última ejecución de plataforma que cubre el período no terminó correctamente.', 'synced_at' => null, 'run_ids' => []];
+                return ['available' => false, 'partial' => false, 'reason' => 'La última ejecución de plataforma que cubre el período no terminó correctamente.', 'synced_at' => null, 'run_ids' => [], 'available_accounts' => [], 'available_accounts_by_month' => [], 'missing_accounts' => $accountIds, 'filter_rows' => true];
             }
 
             $runStats = is_string($run->stats ?? null) ? json_decode($run->stats, true) : $run->stats;
@@ -1633,41 +1665,35 @@ class CampaignDashboardDatasetService
                 : [];
             $missingRunAccounts = array_values(array_diff($accountIds, $runAccounts));
             if ($missingRunAccounts !== []) {
-                return [
-                    'available' => false,
-                    'reason' => sprintf(
-                        'La ejecución %s no contiene una relación auditable de cuentas para %s; faltan %s y no se certifica cobertura histórica.',
-                        (string) $run->id,
-                        $platform,
-                        implode(', ', $missingRunAccounts),
-                    ),
-                    'synced_at' => null,
-                    'run_ids' => [],
-                ];
+                $coverageReasons[] = sprintf(
+                    'La ejecución %s no contiene una relación auditable de cuentas para %s; faltan %s y no se certifica cobertura histórica.',
+                    (string) $run->id,
+                    $platform,
+                    implode(', ', $missingRunAccounts),
+                );
             }
 
-            $coveredAccounts = DB::table('campaign_platform_daily_metrics')
+            $coveredAccounts = $runAccounts === [] ? [] : DB::table('campaign_platform_daily_metrics')
                 ->where('platform', $platform)
-                ->whereIn('account_id', $accountIds)
+                ->whereIn('account_id', array_values(array_intersect($accountIds, $runAccounts)))
                 ->where('metric_date', '>=', $segment['start'])
                 ->where('metric_date', '<', $segment['end_exclusive'])
                 ->distinct()
                 ->pluck('account_id')
                 ->map(static fn ($accountId): string => (string) $accountId)
                 ->all();
-            $missingAccounts = array_values(array_diff($accountIds, $coveredAccounts));
-            if ($missingAccounts !== []) {
-                return [
-                    'available' => false,
-                    'reason' => sprintf(
-                        'La ejecución %s cubre %s, pero no contiene filas para la cuenta %s en el período solicitado.',
-                        (string) $run->id,
-                        $platform,
-                        implode(', ', $missingAccounts),
-                    ),
-                    'synced_at' => null,
-                    'run_ids' => [],
-                ];
+            $coveredBySegment[] = [
+                'month' => CarbonImmutable::parse($segment['start'])->startOfMonth()->toDateString(),
+                'accounts' => array_values(array_unique(array_map('strval', $coveredAccounts))),
+            ];
+            $segmentMissingAccounts = array_values(array_diff($accountIds, $coveredAccounts));
+            if ($segmentMissingAccounts !== []) {
+                $coverageReasons[] = sprintf(
+                    'La ejecución %s cubre %s, pero no contiene filas para la cuenta %s en el período solicitado.',
+                    (string) $run->id,
+                    $platform,
+                    implode(', ', $segmentMissingAccounts),
+                );
             }
 
             $runIds[] = (int) $run->id;
@@ -1677,7 +1703,27 @@ class CampaignDashboardDatasetService
             }
         }
 
-        return ['available' => true, 'reason' => null, 'synced_at' => $latest, 'run_ids' => array_values(array_unique($runIds))];
+        $availableAccountsByMonth = [];
+        foreach ($coveredBySegment as $coverage) {
+            $availableAccountsByMonth[$coverage['month']] = $coverage['accounts'];
+        }
+        $availableAccounts = array_values(array_unique(array_merge(...array_values($availableAccountsByMonth ?: [[]]))));
+        $missingAccounts = array_values(array_diff($accountIds, $availableAccounts));
+        $partial = $availableAccounts !== [] && (count($availableAccountsByMonth) !== count($segments) || $missingAccounts !== []);
+
+        return [
+            'available' => ! $partial && count($availableAccountsByMonth) === count($segments) && $missingAccounts === [],
+            'partial' => $partial,
+            'reason' => $partial
+                ? sprintf('Cobertura parcial de %s: disponibles %s; faltan %s. Las cuentas sin evidencia no se representan como inversión cero.', $platform, implode(', ', $availableAccounts), implode(', ', $missingAccounts))
+                : ($availableAccounts === [] ? ($coverageReasons[0] ?? 'No existe cobertura auditable para las cuentas solicitadas.') : null),
+            'synced_at' => $latest,
+            'run_ids' => array_values(array_unique($runIds)),
+            'available_accounts' => $availableAccounts,
+            'available_accounts_by_month' => $availableAccountsByMonth,
+            'missing_accounts' => $missingAccounts,
+            'filter_rows' => $partial || $availableAccounts === [],
+        ];
     }
 
     private function syncRunCoversSegment(object $run, array $segment): bool
@@ -1825,6 +1871,8 @@ class CampaignDashboardDatasetService
             ->select([
                 'cla.platform',
                 DB::raw("{$resolvedAccountSql} as account_id"),
+                DB::raw('MIN(COALESCE(cla.account_id, ca.account_id)) as coverage_account_id'),
+                DB::raw('SUBSTR(cla.interest_functional_created_at, 1, 7) as coverage_year_month'),
                 'cla.campaign_id',
                 'cla.campaign_name',
                 DB::raw('MIN(cla.campaign_source_type) as campaign_source_type'),
@@ -1856,9 +1904,15 @@ class CampaignDashboardDatasetService
                 DB::raw('MIN(cla.vehicle_interest) as vehicle_interest'),
             ])
             ->groupBy('cla.platform', 'cla.campaign_id', 'cla.campaign_name')
+            ->groupByRaw('SUBSTR(cla.interest_functional_created_at, 1, 7)')
             ->when($filters['business_scope_explicit'] ?? false, fn ($builder) => $builder->groupByRaw('COALESCE(cla.account_id, ca.account_id)'))
             ->get()
-            ->map(fn ($row) => $this->normalizeDashboardRow((array) $row))
+            ->map(function ($row): array {
+                $row = $this->normalizeDashboardRow((array) $row);
+                $row['_coverage_month'] = filled($row['coverage_year_month'] ?? null) ? $row['coverage_year_month'].'-01' : null;
+
+                return $row;
+            })
             ->filter(fn (array $row): bool => $this->includeCampaignForContext($row, $filters))
             ->values()
             ->all();

@@ -1,5 +1,260 @@
 # Handoff para agentes
 
+## Integración final de `main` y actualización segura de Vite
+
+`origin/main` se verificó en `cfb39256cc998485cb3773fbfac744e053befd6e` y se
+integró mediante merge normal en la rama de Campañas. Los conflictos fueron
+únicamente documentales (`DECISIONS`, `HANDOFF`, `informe-comisiones` y
+`matriz-trazabilidad-kpi`); se conservaron los bloques de Campañas y los
+cambios de Comisiones de `main`. No se modificó lógica propia de Comisiones,
+Contact Center, permisos, fórmulas ni cierres.
+
+La vulnerabilidad crítica de Vite afectaba a 8.3.0–8.3.6. `package.json` y
+`package-lock.json` fijan ahora el mínimo seguro `vite ^8.3.7`; `npm ci` y
+`npm audit` terminan sin vulnerabilidades. Los bindings de Rolldown actualizan
+solo las dependencias transitivas necesarias para Vite 8.3.7. El build con
+`view:clear` y `npm run verify:assets` es correcto; se versionaron los hashes
+generados por `main` para Comisiones y Leads.
+
+Las suites focales de Campañas pasan: Dashboard 93/927, atribución operativa
+18/184, cierres 9/48, comandos 25/499, atribución mensual 23/144 y estado
+actual 29/175. JavaScript pasa 122/122. La suite PHP completa local obtuvo
+2.156/2.185 tests; los 15 fallos y 13 errores se limitan a scheduler/tareas
+operacionales, `CampaignPublicationRetry` y el transporte de correo vacío, ya
+conocidos del entorno y ajenos a este diff. No se relajaron esas pruebas.
+
+No se ejecutaron migraciones, sincronizaciones, backfills, llamadas a
+Salesforce/Meta/Google ni operaciones productivas. `docs-integrity`, MariaDB,
+MySQL y la suite completa deben certificar el merge commit en CI.
+
+## 2026-12-17 — revisión documental de PR #193 sobre el diff actual
+
+### Alcance y estado Git
+
+La revisión se contrastó contra `origin/main`
+(`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y el diff de la rama, que
+conserva el merge normal de `origin/main` y la regresión integrada de noviembre
+de 2026. Durante la
+revisión apareció el commit concurrente `34e65382` de artefactos CSS; solo
+actualiza un hash versionado y su manifest. No se modificó ni se revirtió.
+
+La evidencia funcional revisada fue `CampaignDashboardDatasetService`,
+`CampaignInvestmentClosureService`, `CampaignInvestmentClosureController`,
+`CampaignOperationalAttributionBuilder`, las migraciones y rutas de revisión,
+las pruebas de `CampaignDashboardTest`, `CampaignOperationalAttributionTest` y
+`campaign-presentation.test.mjs`, además de los documentos funcionales y la
+guía de mantenimiento. No se ejecutaron sincronizaciones, consultas a
+Salesforce/Meta/Google o bases de datos productivas, ni suites de aplicación.
+
+### Correcciones documentales aplicadas
+
+- `docs/informe-campanas.md` distingue la regla vigente del detalle (gasto
+  numérico finito no negativo, incluido cero, sin exigir resultado comercial)
+  de la regla histórica de Fase A, y documenta el estado omitido, el cambio de
+  ámbito y la recarga de filtros.
+- `docs/matriz-trazabilidad-kpi.md` añade la trazabilidad de cobertura parcial,
+  revisiones económicas acumulativas, filtros/presentación y atribución
+  operativa multinegocio; la fila histórica de cierres ya no afirma bloqueo
+  total cuando existe cobertura válida parcial.
+- Este handoff registra el fallback manual documental. No cambió
+  `docs/decisiones-negocio-pendientes.md`: el diff no modifica el estado de
+  una decisión empresarial pendiente. Tampoco se tocó Comisiones ni Contact
+  Center.
+
+### Validación y límites de esta revisión
+
+La validación de enlaces/referencias y `git diff --check` quedó correcta tras
+este bloque. El validador documental no pudo ejecutarse localmente por falta de
+un intérprete Python utilizable, pero `docs-integrity` terminó verde en CI sobre
+el SHA final. La evidencia de pruebas de Campañas sigue siendo sintética y
+local; no acredita cobertura productiva.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La revisión corrige la distinción vigente/histórica del detalle publicitario y la trazabilidad de cobertura parcial, revisión económica y presentación multinegocio de Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignInvestmentClosureService.php", "resources/js/reports/campaign-presentation.js", "tests/Feature/CampaignDashboardTest.php", "tests/js/campaign-presentation.test.mjs"]
+
+## 2026-12-17 — integración final de main y regresión de noviembre cerrado
+
+### Integración y alcance
+
+Se integró `origin/main` mediante merge normal desde
+`f18efca9ec033bbf26d27a54f8f9a62042e0aa92` sobre la rama de Campañas. El
+conflicto único fue documental en este handoff y conserva tanto la trazabilidad
+de Campañas como las entradas de Comisiones ya fusionadas en `main`. Se adopta
+el `composer.lock` de `main`, incluido el parche Symfony 8.2.2. La auditoría
+del 17 de diciembre detectó además el aviso nuevo de Guzzle 7.17.5, por lo que
+el lock incorpora únicamente el parche mínimo Guzzle 7.19.1 y PSR-7 2.13.8;
+no se modificó código funcional de Comisiones o Contact Center.
+
+### Regresión integrada
+
+`CampaignOperationalAttributionTest` cubre ahora noviembre de 2026 cerrado con
+snapshot original de HR Motor y dos revisiones `provider` consecutivas, cada
+una respaldada por su run, cuenta, rango mensual, cutoff y métricas locales de
+New Cars y Renting. La prueba confirma atribución mensual de los tres negocios,
+consolidado sin duplicados, aislamiento por cuenta, Google bloqueado por falta
+de evidencia y snapshot certificado inmutable. El fixture usa únicamente bases
+locales; no reconstruye F2/F5 ni ejecuta sincronizaciones reales.
+
+### Validación de esta iteración
+
+- Preflight aislado: `PREFLIGHT_STATUS=READY`.
+- Regresión integrada: 1 test y 29 aserciones, correcta.
+- `CampaignOperationalAttributionTest.php`: 18 tests y 184 aserciones,
+  correctos.
+- `CampaignDashboardTest.php`: 93 tests y 927 aserciones, correctos.
+- Cierres mensuales: 9 tests y 48 aserciones; comandos de Campañas: 25 tests y
+  499 aserciones; atribución mensual: 23 tests y 144 aserciones; estado actual:
+  29 tests y 175 aserciones, todos correctos.
+- JavaScript: 122 tests correctos. `npm run build` y
+  `npm run verify:assets` correctos.
+- Pint pasó sobre todos los PHP de Campañas que difieren de `main` y sobre la
+  regresión añadida. El modo global sigue detectando deuda de formato
+  preexistente en archivos no modificados de varios módulos, incluida una
+  clase de Campañas ajena a este diff; no se alteró esa deuda.
+- `composer validate --no-check-publish --strict` y
+  `composer audit --locked --no-dev` correctos. El validador documental local no
+  pudo ejecutarse porque este entorno solo expone el alias de Microsoft Store
+  para Python; `docs-integrity` queda como control obligatorio de CI.
+- La suite PHP completa y los cinco jobs de CI deben quedar certificados sobre
+  el merge commit publicado; no se desactiva ningún control.
+
+### Correctivo posterior de assets
+
+La primera ejecución de CI sobre `25ec8144e8fddd01527f68ff0ac0bb6cebd96334`
+ejecutó correctamente 2.130 tests y 18.379 aserciones; el único fallo fue la
+verificación de assets después de `view:clear`, que generó
+`app-nsHzapZ0.css` mientras el commit conservaba `app-BF55ePsE.css`. Se
+reprodujo con Node 22.12.0, `npm ci --ignore-scripts`, `view:clear` y `npm run
+build`. El commit `34e65382c4e29fa84a5b4765e9da42b4a5c3e21a` contiene únicamente
+el rename del CSS y su referencia en `public/build/manifest.json`; el build
+limpio y `npm run verify:assets` pasan localmente.
+
+La ejecución posterior sobre `b0805f7504e7d7b80b0b5b69a7754b8e07d0c5d3`
+terminó con `test`, `stock-mariadb-10-6`, `stock-mysql-8-0`,
+`october-provisional-mariadb`, `october-provisional-mysql` y `docs-integrity`
+en verde. El SHA es mergeable contra `main`, permanece en draft y no se hizo
+merge de la PR.
+
+## 2026-12-16 — correcciones obligatorias PR #193: revisiones acumulativas y cobertura verificable
+
+### Resumen y decisiones
+
+La revisión económica de Campañas conserva el snapshot certificado inmutable y
+ahora encadena cada revisión mediante `base_version` y
+`base_snapshot_version`. La lectura aplica todas las revisiones aprobadas en
+orden; una corrección posterior reemplaza la misma identidad canónica
+`platform|account_id|campaign_id` incluso si cambia el nombre, sin duplicar ni
+perder ajustes anteriores. La preparación y la aprobación rechazan bases
+obsoletas para evitar carreras.
+
+Las revisiones distinguen `provider` de `manual_adjustment`. La primera exige
+runs completados con plataforma, cuenta, rango mensual y cutoff válidos, y
+compara las métricas con el histórico local en una consulta agregada. La
+segunda exige una referencia de autorización y queda etiquetada como ajuste
+manual; nunca se presenta como métrica Meta o Google. Las cuentas fuera del
+registro de negocios y los valores negativos/no finitos se rechazan.
+
+La disponibilidad de inversión se calcula por mes, plataforma y cuenta. Se
+conserva la cobertura válida de un mes aunque otra cuenta falte en otro, y la
+ausencia queda parcial/bloqueada con aviso, nunca como cero. La atribución
+mensual operativa de noviembre tiene regresión para HR Motor, HR New Cars,
+HR Renting y Consolidado sin publicar ni reconstruir F2/F5.
+
+### Archivos modificados
+
+- `app/Services/Campaigns/CampaignInvestmentClosureService.php`
+- `app/Http/Controllers/Reports/Campaigns/CampaignInvestmentClosureController.php`
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `database/migrations/2026_12_16_130000_harden_campaign_investment_closure_reviews.php`
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `docs/informe-campanas.md`, `docs/operaciones-produccion.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/reglas-negocio-leads.md`,
+  `docs/informe-reservas-ventas.md`, `docs/informe-llamadas.md`,
+  `docs/informe-comisiones.md`, `docs/informe-stock.md`,
+  `docs/ai/DECISIONS.md` y este handoff
+
+### Corrección posterior de CI
+
+La primera ejecución remota sobre el SHA funcional detectó que MariaDB/MySQL
+no podía eliminar `campaign_closure_review_identity_unique`: era el único
+índice utilizable por la FK de `review_id`. La migración ahora crea primero un
+índice independiente de `review_id`, sustituye después la unicidad por la
+identidad canónica y lo retira únicamente durante el rollback, después de
+restaurar la unicidad histórica. No se alteran datos ni lógica de producción.
+
+El mismo workflow confirmó que el contrato documental de la PR debía reflejar
+el carácter transversal de `routes/web.php`. Se añadieron notas de aislamiento
+de rutas a los cinco informes exigidos, se mantuvo el alcance funcional de
+Campañas y se corrigieron las listas `Docs-*-Evidence` de la descripción para
+usar JSON válido. La actualización del lockfile de Composer sigue fuera de
+esta corrección.
+
+### Base de datos, seguridad y rendimiento
+
+La migración es aditiva: añade la base versionada, tipo de fuente, runs de
+evidencia y referencia de autorización, y cambia la unicidad de filas a la
+identidad canónica. No se ejecutó en producción. Las rutas siguen siendo solo
+de Administración; no se modificaron permisos, credenciales, fórmulas,
+Comisiones, cierres certificados ni fuentes externas.
+
+La lectura de revisiones carga sus filas aprobadas en una consulta ordenada por
+versión y conserva el aislamiento por cuenta. La evidencia de proveedor se
+agrega por identidad y evita consultas por candidato. La disponibilidad usa
+mapas mensuales de cuentas y no una intersección global que descarte meses
+válidos.
+
+### Validación ejecutada
+
+- `CampaignDashboardTest.php`: 93 tests, 927 aserciones, correcto.
+- Regresión acumulativa de cierres: correcto, incluyendo tres versiones,
+  corrección con nombre cambiado y base obsoleta.
+- Regresiones de evidencia de proveedor: correcto, válida y rechazada.
+- Regresión operativa de noviembre para tres negocios: 1 test, 16 aserciones,
+  correcto.
+- `php -l` sobre PHP afectado y `git diff --check`: correctos.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 aserciones, correcto.
+- `CampaignCommandsTest.php`: 25 tests, 499 aserciones, correcto.
+- `OperationalInterestMonthlySyncTest.php`: 23 tests, 144 aserciones, correcto.
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 aserciones, correcto.
+- JavaScript focalizado: 72/72 correcto.
+- `php vendor/bin/pint --test` sobre PHP afectado, `php -l`,
+  `npm run build`, `npm run verify:assets` y `git diff --check`: correctos.
+- Preflight: `PREFLIGHT_STATUS=READY`.
+- Suite PHP completa mediante el wrapper: 2.104 tests, 2.073 pasaron,
+  17 fallos y 13 errores, 1 omitido y 17 risky. Los fallos son de
+  `OperationalMonitorSchedulerTest`, `OperationalTaskReviewTest`,
+  `OperationalTasksTest`, `CampaignPublicationRetryTest`, el límite temporal
+  de `StockRecommendationCandidatePaginationTest` y el transporte de correo
+  vacío en `SeoExecutiveDailyEmailTest`; no afectan a los archivos de esta
+  corrección y no se relajaron sus protecciones.
+- `python scripts/check_documentation_integrity.py`: no ejecutable localmente;
+  el alias de Microsoft Store no proporciona Python. El agente
+  `report_docs_maintainer` tampoco pudo situarse en la rama de la PR: quedó en
+  `main`, no modificó archivos y devolvió solo hallazgos de lectura. Se aplicó
+  fallback manual sobre la documentación y queda pendiente la certificación
+  del job `docs-integrity` en CI.
+
+### Acciones manuales necesarias y riesgos
+
+No ejecutar migraciones, sincronizaciones, backfills, llamadas a Meta, Google o
+Salesforce, despliegues ni merge en esta PR. Para incorporar una cuenta nueva a
+un mes cerrado, debe existir evidencia por cuenta y mes antes de preparar una
+revisión; si no, el histórico se mantiene explícitamente parcial/bloqueado.
+
+El auditor de Composer debe investigarse sin desactivar el control ni mezclar
+una actualización de dependencias no coordinada con esta corrección. El lock
+actual devuelve 27 advisories sobre 6 paquetes; un dry-run propone Symfony
+8.2.2 para las dependencias 8.2.1, pero no se modificó `composer.lock`. CI
+queda bloqueada hasta coordinar esa actualización segura en una PR separada o
+incorporarla explícitamente con sus pruebas.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La corrección cambia el versionado/evidencia de revisiones económicas y la disponibilidad mensual por cuenta de Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignInvestmentClosureService.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "database/migrations/2026_12_16_130000_harden_campaign_investment_closure_reviews.php", "tests/Feature/CampaignDashboardTest.php"]
 ## 2026-12-18 — compatibilidad MariaDB previa al merge de PR #196
 
 ### Resultado y alcance
@@ -15017,6 +15272,110 @@ Docs-Matrix-Impact: updated
 Docs-Matrix-Reason: La adenda cambia la trazabilidad del desglose económico, la validación de excepciones y el contrato de identidad física de Comisiones.
 Docs-Matrix-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php", "docs/matriz-trazabilidad-kpi.md"]
 
+## 2026-12-16 — corrección integral de Campañas multinegocio y revisión de cierres
+
+### Resumen y decisiones
+
+Se corrigió la cobertura por cuenta y por segmento de Campañas. El backend
+normaliza el ámbito omitido a HR Motor y solo admite Consolidado cuando se
+solicita explícitamente. Las filas publicitarias válidas permanecen visibles
+sin resultados comerciales; New Cars, Renting y Consolidado mantienen nulas o
+ausentes las métricas no aplicables. La lectura operativa prepara un run común
+con ámbito Consolidado y vuelve a filtrar por la cuenta/negocio seleccionado,
+conservando la autorización existente para Administración y Dirección.
+
+Se añadió una vía administrativa aditiva para corregir evidencia económica de
+meses cerrados. Las revisiones `prepared`/`approved` guardan versiones y filas
+por identidad completa, conservan `previous_row`, invalidan caché solo tras la
+aprobación y nunca reabren ni sobrescriben el snapshot certificado. El builder
+oficial continúa protegido contra reconstrucciones directas sobre cierres; la
+atribución histórica debe pasar por staging versionado.
+
+### Archivos modificados
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/CampaignOperationalAttributionBuilder.php`
+- `app/Services/Campaigns/CampaignInvestmentClosureService.php`
+- `app/Http/Controllers/Reports/Campaigns/CampaignInvestmentClosureController.php`
+- `database/migrations/2026_12_16_120000_create_campaign_investment_closure_reviews.php`
+- `routes/web.php`
+- `resources/js/reports/campaign-presentation.js`
+- `resources/js/reports/campaigns-dashboard.js`
+- `public/build/manifest.json` y bundles generados de Campañas/CSS
+- `tests/Feature/CampaignDashboardTest.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+- `tests/js/campaign-presentation.test.mjs`
+- `docs/informe-campanas.md`, `docs/operaciones-produccion.md`,
+  `docs/matriz-trazabilidad-kpi.md`, `docs/ai/DECISIONS.md` y este handoff
+
+### Base de datos, seguridad y rendimiento
+
+La migración es aditiva y no se ejecutó sobre producción. Las rutas de revisión
+son exclusivas de Administración; Dirección conserva lectura operacional pero
+recibe 403 en preparación/aprobación. La identidad de revisión incluye
+plataforma, cuenta y campaña, y la disponibilidad no acredita cuentas ausentes
+ni convierte una ausencia en cero. No se modificaron permisos generales,
+Comisiones, credenciales, fórmulas, cierres certificados ni fuentes externas.
+Las consultas nuevas leen la última revisión aprobada por cierre y reutilizan
+la evidencia local; los índices de identidad se mantienen dentro del límite de
+MariaDB/MySQL para utf8mb4.
+
+### Validación ejecutada
+
+- `CampaignDashboardTest.php`: 91 tests, 906 aserciones, correcto.
+- `CampaignOperationalAttributionTest.php`: 16 tests, 139 aserciones, correcto.
+- `CampaignClosedPeriodSyncTest.php`: 9 tests, 48 aserciones, correcto.
+- `CampaignCommandsTest.php`: 25 tests, 499 aserciones, correcto.
+- `OperationalInterestMonthlySyncTest.php`: 23 tests, 144 aserciones, correcto.
+- `OperationalInterestCurrentAutomationTest.php`: 3 tests, 8 aserciones, correcto.
+- `CampaignCurrentStatusTest.php`: 29 tests, 175 aserciones, correcto.
+- JavaScript focalizado: 72/72 correcto.
+- `php vendor/bin/pint --test` sobre los PHP afectados: correcto; `php -l` y
+  `git diff --check`: correctos.
+- `npm run build`: correcto con Node 22.12.0. Tras incluir los bundles nuevos y
+  las bajas de hashes anteriores en el commit, `npm run verify:assets` terminó
+  con `Compiled asset consistency check passed`.
+- Suite PHP completa mediante el wrapper: 2.101 tests, 2.072 pasaron, 15
+  fallos y 13 errores en suites no relacionadas de scheduler/operaciones y
+  correo. Los fallos de scheduler muestran `Tarea no habilitada para el
+  scheduler`/ausencia de configuración de tareas permitidas; el error de correo
+  es `Unsupported mail transport []`. No se modificó ese código ni se
+  relajaron pruebas. Las suites focalizadas de Campañas y sus dependencias
+  enumeradas arriba sí pasan completamente.
+- `python scripts/check_documentation_integrity.py`: no ejecutable localmente;
+  el alias de Microsoft Store no proporciona un intérprete Python. Debe quedar
+  certificado por `docs-integrity` en CI.
+
+### Acciones manuales y riesgos pendientes
+
+El commit funcional publicado es `81e3429a969cf02df4bed07082a5552177f7ae34`.
+
+No se ejecutaron migraciones, sincronizaciones, backfills, llamadas a Meta,
+Google o Salesforce, despliegues ni merge. Antes de usar la revisión económica
+en una ventana autorizada, aplicar únicamente la migración indicada, preparar
+la evidencia, revisar cobertura/cutoff/diferencias y aprobarla con el rol
+administrativo. Si la cobertura de una cuenta cerrada no puede acreditarse,
+mantener el estado parcial/bloqueado. Tras una aprobación económica, preparar
+de nuevo la atribución operativa mensual si su fingerprint cambia; conservar la
+versión activa hasta validar y activar la nueva.
+
+El agente `report_docs_maintainer` fue invocado, pero no devolvió resultado tras
+varias esperas y se cerró; la documentación se actualizó mediante fallback
+manual y debe revisarse con `docs-integrity`. No se modifica
+`docs/ai/PROJECT_CONTEXT.md` porque no cambia una convención general del
+repositorio.
+
+No se creó la PR desde este host: `gh` no está instalado y el navegador
+automatizado no pudo iniciar proceso. GitHub confirmó que `CI` y
+`docs-integrity` se disparan con `pull_request`, `main` o ejecución manual, por
+lo que el push de esta rama no tiene todavía una ejecución de CI asociada.
+Enlace para crear la PR hacia `main`:
+`https://github.com/Hispania-Real-Motor/informes-app-hrmotor/compare/main...codex/campaigns-integral-2026-12?expand=1`.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Matrix-Reason: La corrección cambia la fuente operativa por ámbito, la disponibilidad por cuenta y el modelo aditivo de revisiones de cierres de Campañas.
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignInvestmentClosureService.php", "tests/Feature/CampaignDashboardTest.php", "docs/matriz-trazabilidad-kpi.md"]
 ## 2026-12-16 — Reorganización de coeficientes y responsables mensuales
 
 ### Resumen

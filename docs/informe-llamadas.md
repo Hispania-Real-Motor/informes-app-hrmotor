@@ -1,5 +1,13 @@
 # Informe de Llamadas
 
+## Aislamiento del registro central de rutas — 2026-12-16
+
+El registro compartido `routes/web.php` mantiene las rutas de cada informe
+aisladas por su prefijo y middleware de acceso. La ampliación de esta entrega
+solo añade endpoints de revisión de cierres bajo `/informes/campanas`; no
+habilita acceso a Llamadas ni cambia su clasificación, permisos o
+exportaciones.
+
 ## Metadatos de sincronización compartidos — 2026-12-10
 
 `ReportSyncRunService` conserva la compatibilidad de las ejecuciones de
