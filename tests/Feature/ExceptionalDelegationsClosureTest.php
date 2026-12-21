@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Models\CommercialCommissionApprover;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionSnapshot;
+use App\Models\ReportSyncRun;
 use App\Models\ReportUser;
+use App\Models\StoreManagerCommissionTarget;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionSourceReadinessService;
 use App\Services\Reports\CommercialCommissions\StoreManagerCommissionTargetService;
 use Carbon\CarbonImmutable;
@@ -239,6 +242,92 @@ class ExceptionalDelegationsClosureTest extends TestCase
         );
         $this->assertSame(true, data_get($closure->component_statuses, 'reviews'));
         $this->assertSame([], data_get($snapshot, 'delegations.delegation_global_issues'));
+    }
+
+    public function test_real_readiness_allows_only_authorized_local_messages_and_completes_the_http_flow(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $director = $this->user(ReportUser::ROLE_DIRECTOR);
+        $dashboard = $this->representativeProductionDashboard();
+        $dashboard['delegation_rows'] = collect($dashboard['delegation_rows'])
+            ->map(fn (array $row): array => [...$row, 'reviews_fetched_at' => now()->toIso8601String()])
+            ->all();
+        $this->seedRealNovemberReadiness($dashboard);
+        $this->mockExceptionalDependenciesForRequests($dashboard);
+        $this->app->instance(
+            CommercialCommissionSourceReadinessService::class,
+            new CommercialCommissionSourceReadinessService(app(CommercialCommissionFormulaConfigService::class)),
+        );
+
+        $readiness = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', $dashboard);
+        $this->assertFalse($readiness['ready']);
+        $this->assertCount(19, $readiness['local_pending_stores']);
+        $this->assertCount(19, collect($readiness['blocking_details'])->where('type', 'local_store_manager'));
+        $this->assertSame([], collect($readiness['blocking_details'])->where('type', 'source')->all());
+        $this->assertSame([], $dashboard['delegation_global_issues']);
+
+        $sourceBlockedDashboard = $dashboard;
+        $sourceBlockedDashboard['delegation_rows'][0]['reviews_technical_status'] = 'remote_error';
+        $sourceBlockedDashboard['delegation_rows'][0]['reviews_fetched_at'] = null;
+        $sourceBlockedReadiness = app(CommercialCommissionSourceReadinessService::class)->inspect('delegations', '2026-11', $sourceBlockedDashboard);
+        $this->assertFalse($sourceBlockedReadiness['ready']);
+        $this->assertNotEmpty(collect($sourceBlockedReadiness['blocking_details'])->where('type', 'source')->where('component', 'reviews'));
+
+        $service = app(CommercialCommissionClosureService::class);
+        $fingerprint = $service->exceptionalDatasetFingerprint($dashboard);
+        $adminPage = $this->actingAsReportUser($admin)
+            ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
+            ->assertOk()
+            ->assertSee('Preparar excepcionalmente');
+        $this->assertStringContainsString($fingerprint, $adminPage->getContent());
+
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare-exceptional-delegations', [
+                'month' => '2026-11',
+                'authorization_reason' => 'Autorización extraordinaria validada con readiness real.',
+                'authorization_reference' => 'DIR-2026-11-REAL-READINESS',
+                'dataset_fingerprint' => $fingerprint,
+                'accept_provisional_amounts' => '1',
+                'accept_castellon' => '1',
+            ])
+            ->assertRedirect();
+
+        $snapshot = CommercialCommissionSnapshot::query()->latest('id')->firstOrFail()->payload;
+        $this->assertSame($fingerprint, data_get($snapshot, 'exceptional.dataset_fingerprint'));
+        $this->assertSame($fingerprint, $service->exceptionalDatasetFingerprint(data_get($snapshot, 'delegations')));
+        $acceptedTotal = data_get($snapshot, 'exceptional.accepted_amounts.total');
+
+        CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
+            'report_user_id' => $director->id,
+            'configured_at' => now(),
+        ]);
+        $this->actingAsReportUser($director)
+            ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
+            ->assertOk()
+            ->assertSee('Fotografía extraordinaria congelada', false)
+            ->assertSee('Aprobar extraordinariamente');
+
+        $this->actingAsReportUser($director)
+            ->post('/informes/comisiones-comerciales/closure/approve-exceptional-delegations', [
+                'month' => '2026-11',
+                'approval_reason' => 'Aprobación del snapshot extraordinario con readiness real.',
+                'approval_reference' => 'DIR-2026-11-REAL-READINESS-APR',
+                'accept_provisional_amounts' => '1',
+                'accept_castellon' => '1',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(
+            CommercialCommissionClosure::STATUS_DEFINITIVE,
+            CommercialCommissionClosure::query()
+                ->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL)
+                ->value('status'),
+        );
+        $this->assertSame(
+            (float) $acceptedTotal,
+            (float) data_get(CommercialCommissionSnapshot::query()->latest('id')->firstOrFail()->payload, 'exceptional.accepted_amounts.total'),
+        );
     }
 
     public function test_global_and_non_historical_economic_incidents_remain_blocking(): void
@@ -714,6 +803,37 @@ class ExceptionalDelegationsClosureTest extends TestCase
             ];
         });
         $this->app->instance(CommercialCommissionSourceReadinessService::class, $readiness);
+    }
+
+    /** @param array<string, mixed> $dashboard */
+    private function seedRealNovemberReadiness(array $dashboard): void
+    {
+        ReportSyncRun::query()->create([
+            'dataset' => 'salesforce_opportunities',
+            'source' => 'salesforce',
+            'status' => 'completed',
+            'period_start_at' => '2026-11-01 00:00:00',
+            'period_end_at' => '2026-12-01 00:00:00',
+            'started_at' => now()->subMinute(),
+            'completed_at' => now(),
+            'timezone' => config('app.timezone'),
+            'stats' => ['queried' => 35, 'stored' => 35],
+        ]);
+
+        foreach ($dashboard['store_manager_targets'] as $target) {
+            StoreManagerCommissionTarget::query()->create([
+                'month' => '2026-11',
+                'zone' => $target['zone'],
+                'store_key' => $target['store_key'],
+                'store_name' => $target['store_name'],
+                'delivery_target' => $target['target_deliveries'],
+                'purchase_target' => $target['target_purchases'],
+                'source_sha256' => hash('sha256', (string) data_get($target, 'target_source.sha256')),
+                'source_label' => (string) data_get($target, 'target_source.label', 'Fixture readiness real'),
+                'source_type' => (string) data_get($target, 'target_source.type', StoreManagerCommissionTargetService::SOURCE_TYPE_IMPORTED),
+                'source_month' => '2026-11',
+            ]);
+        }
     }
 
     /** @return array<int, string> */

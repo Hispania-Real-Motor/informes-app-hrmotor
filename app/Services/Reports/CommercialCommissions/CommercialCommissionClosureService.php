@@ -1174,19 +1174,74 @@ class CommercialCommissionClosureService
             }
         };
 
-        foreach (($readiness['components'] ?? []) as $component) {
-            if (($component['blocking'] ?? false) === true) {
-                $message = $component['message'] ?? 'Fuente requerida no verificada.';
+        $structuredReadinessDetails = collect($readiness['blocking_details'] ?? [])
+            ->filter(fn (mixed $detail): bool => is_array($detail) && trim((string) ($detail['message'] ?? '')) !== '')
+            ->values();
+        if ($structuredReadinessDetails->isNotEmpty()) {
+            $structuredMessages = $structuredReadinessDetails
+                ->pluck('message')
+                ->map(fn (mixed $message): string => trim((string) $message))
+                ->unique()
+                ->values();
+            foreach ($structuredReadinessDetails as $detail) {
+                $message = trim((string) $detail['message']);
+                $type = match ($detail['type'] ?? null) {
+                    'source' => 'readiness_source',
+                    'global_reconciliation' => 'readiness_global',
+                    'local_store_manager' => 'readiness_local',
+                    default => 'readiness',
+                };
+                $delegation = ($detail['type'] ?? null) === 'local_store_manager'
+                    ? (string) ($detail['delegation'] ?? '')
+                    : null;
+                $addIncident($delegation !== '' ? $delegation : null, $type, $message);
+
+                if (($detail['type'] ?? null) !== 'local_store_manager') {
+                    $addBlocking($message);
+
+                    continue;
+                }
+
+                $row = collect($dashboard['delegation_rows'] ?? [])->first(function (mixed $candidate) use ($detail): bool {
+                    if (! is_array($candidate)) {
+                        return false;
+                    }
+
+                    $candidateKey = trim((string) ($candidate['store_manager_target_key'] ?? ''));
+                    $detailKey = trim((string) ($detail['store_key'] ?? ''));
+                    if ($detailKey !== '' && $candidateKey === $detailKey) {
+                        return true;
+                    }
+
+                    return trim((string) ($candidate['delegation_name'] ?? '')) === trim((string) ($detail['delegation'] ?? ''));
+                });
+                if (! is_array($row) || ! $this->isAuthorizedExceptionalLocalReadinessRow($row)) {
+                    $addBlocking($message);
+                }
+            }
+
+            foreach (($readiness['blocking'] ?? []) as $message) {
+                $message = trim((string) $message);
+                if ($message !== '' && ! $structuredMessages->contains($message)) {
+                    $addIncident(null, 'readiness_unclassified', $message);
+                    $addBlocking($message);
+                }
+            }
+        } else {
+            foreach (($readiness['components'] ?? []) as $component) {
+                if (($component['blocking'] ?? false) === true) {
+                    $message = $component['message'] ?? 'Fuente requerida no verificada.';
+                    $addIncident(null, 'readiness', $message);
+                    if (! $this->isHistoricalAccreditationIssue((string) $message)) {
+                        $addBlocking($message);
+                    }
+                }
+            }
+            foreach (($readiness['blocking'] ?? []) as $message) {
                 $addIncident(null, 'readiness', $message);
                 if (! $this->isHistoricalAccreditationIssue((string) $message)) {
                     $addBlocking($message);
                 }
-            }
-        }
-        foreach (($readiness['blocking'] ?? []) as $message) {
-            $addIncident(null, 'readiness', $message);
-            if (! $this->isHistoricalAccreditationIssue((string) $message)) {
-                $addBlocking($message);
             }
         }
         foreach (($readiness['warnings'] ?? []) as $message) {
@@ -1545,6 +1600,45 @@ class CommercialCommissionClosureService
             || $normalized === 'adscripcion historica del equipo no verificada para el periodo'
             || $normalized === 'el responsable procede de la ultima observacion local y no acredita retrospectivamente todo el mes'
             || $normalized === 'el historial del responsable de tienda no esta verificado';
+    }
+
+    private function isAuthorizedExceptionalLocalReadinessRow(array $row): bool
+    {
+        $certificationIssues = collect($row['store_manager_certification_issues'] ?? [])
+            ->map(fn (mixed $issue): string => trim((string) $issue))
+            ->filter()
+            ->values();
+        if ($certificationIssues->contains(fn (string $issue): bool => ! $this->isHistoricalAccreditationIssue($issue))) {
+            return false;
+        }
+
+        foreach ([
+            'store_manager_issues',
+            'store_manager_membership_issues',
+            'store_manager_blocking_membership_issues',
+            'store_manager_uncertainty_issues',
+            'store_manager_blocking_uncertainty_issues',
+            'store_manager_identity_issues',
+            'store_manager_global_issues',
+        ] as $field) {
+            if (collect($row[$field] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->isNotEmpty()) {
+                return false;
+            }
+        }
+
+        $economicIssues = collect($row['store_manager_economic_issues'] ?? [])
+            ->map(fn (mixed $issue): string => trim((string) $issue))
+            ->filter()
+            ->values();
+        $isCastellon = $this->isCastellonDelegation(
+            (string) ($row['delegation_name'] ?? ''),
+            (string) ($row['store_manager_target_key'] ?? ''),
+        );
+        if ($isCastellon) {
+            return $this->isAuthorizedCastellonEmptyEconomicTeam($row, $economicIssues->all());
+        }
+
+        return $economicIssues->isEmpty() && $certificationIssues->isNotEmpty();
     }
 
     private function lockDelegationsSettlementGuard(): CommercialCommissionApprover

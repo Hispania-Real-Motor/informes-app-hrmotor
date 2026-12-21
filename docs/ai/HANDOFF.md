@@ -16247,3 +16247,47 @@ Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/Comme
 Docs-Commercial-Formula-Impact: unchanged
 Docs-Commercial-Formula-Impact-Reason: solo se clasifica evidencia histórica y se protege el snapshot; no se modifica ninguna fórmula
 Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-19 — readiness real y contrato estructurado de incidencias PR #198
+
+`CommercialCommissionSourceReadinessService::inspect()` conserva el array
+`blocking` del flujo ordinario, pero añade `blocking_details` con el tipo,
+componente, delegación, clave física, estado esperado/real y causas subyacentes.
+Las fuentes imprescindibles, incidencias globales y mensajes no clasificados
+siguen siendo bloqueos. El candidato extraordinario solo puede ignorar un
+mensaje `local_store_manager` cuando la fila correspondiente contiene
+exclusivamente causas históricas autorizadas o la excepción expresa de
+Castellón; no existe una autorización textual genérica para componentes
+económicos pendientes.
+
+Se añadió una integración con `inspect()` real: run sintético completo de
+Salesforce, 35 objetivos, 35 filas, 19 mensajes locales agregados y reseñas
+verificadas. La readiness ordinaria permanece bloqueada, mientras el flujo
+extraordinario completo Administración → snapshot → Director asignado conserva
+la huella y el importe congelados. Las incidencias, fuentes bloqueadas,
+globales, económicas y confirmaciones siguen siendo fail-closed.
+
+### Archivos adicionales
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionSourceReadinessService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+
+### Verificación de esta adenda
+
+- `ExceptionalDelegationsClosureTest`: 11 tests, 97 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- No se ejecutó ninguna comprobación contra producción: la validación de
+  `is_prepared`, `snapshot_version`, la fila de control y la asignación del
+  Director queda como procedimiento read-only del operador.
+- No hay migraciones, dependencias, assets, build ni cambios de rutas; no se
+  requiere regenerar la caché de rutas.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se clasifica el origen de bloqueos derivados sin cambiar fórmulas, objetivos ni importes
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: app/Support/ReportUserAccess.php
+Docs-Outside-Reason: autorización transversal revisada como dependencia del flujo, sin cambios en permisos
+Docs-Outside-Evidence: app/Support/ReportUserAccess.php

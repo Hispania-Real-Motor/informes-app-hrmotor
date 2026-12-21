@@ -1834,3 +1834,14 @@ scope. No pueden coexistir una liquidación ordinaria y una extraordinaria de
 Delegaciones para noviembre de 2026. La tabla y ambos XLSX identifican la
 fotografía extraordinaria congelada como no certificación técnica; no se
 presenta como `Definitivo` ni se altera el cierre ordinario.
+
+#### Readiness real de la preparación extraordinaria
+
+El readiness conserva `blocking` para el flujo ordinario y añade
+`blocking_details` con el origen estructurado de cada bloqueo. La excepción de
+noviembre solo permite ignorar mensajes derivados de una fila local cuando sus
+causas subyacentes son exclusivamente acreditaciones históricas autorizadas o
+la causa expresa del equipo vacío de Castellón. No se autoriza por coincidencia
+textual con «componentes económicos pendientes»; fuentes, incidencias globales
+y cualquier causa económica, de identidad, pertenencia o incertidumbre siguen
+bloqueando. Las incidencias originales se conservan para auditoría.

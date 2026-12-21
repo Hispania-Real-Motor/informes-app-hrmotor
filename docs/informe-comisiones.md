@@ -2306,3 +2306,14 @@ liquidación extraordinaria pendiente o aprobada bloquea preparar, aprobar o
 reabrir el cierre ordinario de noviembre, y una liquidación ordinaria existente
 bloquea crear la extraordinaria. Diciembre y los demás ámbitos permanecen
 aislados.
+
+#### Readiness real y mensajes agregados
+
+`CommercialCommissionSourceReadinessService::inspect()` conserva los bloqueos
+del flujo ordinario y expone además `blocking_details` para distinguir fuentes,
+dashboard, conciliación global y filas locales derivadas. La preparación
+extraordinaria solo puede excluir un mensaje local cuando la fila asociada
+contiene causas históricas autorizadas o la excepción específica de Castellón.
+Un texto genérico de componentes económicos pendientes nunca es suficiente;
+las causas económicas, de identidad, pertenencia, incertidumbre, conciliación
+y las fuentes bloqueadas continúan siendo fail-closed.

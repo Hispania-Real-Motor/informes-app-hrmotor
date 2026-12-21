@@ -2811,3 +2811,14 @@ como fotografía extraordinaria no certificable en pantalla y exportaciones;
 `definitive` continúa reservado al cierre ordinario aprobado. No se
 reconstruye live durante la aprobación, no se consulta Salesforce y no se
 modifican snapshots históricos.
+
+## 2026-12-19 — clasificación estructurada de readiness local
+
+El readiness conserva el contrato ordinario `blocking` y expone además
+`blocking_details` para distinguir fuentes, dashboard, conciliación global y
+filas locales derivadas. La preparación extraordinaria no autoriza mensajes por
+su texto: únicamente puede excluir un bloqueo `local_store_manager` cuando la
+fila asociada contiene solo causas históricas acreditadas o la excepción
+específica de equipo vacío de Castellón. Cualquier causa económica, identidad,
+pertenencia, incertidumbre, conciliación o fuente conserva el rechazo
+fail-closed.
