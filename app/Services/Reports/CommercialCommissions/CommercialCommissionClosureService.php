@@ -1648,6 +1648,26 @@ class CommercialCommissionClosureService
             }
         }
 
+        $allowedOperationalIssues = [
+            'la confirmacion de cierre no acredita retrospectivamente la cobertura completa del mes',
+            'la asignacion provisional de cierre no acredita retrospectivamente la cobertura completa del mes',
+        ];
+        $operationalIssues = collect($row['store_manager_operational_issues'] ?? [])
+            ->map(fn (mixed $issue): string => trim((string) $issue))
+            ->filter()
+            ->values();
+        foreach ($operationalIssues as $issue) {
+            $normalizedIssue = $this->normalizeExceptionalIssue($issue);
+            $isAuthorizedOperationalIssue = in_array($normalizedIssue, $allowedOperationalIssues, true)
+                && $this->isHistoricalAccreditationIssue($issue)
+                && $certificationIssues->contains(fn (string $structuredIssue): bool => $this->sameExceptionalIssue($issue, $structuredIssue))
+                && $aggregatedIssues->contains(fn (string $aggregatedIssue): bool => $this->sameExceptionalIssue($issue, $aggregatedIssue));
+
+            if (! $isAuthorizedOperationalIssue) {
+                return false;
+            }
+        }
+
         foreach ([
             'store_manager_membership_issues',
             'store_manager_blocking_membership_issues',
@@ -1655,7 +1675,6 @@ class CommercialCommissionClosureService
             'store_manager_blocking_uncertainty_issues',
             'store_manager_identity_issues',
             'store_manager_global_issues',
-            'store_manager_operational_issues',
         ] as $field) {
             if (collect($row[$field] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->isNotEmpty()) {
                 return false;

@@ -251,6 +251,15 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $admin = $this->user(ReportUser::ROLE_ADMIN);
         $director = $this->user(ReportUser::ROLE_DIRECTOR);
         $dashboard = $this->representativeProductionDashboard();
+        $operationalRows = collect($dashboard['delegation_rows'])
+            ->whereIn('delegation_name', $this->productionOperationalDelegations())
+            ->values();
+        $this->assertCount(7, $operationalRows);
+        $this->assertSame(4, $operationalRows->where('store_manager_operational_status', 'confirmed_closing')->count());
+        $this->assertSame(3, $operationalRows->where('store_manager_operational_status', 'provisional_closing')->count());
+        foreach (['store_manager_economic_issues', 'store_manager_membership_issues', 'store_manager_uncertainty_issues', 'store_manager_identity_issues', 'store_manager_global_issues'] as $field) {
+            $this->assertTrue($operationalRows->every(fn (array $row): bool => ($row[$field] ?? []) === []));
+        }
         $dashboard['delegation_rows'] = collect($dashboard['delegation_rows'])
             ->map(fn (array $row): array => [...$row, 'reviews_fetched_at' => now()->toIso8601String()])
             ->all();
@@ -315,6 +324,15 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $this->assertSame(
             $dashboard['delegation_rows'][16]['store_manager_issues'],
             $snapshotProvisional['store_manager_issues'],
+        );
+        $snapshotOperationalRows = collect(data_get($snapshot, 'delegations.delegation_rows', []))
+            ->whereIn('delegation_name', $this->productionOperationalDelegations())
+            ->values();
+        $this->assertCount(7, $snapshotOperationalRows);
+        $this->assertTrue($snapshotOperationalRows->every(fn (array $row): bool => count($row['store_manager_operational_issues'] ?? []) === 1));
+        $this->assertSame(
+            $operationalRows->pluck('store_manager_operational_issues')->all(),
+            $snapshotOperationalRows->pluck('store_manager_operational_issues')->all(),
         );
 
         CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
@@ -414,6 +432,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $dashboard = $this->representativeProductionDashboard();
         $castellonIndex = 34;
         $provisionalIndex = 16;
+        $unmirroredProvisionalIndex = 23;
         $unknownMessage = 'Mensaje agregado sin origen estructurado.';
 
         match ($scenario) {
@@ -425,10 +444,21 @@ class ExceptionalDelegationsClosureTest extends TestCase
             'unknown_castellon' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = $unknownMessage,
             'unknown_provisional' => $dashboard['delegation_rows'][$provisionalIndex]['store_manager_issues'][] = $unknownMessage,
             'unmirrored_historical' => $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = $this->historicalAccreditationIssues()[3],
+            'unmirrored_operational' => $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_operational_issues'][] = $this->authorizedOperationalIssueMessages()[0],
+            'operational_missing_certification' => $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_operational_issues'][] = $this->authorizedOperationalIssueMessages()[0],
+            'operational_missing_aggregated' => $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_operational_issues'][] = $this->authorizedOperationalIssueMessages()[0],
             default => throw new \InvalidArgumentException('Escenario no reconocido: '.$scenario),
         };
         if ($scenario === 'economic') {
             $dashboard['delegation_rows'][$castellonIndex]['store_manager_issues'][] = 'Financiación no conciliada para la tienda.';
+        }
+        if ($scenario === 'operational_missing_certification') {
+            $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_operational_issues'][] = $this->authorizedOperationalIssueMessages()[0];
+            $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_issues'][] = $this->authorizedOperationalIssueMessages()[0];
+        }
+        if ($scenario === 'operational_missing_aggregated') {
+            $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_operational_issues'][] = $this->authorizedOperationalIssueMessages()[0];
+            $dashboard['delegation_rows'][$unmirroredProvisionalIndex]['store_manager_certification_issues'][] = $this->authorizedOperationalIssueMessages()[0];
         }
 
         $dashboard = $this->bindRealExceptionalDashboard($dashboard);
@@ -464,6 +494,9 @@ class ExceptionalDelegationsClosureTest extends TestCase
             'unknown castellon' => ['unknown_castellon'],
             'unknown provisional' => ['unknown_provisional'],
             'unmirrored historical' => ['unmirrored_historical'],
+            'unmirrored operational' => ['unmirrored_operational'],
+            'operational missing certification' => ['operational_missing_certification'],
+            'operational missing aggregate' => ['operational_missing_aggregated'],
         ];
     }
 
@@ -973,6 +1006,29 @@ class ExceptionalDelegationsClosureTest extends TestCase
         ];
     }
 
+    /** @return array<int, string> */
+    private function authorizedOperationalIssueMessages(): array
+    {
+        return [
+            'La confirmacion de cierre no acredita retrospectivamente la cobertura completa del mes.',
+            'La asignacion provisional de cierre no acredita retrospectivamente la cobertura completa del mes.',
+        ];
+    }
+
+    /** @return array<int, string> */
+    private function productionOperationalDelegations(): array
+    {
+        return [
+            'Badalona',
+            'Girona',
+            'Lliçà de Vall',
+            'Málaga Almacha',
+            'Málaga Ortega',
+            'Málaga Santa Bárbara',
+            'Villalba',
+        ];
+    }
+
     /** @return array<string, mixed> */
     private function representativeProductionDashboard(): array
     {
@@ -1010,10 +1066,30 @@ class ExceptionalDelegationsClosureTest extends TestCase
             ]);
         }
         $historicalMessages = $this->historicalAccreditationIssues();
+        $operationalMessages = $this->authorizedOperationalIssueMessages();
+        $operationalDelegations = $this->productionOperationalDelegations();
         $castellonEmptyTeamIssue = 'Equipo económico vacío pendiente: no existe evidencia suficiente para justificar la ausencia de miembros económicos en el periodo.';
         for ($index = 1; $index <= 18; $index++) {
             $key = 'synthetic-provisional-'.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
-            $name = 'Delegación provisional '.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
+            $isProductionOperationalCase = $index <= count($operationalDelegations);
+            $isProvisionalClosing = $isProductionOperationalCase && $index > 4;
+            $name = $isProductionOperationalCase
+                ? $operationalDelegations[$index - 1]
+                : 'Delegación provisional '.str_pad((string) $index, 2, '0', STR_PAD_LEFT);
+            $historicalIssue = $isProductionOperationalCase
+                ? ($isProvisionalClosing ? $operationalMessages[1] : $operationalMessages[0])
+                : $historicalMessages[($index - 1) % count($historicalMessages)];
+            $operationalOverrides = $isProductionOperationalCase
+                ? [
+                    'store_manager_operational_status' => $isProvisionalClosing ? 'provisional_closing' : 'confirmed_closing',
+                    'store_manager_closing_status' => $isProvisionalClosing ? 'provisional' : 'confirmed',
+                    'store_manager_operational_source' => $isProvisionalClosing
+                        ? 'business_provisional_closing_confirmation'
+                        : 'business_closing_confirmation',
+                    'store_manager_operational_provisional' => true,
+                    'store_manager_operational_issues' => [$historicalIssue],
+                ]
+                : [];
             $keys[] = $key;
             $targets[] = [
                 'zone' => 'Sintética',
@@ -1028,10 +1104,11 @@ class ExceptionalDelegationsClosureTest extends TestCase
                 'store_manager_status_code' => 'pending_historical_accreditation',
                 'store_manager_operational_status' => 'estimated_provisional',
                 'store_manager_economic_team_status' => 'populated',
-                'store_manager_certification_issues' => [$historicalMessages[($index - 1) % count($historicalMessages)]],
-                'store_manager_issues' => [$historicalMessages[($index - 1) % count($historicalMessages)]],
+                'store_manager_certification_issues' => [$historicalIssue],
+                'store_manager_issues' => [$historicalIssue],
                 'store_manager_operational_total' => 10.0,
                 'total_commission_local_provisional' => 10.0,
+                ...$operationalOverrides,
             ]);
         }
         $castellonKey = 'castellon';
