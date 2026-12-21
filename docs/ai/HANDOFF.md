@@ -16372,3 +16372,79 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: []
 Docs-Outside-Reason: todos los archivos funcionales y documentales modificados pertenecen al flujo de Comisiones
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-21 — hotfix de incidencias operativas históricas en PR nueva
+
+### Resumen y archivos
+
+Tras integrar PR #198 en main (`474274d94a8a5d6925f0185f3ddd194d8cbc7c1d`),
+se corrigió únicamente el gate de preparación extraordinaria que rechazaba
+duplicados legítimos en `store_manager_operational_issues`. El campo se valida
+ahora por separado: solo se permiten la confirmación de cierre y la asignación
+provisional de cierre, reconocidas por `isHistoricalAccreditationIssue()` y
+respaldadas simultáneamente por `store_manager_certification_issues` y
+`store_manager_issues`. Cualquier otra incidencia operativa o cualquier falta
+de correspondencia continúa bloqueando fail-closed.
+
+La fixture de 35 delegaciones conserva 16 calculadas, 18 provisionales y
+Castellón parcial; incluye Badalona, Girona, Lliçà de Vall, Málaga Almacha,
+Málaga Ortega, Málaga Santa Bárbara y Villalba con cuatro estados
+`confirmed_closing` y tres `provisional_closing`. Todos los campos económicos,
+de pertenencia, incertidumbre, identidad y conciliación global de esas siete
+filas permanecen vacíos. Las incidencias operativas y originales se conservan
+en el snapshot.
+
+Archivos modificados:
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Seguridad, integridad y rendimiento
+
+- No se amplía la excepción a otros mensajes, meses, importes o delegaciones.
+- Se conserva la excepción específica de Castellón, la huella, los permisos,
+  el snapshot inmutable y la protección contra doble liquidación.
+- No hay migraciones, dependencias, cambios de configuración, assets, consultas
+  nuevas/N+1, escrituras Salesforce ni operaciones productivas.
+
+### Pruebas ejecutadas
+
+- `ExceptionalDelegationsClosureTest`: 23 tests, 136 assertions — correcto;
+  readiness real, preparación HTTP, aprobación del Director asignado,
+  preservación de incidencias, siete casos operativos y bloqueos fail-closed.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `CommissionGovernanceEvolutionTest`: 24 tests, 97 assertions — correcto.
+- Pint y `git diff --check` — correctos.
+- El validador documental local no está disponible porque Windows resuelve
+  `python` al alias de Microsoft Store; `docs-integrity` remoto queda como
+  verificación obligatoria.
+
+### Acciones manuales y pendientes
+
+No hacer merge, desplegar, ejecutar Salesforce ni preparar producción desde
+esta rama. Tras publicar el SHA, comprobar los seis checks remotos, mantener la
+PR en draft y revisar que todos correspondan al SHA final. No se requiere
+migración, Composer, build frontend ni limpieza de caché.
+
+El agente documental personalizado fue invocado y no devolvió cambios dentro
+del tiempo disponible; se aplicó el fallback documental directamente y se
+revisó el alcance con `git diff`.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: se corrige únicamente la clasificación de duplicados operativos históricos sin cambiar fórmulas, importes, objetivos ni cierres
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: la modificación mantiene el cálculo económico y solo ajusta la validación de evidencia operativa estructurada
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: las rutas modificadas pertenecen a Comisiones y su documentación
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php

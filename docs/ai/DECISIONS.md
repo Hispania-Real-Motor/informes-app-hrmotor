@@ -2836,3 +2836,15 @@ estado `empty_pending` autorizado. Mensajes agregados sin correspondencia y
 cualquier campo estructurado bloqueante mantienen el comportamiento
 fail-closed. `blocking_details.underlying` conserva los agregados para
 auditoría; no se eliminan incidencias ni se cambia el importe.
+
+## 2026-12-21 — duplicados operativos históricos en la preparación extraordinaria
+
+`store_manager_operational_issues` puede repetir las dos incidencias de cierre
+que el resolver operativo produce para una confirmación o una asignación
+provisional. Esas dos incidencias se autorizan solo cuando la clasificación
+histórica las reconoce y existe la misma evidencia, normalizada mediante
+`sameExceptionalIssue()`, tanto en `store_manager_certification_issues` como
+en `store_manager_issues`. El campo no se acepta por estar simplemente lleno:
+cualquier mensaje operativo distinto, reconocido pero no respaldado, o mezcla
+con otra incidencia mantiene el rechazo fail-closed. La excepción de Castellón
+y el resto de gates de cierre no cambian.

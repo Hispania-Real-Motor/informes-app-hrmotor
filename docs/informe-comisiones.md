@@ -2328,3 +2328,15 @@ independiente. Los mensajes desconocidos y las incidencias operativas,
 económicas adicionales, de pertenencia, incertidumbre, identidad o globales
 siguen bloqueando. `blocking_details` expone el agregado y las causas
 estructuradas sin modificar el snapshot ni ocultar la evidencia original.
+
+#### Incidencias operativas históricas duplicadas
+
+El diagnóstico productivo puede repetir en `store_manager_operational_issues`
+las incidencias emitidas por los estados `confirmed_closing` y
+`provisional_closing`. La preparación extraordinaria solo las tolera cuando
+son exactamente la confirmación de cierre o la asignación provisional de
+cierre, están reconocidas por `isHistoricalAccreditationIssue()` y aparecen
+también, con equivalencia semántica, en `store_manager_certification_issues` y
+`store_manager_issues`. Cualquier otra incidencia operativa o falta de
+respaldo estructurado mantiene el bloqueo fail-closed; la evidencia original
+permanece en el snapshot.

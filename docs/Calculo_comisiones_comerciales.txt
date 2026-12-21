@@ -1860,3 +1860,14 @@ confirmación específica se aporta en la preparación. Un mensaje desconocido o
 una incidencia estructurada económica, operativa, de pertenencia,
 incertidumbre, identidad o global bloquea. El campo agregado y todos los
 campos estructurados se conservan en el snapshot para auditoría.
+
+#### Incidencias operativas históricas duplicadas
+
+`store_manager_operational_issues` se valida por separado de las demás
+incidencias de la fila. Solo puede contener la incidencia de confirmación de
+cierre o la de asignación provisional de cierre, reconocida por el catálogo
+histórico y respaldada por una incidencia equivalente en
+`store_manager_certification_issues` y en `store_manager_issues`. Un mensaje
+operativo distinto, o una de esas dos causas sin correspondencia en cualquiera
+de los campos estructurados, bloquea la preparación extraordinaria. No se
+elimina ninguna incidencia ni se modifica el cálculo, importe o snapshot.
