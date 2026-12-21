@@ -281,7 +281,14 @@ class CommercialCommissionClosureService
      */
     public function financialDashboardIntegrityIssues(array $dashboard, string $month): array
     {
-        if (CarbonImmutable::parse($month.'-01')->lt(CarbonImmutable::parse('2026-12-01'))) {
+        $classificationConfig = config('commercial_commissions.financial_vehicle_classification', []);
+        $classificationEffectiveFrom = CarbonImmutable::parse(
+            (string) data_get($classificationConfig, 'effective_from', '2026-12-01'),
+            config('app.timezone'),
+        )->startOfMonth();
+        $monthStart = CarbonImmutable::parse($month.'-01', config('app.timezone'))->startOfMonth();
+
+        if ($monthStart->lt($classificationEffectiveFrom)) {
             return [];
         }
 
@@ -303,6 +310,9 @@ class CommercialCommissionClosureService
             || ($diagnostics['vehicle_classification_required'] ?? false) !== true
             || ($diagnostics['vehicle_classification_contract_verified'] ?? false) !== true) {
             $issues[] = 'El candidato financiero no acredita el contrato verificado de clasificación VN/VO.';
+        }
+        if (! (bool) data_get($classificationConfig, 'contract_verified', false)) {
+            $issues[] = 'La configuración vigente mantiene desactivada la verificación del contrato de clasificación VN/VO.';
         }
         $classificationReviewCount = is_array($diagnostics)
             ? $diagnostics['vehicle_classification_review_operations_count'] ?? null

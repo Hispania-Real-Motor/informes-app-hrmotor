@@ -1,5 +1,132 @@
 # Handoff para agentes
 
+## 2026-12-16 — fase 3: estabilización, regresiones e integración de Financieros VN/VO
+
+### Estado de integración y alcance
+
+Se creó el worktree aislado `phase3-integration` sobre `origin/main`
+`8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`, con la rama local
+`codex/phase3-main-integration`. El commit financiero original
+`8716961a62a5730ac79d153073dd97ca9368d5b1` se conservó intacto en
+`codex/financial-commissions-denisse` y se incorporó localmente mediante
+cherry-pick como `e0d4745e`, sin push, merge a `main`, despliegue, Salesforce,
+usuarios reales, permisos productivos ni cierres productivos.
+
+El cherry-pick tuvo conflictos únicamente en `docs/ai/DECISIONS.md` y
+`docs/ai/HANDOFF.md`; se conservaron ambos bloques documentales de main y de
+Financieros. `public/build/` quedó integrado y fue regenerado/verificado con
+Node 22; no se ocultaron ni restauraron manualmente manifests o assets.
+
+### Hallazgos P1–P6 del anexo
+
+| Hallazgo | Diagnóstico y corrección | Evidencia focal |
+| --- | --- | --- |
+| P1 — `activeIndex()` | Corregida la llamada con aridad incompleta: la clave se separa en `portfolio_key` y `segment` antes de llamar a `resolve()`. Se cubren activos VN/VO, fecha anterior, fin exclusivo, transición y solapamiento fail-closed. | `FinancialCommissionAttributionServiceTest`: 9 tests, 22 assertions. |
+| P2 — rentabilidad consolidada | Añadido `profitability_eligible_amount_financed`; el indicador consolidado usa solo el importe financiado elegible para bloque 2, queda etiquetado como informativo y no recalcula incentivos. Se cubre interés excluido. | `CommercialCommissionDashboardTest`: 73 tests, 643 assertions. |
+| P3 — candidato obsoleto | `financialDashboardIntegrityIssues()` consulta el `contract_verified` vigente. Si se desactiva tras preparar un candidato, aprobación/exportación/auditoría/pestaña general fallan cerrado; los snapshots definitivos históricos se conservan. | `CommissionScopeApproverTest`: 31 tests, 297 assertions; cierres 25/25 y auditoría 7/7. |
+| P4 — origen y cartera | Los agregadores conservan cartera, etiqueta, responsable original/efectivo, zona y delegación. VN es transversal; mezclas explícitas muestran `Varias carteras`/`Varias zonas`, sin seleccionar la primera fila. | Dashboard y prueba de agregación mixta; HTML valida `VN financiada (transversal)`. |
+| P5 — XLSX | `Financieros` mantiene su formato histórico. `Financieros detalle` identifica tipo de fila, responsables, cartera, regla, financiado elegible B2, coeficientes decimales y observaciones de no suma; `Detalle financieros` conserva origen/efectivo y vigencia. | ZIP XLSX real inspeccionado en `CommissionScopeApproverTest`. |
+| P6 — concurrencia/integridad | La transición ya usa transacción, `lockForUpdate()` y unicidad. Se corrige la debilidad de cartera sin fila ancla: falla cerrado y preserva el origen al crear una transición. La suite local usa SQLite aislado; queda pendiente repetir concurrencia con MariaDB/MySQL equivalente antes de producción. | Migración 2/2; unidad de atribución 9/9. |
+
+### Seguridad, rendimiento y base de datos
+
+No se añadieron migraciones en esta fase: las dos migraciones aditivas ya
+formaban parte del commit financiero incorporado y solo se probaron en la base
+efímera del worktree. No se ejecutó ninguna migración persistente ni rollback
+productivo. No hay consultas remotas nuevas; `activeIndex()` y el dashboard
+mantienen una carga por periodo y resolución en memoria. El bloqueo P3 evita
+publicar una proyección cuyo contrato vigente ya no está habilitado.
+
+El preflight del baseline terminó correctamente. En integración, las
+dependencias `vendor` y `node_modules` se copiaron desde ese baseline con
+`composer.lock`/`package-lock.json` idénticos porque `setup-worktree.ps1` quedó
+bloqueado por Composer esperando red; la reejecución offline se canceló sin
+modificar código. El preflight de integración pasó aislamiento, herramientas,
+dependencias y Laravel, pero terminó `PREFLIGHT_STATUS=BLOCKED` por la evidencia
+de provenance ausente. Las pruebas siguientes se ejecutaron con los wrappers
+oficiales, que reconfiguran el proceso aislado en cada ejecución; esta
+limitación no se presenta como un `READY` ficticio.
+
+### Validación focal y assets
+
+- `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
+- `FinancialCommissionAttributionMigrationTest`: 2/2, 16 assertions.
+- `SalesforceOpportunitySyncServiceTest`: 22/22, 157 assertions; no se activó
+  Salesforce ni se hicieron llamadas externas.
+- `npm run build`: correcto con Vite 8.3.4/Node 22.12.0.
+- `node --test tests/js/compiled-assets.test.mjs`: 9/9.
+- `npm run verify:assets`: correcto; manifests, fuentes y referencias están
+  sincronizados.
+- Pint y `php -l` sobre los PHP afectados: correctos; `git diff --check`:
+  correcto.
+
+La suite base sobre `9baecc08e882291d06971c45fd8e8d090c0366fd` obtuvo 2.078
+tests: 2.011 correctos, 17 fallos, 49 errores, 1 omitido y 22 risky. La suite
+de `origin/main` obtuvo 2.097 tests: 2.068 correctos, 15 fallos, 13 errores, 1
+omitido y 17 risky. Ambas mantienen los fallos transversales de scheduler/
+operaciones y el error `SeoExecutiveDailyEmailTest` con `Unsupported mail
+transport []`; no se envió correo real ni se cambió el transporte fuera del
+alcance financiero. El benchmark de main registró
+`validation_ms=23603.39`, `overview_ms=0.76`, `http_ms=797.64`,
+`http_queries=17`, `peak_memory_mb=208.0`.
+
+La suite integrada después del cherry-pick y de las correcciones P1–P6 obtuvo
+2.121 tests: 2.092 correctos, 15 fallos, 13 errores, 1 omitido y 17 risky;
+18151 assertions y 367962 ms. Los 28 resultados no exitosos son exactamente
+los mismos que en `origin/main`: los 15 fallos pertenecen a
+`OperationalMonitorSchedulerTest` (10 casos, incluidos tres datasets)
+y `OperationalTaskReviewTest` (5 casos), por fallos de configuración o
+persistencia del scheduler operacional; los 13 errores son
+`CampaignPublicationRetryTest::test_real_operational_reservation_serializes_two_attribution_requests`,
+`OperationalMonitorSchedulerTest::test_scheduler_really_reports_a_technical_monitor_failure`,
+`OperationalMonitorSchedulerTest::test_scheduler_mode_does_not_expand_the_catalog_or_override_busy_monitor`,
+los tres datasets de `test_historical_failure_requires_real_recovery_and_preserves_history`,
+seis escenarios de `OperationalTaskReviewTest` bloqueados por
+`Tarea no habilitada para el scheduler` (`test_failed_first_attempt_is_an_incident_even_before_initial_deadline`,
+`test_release_requires_confirmation_closed_reason_and_an_orphan_candidate`,
+`test_release_does_not_remove_reservation_when_audit_cannot_be_persisted`,
+`test_recovery_of_one_task_does_not_increment_other_stale_alerts`,
+`test_initial_margin_never_resolves_a_preexisting_alert_without_real_evidence`,
+`test_queued_retry_does_not_hide_an_unresolved_failure_with_a_recent_old_success`), además de
+`SeoExecutiveDailyEmailTest::test_mailable_has_stable_subject_html_text_dashboard_link_and_escaped_content`
+por `Unsupported mail transport []`. Los 17 risky coinciden con main y el
+reporter oficial solo expone el contador, no el nombre de cada caso; se
+clasifican como deuda transversal preexistente, sin casos financieros en la
+lista de fallos o errores. El benchmark integrado registró
+`validation_ms=3841.23`, `overview_ms=0.22`, `http_ms=40.65`,
+`http_queries=17`, `peak_memory_mb=208.0`.
+
+Comparativa reproducible de la misma ejecución: base
+`9baecc08e882291d06971c45fd8e8d090c0366fd` = 2.078/2.011/17/49/1/22;
+main usado como base de integración `8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`
+= 2.097/2.068/15/13/1/17; integración funcional en el commit local final
+de esta fase + P1–P6 = 2.121/2.092/15/13/1/17 (tests/pasados/fallos/errores/
+omitidos/risky). Durante la ejecución la referencia remota local avanzó a
+`cfb39256cc998485cb3773fbfac744e053befd6e`; no se hizo rebase automático para
+no mezclar 36 commits posteriores ni invalidar esta comparación. Una nueva
+integración sobre esa referencia debe tratarse como ejecución distinta.
+
+`composer audit --locked --no-dev --format=plain` terminó con código 1 y
+detectó 28 avisos en 7 paquetes transitorios (Guzzle y componentes Symfony).
+No se actualizó el lockfile en esta fase: es una remediación transversal que
+debe planificarse y probarse por separado antes de producción.
+
+La suite documental local sigue pendiente porque el entorno no expone un
+intérprete Python utilizable. Se invocó `report_docs_maintainer`, pero solo pudo
+inspeccionar la rama financiera original `8716961a` y no modificó archivos de la
+integración; señaló la necesidad de distinguir explícitamente la conciliación
+histórica de julio de la ausencia de sincronización en esta fase. Se aplicó ese
+ajuste y el procedimiento manual de fallback sobre
+`docs/informe-comisiones-financieras.md` y `docs/matriz-trazabilidad-kpi.md`.
+No se modifica `PROJECT_CONTEXT.md`: no cambia la arquitectura general ni una
+convención transversal.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials
+Docs-Matrix-Reason: La fase corrige la trazabilidad temporal, el denominador informativo, la exposición XLSX y el fail-closed de candidatos VN/VO.
+Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php"]
+
 ## 2026-12-15 — corrección de identidad de matching y admisión operativa de Campañas
 
 ### Resumen y alcance

@@ -131,14 +131,14 @@
         <div class="panel-title">
             <div>
                 <h2>Total consolidado por responsable</h2>
-                <div class="small">Una fila por persona beneficiaria. No sumar esta tabla con la tabla de segmentos.</div>
+                <div class="small">Una fila por persona beneficiaria. No sumar esta tabla con la tabla de segmentos. La rentabilidad informativa usa solo el importe financiado elegible para el bloque 2 y no recalcula incentivos.</div>
             </div>
         </div>
         <div class="table-shell area-manager-summary-shell">
             <table data-sortable-table="financial-consolidated-summary">
                 <thead><tr>
                     <th>Responsable</th><th class="num">Ops.</th><th class="num">Imp. total</th>
-                    <th class="num">Imp. financiado</th><th class="num">% financiado informativo</th>
+                    <th class="num">Imp. financiado</th><th class="num">Financiado elegible B2</th><th class="num">% financiado informativo</th><th class="num">Rentabilidad informativa (elegible B2)</th>
                     <th class="num">Bloque 1</th><th class="num">Bloque 2</th><th class="num">Bloque 3</th>
                     <th class="num">Total consolidado</th>
                 </tr></thead>
@@ -149,7 +149,9 @@
                         <td class="num">{{ number_format((int) ($row['operations_count'] ?? 0), 0, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) ($row['amount_total'] ?? 0), 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) ($row['amount_financed'] ?? 0), 2, ',', '.') }}</td>
+                        <td class="num">{{ number_format((float) ($row['profitability_eligible_amount_financed'] ?? 0), 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) ($row['financed_percentage'] ?? 0), 2, ',', '.') }}%</td>
+                        <td class="num">{{ number_format((float) ($row['profitability_percentage'] ?? 0), 2, ',', '.') }}%</td>
                         <td class="num">{{ number_format((float) ($row['block_1_commission'] ?? 0), 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) ($row['block_2_commission'] ?? 0), 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) ($row['block_3_commission'] ?? 0), 2, ',', '.') }}</td>
@@ -270,7 +272,7 @@
                 <tbody data-sort-body="financial-delegations">
                 @foreach ($financialDelegationRows as $row)
                     <tr>
-                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ ($row['portfolio_key'] ?? null) === 'vn_financiado' ? 'VN financiada (transversal)' : ($row['original_responsible_label'] ?? $row['zone_name'] ?? '-') }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
+                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ $row['portfolio_label'] ?? '-' }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
                         <td class="num">{{ number_format((int) $row['operations_count'], 0, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) $row['amount_total'], 2, ',', '.') }}</td>
                         <td class="num">{{ number_format((float) $row['amount_financed'], 2, ',', '.') }}</td>
@@ -311,7 +313,7 @@
                 <tbody data-sort-body="financial-detail">
                 @foreach ($financialDetailRows as $row)
                     <tr>
-                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ ($row['portfolio_key'] ?? null) === 'vn_financiado' ? 'VN financiada (transversal)' : ($row['original_responsible_label'] ?? $row['zone_name'] ?? '-') }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
+                        <td>{{ $row['summary_label'] }}</td>@if ($financialHasSegments)<td>{{ $row['segment_label'] ?? $row['segment'] ?? '-' }}</td><td>{{ $row['portfolio_label'] ?? '-' }}</td>@endif<td>{{ $row['delegation_name'] }}</td>
                         <td>{{ $row['opportunity_id'] }}</td><td>{{ $row['opportunity_name'] }}</td>
                         <td>{{ $row['interest_rate'] !== '' ? $row['interest_rate'] : '-' }}</td>
                         <td>{{ $row['profitability_reason'] }}</td>

@@ -90,6 +90,73 @@ class FinancialCommissionAttributionServiceTest extends TestCase
         $this->assertSame([], $index['invalid']);
     }
 
+    public function test_active_index_resolves_each_seeded_vn_vo_portfolio_on_the_requested_date(): void
+    {
+        $result = app(FinancialCommissionAttributionService::class)->activeIndex('2026-12-15');
+
+        $this->assertSame('denisse_aguirre', $result['attributions']->get('vn_financiado|vn')?->effective_responsible_key);
+        $this->assertSame('denisse_aguirre', $result['attributions']->get('zona_cristina|vo')?->effective_responsible_key);
+        $this->assertSame([], $result['overlaps']);
+        $this->assertSame([], $result['invalid']);
+    }
+
+    public function test_active_index_respects_pre_start_exclusive_end_and_post_transition_dates(): void
+    {
+        $service = app(FinancialCommissionAttributionService::class);
+        $service->transition(
+            'zona_cristina',
+            'vo',
+            '2027-06-15',
+            'zona_cristina',
+            'Cristina',
+            'Retorno futuro para validar activeIndex.',
+        );
+
+        $this->assertEmpty($service->activeIndex('2026-11-30')['attributions']);
+        $this->assertSame(
+            'denisse_aguirre',
+            $service->activeIndex('2027-06-14')['attributions']->get('zona_cristina|vo')?->effective_responsible_key,
+        );
+        $this->assertSame(
+            'zona_cristina',
+            $service->activeIndex('2027-06-15')['attributions']->get('zona_cristina|vo')?->effective_responsible_key,
+        );
+    }
+
+    public function test_active_index_fails_closed_when_periods_overlap(): void
+    {
+        CommercialCommissionFinancialAttribution::query()->create([
+            'portfolio_key' => 'zona_cristina',
+            'segment' => 'vo',
+            'original_responsible_key' => 'zona_cristina',
+            'original_responsible_label' => 'Cristina',
+            'effective_responsible_key' => 'otro_responsable',
+            'effective_responsible_label' => 'Otro responsable',
+            'effective_from' => '2026-12-15',
+            'effective_until' => null,
+            'reason' => 'Solapamiento sintético para auditoría.',
+        ]);
+
+        $result = app(FinancialCommissionAttributionService::class)->activeIndex('2026-12-15');
+
+        $this->assertContains('zona_cristina|vo', $result['overlaps']);
+        $this->assertFalse($result['attributions']->has('zona_cristina|vo'));
+    }
+
+    public function test_transition_rejects_a_portfolio_without_an_anchor_period(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        app(FinancialCommissionAttributionService::class)->transition(
+            'sin_configurar',
+            'vo',
+            '2027-01-01',
+            'responsable',
+            'Responsable',
+            'No debe crear una cartera sin ancla.',
+        );
+    }
+
     public function test_invalid_interval_is_rejected_before_it_can_be_used_in_a_report(): void
     {
         $this->expectException(ValidationException::class);

@@ -30,7 +30,18 @@ class FinancialCommissionAttributionService
         $index = $this->periodIndex($date, $date->addDay());
         $attributions = collect($index['periods'])
             ->mapWithKeys(function (Collection $periods, string $key) use ($index, $date): array {
-                $attribution = $this->resolve($index, $key, $date);
+                $separator = strrpos($key, '|');
+                if ($separator === false) {
+                    return [];
+                }
+
+                $portfolioKey = substr($key, 0, $separator);
+                $segment = substr($key, $separator + 1);
+                if ($portfolioKey === '' || $segment === '') {
+                    return [];
+                }
+
+                $attribution = $this->resolve($index, $portfolioKey, $segment, $date);
 
                 return $attribution === null ? [] : [$key => $attribution];
             });
@@ -178,6 +189,12 @@ class FinancialCommissionAttributionService
                     ->orderBy('effective_from')
                     ->get();
 
+                if ($periods->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'portfolio_key' => 'No existe una configuración inicial para la cartera y segmento seleccionados.',
+                    ]);
+                }
+
                 if ($periods->contains(fn (CommercialCommissionFinancialAttribution $period): bool => $period->effective_until !== null
                     && ! $period->effective_until->greaterThan($period->effective_from))) {
                     throw ValidationException::withMessages([
@@ -216,11 +233,14 @@ class FinancialCommissionAttributionService
                     throw ValidationException::withMessages(['effective_from' => 'La vigencia se solapa con una atribucion futura existente.']);
                 }
 
+                $preservedOriginalResponsibleKey = $originalResponsibleKey ?? $current?->original_responsible_key;
+                $preservedOriginalResponsibleLabel = $originalResponsibleLabel ?? $current?->original_responsible_label;
+
                 return CommercialCommissionFinancialAttribution::query()->create([
                     'portfolio_key' => $portfolioKey,
                     'segment' => $segment,
-                    'original_responsible_key' => $originalResponsibleKey,
-                    'original_responsible_label' => $originalResponsibleLabel,
+                    'original_responsible_key' => $preservedOriginalResponsibleKey,
+                    'original_responsible_label' => $preservedOriginalResponsibleLabel,
                     'effective_responsible_key' => $effectiveResponsibleKey,
                     'effective_responsible_label' => $effectiveResponsibleLabel,
                     'effective_responsible_email' => $effectiveResponsibleEmail,

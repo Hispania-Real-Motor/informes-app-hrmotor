@@ -262,7 +262,9 @@ Para el bloque 2 solo entran operaciones con interes informado y distinto de
 
 ```text
 beneficio valido = comision financiera valida - descuento financiero valido
-rentabilidad = beneficio valido / importe financiado valido
+importe financiado elegible = suma de `importe_financiado` de operaciones con
+interes informado y no excluido
+rentabilidad = beneficio valido / importe financiado elegible
 bloque 2 = beneficio valido * incentivo de rentabilidad
 ```
 
@@ -317,15 +319,22 @@ El servicio construye una sola coleccion y deriva de ella:
   VN/VO y Opportunity IDs en revision.
 
 La UI muestra el desglose de segmentos y una tabla consolidada por responsable;
-no se deben sumar ambas tablas. La tabla por delegacion y el detalle presentan
-segmento y cartera original cuando aplica. El Blade solo presenta valores ya
+no se deben sumar ambas tablas. La tabla consolidada puede mostrar la
+rentabilidad informativa y el importe financiado elegible B2, pero esos campos
+no recalculan incentivos: los bloques se obtienen exclusivamente de los
+segmentos. La tabla por delegacion y el detalle presentan segmento, cartera
+original, responsable efectivo y delegación sin seleccionar arbitrariamente la
+primera cartera cuando hay valores mixtos. El Blade solo presenta valores ya
 calculados; las filas en revision no entran en `detail_rows`, pero sus IDs se
 conservan en diagnostico.
 
 El XLSX de Financieros usa la misma fuente que la pantalla: `Financieros` para
-el consolidado, `Financieros detalle` para segmentos/delegaciones y, cuando hay
-filas incluidas, `Detalle financieros` con estado de clasificacion,
-financiacion, cartera original y vigencia de atribucion. El endpoint usa el
+el consolidado histórico, `Financieros detalle` para segmentos/delegaciones y,
+cuando hay filas incluidas, `Detalle financieros` con estado de clasificacion,
+financiacion, responsable original/efectivo, cartera original y vigencia de atribucion. `Financieros detalle`
+identifica el tipo de fila, el denominador elegible B2 y las observaciones de
+no suma entre niveles. Los campos `Coeficiente incentivo bloque 1/2/3` conservan
+el decimal de configuración; los campos `%` son porcentajes. El endpoint usa el
 snapshot candidato/definitivo de `financials` si existe y, en su ausencia, el
 calculo live. Si `ready=false`, responde conflicto y no exporta. Un candidato
 obsoleto de diciembre no puede saltarse este control por ser una fila
@@ -368,10 +377,11 @@ exportación mantiene la autorización y los límites existentes y reutiliza un
 único payload de snapshot/live. Las mediciones realizadas son locales y
 orientativas, no un SLO productivo ni una carga representativa de Salesforce.
 
-## Conciliacion historica de julio de 2026
+## Evidencia historica — conciliacion de julio de 2026
 
-Tras la sincronizacion acotada, la comparacion entre la SOQL de contraste y la
-replica local por `Opportunity.Id` dio:
+En una auditoria historica anterior a esta fase, tras una sincronizacion
+acotada, la comparacion entre la SOQL de contraste y la replica local por
+`Opportunity.Id` dio:
 
 - SOQL de contraste Salesforce: 680 IDs.
 - Replica local: los mismos 680 IDs.
@@ -456,8 +466,9 @@ se refrescaba. La diferencia aproximada observada era `105.128,40 EUR`
 (`718.638,40 - ~613.510`), pero el corte anterior de produccion no se conservo y
 no es posible atribuir honestamente esa cifra a una lista exacta de IDs.
 
-En local, al inicio de la auditoria faltaban los 680 IDs de julio. Tras el
-resync, la comparacion por ID y campos economicos dio cero diferencias. El
+En aquella auditoria historica, al inicio faltaban los 680 IDs de julio. Tras
+el resync de esa auditoria, la comparacion por ID y campos economicos dio cero
+diferencias. El
 segundo defecto era independiente: Irene/Nuria se seleccionaban por el owner
 comercial, por lo que la regla especial no cubria sus delegaciones completas.
 
@@ -496,9 +507,25 @@ segmento, fecha efectiva, beneficiario, motivo y actor. No existe en esta
 fase un formulario público ni se crea un ReportUser real para Denisse; una
 fecha de retorno no se ejecuta por defecto.
 
-Discrepancia pendiente de presentacion: en la hoja `Financieros detalle`, los
-campos `Incentivo bloque 1/2/3` se escriben con el decimal crudo de
-configuracion (por ejemplo, `0.0125`), mientras la vista lo muestra como
-porcentaje multiplicado por 100. No se fija aqui una conversion normativa; hay
-que confirmar la unidad esperada del XLSX antes de tratarlo como contrato
-externo certificado.
+La unidad de `Financieros detalle` queda rotulada explícitamente: los campos
+`Coeficiente incentivo bloque 1/2/3` conservan el decimal crudo de configuración
+(por ejemplo, `0.0125`), mientras la vista muestra ese coeficiente multiplicado
+por 100 como porcentaje. Los ratios se identifican con `%` y el bloque 2 usa
+`Financiado elegible B2` como denominador. La hoja histórica `Financieros` no
+se amplía ni se altera.
+
+## Estabilización de candidatos y atribución temporal — fase 3
+
+Un candidato financiero de diciembre de 2026 o posterior solo es válido si la
+configuración vigente mantiene `contract_verified=true` y el snapshot conserva
+los marcadores VN/VO, contadores de revisión y desglose exigidos. Si el flag se
+desactiva después de preparar el candidato, la pestaña general vacía el
+desglose económico, la auditoría no proyecta filas, la exportación devuelve
+conflicto y la aprobación falla cerrado. Esta revalidación no se aplica a un
+snapshot definitivo histórico.
+
+Las vigencias se consultan una vez por informe y `activeIndex()` devuelve solo
+una atribución cuando la cartera/segmento no tiene solapamientos. Una transición
+debe partir de una fila ancla existente; se mantiene la transacción, el bloqueo
+de filas y la unicidad de fecha. No se ejecutaron migraciones, transiciones ni
+sincronizaciones productivas.

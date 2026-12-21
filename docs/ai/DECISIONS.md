@@ -1,5 +1,34 @@
 # Decisiones técnicas
 
+## 2026-12-16 — estabilización P1–P6 de Financieros VN/VO en integración
+
+- `activeIndex()` debe descomponer la clave de índice en cartera y segmento y
+  llamar a `resolve()` con su contrato completo. Una clave malformada o una
+  vigencia solapada no puede elegir beneficiario arbitrariamente.
+- El consolidado conserva una rentabilidad únicamente informativa: su
+  denominador es `profitability_eligible_amount_financed`, es decir, el importe
+  financiado de las operaciones elegibles para el bloque 2. El consolidado no
+  selecciona ni recalcula coeficientes de incentivo; los segmentos siguen siendo
+  la fuente económica.
+- La integridad de un candidato financiero no definitivo se comprueba contra
+  la configuración vigente de `contract_verified`, además de los marcadores
+  guardados en el snapshot. Si el flag se desactiva después de preparar el
+  candidato, aprobación, exportación, auditoría y pestaña financiera fallan
+  cerrado. Un snapshot definitivo histórico queda fuera de esta revalidación.
+- Cada nivel de agregación conserva `portfolio_key`, etiqueta de cartera,
+  responsable original, beneficiario efectivo, zona y delegación. Los valores
+  mixtos se muestran como `Varias carteras`/`Varias zonas`; nunca se toma la
+  primera fila como representante. VN financiada mantiene la etiqueta
+  transversal y no se presenta como cartera VO antigua.
+- La hoja histórica `Financieros` conserva sus dos columnas. El desglose nuevo
+  identifica tipo de fila, responsable efectivo/original, cartera, regla,
+  denominador elegible B2 y observación de no suma. Los incentivos se rotulan
+  como coeficientes decimales; los ratios y porcentajes se rotulan como tales.
+- `transition()` exige una fila ancla existente, mantiene la transacción,
+  `lockForUpdate()` y la unicidad de cartera/segmento/fecha. Una cartera no
+  configurada falla cerrado en vez de permitir que dos transiciones concurrentes
+  creen la primera vigencia sin ancla.
+
 ## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
 
 La identidad de una campaña no se considera global dentro de una plataforma.

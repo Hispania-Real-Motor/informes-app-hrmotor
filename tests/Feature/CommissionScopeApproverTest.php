@@ -11,18 +11,26 @@ use App\Services\Reports\CommercialCommissions\CommercialCommissionClosureServic
 use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
 use App\Services\Reports\FinancialCommissions\FinancialCommissionDashboardService;
 use App\Support\ReportUserAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use ZipArchive;
 
 class CommissionScopeApproverTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+        parent::tearDown();
+    }
 
     private function user(string $role = 'financial'): ReportUser
     {
@@ -317,6 +325,79 @@ class CommissionScopeApproverTest extends TestCase
             ->assertOk();
     }
 
+    public function test_pending_december_candidate_is_invalidated_everywhere_when_contract_flag_is_disabled(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-05 10:00:00');
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $auditor = $this->user(ReportUser::ROLE_COMMISSION_AUDITOR);
+        $this->assign('financials', $auditor);
+        $dashboard = [
+            'month' => '2026-12',
+            'month_label' => 'diciembre 2026',
+            'ready' => true,
+            'issues' => [],
+            'warnings' => [],
+            'diagnostics' => [
+                'vehicle_classification_required' => true,
+                'vehicle_classification_contract_verified' => true,
+                'vehicle_classification_review_operations_count' => 0,
+                'attribution_review_operations_count' => 0,
+            ],
+            'summary_rows' => [['summary_label' => 'Snapshot stale', 'final_commission' => 903.31]],
+            'segment_summary_rows' => [['summary_label' => 'Snapshot stale', 'segment' => 'vn', 'final_commission' => 903.31]],
+            'delegation_rows' => [],
+            'detail_rows' => [['opportunity_id' => 'STALE-CONTRACT-FLAG']],
+        ];
+        $closure = CommercialCommissionClosure::create([
+            'month' => '2026-12',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            'component_statuses' => array_fill_keys(['sales', 'incentives'], true),
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::create([
+            'closure_id' => $closure->id,
+            'month' => '2026-12',
+            'version' => 1,
+            'formula_version' => 'stale-contract-flag',
+            'data_cutoff_at' => now(),
+            'payload' => ['financials' => $dashboard],
+            'created_at' => now(),
+        ]);
+
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', false);
+
+        $this->login($admin)
+            ->get('/informes/comisiones-comerciales?tab=financials&month=2026-12')
+            ->assertOk()
+            ->assertViewHas('financialDashboard', fn (array $payload): bool => ($payload['ready'] ?? null) === false
+                && ($payload['summary_rows'] ?? null) === []
+                && collect($payload['issues'] ?? [])->contains(fn (string $issue): bool => str_contains($issue, 'configuración vigente')))
+            ->assertDontSee('STALE-CONTRACT-FLAG');
+
+        $this->login($auditor)
+            ->get('/informes/comisiones-comerciales?tab=financials&audit_scope=financials&month=2026-12')
+            ->assertOk()
+            ->assertViewHas('auditProjection', fn (array $projection): bool => data_get($projection, 'scope.available') === false
+                && data_get($projection, 'scope.rows') === [])
+            ->assertViewHas('financialApprovalDashboard', null)
+            ->assertDontSee('STALE-CONTRACT-FLAG');
+
+        $this->login($auditor)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-12')
+            ->assertStatus(409);
+
+        try {
+            app(CommercialCommissionClosureService::class)->approve('2026-12', CommercialCommissionClosure::SCOPE_FINANCIALS, $admin);
+            $this->fail('Un candidato con el flag de contrato desactivado no debe aprobarse.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('debe prepararse de nuevo', $exception->getMessage());
+        }
+
+        $this->assertSame(CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $closure->fresh()->status);
+    }
+
     public function test_assigned_financial_auditor_export_contains_consolidated_segment_and_detail_sheets(): void
     {
         config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
@@ -366,8 +447,14 @@ class CommissionScopeApproverTest extends TestCase
         $this->assertStringContainsString('Denisse Aguirre', $summarySheet);
         $this->assertStringContainsString('VN', $segmentSheet);
         $this->assertStringContainsString('VO', $segmentSheet);
+        $this->assertStringContainsString('Responsable original', $segmentSheet);
+        $this->assertStringContainsString('Financiado elegible B2', $segmentSheet);
+        $this->assertStringContainsString('Coeficiente incentivo bloque 1', $segmentSheet);
+        $this->assertStringContainsString('Desglose de segmento', $segmentSheet);
         $this->assertStringContainsString('XLSX-VN-DENISSE', $detailSheet);
         $this->assertStringContainsString('XLSX-VO-DENISSE', $detailSheet);
+        $this->assertStringContainsString('Responsable original', $detailSheet);
+        $this->assertStringContainsString('VN financiada (transversal)', $detailSheet);
     }
 
     public function test_assigned_financial_auditor_uses_live_detail_after_reopening_instead_of_historical_snapshot(): void

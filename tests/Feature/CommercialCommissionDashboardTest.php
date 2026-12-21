@@ -830,6 +830,12 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertNotNull($denisseVo);
         $this->assertSame('denisse.aguirre@hrmotor.com', $denisseVn['responsible_email']);
         $this->assertSame('denisse.aguirre@hrmotor.com', $denisseVo['responsible_email']);
+        $this->assertSame('vn_financiado', $denisseVn['portfolio_key']);
+        $this->assertSame('VN financiada (transversal)', $denisseVn['portfolio_label']);
+        $this->assertNull($denisseVn['original_responsible_label']);
+        $this->assertSame('zona_cristina', $denisseVo['portfolio_key']);
+        $this->assertSame('Cristina', $denisseVo['portfolio_label']);
+        $this->assertSame('Cristina', $denisseVo['original_responsible_label']);
         $this->assertEqualsWithDelta(223.0, $denisseVn['final_commission'], 0.001);
         $this->assertEqualsWithDelta(100.0, $denisseVo['final_commission'], 0.001);
         $this->assertEqualsWithDelta(323.0, $denisse['final_commission'], 0.001);
@@ -852,6 +858,12 @@ class CommercialCommissionDashboardTest extends TestCase
             ['FIN-DEC-VN-CRISTINA', 'FIN-DEC-VN-CARLOS', 'FIN-DEC-VO-CRISTINA', 'FIN-DEC-VO-CARLOS'],
             collect($payload['detail_rows'])->pluck('opportunity_id')->all(),
         );
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales?tab=financials&month=2026-12')
+            ->assertOk()
+            ->assertSee('VN financiada (transversal)')
+            ->assertSee('Cartera original');
     }
 
     public function test_dashboard_financieros_aplica_tramos_independientes_por_segmento(): void
@@ -907,6 +919,62 @@ class CommercialCommissionDashboardTest extends TestCase
             collect($payload['summary_rows'])->firstWhere('responsible_key', 'denisse_aguirre')['final_commission'],
             0.001,
         );
+    }
+
+    public function test_dashboard_financieros_usa_solo_financiado_elegible_para_rentabilidad_consolidada(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        foreach ([
+            ['id' => 'FIN-PROFIT-ELIGIBLE', 'interest' => '6,99%', 'financed' => 100, 'commission' => 100],
+            ['id' => 'FIN-PROFIT-EXCLUDED', 'interest' => '3,99%', 'financed' => 900, 'commission' => 900],
+        ] as $operation) {
+            SalesforceOpportunity::query()->create([
+                'salesforce_id' => $operation['id'],
+                'name' => $operation['id'],
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'opportunity_record_type_formula' => 'Venta',
+                'owner_delegation' => 'Bilbao',
+                'financial_zone' => 'Zona Cristina',
+                'financial_vehicle_segment' => 'vn',
+                'financial_financing_status' => 'financed',
+                'opo_for_importe_total' => 1000,
+                'importe_financiado' => $operation['financed'],
+                'financial_commission' => $operation['commission'],
+                'financial_discount' => 0,
+                'garantia_total' => 0,
+                'interest_rate' => $operation['interest'],
+                'cv_signed_date' => '2026-12-15',
+            ]);
+        }
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+        $segment = collect($payload['segment_summary_rows'])->firstWhere('segment', 'vn');
+        $consolidated = collect($payload['summary_rows'])->firstWhere('responsible_key', 'denisse_aguirre');
+
+        $this->assertSame(1, $payload['diagnostics']['profitability_eligible_operations_count']);
+        $this->assertEqualsWithDelta(100.0, $segment['profitability_eligible_amount_financed'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $segment['profitability_percentage'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $consolidated['profitability_eligible_amount_financed'], 0.001);
+        $this->assertEqualsWithDelta(100.0, $consolidated['profitability_percentage'], 0.001);
+        $this->assertNull($consolidated['profitability_incentive']);
+    }
+
+    public function test_financial_aggregation_labels_mixed_portfolios_instead_of_selecting_the_first(): void
+    {
+        $method = (new \ReflectionClass(FinancialCommissionDashboardService::class))->getMethod('sourceSummary');
+        $method->setAccessible(true);
+
+        $summary = $method->invoke(app(FinancialCommissionDashboardService::class), collect([
+            ['portfolio_key' => 'vn_financiado', 'original_responsible_label' => null, 'zone_name' => 'Zona Cristina'],
+            ['portfolio_key' => 'zona_cristina', 'original_responsible_label' => 'Cristina', 'zone_name' => 'Zona Cristina'],
+        ]));
+
+        $this->assertNull($summary['portfolio_key']);
+        $this->assertSame('Varias carteras', $summary['portfolio_label']);
+        $this->assertSame(['vn_financiado', 'zona_cristina'], $summary['portfolio_keys']);
+        $this->assertSame('Cristina', $summary['original_responsible_label']);
     }
 
     public function test_dashboard_financieros_resuelve_el_beneficiario_por_fecha_de_operacion_en_un_mismo_mes(): void

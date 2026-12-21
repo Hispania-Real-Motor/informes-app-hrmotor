@@ -153,6 +153,10 @@ class CommercialCommissionDashboardController extends Controller
                             ...$existingIssues,
                             ...$snapshotIssues,
                         ])),
+                        'summary_rows' => [],
+                        'segment_summary_rows' => [],
+                        'delegation_rows' => [],
+                        'detail_rows' => [],
                     ];
                 }
             }
@@ -890,11 +894,16 @@ class CommercialCommissionDashboardController extends Controller
                 (string) ($payload['month'] ?? '-'),
                 'Segmento',
                 (string) ($row['summary_label'] ?? '-'),
+                (string) ($row['original_responsible_label'] ?? '-'),
                 (string) ($row['segment_label'] ?? $row['segment'] ?? '-'),
+                (string) ($row['portfolio_label'] ?? '-'),
                 '-',
+                (string) ($row['commission_mode'] ?? '-'),
+                $percent(((float) ($row['special_responsible_percent'] ?? 0)) * 100),
                 (int) ($row['operations_count'] ?? 0),
                 $money($row['amount_total'] ?? 0),
                 $money($row['amount_financed'] ?? 0),
+                $money($row['profitability_eligible_amount_financed'] ?? 0),
                 $percent($row['financed_percentage'] ?? null),
                 $money($row['financial_commission_total'] ?? 0),
                 $money($row['financial_discount_total'] ?? 0),
@@ -909,7 +918,7 @@ class CommercialCommissionDashboardController extends Controller
                 $percent($row['guarantee_incentive'] ?? null),
                 $money($row['block_3_commission'] ?? 0),
                 $money($row['final_commission'] ?? 0),
-                'Desglose; no sumar con Total responsable',
+                'Desglose de segmento; no sumar con Total responsable, delegaciones ni detalle.',
             ];
         }
 
@@ -918,11 +927,16 @@ class CommercialCommissionDashboardController extends Controller
                 (string) ($payload['month'] ?? '-'),
                 'Delegación',
                 (string) ($row['summary_label'] ?? '-'),
+                (string) ($row['original_responsible_label'] ?? '-'),
                 (string) ($row['segment_label'] ?? $row['segment'] ?? '-'),
+                (string) ($row['portfolio_label'] ?? '-'),
                 (string) ($row['delegation_name'] ?? '-'),
+                (string) ($row['commission_mode'] ?? '-'),
+                $percent(((float) ($row['special_responsible_percent'] ?? 0)) * 100),
                 (int) ($row['operations_count'] ?? 0),
                 $money($row['amount_total'] ?? 0),
                 $money($row['amount_financed'] ?? 0),
+                $money($row['profitability_eligible_amount_financed'] ?? 0),
                 $percent($row['financed_percentage'] ?? null),
                 $money($row['financial_commission_total'] ?? 0),
                 $money($row['financial_discount_total'] ?? 0),
@@ -937,17 +951,18 @@ class CommercialCommissionDashboardController extends Controller
                 $percent($row['guarantee_incentive'] ?? null),
                 $money($row['block_3_commission'] ?? 0),
                 $money($row['final_commission'] ?? 0),
-                implode(', ', $row['opportunity_ids'] ?? []),
+                'Desglose de delegación; no sumar con Total responsable, segmentos ni detalle. IDs: '.implode(', ', $row['opportunity_ids'] ?? []),
             ];
         }
 
         return [
             'name' => 'Financieros detalle',
             'headers' => [
-                'Periodo', 'Tipo de fila', 'Responsable', 'Segmento', 'Delegacion', 'Ops.',
-                'Imp. total', 'Imp. financiado', '% financiado', 'Com. financiera', 'Desc. financiera',
-                'Com. neta', 'Incentivo bloque 1', 'Bloque 1', '% rentabilidad', 'Incentivo bloque 2',
-                'Bloque 2', 'Garantia', '% garantias', 'Incentivo bloque 3', 'Bloque 3', 'Comision final',
+                'Periodo', 'Tipo de fila', 'Responsable efectivo', 'Responsable original', 'Segmento', 'Cartera', 'Delegacion',
+                'Regla/mode', '% regla especial', 'Ops.', 'Imp. total', 'Imp. financiado', 'Financiado elegible B2', '% financiado',
+                'Com. financiera', 'Desc. financiera', 'Com. neta', 'Coeficiente incentivo bloque 1', 'Bloque 1',
+                '% rentabilidad (elegible B2)', 'Coeficiente incentivo bloque 2', 'Bloque 2', 'Garantia', '% garantias',
+                'Coeficiente incentivo bloque 3', 'Bloque 3', 'Comision final',
                 'Opportunity IDs / Observaciones',
             ],
             'rows' => $rows,
@@ -960,7 +975,7 @@ class CommercialCommissionDashboardController extends Controller
         return [
             'name' => 'Detalle financieros',
             'headers' => [
-                'Periodo', 'Responsable efectivo', 'Email responsable', 'Segmento', 'Cartera original', 'Delegacion',
+                'Periodo', 'Responsable efectivo', 'Email responsable', 'Responsable original', 'Segmento', 'Cartera original', 'Delegacion',
                 'Opportunity ID', 'Opportunity', 'Estado clasificación', 'Estado financiación',
                 'Tipo interes', 'Estado bloque 2', 'Imp. total', 'Imp. financiado',
                 'Com. financiera', 'Desc. financiera', 'Garantia', 'Vigencia atribucion',
@@ -973,10 +988,9 @@ class CommercialCommissionDashboardController extends Controller
                     (string) ($payload['month'] ?? '-'),
                     (string) ($row['summary_label'] ?? '-'),
                     (string) ($row['responsible_email'] ?? '-'),
+                    (string) ($row['original_responsible_label'] ?? '-'),
                     (string) ($row['segment_label'] ?? $row['segment'] ?? 'Histórico'),
-                    ($row['portfolio_key'] ?? null) === 'vn_financiado'
-                        ? 'VN financiada (transversal)'
-                        : (string) ($row['original_responsible_label'] ?? $row['zone_name'] ?? '-'),
+                    (string) ($row['portfolio_label'] ?? $row['original_responsible_label'] ?? '-'),
                     (string) ($row['delegation_name'] ?? '-'),
                     (string) ($row['opportunity_id'] ?? '-'),
                     (string) ($row['opportunity_name'] ?? '-'),

@@ -277,6 +277,7 @@ class FinancialCommissionDashboardService
             'attribution_effective_from' => null,
             'attribution_effective_until' => null,
             'attribution_reason' => null,
+            'portfolio_label' => null,
         ];
 
         if (! $requiresVehicleClassification) {
@@ -318,6 +319,7 @@ class FinancialCommissionDashboardService
             }
 
             $row['portfolio_key'] = self::VN_FINANCED_PORTFOLIO;
+            $row['portfolio_label'] = 'VN financiada (transversal)';
 
             return $this->applyAttribution(
                 $row,
@@ -342,6 +344,7 @@ class FinancialCommissionDashboardService
         }
 
         $row['portfolio_key'] = 'zona_cristina';
+        $row['portfolio_label'] = (string) ($row['original_responsible_label'] ?? 'Cristina');
         $row['segment'] = self::SEGMENT_VO;
         $row['segment_label'] = $this->segmentLabel(self::SEGMENT_VO);
 
@@ -370,6 +373,8 @@ class FinancialCommissionDashboardService
         $row['responsible_key'] = (string) $attribution->effective_responsible_key;
         $row['summary_label'] = (string) $attribution->effective_responsible_label;
         $row['responsible_email'] = $attribution->effective_responsible_email;
+        $row['original_responsible_key'] = $attribution->original_responsible_key;
+        $row['original_responsible_label'] = $attribution->original_responsible_label;
         $row['attribution_effective_from'] = $attribution->effective_from?->toDateString();
         $row['attribution_effective_until'] = $attribution->effective_until?->toDateString();
         $row['attribution_reason'] = (string) $attribution->reason;
@@ -431,6 +436,7 @@ class FinancialCommissionDashboardService
                     'profitability_excluded_operations_count',
                     'amount_total',
                     'amount_financed',
+                    'profitability_eligible_amount_financed',
                     'financial_commission_total',
                     'financial_discount_total',
                     'net_commission',
@@ -449,8 +455,8 @@ class FinancialCommissionDashboardService
                 $consolidated['financed_percentage'] = $consolidated['amount_total'] > 0
                     ? round(($consolidated['amount_financed'] / $consolidated['amount_total']) * 100, 2)
                     : 0.0;
-                $consolidated['profitability_percentage'] = $consolidated['amount_financed'] > 0
-                    ? round(($consolidated['valid_financial_benefit'] / $consolidated['amount_financed']) * 100, 2)
+                $consolidated['profitability_percentage'] = $consolidated['profitability_eligible_amount_financed'] > 0
+                    ? round(($consolidated['valid_financial_benefit'] / $consolidated['profitability_eligible_amount_financed']) * 100, 2)
                     : 0.0;
                 $consolidated['guarantee_percentage'] = $consolidated['amount_financed'] > 0
                     ? round(($consolidated['premium_guarantee_total'] / $consolidated['amount_financed']) * 100, 2)
@@ -461,7 +467,7 @@ class FinancialCommissionDashboardService
                     'responsible_key' => (string) data_get($first, 'responsible_key'),
                     'summary_label' => (string) data_get($first, 'summary_label'),
                     'responsible_email' => data_get($first, 'responsible_email'),
-                    'zone_name' => 'Varias carteras',
+                    ...$this->sourceSummary($rows),
                     'commission_mode' => 'segmented',
                     // These coefficients are intentionally not selected from a
                     // combined ratio. The segment rows are the source for each
@@ -495,10 +501,10 @@ class FinancialCommissionDashboardService
 
         return [
             ...$metrics,
+            ...$this->sourceSummary($rows),
             'responsible_key' => $responsibleKey,
             'summary_label' => trim((string) data_get($specialRule, 'label')) ?: (string) data_get($rows->first(), 'summary_label'),
             'responsible_email' => data_get($rows->first(), 'responsible_email'),
-            'zone_name' => (string) data_get($rows->first(), 'zone_name'),
             'segment' => (string) data_get($rows->first(), 'segment', 'legacy'),
             'segment_label' => data_get($rows->first(), 'segment_label'),
             'commission_mode' => $usesSpecialRule ? 'net_percentage' : 'standard_blocks',
@@ -526,10 +532,10 @@ class FinancialCommissionDashboardService
 
         return [
             ...$metrics,
+            ...$this->sourceSummary($rows),
             'responsible_key' => (string) data_get($rows->first(), 'responsible_key'),
             'summary_label' => (string) ($parent['summary_label'] ?? data_get($rows->first(), 'summary_label')),
             'responsible_email' => $parent['responsible_email'] ?? data_get($rows->first(), 'responsible_email'),
-            'zone_name' => (string) data_get($rows->first(), 'zone_name'),
             'segment' => (string) data_get($rows->first(), 'segment', 'legacy'),
             'segment_label' => data_get($rows->first(), 'segment_label'),
             'delegation_name' => (string) data_get($rows->first(), 'delegation_name'),
@@ -568,6 +574,7 @@ class FinancialCommissionDashboardService
             'profitability_excluded_operations_count' => $rows->count() - $profitabilityRows->count(),
             'amount_total' => $amountTotal,
             'amount_financed' => $amountFinanced,
+            'profitability_eligible_amount_financed' => $validFinanced,
             'financed_percentage' => $amountTotal > 0 ? round(($amountFinanced / $amountTotal) * 100, 2) : 0.0,
             'financial_commission_total' => $financialCommission,
             'financial_discount_total' => $financialDiscount,
@@ -576,6 +583,55 @@ class FinancialCommissionDashboardService
             'profitability_percentage' => $validFinanced > 0 ? round(($validBenefit / $validFinanced) * 100, 2) : 0.0,
             'premium_guarantee_total' => $premiumGuarantee,
             'guarantee_percentage' => $amountFinanced > 0 ? round(($premiumGuarantee / $amountFinanced) * 100, 2) : 0.0,
+        ];
+    }
+
+    /**
+     * Keeps the source portfolio and original beneficiary auditable at every
+     * aggregation level. Mixed values are explicit instead of selecting the
+     * first row and presenting it as representative.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array<string, mixed>
+     */
+    private function sourceSummary(Collection $rows): array
+    {
+        $portfolioValues = $rows
+            ->map(fn (array $row): ?string => filled(trim((string) ($row['portfolio_key'] ?? '')))
+                ? trim((string) $row['portfolio_key'])
+                : null)
+            ->unique()
+            ->values();
+        $portfolioKeys = $portfolioValues->filter()->values();
+        $originalKeys = $rows->pluck('original_responsible_key')->filter()->map(fn (mixed $value): string => (string) $value)->unique()->values();
+        $originalLabels = $rows->pluck('original_responsible_label')->filter()->map(fn (mixed $value): string => trim((string) $value))->filter()->unique()->values();
+        $zoneNames = $rows->pluck('zone_name')->filter()->map(fn (mixed $value): string => trim((string) $value))->filter()->unique()->values();
+        $portfolioKey = $portfolioValues->count() === 1 ? $portfolioValues->first() : null;
+        $portfolioLabel = match (true) {
+            $portfolioValues->count() > 1 => 'Varias carteras',
+            $portfolioKey === self::VN_FINANCED_PORTFOLIO => 'VN financiada (transversal)',
+            $portfolioKey !== null && $originalLabels->count() === 1 => $originalLabels->first(),
+            $originalLabels->count() > 1 => 'Varias carteras',
+            $originalLabels->count() === 1 => $originalLabels->first(),
+            $zoneNames->count() > 1 => 'Varias zonas',
+            $zoneNames->count() === 1 => $zoneNames->first(),
+            default => null,
+        };
+
+        return [
+            'portfolio_key' => $portfolioKey,
+            'portfolio_label' => $portfolioLabel,
+            'portfolio_keys' => $portfolioKeys->all(),
+            'original_responsible_key' => $originalKeys->count() === 1 ? $originalKeys->first() : null,
+            'original_responsible_label' => $originalLabels->count() === 1
+                ? $originalLabels->first()
+                : ($originalLabels->count() > 1 ? 'Varias carteras' : null),
+            'original_responsible_keys' => $originalKeys->all(),
+            'original_responsible_labels' => $originalLabels->all(),
+            'zone_name' => $zoneNames->count() === 1
+                ? $zoneNames->first()
+                : ($zoneNames->count() > 1 ? 'Varias zonas' : null),
+            'zone_names' => $zoneNames->all(),
         ];
     }
 
