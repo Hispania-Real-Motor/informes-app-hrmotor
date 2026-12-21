@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports\CommercialCommissions;
 
+use App\Models\CommercialCommissionApprover;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionClosureEvent;
 use App\Models\CommercialCommissionSnapshot;
@@ -113,6 +114,7 @@ class CommercialCommissionClosureService
         $selected = $this->monthResolver->resolve($month);
         $this->assertScopeAvailableForMonth($scope, $selected);
         $this->assertNaturalMonthFinished($selected);
+        $this->assertOrdinaryDelegationsNotBlockedByExceptional($scope, $selected->format('Y-m'));
         $candidate = $this->buildSnapshotPayload($selected->format('Y-m'), $scope);
         if (! $candidate['readiness']['ready']) {
             throw ValidationException::withMessages([
@@ -133,6 +135,11 @@ class CommercialCommissionClosureService
 
         return DB::transaction(function () use ($selected, $scope, $components, $candidate, $user): CommercialCommissionClosure {
             $monthKey = $selected->format('Y-m');
+            if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                && $monthKey === self::EXCEPTIONAL_DELEGATIONS_MONTH) {
+                $this->lockDelegationsSettlementGuard();
+                $this->assertOrdinaryDelegationsNotBlockedByExceptional($scope, $monthKey);
+            }
             $closure = CommercialCommissionClosure::query()
                 ->where(['month' => $monthKey, 'closure_scope' => $scope])
                 ->lockForUpdate()
@@ -185,6 +192,7 @@ class CommercialCommissionClosureService
         string $month,
         string $authorizationReason,
         string $authorizationReference,
+        string $datasetFingerprint,
         bool $acceptProvisionalAmounts,
         bool $acceptCastellon,
         ReportUser $user,
@@ -218,6 +226,7 @@ class CommercialCommissionClosureService
         ])->exists()) {
             throw ValidationException::withMessages(['month' => 'La preparación extraordinaria ya existe y es inmutable. Debe abrirse una revisión autorizada posterior; no se puede sobrescribir.']);
         }
+        $this->assertNoOrdinaryDelegationsForExceptional($monthKey);
 
         $dashboard = $this->commercials->build(
             $monthKey,
@@ -227,6 +236,9 @@ class CommercialCommissionClosureService
             materializeStoreManagerTargets: false,
         );
         $candidate = $this->buildExceptionalDelegationsCandidate($monthKey, $dashboard);
+        if (! hash_equals($candidate['dataset_fingerprint'], strtolower(trim($datasetFingerprint)))) {
+            throw ValidationException::withMessages(['dataset' => 'El dataset económico mostrado ha cambiado. Revise la pantalla y vuelva a preparar la liquidación extraordinaria.']);
+        }
         $this->assertExceptionalCandidateReady($candidate, $acceptProvisionalAmounts, $acceptCastellon);
 
         return DB::transaction(function () use (
@@ -238,6 +250,7 @@ class CommercialCommissionClosureService
             $acceptCastellon,
             $user,
         ): CommercialCommissionClosure {
+            $this->lockDelegationsSettlementGuard();
             $closure = CommercialCommissionClosure::query()
                 ->where([
                     'month' => $monthKey,
@@ -248,6 +261,7 @@ class CommercialCommissionClosureService
             if ($closure !== null) {
                 throw ValidationException::withMessages(['month' => 'La preparación extraordinaria ya existe y es inmutable. Debe abrirse una revisión autorizada posterior; no se puede sobrescribir.']);
             }
+            $this->assertNoOrdinaryDelegationsForExceptional($monthKey);
 
             $now = now();
             $payload = [
@@ -270,10 +284,12 @@ class CommercialCommissionClosureService
                     'original_incidents' => $candidate['original_incidents'],
                     'accepted_amounts' => $candidate['accepted_amounts'],
                     'proposed_visible_total' => $candidate['accepted_total'],
+                    'dataset_fingerprint' => $candidate['dataset_fingerprint'],
                 ],
             ];
             $components = collect($candidate['readiness']['components'] ?? [])
-                ->map(fn (array $component): bool => ($component['blocking'] ?? false) !== true)
+                ->map(fn (array $component): bool => ($component['blocking'] ?? false) !== true
+                    || $this->isHistoricalAccreditationIssue((string) ($component['message'] ?? '')))
                 ->all();
             $closure = CommercialCommissionClosure::query()->create([
                 'month' => $monthKey,
@@ -310,6 +326,7 @@ class CommercialCommissionClosureService
                 'snapshot_version' => 1,
                 'accepted_amounts' => $candidate['accepted_amounts'],
                 'original_incident_count' => count($candidate['original_incidents']),
+                'dataset_fingerprint' => $candidate['dataset_fingerprint'],
             ]);
 
             return $closure->fresh();
@@ -348,6 +365,11 @@ class CommercialCommissionClosureService
         $monthKey = $this->monthResolver->resolve($month)->format('Y-m');
 
         return DB::transaction(function () use ($monthKey, $approvalReason, $approvalReference, $acceptProvisionalAmounts, $acceptCastellon, $user): CommercialCommissionClosure {
+            $assignment = $this->lockDelegationsSettlementGuard();
+            if ($assignment->configured_at === null || (int) $assignment->report_user_id !== (int) $user->id) {
+                throw ValidationException::withMessages(['authorization' => 'El Director Comercial debe estar asignado explícitamente al scope de Delegaciones.']);
+            }
+            $this->assertNoOrdinaryDelegationsForExceptional($monthKey);
             $closure = CommercialCommissionClosure::query()
                 ->where(['month' => $monthKey, 'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL])
                 ->lockForUpdate()
@@ -420,6 +442,46 @@ class CommercialCommissionClosureService
         ];
     }
 
+    /**
+     * Return a stable fingerprint for the economic dataset shown to the
+     * administrator. Volatile timestamps are intentionally excluded; amounts,
+     * identities, targets, component values and incidents are retained.
+     */
+    public function exceptionalDatasetFingerprint(array $dashboard): string
+    {
+        $targets = collect($this->canonicalTargetDefinitions($dashboard['store_manager_targets'] ?? []))
+            ->sortBy(fn (array $target): string => (string) ($target['store_key'] ?? ''))
+            ->values()
+            ->all();
+        $rows = collect($dashboard['delegation_rows'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->map(function (array $row): array {
+                foreach (['created_at', 'updated_at', 'generated_at', 'data_cutoff_at', 'reviews_fetched_at'] as $volatile) {
+                    unset($row[$volatile]);
+                }
+
+                return $row;
+            })
+            ->sortBy(fn (array $row): string => (string) ($row['store_manager_target_key'] ?? $row['delegation_name'] ?? ''))
+            ->values()
+            ->all();
+        $fingerprintPayload = [
+            'month' => $dashboard['month'] ?? null,
+            'targets' => $targets,
+            'rows' => $rows,
+            'issues' => [
+                'dashboard' => $dashboard['issues'] ?? [],
+                'warnings' => $dashboard['warnings'] ?? [],
+                'delegation_global' => $dashboard['delegation_global_issues'] ?? [],
+            ],
+        ];
+
+        return hash(
+            'sha256',
+            json_encode($this->canonicalizeFingerprintValue($fingerprintPayload), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION),
+        );
+    }
+
     /** @return array<string, mixed>|null */
     public function exceptionalDelegationsOverview(
         ?string $month,
@@ -477,6 +539,7 @@ class CommercialCommissionClosureService
             'original_incidents' => $exceptional['original_incidents'] ?? ($candidate['original_incidents'] ?? []),
             'accepted_amounts' => $accepted,
             'proposed_visible_total' => $exceptional['proposed_visible_total'] ?? ($candidate['accepted_total'] ?? null),
+            'dataset_fingerprint' => $exceptional['dataset_fingerprint'] ?? ($candidate['dataset_fingerprint'] ?? null),
             'blocking' => $blocking,
             'can_prepare' => $canPrepare && $record === null && $blocking === [],
             'can_approve' => $canApproveCandidate,
@@ -493,6 +556,11 @@ class CommercialCommissionClosureService
         $monthKey = $selected->format('Y-m');
 
         return DB::transaction(function () use ($monthKey, $scope, $user): CommercialCommissionClosure {
+            if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                && $monthKey === self::EXCEPTIONAL_DELEGATIONS_MONTH) {
+                $this->lockDelegationsSettlementGuard();
+                $this->assertOrdinaryDelegationsNotBlockedByExceptional($scope, $monthKey);
+            }
             $closure = CommercialCommissionClosure::query()->where(['month' => $monthKey, 'closure_scope' => $scope])->lockForUpdate()->first();
             if (! $closure || $closure->status !== CommercialCommissionClosure::STATUS_PENDING_APPROVAL) {
                 throw ValidationException::withMessages(['month' => 'El bloque debe estar pendiente de aprobación antes de hacerlo definitivo.']);
@@ -531,6 +599,11 @@ class CommercialCommissionClosureService
             $selected = $this->monthResolver->resolve($month);
             $this->assertScopeAvailableForMonth($scope, $selected);
             $monthKey = $selected->format('Y-m');
+            if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                && $monthKey === self::EXCEPTIONAL_DELEGATIONS_MONTH) {
+                $this->lockDelegationsSettlementGuard();
+                $this->assertOrdinaryDelegationsNotBlockedByExceptional($scope, $monthKey);
+            }
             $closure = CommercialCommissionClosure::query()->where(['month' => $monthKey, 'closure_scope' => $scope])->lockForUpdate()->first();
             if (! $closure || ! in_array($closure->status, [
                 CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
@@ -1103,11 +1176,18 @@ class CommercialCommissionClosureService
 
         foreach (($readiness['components'] ?? []) as $component) {
             if (($component['blocking'] ?? false) === true) {
-                $addBlocking($component['message'] ?? 'Fuente requerida no verificada.');
+                $message = $component['message'] ?? 'Fuente requerida no verificada.';
+                $addIncident(null, 'readiness', $message);
+                if (! $this->isHistoricalAccreditationIssue((string) $message)) {
+                    $addBlocking($message);
+                }
             }
         }
         foreach (($readiness['blocking'] ?? []) as $message) {
             $addIncident(null, 'readiness', $message);
+            if (! $this->isHistoricalAccreditationIssue((string) $message)) {
+                $addBlocking($message);
+            }
         }
         foreach (($readiness['warnings'] ?? []) as $message) {
             $addIncident(null, 'warning', $message);
@@ -1243,7 +1323,7 @@ class CommercialCommissionClosureService
                 $addBlocking('La delegación '.$delegation.' no tiene un importe visible propuesto verificable.');
             } else {
                 $acceptedTotal += $visible['value'];
-                if ($visible['category'] !== 'calculated') {
+                if ($visible['category'] === 'operational_provisional') {
                     $provisionalCount++;
                 }
             }
@@ -1276,6 +1356,7 @@ class CommercialCommissionClosureService
             'dashboard' => $dashboard,
             'readiness' => $readiness,
             'source_state' => $readiness['source_state'] ?? [],
+            'dataset_fingerprint' => $this->exceptionalDatasetFingerprint($dashboard),
             'data_cutoff_at' => $dataCutoffAt,
             'original_incidents' => array_values($originalIncidents),
             'accepted_amounts' => [
@@ -1331,6 +1412,13 @@ class CommercialCommissionClosureService
             || ! is_array($accepted)
             || ! is_array($accepted['rows'] ?? null)) {
             throw ValidationException::withMessages(['snapshot' => 'El snapshot extraordinario no contiene un contrato íntegro e inmutable.']);
+        }
+        $storedFingerprint = is_string($exceptional['dataset_fingerprint'] ?? null)
+            ? strtolower($exceptional['dataset_fingerprint'])
+            : '';
+        $currentFingerprint = $this->exceptionalDatasetFingerprint($dashboard);
+        if ($storedFingerprint === '' || ! hash_equals($currentFingerprint, $storedFingerprint)) {
+            throw ValidationException::withMessages(['snapshot' => 'La huella del dataset extraordinario no coincide con sus importes, identidades, objetivos o incidencias congelados.']);
         }
         $rows = is_array($dashboard['delegation_rows'] ?? null) ? $dashboard['delegation_rows'] : [];
         $byKey = collect($rows)
@@ -1443,18 +1531,95 @@ class CommercialCommissionClosureService
 
     private function isHistoricalAccreditationIssue(string $issue): bool
     {
-        $normalized = Str::ascii(mb_strtolower($issue));
+        $normalized = preg_replace(
+            '/\s+/',
+            ' ',
+            trim((string) preg_replace('/[^a-z0-9]+/', ' ', Str::ascii(mb_strtolower($issue)))),
+        ) ?? '';
 
-        return Str::contains($normalized, [
-            'historial del responsable de tienda',
-            'adscripcion historica',
-            'cobertura historica',
-            'no acredita retrospectivamente',
-            'candidato historico',
-            'ultima observacion local',
-            'confirmacion de cierre',
-            'asignacion provisional de cierre',
-        ]);
+        return $normalized === 'la adscripcion del equipo contiene evidencia no verificada cada intervalo debe quedar acreditado'
+            || (bool) preg_match('/^el usuario salesforce [a-z0-9]+ no tiene cobertura historica verificada continua para el periodo$/', $normalized)
+            || $normalized === 'la confirmacion de cierre no acredita retrospectivamente la cobertura completa del mes'
+            || $normalized === 'la asignacion provisional de cierre no acredita retrospectivamente la cobertura completa del mes'
+            || $normalized === 'la adscripcion historica no contiene miembros verificables'
+            || $normalized === 'adscripcion historica del equipo no verificada para el periodo'
+            || $normalized === 'el responsable procede de la ultima observacion local y no acredita retrospectivamente todo el mes'
+            || $normalized === 'el historial del responsable de tienda no esta verificado';
+    }
+
+    private function lockDelegationsSettlementGuard(): CommercialCommissionApprover
+    {
+        $assignment = CommercialCommissionApprover::query()
+            ->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)
+            ->lockForUpdate()
+            ->first();
+        if ($assignment === null) {
+            throw ValidationException::withMessages([
+                'concurrency' => 'No existe la fila de control de Delegaciones necesaria para serializar los cierres ordinario y extraordinario.',
+            ]);
+        }
+
+        return $assignment;
+    }
+
+    private function assertOrdinaryDelegationsNotBlockedByExceptional(string $scope, string $month): void
+    {
+        if ($scope !== CommercialCommissionClosure::SCOPE_DELEGATIONS
+            || $month !== self::EXCEPTIONAL_DELEGATIONS_MONTH) {
+            return;
+        }
+
+        $exceptional = CommercialCommissionClosure::query()
+            ->where([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL,
+            ])
+            ->first();
+        if ($exceptional !== null) {
+            throw ValidationException::withMessages([
+                'closure_scope' => 'Existe una liquidación extraordinaria de Delegaciones para noviembre de 2026; no se puede preparar, aprobar ni reabrir un cierre ordinario incompatible.',
+            ]);
+        }
+    }
+
+    private function assertNoOrdinaryDelegationsForExceptional(string $month): void
+    {
+        $ordinary = CommercialCommissionClosure::query()
+            ->where([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            ])
+            ->first();
+        if ($ordinary !== null) {
+            throw ValidationException::withMessages([
+                'closure_scope' => 'Existe un candidato o cierre ordinario de Delegaciones para noviembre de 2026; la liquidación extraordinaria no puede coexistir con él.',
+            ]);
+        }
+    }
+
+    private function canonicalizeFingerprintValue(mixed $value): mixed
+    {
+        if (is_int($value) || is_float($value)) {
+            if (is_float($value) && ! is_finite($value)) {
+                return (string) $value;
+            }
+
+            $normalized = rtrim(rtrim(number_format((float) $value, 12, '.', ''), '0'), '.');
+
+            return $normalized === '-0' || $normalized === '' ? '0' : $normalized;
+        }
+
+        if (! is_array($value)) {
+            return $value;
+        }
+
+        if (array_is_list($value)) {
+            return array_map(fn (mixed $item): mixed => $this->canonicalizeFingerprintValue($item), $value);
+        }
+
+        ksort($value);
+
+        return array_map(fn (mixed $item): mixed => $this->canonicalizeFingerprintValue($item), $value);
     }
 
     private function assertExceptionalDelegationsMonth(string $month): void

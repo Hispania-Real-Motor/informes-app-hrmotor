@@ -2778,3 +2778,36 @@ No se introduce migración, dependencia, variable de entorno, asset ni escritura
 productiva. La decisión requiere pruebas de autorización, inmutabilidad,
 exportación snapshot-first, integridad de objetivos/filas y regresión del flujo
 ordinario.
+
+## 2026-12-19 — aceptación estricta de incidencias históricas y serialización extraordinaria
+
+La vía extraordinaria de noviembre reconoce únicamente el catálogo semántico
+de incidencias históricas de acreditación de responsables: evidencia no
+verificada por intervalo, cobertura histórica continua de un usuario, falta de
+acreditación retrospectiva de confirmación/asignación provisional, ausencia de
+miembros históricos verificables y adscripción histórica no verificada. La
+clasificación normaliza acentos y puntuación, pero no acepta coincidencias
+genéricas de texto. Las incidencias económicas, globales, de identidad,
+pertenencia e incertidumbre siguen bloqueando; el equipo económico vacío solo
+se exceptúa para Castellón con su causa explícita y confirmación separada.
+
+La confirmación de Administración queda vinculada a una huella SHA-256
+determinista del mes, objetivos, filas, importes, componentes e incidencias
+mostrados. Los números se normalizan solo para que la serialización JSON
+preserve la igualdad entre enteros y decimales equivalentes; no se eliminan
+campos económicos. Un cambio entre GET y POST rechaza la preparación y obliga a
+revisar de nuevo el dataset.
+
+El cierre ordinario `delegations` y el extraordinario
+`delegations_exceptional` comparten la fila de control de asignación de
+Delegaciones bloqueada dentro de la transacción. Así se serializan preparación,
+aprobación y reapertura y se impide una carrera que produzca doble liquidación
+en noviembre de 2026. La aprobación extraordinaria exige además que el
+Director Comercial asignado siga siendo el actor autorizado. Diciembre y los
+demás ámbitos no participan en esta guarda.
+
+El snapshot extraordinario mantiene su importe aceptado congelado y se expone
+como fotografía extraordinaria no certificable en pantalla y exportaciones;
+`definitive` continúa reservado al cierre ordinario aprobado. No se
+reconstruye live durante la aprobación, no se consulta Salesforce y no se
+modifican snapshots históricos.

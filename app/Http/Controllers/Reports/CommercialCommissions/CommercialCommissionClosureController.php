@@ -63,6 +63,7 @@ class CommercialCommissionClosureController extends Controller
             'month' => ['required', 'date_format:Y-m', Rule::in([CommercialCommissionClosureService::EXCEPTIONAL_DELEGATIONS_MONTH])],
             'authorization_reason' => ['required', 'string', 'min:10', 'max:2000'],
             'authorization_reference' => ['required', 'string', 'max:255'],
+            'dataset_fingerprint' => ['required', 'string', 'size:64', 'regex:/^[a-f0-9]{64}$/i'],
             'accept_provisional_amounts' => ['required', 'accepted'],
             'accept_castellon' => ['required', 'accepted'],
         ]);
@@ -70,6 +71,7 @@ class CommercialCommissionClosureController extends Controller
             $data['month'],
             $data['authorization_reason'],
             $data['authorization_reference'],
+            $data['dataset_fingerprint'],
             true,
             true,
             $this->currentUser($request),

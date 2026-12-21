@@ -148,6 +148,20 @@ class CommercialCommissionDashboardController extends Controller
             $contactCenterSnapshot = $closureSnapshot['contact_center'] ?? null;
         }
 
+        $canApproveExceptionalDelegations = ReportUserAccess::canApproveExceptionalDelegations($request);
+        $canViewExceptionalDelegationsSnapshot = ReportUserAccess::isAdmin($request) || $canApproveExceptionalDelegations;
+        $exceptionalDelegationsSnapshotForView = $activeCommissionTab === 'delegations'
+            && $canViewExceptionalDelegationsSnapshot
+            ? $closureService->exceptionalDelegationsSnapshot($payload['month'])
+            : null;
+        if ($exceptionalDelegationsSnapshotForView !== null) {
+            $payload = $exceptionalDelegationsSnapshotForView['payload']['delegations'];
+            $payload['economic_status'] = 'exceptional_'.$exceptionalDelegationsSnapshotForView['closure']['status'];
+            $payload['dataset_cutoff_at'] = $exceptionalDelegationsSnapshotForView['closure']['data_cutoff_at'];
+            $payload['formula_version'] = $exceptionalDelegationsSnapshotForView['closure']['formula_version'];
+            $payload['settlement_mode'] = CommercialCommissionClosureService::EXCEPTIONAL_SETTLEMENT_MODE;
+        }
+
         if ($isAreaRestricted) {
             if ($areaZoneLabel === null) {
                 $payload['summary_rows'] = [];
@@ -234,12 +248,11 @@ class CommercialCommissionDashboardController extends Controller
             $closureScope,
             $activeClosureDashboard,
         );
-        $canApproveExceptionalDelegations = ReportUserAccess::canApproveExceptionalDelegations($request);
         $exceptionalDelegationsOverview = $activeCommissionTab === 'delegations'
             && ($canPrepareEconomicClosures || $canApproveExceptionalDelegations)
             ? $closureService->exceptionalDelegationsOverview(
                 $payload['month'],
-                $canPrepareEconomicClosures ? $livePayload : null,
+                $canPrepareEconomicClosures ? $payload : null,
                 $canPrepareEconomicClosures,
                 $canApproveExceptionalDelegations,
             )
@@ -304,6 +317,8 @@ class CommercialCommissionDashboardController extends Controller
             'adminPreparationOverview' => $adminPreparationOverview,
             'commissionManagementOverview' => $commissionManagementOverview,
             'exceptionalDelegationsOverview' => $exceptionalDelegationsOverview,
+            'exceptionalDelegationsSnapshot' => $exceptionalDelegationsSnapshotForView,
+            'isExceptionalDelegationsView' => $exceptionalDelegationsSnapshotForView !== null,
             'delegationEconomicSummary' => $activeCommissionTab === 'delegations' && $isNewStoreManagerPlan
                 ? $this->storeManagerEconomicPresentation(
                     $payload['delegation_rows'] ?? [],
@@ -783,9 +798,12 @@ class CommercialCommissionDashboardController extends Controller
                 'final_commission',
             );
             $delegationRows = $commercialDashboard['delegation_rows'] ?? [];
-            $isDefinitiveDelegationSnapshot = $exceptionalDelegationSnapshot !== null
-                ? (($exceptionalDelegationSnapshot['closure']['status'] ?? null) === CommercialCommissionClosure::STATUS_DEFINITIVE)
-                : $delegationSnapshot !== null;
+            $isExceptionalDelegationExport = $exceptionalDelegationSnapshot !== null;
+            $isDefinitiveDelegationSnapshot = ! $isExceptionalDelegationExport && $delegationSnapshot !== null;
+            $exceptionalAcceptedTotal = $isExceptionalDelegationExport
+                && is_numeric(data_get($exceptionalDelegationSnapshot, 'payload.exceptional.accepted_amounts.total'))
+                ? (float) data_get($exceptionalDelegationSnapshot, 'payload.exceptional.accepted_amounts.total')
+                : null;
             $sheets[] = collect($delegationRows)->contains(
                 fn (array $row): bool => ($row['store_manager_plan'] ?? null) === 'october_2026'
             )
@@ -794,6 +812,8 @@ class CommercialCommissionDashboardController extends Controller
                     $commercialDashboard['delegation_global_issues'] ?? [],
                     ReportUserAccess::canAudit($request),
                     $isDefinitiveDelegationSnapshot,
+                    $isExceptionalDelegationExport,
+                    $exceptionalAcceptedTotal,
                 )
                 : $this->commissionSheet(
                     'Delegaciones',
@@ -1259,6 +1279,10 @@ class CommercialCommissionDashboardController extends Controller
             'name' => 'Delegaciones',
             'title' => 'Comisiones de Delegaciones',
             'metadata' => [
+                ...($exceptionalAcceptedTotal !== null ? [[
+                    'label' => 'Liquidación',
+                    'value' => 'Extraordinaria · snapshot congelado · no certificación técnica',
+                ]] : []),
                 ['label' => 'Periodo seleccionado', 'value' => $month],
                 ['label' => 'Estado', 'value' => $statusLabel],
                 ['label' => 'Calculado', 'value' => $countMetadata($economicPresentation['calculated_count'] ?? 0, $economicPresentation['calculated_subtotal'] ?? null)],
@@ -1360,16 +1384,31 @@ class CommercialCommissionDashboardController extends Controller
         array $globalIssues = [],
         bool $includeEmploymentDates = false,
         bool $isDefinitiveSnapshot = false,
+        bool $isExceptionalSettlement = false,
+        ?float $exceptionalAcceptedTotal = null,
     ): array {
         $money = static fn (mixed $value): string|float => is_numeric($value) ? round((float) $value, 2) : 'Pendiente';
+        $totalHeader = $isExceptionalSettlement
+            ? 'Total extraordinario aceptado · no certificable'
+            : ($isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado');
+        $extraordinaryTotals = null;
+        if ($isExceptionalSettlement && $exceptionalAcceptedTotal !== null) {
+            $extraordinaryTotals = array_fill(0, 44, null);
+            $extraordinaryTotals[0] = 'TOTAL EXTRAORDINARIO ACEPTADO · NO CERTIFICACIÓN TÉCNICA';
+            $extraordinaryTotals[35] = round($exceptionalAcceptedTotal, 2);
+        }
 
         return [
             'name' => 'Delegaciones',
+            'metadata' => $isExceptionalSettlement ? [
+                ['label' => 'Liquidación', 'value' => 'Extraordinaria · snapshot congelado · no certificación técnica'],
+                ['label' => 'Total aceptado', 'value' => $exceptionalAcceptedTotal === null ? 'Pendiente' : number_format($exceptionalAcceptedTotal, 2, ',', '.').' EUR'],
+            ] : [],
             'headers' => [
                 'Tienda', 'Jefe', 'Procedencia jefe', 'Meta entregas', 'Entregas físicas', 'Entregas individuales', 'Estado objetivo', 'Compartidas', 'Meta compras', 'Compras',
                 'Incentivo entregas', 'Incentivo compras', 'Reseñas', 'Estado técnico reseñas', 'Motivo reseñas', 'Estado económico reseñas', 'Excepción reseñas', 'Localización reseñas', 'HTTP reseñas', 'Última obtención reseñas', 'Ajuste reseñas',
                 'Roster', 'Miembros económicos', 'Miembros verificados', 'Miembros provisionales', 'Participantes externos', 'Participantes sin adscripción',
-                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $isDefinitiveSnapshot ? 'Total definitivo' : 'Total calculado',
+                'Desglose equipo', 'Desglose compartidas', 'Estado visible', 'Estado local', 'Estado global', 'Subtotal parcial', 'Estimación parcial visible', 'Total operativo', $totalHeader,
                 'Incidencias certificación', 'Incidencias económicas', 'Incidencias incertidumbre', 'Incidencias globales',
                 'Incidencias pertenencia', 'Exclusiones CreatedDate', 'Causas subtotales pendientes', 'Diagnóstico económico',
             ],
@@ -1495,6 +1534,7 @@ class CommercialCommissionDashboardController extends Controller
                     json_encode($row['store_manager_economic_data_diagnostics'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ];
             })->values()->all(),
+            'totals' => $extraordinaryTotals,
         ];
     }
 

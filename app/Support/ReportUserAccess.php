@@ -365,8 +365,17 @@ class ReportUserAccess
      */
     public static function canApproveExceptionalDelegations(Request $request): bool
     {
-        return self::isDirector($request)
-            && self::canApproveCommissionClosure($request, CommercialCommissionClosure::SCOPE_DELEGATIONS);
+        if (! self::isDirector($request)
+            || ! self::canApproveCommissionClosure($request, CommercialCommissionClosure::SCOPE_DELEGATIONS)) {
+            return false;
+        }
+
+        $assignment = $request->attributes->get('commission_approvers')?->get(CommercialCommissionClosure::SCOPE_DELEGATIONS);
+        $user = self::current($request);
+
+        return $assignment?->configured_at !== null
+            && $user !== null
+            && (int) $assignment->report_user_id === (int) $user['id'];
     }
 
     public static function canReopenEconomicClosures(Request $request): bool

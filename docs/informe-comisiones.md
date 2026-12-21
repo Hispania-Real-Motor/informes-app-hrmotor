@@ -2284,3 +2284,25 @@ auditoría, el XLSX, los totales y la inmutabilidad de cierres ordinarios. No se
 ejecutan acciones productivas de forma automática, no se alteran snapshots
 aprobados y no se requieren migraciones, dependencias, build ni limpieza global
 de caché.
+
+#### Integridad adicional de la preparación extraordinaria
+
+Las seis causas históricas admitidas se comparan mediante una clasificación
+semántica estricta y se conservan como incidencias originales. No se aceptan
+incidencias económicas, globales, de identidad, pertenencia o incertidumbre por
+parecido textual; la excepción del equipo económico vacío solo corresponde a
+Castellón y requiere confirmación propia.
+
+El botón de preparación transporta una huella SHA-256 del dataset que
+Administración ha revisado. Incluye periodo, objetivos, identidades, importes,
+componentes e incidencias relevantes. Si el dataset cambia entre la vista y el
+POST, el servidor rechaza la operación. La aprobación usa exclusivamente el
+snapshot persistido y vuelve a comprobar su huella, filas, importes y
+componentes; no reconstruye datos live ni consulta Salesforce.
+
+La fila de control de Delegaciones se bloquea en la transacción para que el
+cierre ordinario y el extraordinario no puedan competir. La existencia de una
+liquidación extraordinaria pendiente o aprobada bloquea preparar, aprobar o
+reabrir el cierre ordinario de noviembre, y una liquidación ordinaria existente
+bloquea crear la extraordinaria. Diciembre y los demás ámbitos permanecen
+aislados.

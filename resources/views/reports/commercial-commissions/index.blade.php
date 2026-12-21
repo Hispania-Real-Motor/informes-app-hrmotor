@@ -75,6 +75,7 @@
     $newStoreTotal = $pendingSafeSum('total_commission');
     $newStoreOperationalTotal = $pendingSafeSum('store_manager_operational_total');
     $delegationEconomicSummary = is_array($delegationEconomicSummary ?? null) ? $delegationEconomicSummary : null;
+    $isExceptionalDelegationsView = ($isExceptionalDelegationsView ?? false) === true;
     if ($delegationEconomicSummary !== null) {
         $newStoreTotal = $delegationEconomicSummary['visible_amount_sum'] ?? null;
         $newStoreOperationalTotal = $delegationEconomicSummary['operational_provisional_additional_subtotal'] ?? null;
@@ -575,6 +576,9 @@
                         @if ($activeCommissionTab === 'delegations')
                             <div class="filter-actions commission-filter-actions">
                                 <span class="small">Estado del bloque: <strong>{{ $closureStatusLabels[$closureStatus] ?? 'Cálculo provisional' }}</strong></span>
+                                @if ($isExceptionalDelegationsView)
+                                    <span class="small commission-source-warning">Fotografía extraordinaria congelada · no certificación técnica</span>
+                                @endif
                                 @if (! ($isDirectorApprovalView ?? false) && $delegationIncidentCount > 0)
                                     <button type="button" class="commission-incident-trigger" data-commission-incident-trigger="{{ $delegationIncidentDialogId }}" aria-haspopup="dialog" aria-controls="{{ $delegationIncidentDialogId }}">Incidencias de preparación ({{ $delegationIncidentCount }})</button>
                                     <dialog id="{{ $delegationIncidentDialogId }}" class="commission-incident-dialog" aria-labelledby="{{ $delegationIncidentDialogId }}-title">
@@ -607,7 +611,7 @@
                                 <article class="card platform-comparison-card">
                                     <div class="platform-comparison-head">
                                         <strong>Totales económicos de Delegaciones</strong>
-                                        <span>{{ $hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'Categorías mutuamente excluyentes; las estimaciones parciales no son aprobables.' }}</span>
+                                        <span>{{ $isExceptionalDelegationsView ? 'Snapshot extraordinario congelado; el importe aceptado no equivale a certificación técnica.' : ($hasDefinitiveStoreManagerSnapshot ? 'Snapshot aprobado del cierre de Delegaciones.' : 'Categorías mutuamente excluyentes; las estimaciones parciales no son aprobables.') }}</span>
                                     </div>
                                     <div class="platform-comparison-metrics">
                                         <div class="platform-metric-item"><span>Calculado ({{ (int) ($delegationEconomicSummary['calculated_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['calculated_subtotal'] ?? null) }}</strong></div>
@@ -615,7 +619,7 @@
                                         <div class="platform-metric-item"><span>Estimación parcial no aprobable ({{ (int) ($delegationEconomicSummary['partial_estimate_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_estimate_subtotal'] ?? null) }}</strong></div>
                                         <div class="platform-metric-item"><span>Subtotal aritmético parcial · auditoría ({{ (int) ($delegationEconomicSummary['partial_arithmetic_audit_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['partial_arithmetic_subtotal'] ?? null) }}</strong></div>
                                         <div class="platform-metric-item"><span>Ajuste total de reseñas</span><strong>{{ $formatEuro($delegationEconomicSummary['review_adjustment_subtotal'] ?? null) }}</strong></div>
-                                        <div class="platform-metric-item"><span>Importe visible · {{ $hasDefinitiveStoreManagerSnapshot ? 'snapshot definitivo' : 'no certificable' }} ({{ (int) ($delegationEconomicSummary['visible_amount_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['visible_amount_sum'] ?? null) }}</strong></div>
+                                        <div class="platform-metric-item"><span>Importe visible · {{ $isExceptionalDelegationsView ? 'fotografía extraordinaria · no certificable' : ($hasDefinitiveStoreManagerSnapshot ? 'snapshot definitivo' : 'no certificable') }} ({{ (int) ($delegationEconomicSummary['visible_amount_count'] ?? 0) }})</span><strong>{{ $formatEuro($delegationEconomicSummary['visible_amount_sum'] ?? null) }}</strong></div>
                                         <div class="platform-metric-item"><span>Delegaciones definitivas</span><strong>{{ number_format((int) ($delegationEconomicSummary['definitive_count'] ?? 0), 0, ',', '.') }}</strong></div>
                                         <div class="platform-metric-item"><span>Delegaciones sin importe visible</span><strong>{{ number_format((int) ($delegationEconomicSummary['no_visible_amount_count'] ?? 0), 0, ',', '.') }}</strong></div>
                                         <div class="platform-metric-item"><span>Delegaciones pendientes de certificación</span><strong>{{ number_format((int) ($delegationEconomicSummary['pending_certification_count'] ?? 0), 0, ',', '.') }}</strong></div>

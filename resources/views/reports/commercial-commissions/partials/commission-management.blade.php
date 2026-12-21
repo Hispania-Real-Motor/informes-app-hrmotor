@@ -6,6 +6,7 @@
         'reopened' => 'Reabierto',
     ];
     $managementRows = $commissionManagementOverview ?? [];
+    $ordinaryDelegationBlocked = data_get($exceptionalDelegationsOverview ?? null, 'has_snapshot') === true;
 @endphp
 
 @if ($managementRows !== [])
@@ -54,6 +55,8 @@
                             && $formulaCompatible
                             && $candidateReady;
                         $approvalMetadataVisible = ($canSeeClosureApprovalMetadata ?? false) || $canApproveRow;
+                        $ordinaryDelegationBlockedForRow = $ordinaryDelegationBlocked
+                            && ($management['scope'] ?? null) === 'delegations';
                         $displayStatus = $isPrepared
                             ? (! $candidateReady
                                 ? ($formulaCompatible ? 'Candidato no aprobable' : 'Requiere nueva preparación')
@@ -120,7 +123,9 @@
                         <td>{{ $approvalMetadataVisible ? data_get($management, 'status.approved_by.name', '—') : '—' }}</td>
                         <td>{{ $approvalMetadataVisible && data_get($management, 'status.approved_at') ? \Carbon\CarbonImmutable::parse(data_get($management, 'status.approved_at'))->format('d/m/Y H:i') : '—' }}</td>
                         <td>
-                            @if ($status === 'pending_approval' && $isPrepared && $canApproveRow)
+                            @if ($ordinaryDelegationBlockedForRow)
+                                <span class="small commission-source-warning">Existe una liquidación extraordinaria de Delegaciones para noviembre de 2026; este cierre ordinario no puede prepararse, aprobarse ni reabrirse.</span>
+                            @elseif ($status === 'pending_approval' && $isPrepared && $canApproveRow)
                                 <form method="POST" action="{{ route('reports.commercial-commissions.closure.approve') }}">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><button class="main-tab active" type="submit">Aprobar</button></form>
                             @elseif ($status === 'pending_approval' && $isPrepared && ! $candidateReady && $customRangeBlocksPrepare)
                                 <span class="small">Restablece el rango mensual para preparar</span>
@@ -146,7 +151,7 @@
                                 <span class="small">Pendiente de verificación</span>
                             @endif
 
-                            @if ($isPrepared && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
+                            @if (! $ordinaryDelegationBlockedForRow && $isPrepared && in_array($status, ['pending_approval', 'definitive'], true) && ($canReopenEconomicClosures ?? false))
                                 <details class="commission-exception-actions">
                                     <summary>{{ $status === 'pending_approval' ? 'Reabrir preparación' : 'Reabrir' }}</summary>
                                     <form method="POST" action="{{ route('reports.commercial-commissions.closure.reopen') }}" class="commission-exception-form">@csrf<input type="hidden" name="month" value="{{ $management['month'] }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><label>Motivo de reapertura<input name="reason" minlength="10" required></label><button class="filter-reset" type="submit">Confirmar reapertura</button></form>
@@ -223,6 +228,8 @@
             <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare-exceptional-delegations') }}" class="commission-exception-form">
                 @csrf
                 <input type="hidden" name="month" value="2026-11">
+                <input type="hidden" name="dataset_fingerprint" value="{{ $exceptional['dataset_fingerprint'] ?? '' }}">
+                <div class="small">La confirmación queda vinculada a la huella del dataset mostrado; si cambia algún importe, identidad, objetivo, componente o incidencia deberá revisarse de nuevo.</div>
                 <label>Justificación de autorización
                     <textarea name="authorization_reason" minlength="10" maxlength="2000" required></textarea>
                 </label>

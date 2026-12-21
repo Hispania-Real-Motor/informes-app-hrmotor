@@ -1806,3 +1806,31 @@ relajan por existir un snapshot extraordinario.
 Esta vía no requiere migraciones, dependencias, build de frontend ni variables
 de entorno. La implementación no prepara, aprueba, sincroniza Salesforce ni
 escribe datos productivos por sí sola.
+
+### Correcciones de aceptación de PR #198
+
+La clasificación de incidencias históricas de la vía extraordinaria es
+estricta y está limitada a las seis causas acreditadas de noviembre: evidencia
+de adscripción no verificada por intervalo, cobertura histórica continua de
+usuario, falta de acreditación retrospectiva de confirmación o asignación
+provisional, adscripción histórica sin miembros verificables y adscripción
+histórica no verificada. La normalización de acentos y puntuación no convierte
+una coincidencia parcial en una causa autorizada. Las incidencias económicas,
+globales, de identidad, pertenencia e incertidumbre continúan siendo
+bloqueantes; el equipo vacío de Castellón solo se acepta con su causa explícita
+y confirmación independiente.
+
+El formulario de Administración incluye una huella determinista del dataset
+visible. La huella cubre periodo, objetivos, identidades, importes,
+componentes e incidencias, y el POST se rechaza si el dashboard live ya no
+coincide con ella. Los valores numéricos equivalentes se canonizan únicamente
+para evitar diferencias de tipo producidas por JSON; los valores `NULL`, cero,
+incidencias y campos de auditoría siguen formando parte del contrato.
+
+La preparación, aprobación y reapertura ordinarias de Delegaciones se
+serializan contra la fila de control de Delegaciones dentro de la transacción,
+y el flujo extraordinario comprueba el mismo guard antes de crear o aprobar su
+scope. No pueden coexistir una liquidación ordinaria y una extraordinaria de
+Delegaciones para noviembre de 2026. La tabla y ambos XLSX identifican la
+fotografía extraordinaria congelada como no certificación técnica; no se
+presenta como `Definitivo` ni se altera el cierre ordinario.
