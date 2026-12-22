@@ -436,6 +436,21 @@ Auditoría inicial pendiente en cada una de las seis pestañas reales:
 | Área Manager | Pendiente | [Comisiones](informe-comisiones.md) |
 | Financieros | Pendiente | [Comisiones](informe-comisiones.md) y [guía financiera](informe-comisiones-financieras.md) |
 
+#### Correcciones de integridad económica y preparación autorizada — PR #201
+
+Esta actualización documenta contratos vigentes y no promueve ninguna ficha a
+KPI certificado. La evidencia es local/sintética; no acredita una ejecución
+productiva ni una clasificación VN/VO de Salesforce.
+
+| Contrato afectado | Cadena funcional contrastada | Estado y límites de auditoría |
+| --- | --- | --- |
+| Rapidez de Tasadores | `CommercialCommissionDashboardService::speedVehicleId()`/`speedVehiclePlate()` → identidad entrante de Cambio; `sameVehicle()` → coincidencia estricta ID/matrícula; `resolveAppraiserSpeedDetails()` → primera salida válida y deduplicación por ciclo físico. | Tasación usa el vehículo adquirido; Cambio como compra usa `appraised_*`; Venta/Cambio como salida usa `vehicle_interest_id`/`vehicle_plate`. Identidad ausente o contradictoria no genera incentivo. Los límites `<30`, `30-60` y `>60` permanecen en la fórmula vigente. |
+| Preparación autorizada de Delegaciones | `CommercialCommissionSourceReadinessService` → `historicalAuthorizationAvailable()`/`resolveHistoricalAuthorization()` → `assertAuthorizedStoreManagerDashboardEconomicIntegrity()` → snapshot con `closure_authorization` y proyección de pantalla/XLSX. | El importe operativo completo se conserva separado del total técnico; `NULL`, estados e incidencias originales permanecen. La autorización no verifica fuentes bloqueadas ni permite incidencias económicas, globales, duplicidades o identidades incompletas. Castellón extraordinario sigue limitado a noviembre de 2026. |
+| Exportación financiera general | Snapshot definitivo/candidato válido → `CommercialCommissionClosureService::financialExportPayload()` → `CommercialCommissionDashboardController::financialExportSheets()` → hoja histórica `Financieros` y detalle `Financieros VN VO`. | Un definitivo no se recalcula. Si Financieros no es certificable, Dirección/Administración conserva los demás ámbitos y recibe una hoja inequívoca sin importe económico. La clasificación VN/VO solo acepta el valor explícito de Salesforce; no hay heurísticas. |
+| Incompletitud financiera | Opportunity local → `FinancialCommissionDashboardService::mapOperation()` conserva `NULL`; cualquier campo económico obligatorio ausente deja `ready=false` y vacía las filas económicas. | Un `NULL` no se presenta como cero, definitivo ni aprobado. Un cero explícito sí es un valor económico válido. La exportación específica de Financiero responde conflicto hasta completar evidencia. |
+| Regularización económica | `CommercialCommissionAdjustmentService::appraiserSpeedAdjustmentEvidence()` → clave canónica/idempotencia → estado `pending` → `authorize()` → confirmación externa `apply()`. | Beneficiario, oportunidades, vehículo, fechas, banda e importe se verifican server-side. El mes de aplicación es explícito y abierto; no se desplaza. No se ejecutan pagos ni se modifican snapshots. Registros históricos sin clave/evidencia suficiente bloquean duplicados. |
+| Flag VN/VO de diciembre | `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` → bloqueo fail-closed desde diciembre de 2026. | El flag no restaura la lógica anterior, no habilita heurísticas y no autoriza sincronización Salesforce. |
+
 #### Revisión focal del hotfix de Intereses, Resumen y Comisiones — 2026-11-27
 
 Las fichas KPI completas siguen pendientes: esta sección indexa únicamente los

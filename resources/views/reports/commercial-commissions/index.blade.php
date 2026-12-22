@@ -672,7 +672,10 @@
                                          $executivePartialArithmetic = is_numeric($row['store_manager_partial_total'] ?? null)
                                              ? (float) $row['store_manager_partial_total']
                                              : null;
-                                         if (is_numeric($row['total_commission'] ?? null)) {
+                                         if (is_numeric($row['store_manager_authorized_operational_total'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['store_manager_authorized_operational_total'];
+                                             $executiveTotalStatus = 'Autorizada históricamente · pendiente de aprobación';
+                                         } elseif (is_numeric($row['total_commission'] ?? null)) {
                                              $executiveTotalValue = (float) $row['total_commission'];
                                              $executiveTotalStatus = $hasDefinitiveStoreManagerSnapshot
                                                  ? 'Definitivo'

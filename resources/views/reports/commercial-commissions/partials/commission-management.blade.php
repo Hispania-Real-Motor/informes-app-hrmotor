@@ -124,7 +124,7 @@
                                     @endif
                                 @endif
                             @elseif ($isPrepared && $status !== 'reopened')
-                                <span class="small">Fotografía preparada; fuentes congeladas en el snapshot.</span>
+                                <span class="small">Snapshot congelado; fotografía preparada y fuentes congeladas.</span>
                                 @if (! $candidateReady)
                                     <div class="small commission-source-error">{{ $management['candidate_blocking_message'] ?? 'El candidato no está listo para aprobar.' }}</div>
                                 @elseif (! $formulaCompatible)
@@ -216,7 +216,7 @@
                                 <span class="small">Restablece el rango mensual para preparar</span>
                             @elseif (($canPrepareEconomicClosures ?? false) && $isActiveScope && ($management['historical_authorization_available'] ?? false))
                                 <details class="commission-exception-actions">
-                                    <summary>Autorizar incidencia histórica y preparar</summary>
+                                    <summary>Preparar excepcionalmente · autorizar incidencia histórica</summary>
                                     <form method="POST" action="{{ route('reports.commercial-commissions.closure.prepare') }}" class="commission-exception-form">
                                         @csrf
                                         <input type="hidden" name="month" value="{{ $approvalMonth }}"><input type="hidden" name="closure_scope" value="{{ $management['scope'] }}"><input type="hidden" name="dataset_fingerprint" value="{{ $management['dataset_fingerprint'] ?? '' }}">
@@ -272,6 +272,78 @@
                                 <span class="small">Sin incidencias registradas en la evidencia disponible.</span>
                             @else
                                 <span class="small">—</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </section>
+@endif
+
+@php
+    $economicAdjustments = $recentCommercialCommissionAdjustments ?? collect();
+    $adjustmentStatusText = static fn (mixed $value): string => match ((string) $value) {
+        'pending' => 'Pendiente de autorización',
+        'authorized' => 'Autorizada · pendiente de aplicación externa',
+        'applied' => 'Aplicada · confirmación externa registrada',
+        default => 'Revisión requerida',
+    };
+@endphp
+
+@if (($canManageEconomicClosures ?? false) && $economicAdjustments->isNotEmpty())
+    <section class="card panel commission-closure-panel" aria-labelledby="commission-adjustments-title">
+        <div class="panel-title">
+            <div>
+                <h2 id="commission-adjustments-title">Regularizaciones económicas</h2>
+                <div class="small">Este circuito registra una diferencia auditada, su autorización y la confirmación externa. No ejecuta pagos desde la aplicación ni modifica snapshots.</div>
+            </div>
+        </div>
+        <div class="table-shell commission-closure-table-shell">
+            <table class="commission-closure-table">
+                <thead>
+                <tr>
+                    <th>Operación</th>
+                    <th>Devengo / aplicación</th>
+                    <th class="num">Diferencia</th>
+                    <th>Estado</th>
+                    <th>Acción</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach ($economicAdjustments as $adjustment)
+                    <tr>
+                        <td>
+                            <strong>{{ $adjustment->operation_id }}</strong>
+                            <div class="small">{{ data_get($adjustment->source_context, 'concept', 'Regularización auditada') }}</div>
+                        </td>
+                        <td>{{ $adjustment->original_month }} → {{ $adjustment->application_month }}</td>
+                        <td class="num">{{ number_format((float) $adjustment->amount, 2, ',', '.') }} EUR</td>
+                        <td><span class="type-pill {{ $adjustment->status === 'applied' ? 'group' : ($adjustment->status === 'authorized' ? 'warning' : 'pending') }}">{{ $adjustmentStatusText($adjustment->status) }}</span></td>
+                        <td>
+                            @if ($adjustment->status === 'pending')
+                                <details class="commission-exception-actions">
+                                    <summary>Autorizar regularización</summary>
+                                    <form method="POST" action="{{ route('reports.commercial-commissions.adjustments.authorize', $adjustment) }}" class="commission-exception-form">
+                                        @csrf
+                                        <label>Motivo de autorización<textarea name="authorization_reason" minlength="10" maxlength="2000" required></textarea></label>
+                                        <label>Referencia de autorización<input name="authorization_reference" maxlength="255" required></label>
+                                        <button class="main-tab active" type="submit">Autorizar</button>
+                                    </form>
+                                </details>
+                            @elseif ($adjustment->status === 'authorized' && ($canPrepareEconomicClosures ?? false))
+                                <details class="commission-exception-actions">
+                                    <summary>Confirmar aplicación externa</summary>
+                                    <form method="POST" action="{{ route('reports.commercial-commissions.adjustments.apply', $adjustment) }}" class="commission-exception-form">
+                                        @csrf
+                                        <div class="small">Registra la referencia de nómina o procedimiento externo. La aplicación no realiza pagos.</div>
+                                        <label>Referencia de aplicación externa<input name="application_reference" maxlength="255" required></label>
+                                        <button class="main-tab active" type="submit">Registrar confirmación</button>
+                                    </form>
+                                </details>
+                            @else
+                                <span class="small">Consulta y trazabilidad conservadas.</span>
                             @endif
                         </td>
                     </tr>

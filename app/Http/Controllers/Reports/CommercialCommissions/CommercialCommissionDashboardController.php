@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Reports\CommercialCommissions;
 
 use App\Http\Controllers\Controller;
+use App\Models\CommercialCommissionAdjustment;
 use App\Models\CommercialCommissionClosure;
 use App\Models\ReportUser;
 use App\Services\Reports\AreaManagerCommissions\AreaManagerCommissionDashboardService;
@@ -317,6 +318,9 @@ class CommercialCommissionDashboardController extends Controller
             'isDirectorApprovalView' => ReportUserAccess::isDirector($request),
             'adminPreparationOverview' => $adminPreparationOverview,
             'commissionManagementOverview' => $commissionManagementOverview,
+            'recentCommercialCommissionAdjustments' => ReportUserAccess::canManageEconomicClosures($request)
+                ? CommercialCommissionAdjustment::query()->latest('created_at')->limit(20)->get()
+                : collect(),
             'exceptionalDelegationsOverview' => $exceptionalDelegationsOverview,
             'exceptionalDelegationsSnapshot' => $exceptionalDelegationsSnapshotForView,
             'isExceptionalDelegationsView' => $exceptionalDelegationsSnapshotForView !== null,
@@ -715,7 +719,6 @@ class CommercialCommissionDashboardController extends Controller
         CallCenterCommissionDashboardService $callCenterDashboard,
         ContactCenterCommissionDashboardService $contactCenterDashboard,
         AreaManagerCommissionDashboardService $areaManagerDashboard,
-        FinancialCommissionDashboardService $financialDashboard,
         SimpleXlsxWorkbookWriter $workbookWriter,
         AreaRestrictedCommissionScope $areaScope,
         CommercialCommissionClosureService $closureService,
@@ -736,16 +739,10 @@ class CommercialCommissionDashboardController extends Controller
 
             $sheets = [];
             if ($role === ReportUser::ROLE_FINANCIAL) {
-                $financialPayload = $financialDashboard->build($request->query('month'));
-                abort_unless($financialPayload['ready'], 409, implode(' | ', $financialPayload['issues']));
-                $month = $financialPayload['month'];
-                $sheets[] = $this->commissionSheet(
-                    'Financieros',
-                    'Responsable/Zona financiera',
-                    $financialPayload['summary_rows'] ?? [],
-                    'summary_label',
-                    'final_commission',
-                );
+                $financialExport = $closureService->financialExportPayload($request->query('month'));
+                abort_unless($financialExport['ready'], 409, implode(' | ', $financialExport['issues']));
+                $month = $financialExport['month'];
+                $sheets = $this->financialExportSheets($financialExport);
                 $path = $workbookWriter->write($sheets);
 
                 return response()
@@ -918,16 +915,9 @@ class CommercialCommissionDashboardController extends Controller
             unset($areaManagerPayload);
             gc_collect_cycles();
 
-            $financialPayload = $financialDashboard->build($month);
-            abort_unless($financialPayload['ready'], 409, implode(' | ', $financialPayload['issues']));
-            $sheets[] = $this->commissionSheet(
-                'Financieros',
-                'Responsable/Zona financiera',
-                $financialPayload['summary_rows'] ?? [],
-                'summary_label',
-                'final_commission',
-            );
-            unset($financialPayload);
+            $financialExport = $closureService->financialExportPayload($month);
+            $sheets = [...$sheets, ...$this->financialExportSheets($financialExport)];
+            unset($financialExport);
             gc_collect_cycles();
 
             $path = $workbookWriter->write($sheets);
@@ -1275,11 +1265,19 @@ class CommercialCommissionDashboardController extends Controller
             ? 'Pendiente'
             : number_format((float) $value, 2, ',', '.').' EUR';
         $countMetadata = static fn (mixed $count, mixed $value): string => ((int) $count).' · '.$moneyMetadata($value);
+        $hasHistoricalAuthorizedRows = collect($rows)->contains(
+            fn (array $row): bool => ($row['store_manager_display_status_code'] ?? null) === 'authorized_historical'
+                || is_numeric($row['store_manager_authorized_operational_total'] ?? null),
+        );
 
         return [
             'name' => 'Delegaciones',
             'title' => 'Comisiones de Delegaciones',
             'metadata' => [
+                ...($hasHistoricalAuthorizedRows ? [[
+                    'label' => 'Modo de importe',
+                    'value' => 'Autorizada históricamente · importe operativo no certificado',
+                ]] : []),
                 ...($exceptionalAcceptedTotal !== null ? [[
                     'label' => 'Liquidación',
                     'value' => 'Extraordinaria · snapshot congelado · no certificación técnica',
@@ -1324,6 +1322,13 @@ class CommercialCommissionDashboardController extends Controller
     /** @return array{value: string|float, format: string|null} */
     private function storeManagerExecutiveTotalCell(array $row, string $statusLabel): array
     {
+        if (is_numeric($row['store_manager_authorized_operational_total'] ?? null)) {
+            return [
+                'value' => round((float) $row['store_manager_authorized_operational_total'], 2),
+                'format' => 'currency_authorized',
+            ];
+        }
+
         if (is_numeric($row['total_commission'] ?? null)) {
             return [
                 'value' => round((float) $row['total_commission'], 2),
@@ -1377,6 +1382,84 @@ class CommercialCommissionDashboardController extends Controller
                 ->values()
                 ->all(),
         ];
+    }
+
+    /**
+     * Keep the historical financial summary sheet and add a read-only detail
+     * sheet. The detail never derives VN/VO from Venta/Cambio: without an
+     * explicit Salesforce classification it says so and never invents one.
+     *
+     * @param  array<string, mixed>  $financialExport
+     * @return array<int, array<string, mixed>>
+     */
+    private function financialExportSheets(array $financialExport): array
+    {
+        if (($financialExport['ready'] ?? false) !== true) {
+            return [[
+                'name' => 'Financieros',
+                'metadata' => [
+                    ['label' => 'Estado', 'value' => 'No disponible · pendiente de certificación'],
+                    ['label' => 'Motivo', 'value' => implode(' | ', $financialExport['issues'] ?? [])],
+                ],
+                'headers' => ['Responsable/Zona financiera', 'Comision final'],
+                'rows' => [['No disponible · pendiente de certificación', 'Sin importe económico']],
+            ]];
+        }
+
+        $payload = is_array($financialExport['payload'] ?? null) ? $financialExport['payload'] : [];
+        $sheets = [$this->commissionSheet(
+            'Financieros',
+            'Responsable/Zona financiera',
+            $payload['summary_rows'] ?? [],
+            'summary_label',
+            'final_commission',
+        )];
+        $detailRows = collect($payload['vn_vo_rows'] ?? $payload['detail_rows'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->map(function (array $row): array {
+                $classification = trim((string) ($row['vehicle_classification']
+                    ?? $row['vn_vo_classification']
+                    ?? $row['vn_vo']
+                    ?? ''));
+
+                return [
+                    (string) ($row['opportunity_id'] ?? $row['salesforce_id'] ?? '-'),
+                    (string) ($row['operation_type'] ?? $row['record_type'] ?? $row['opportunity_record_type'] ?? 'No informado'),
+                    $classification !== '' ? $classification : 'Pendiente de certificación Salesforce',
+                    (string) ($row['summary_label'] ?? $row['responsible_label'] ?? '-'),
+                    (string) ($row['delegation_name'] ?? '-'),
+                    is_numeric($row['amount_total'] ?? null) ? round((float) $row['amount_total'], 2) : 'Pendiente',
+                    is_numeric($row['amount_financed'] ?? null) ? round((float) $row['amount_financed'], 2) : 'Pendiente',
+                    is_numeric($row['financial_commission'] ?? null) ? round((float) $row['financial_commission'], 2) : 'Pendiente',
+                    is_numeric($row['financial_discount'] ?? null) ? round((float) $row['financial_discount'], 2) : 'Pendiente',
+                ];
+            })
+            ->values()
+            ->all();
+
+        if ($detailRows === []) {
+            return $sheets;
+        }
+
+        $sheets[] = [
+            'name' => 'Financieros VN VO',
+            'metadata' => [
+                ['label' => 'Fuente', 'value' => match ($financialExport['source'] ?? null) {
+                    'definitive_snapshot' => 'Snapshot financiero definitivo',
+                    'candidate_snapshot' => 'Snapshot financiero candidato válido',
+                    default => 'Cálculo financiero provisional',
+                }],
+                ['label' => 'Clasificación VN/VO', 'value' => 'Solo valores explícitos de Salesforce; no se aplican heurísticas.'],
+            ],
+            'headers' => [
+                'Opportunity', 'Tipo Salesforce', 'Clasificacion VN/VO', 'Responsable/Zona', 'Delegacion',
+                'Importe total', 'Importe financiado', 'Comision financiera base', 'Descuento financiero',
+            ],
+            'rows' => $detailRows,
+            'column_formats' => [5 => 'currency', 6 => 'currency', 7 => 'currency', 8 => 'currency'],
+        ];
+
+        return $sheets;
     }
 
     /** @param array<int, array<string, mixed>> $rows */

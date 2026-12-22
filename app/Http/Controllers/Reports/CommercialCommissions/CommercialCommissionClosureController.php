@@ -63,7 +63,7 @@ class CommercialCommissionClosureController extends Controller
             'authorization_reason' => $data['authorization_reason'] ?? null,
             'authorization_reference' => $data['authorization_reference'] ?? null,
             'dataset_fingerprint' => $data['dataset_fingerprint'] ?? null,
-            'accept_historical_incidents' => array_key_exists('accept_historical_incidents', $data),
+            'accept_historical_incidents' => array_key_exists('accept_historical_incidents', $data) ? true : null,
         ])->filter(fn (mixed $value): bool => $value !== null)->all();
         $closures->prepare(
             $data['month'],
@@ -194,9 +194,15 @@ class CommercialCommissionClosureController extends Controller
                 'amount' => $adjustment->amount,
                 'reason' => $adjustment->reason,
                 'status' => $adjustment->status,
+                'authorized_by' => $adjustment->authorized_by,
+                'authorized_at' => $adjustment->authorized_at?->toIso8601String(),
+                'authorization_reason' => $adjustment->authorization_reason,
+                'authorization_reference' => $adjustment->authorization_reference,
                 'source_context' => $adjustment->source_context,
                 'created_at' => $adjustment->created_at?->toIso8601String(),
                 'applied_at' => $adjustment->applied_at?->toIso8601String(),
+                'applied_by' => $adjustment->applied_by,
+                'application_reference' => $adjustment->application_reference,
             ])->values()->all(),
         ]);
     }
@@ -213,7 +219,7 @@ class CommercialCommissionClosureController extends Controller
             'purchase_opportunity_id' => ['required', 'string', 'max:64'],
             'exit_opportunity_id' => ['required', 'string', 'max:64'],
             'original_month' => ['required', 'date_format:Y-m'],
-            'application_month' => ['nullable', 'date_format:Y-m'],
+            'application_month' => ['required', 'date_format:Y-m'],
             'original_amount' => ['required', 'numeric'],
             'correct_amount' => ['required', 'numeric'],
             'amount' => ['required', 'numeric'],
@@ -229,6 +235,44 @@ class CommercialCommissionClosureController extends Controller
             : 'El ajuste económico ya estaba registrado; no se ha creado un duplicado.';
 
         return back()->with('status', $message);
+    }
+
+    public function authorizeAdjustment(
+        Request $request,
+        CommercialCommissionAdjustment $adjustment,
+        CommercialCommissionAdjustmentService $adjustments,
+    ): RedirectResponse {
+        abort_unless(ReportUserAccess::canManageEconomicClosures($request), 403);
+        $data = $request->validate([
+            'authorization_reason' => ['required', 'string', 'min:10', 'max:2000'],
+            'authorization_reference' => ['required', 'string', 'max:255'],
+        ]);
+        $adjustments->authorize(
+            $adjustment,
+            $this->currentUser($request),
+            $data['authorization_reason'],
+            $data['authorization_reference'],
+        );
+
+        return back()->with('status', 'Regularización autorizada y pendiente de confirmación externa. No se ha ejecutado ningún pago.');
+    }
+
+    public function applyAdjustment(
+        Request $request,
+        CommercialCommissionAdjustment $adjustment,
+        CommercialCommissionAdjustmentService $adjustments,
+    ): RedirectResponse {
+        abort_unless(ReportUserAccess::canPrepareEconomicClosures($request), 403);
+        $data = $request->validate([
+            'application_reference' => ['required', 'string', 'max:255'],
+        ]);
+        $adjustments->apply(
+            $adjustment,
+            $this->currentUser($request),
+            $data['application_reference'],
+        );
+
+        return back()->with('status', 'Regularización marcada como aplicada con referencia externa. La aplicación no ejecuta pagos desde la aplicación.');
     }
 
     private function currentUser(Request $request): ReportUser

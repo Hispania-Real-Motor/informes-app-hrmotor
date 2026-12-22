@@ -10,6 +10,39 @@ conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
 
 
+ADENDA VIGENTE — RAPIDEZ DE TASADORES Y REGULARIZACIONES AUDITADAS (2026-12-22)
+=================================================================================
+
+La regla de rapidez sigue la identidad física del ciclo, no el identificador
+arbitrario de una fila duplicada. En una compra `Tasacion` se usa el vehículo
+adquirido; en una compra `Cambio` se usan exclusivamente
+`appraised_vehicle_id` y `appraised_vehicle_plate`, es decir, el vehículo
+entrante. En una salida `Venta`/`Cambio` se usan
+`vehicle_interest_id` y `vehicle_plate`, el vehículo que sale del stock. Una
+identidad entrante ausente permanece ausente y una contradicción de ID o
+matrícula no genera incentivo. La salida debe ser posterior, firmada, no
+perdida y la primera salida válida del ciclo físico. Las duplicidades de
+Opportunity no consumen una segunda salida sin una adquisición posterior que
+acredite un nuevo ciclo.
+
+La regularización `appraiser_speed` no cambia el cálculo ni reabre octubre o
+noviembre. Administración registra una diferencia únicamente después de
+verificar, en lectura, beneficiario activo/tasador, compra, salida, identidad,
+fechas, banda e importe esperado contra Salesforce local y el snapshot que
+corresponda. La clave canónica combina beneficiario, concepto, matrícula,
+compra, salida y mes de devengo; matrículas se normalizan sin separadores y
+los IDs Salesforce de 18 caracteres se comparan sin diferencias de mayúsculas.
+Los registros históricos sin clave o sin evidencia suficiente bloquean un
+nuevo registro equivalente. El mes de aplicación es explícito y debe estar
+abierto; no se desplaza automáticamente.
+
+El estado `pending` solo conserva una solicitud auditable. La autorización
+incluye motivo y referencia; la confirmación `applied` solo registra la
+referencia de aplicación externa y marca expresamente que la aplicación no
+ejecutó pagos. La conciliación con nómina es manual y obligatoria antes de
+evitar un doble abono.
+
+
 ADENDA VIGENTE — IDENTIDAD CANÓNICA Y EQUIVALENCIAS ECONÓMICAS (2026-12-14)
 ===========================================================================
 

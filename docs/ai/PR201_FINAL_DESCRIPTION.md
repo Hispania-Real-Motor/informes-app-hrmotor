@@ -1,0 +1,206 @@
+# PR #201 — integridad económica y preparación autorizada
+
+## Resumen
+
+Esta PR mantiene la rama y PR existentes y corrige los bloqueos de revisión
+independiente sin modificar snapshots históricos ni introducir sincronizaciones
+externas.
+
+- La rapidez de Tasadores usa la identidad entrante de un Cambio como compra y
+  la identidad saliente de Venta/Cambio como salida. Identidades ausentes o
+  contradictorias no reciben fallback silencioso ni incentivo.
+- La preparación histórica autorizada de Delegaciones conserva `NULL`, estados
+  e incidencias técnicos y congela por separado los importes operativos
+  completos aceptados. La autorización no verifica fuentes bloqueadas ni
+  sustituye la certificación ordinaria.
+- La exportación financiera general reutiliza el payload central de cierres:
+  snapshot definitivo, candidato válido o live provisional sin cierre
+  congelado. Un definitivo nunca se recalcula.
+- La rama general conserva los otros ámbitos cuando Financieros no es
+  certificable y genera una hoja `Financieros` marcada `No disponible ·
+  pendiente de certificación` sin importes económicos ficticios. Cuando es
+  válida, añade `Financieros VN VO` con clasificación explícita de Salesforce.
+- Un importe económico desconocido permanece pendiente; no se convierte en
+  cero. `Venta`, `Cambio`, matrícula o nombre no clasifican VN/VO.
+- Las regularizaciones `appraiser_speed` verifican evidencia server-side,
+  mantienen idempotencia, rechazan equivalentes históricos incompletos y
+  separan `pending`, `authorized` y la confirmación externa `applied`. La
+  aplicación no ejecuta pagos.
+
+Con `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` desde
+diciembre de 2026, Financieros queda fail-closed. El flag no restaura la lógica
+anterior, no activa heurísticas y no autoriza una sincronización Salesforce.
+
+## Evidencia y pruebas
+
+Pruebas focalizadas locales ejecutadas con los wrappers del repositorio:
+
+- `CommercialCommissionDashboardTest.php`: 87 tests, 841 assertions.
+- `ExceptionalDelegationsClosureTest.php`: 24 tests, 177 assertions.
+- `CommissionMonthClosureTest.php`: 32 tests, 259 assertions.
+- `CommercialCommissionAdjustmentTest.php`: 8 tests, 41 assertions.
+- `CommercialCommissionSourceReadinessTest.php`: 13 tests, 103 assertions.
+- `CommissionVisibilitySecurityTest.php`: 33 tests, 100 assertions.
+- `CommissionScopeApproverTest.php`: 27 tests, 261 assertions.
+- `StoreManagerSettlementIntegrationTest.php`: 107 tests, 694 assertions.
+- `CommissionGovernanceEvolutionTest.php`: 26 tests, 191 assertions.
+- `CommercialCommissionFormulaSettingsTest.php`: 24 tests, 97 assertions.
+- `CommercialCommissionApiTest.php`: 14 tests, 98 assertions.
+- `CommercialCommissionOrganizationTest.php`: 20 tests, 80 assertions.
+- `SimpleXlsxWorkbookWriterTest.php`: 3 tests, 29 assertions.
+- `php -l` sobre todos los PHP afectados, Laravel Pint sobre los PHP
+  afectados y `git diff --check`: correctos.
+
+La integración de diciembre utiliza el readiness real y verifica el contenido
+del ZIP XLSX (`xl/workbook.xml` y hojas XML), incluidos el `NULL` técnico, el
+importe operativo congelado, la etiqueta de autorización y la ausencia de
+duplicidades. La regresión financiera inspecciona el valor del snapshot en la
+hoja y comprueba que un campo nulo produce `No disponible`/`Sin importe
+económico`, no un cero.
+
+## Caso Jesús Herrera: verificación read-only
+
+Las consultas siguientes son plantillas exactas de solo lectura. Sustituir los
+marcadores por valores autorizados en la sesión operativa; no pegar resultados
+con nombres, matrículas o IDs Salesforce en documentación pública.
+
+### Snapshot de octubre
+
+```bash
+php artisan tinker --execute='
+$scopes = [App\Models\CommercialCommissionClosure::SCOPE_COMMERCIALS, App\Models\CommercialCommissionClosure::SCOPE_DELEGATIONS];
+$rows = App\Models\CommercialCommissionSnapshot::query()
+    ->where("month", "2026-10")
+    ->whereHas("closure", fn ($query) => $query->whereIn("closure_scope", $scopes))
+    ->with("closure:id,month,closure_scope,status,snapshot_version,data_cutoff_at")
+    ->get(["id", "closure_id", "month", "version", "formula_version", "data_cutoff_at", "payload"])
+    ->map(fn ($snapshot) => ["id" => $snapshot->id, "closure" => $snapshot->closure?->only(["month", "closure_scope", "status", "snapshot_version", "data_cutoff_at"]), "version" => $snapshot->version, "formula_version" => $snapshot->formula_version, "data_cutoff_at" => $snapshot->data_cutoff_at, "payload_keys" => array_keys((array) $snapshot->payload)])
+    ->all();
+dump($rows);
+'
+```
+
+### Candidato o definitivo de noviembre
+
+```bash
+php artisan tinker --execute='
+$rows = App\Models\CommercialCommissionClosure::query()
+    ->where("month", "2026-11")
+    ->with(["snapshots" => fn ($query) => $query->orderBy("version")])
+    ->get()
+    ->map(fn ($closure) => ["closure_scope" => $closure->closure_scope, "status" => $closure->status, "snapshot_version" => $closure->snapshot_version, "data_cutoff_at" => $closure->data_cutoff_at, "snapshots" => $closure->snapshots->map(fn ($snapshot) => ["id" => $snapshot->id, "version" => $snapshot->version, "formula_version" => $snapshot->formula_version, "payload_keys" => array_keys((array) $snapshot->payload)])->all()])
+    ->all();
+dump($rows);
+'
+```
+
+### Las cinco matrículas y oportunidades relacionadas
+
+```bash
+php artisan tinker --execute='
+$plates = ["3374KRF", "7999LTT", "0916JZY", "6064NJF", "1872MPJ"];
+$normalize = fn ($value) => strtoupper(preg_replace("/[^A-Za-z0-9]+/", "", (string) $value) ?? "");
+$rows = App\Models\SalesforceOpportunity::query()
+    ->whereNotNull("vehicle_plate")
+    ->get(["salesforce_id", "name", "record_type_name", "stage_name", "cv_signed", "cv_signed_date", "vehicle_interest_id", "vehicle_plate", "appraised_vehicle_id", "appraised_vehicle_plate", "owner_id", "owner_name"])
+    ->filter(fn ($row) => in_array($normalize($row->vehicle_plate), $plates, true) || in_array($normalize($row->appraised_vehicle_plate), $plates, true))
+    ->map(fn ($row) => ["salesforce_id" => $row->salesforce_id, "record_type_name" => $row->record_type_name, "stage_name" => $row->stage_name, "cv_signed" => $row->cv_signed, "cv_signed_date" => $row->cv_signed_date, "vehicle_interest_id" => $row->vehicle_interest_id, "vehicle_plate" => $normalize($row->vehicle_plate), "appraised_vehicle_id" => $row->appraised_vehicle_id, "appraised_vehicle_plate" => $normalize($row->appraised_vehicle_plate), "owner_id" => $row->owner_id])
+    ->values()
+    ->all();
+dump($rows);
+'
+```
+
+### Ajustes anteriores, incluidos los de idempotencia nula
+
+```bash
+php artisan tinker --execute='
+$rows = App\Models\CommercialCommissionAdjustment::query()
+    ->where(fn ($query) => $query->where("original_month", "2026-10")->orWhere("application_month", "2026-11"))
+    ->orderBy("id")
+    ->get(["id", "operation_id", "idempotency_key", "original_month", "application_month", "amount", "status", "source_context", "created_at", "authorized_at", "applied_at"])
+    ->map(fn ($row) => ["id" => $row->id, "operation_id" => $row->operation_id, "idempotency_key" => $row->idempotency_key, "original_month" => $row->original_month, "application_month" => $row->application_month, "amount" => $row->amount, "status" => $row->status, "context_schema" => data_get($row->source_context, "schema_version"), "context_identity" => ["beneficiary" => data_get($row->source_context, "beneficiary.salesforce_id"), "purchase" => data_get($row->source_context, "purchase_opportunity_id"), "exit" => data_get($row->source_context, "exit_opportunity_id"), "plate" => data_get($row->source_context, "vehicle_plate")], "pending_difference" => data_get($row->source_context, "pending_difference"), "authorized_at" => $row->authorized_at, "applied_at" => $row->applied_at])
+    ->all();
+dump($rows);
+'
+```
+
+### Diferencia realmente pendiente
+
+Comparar, para la identidad autorizada, `correct_amount - original_amount`,
+`amount`, `pending_difference`, la evidencia `expected_amount`, el snapshot de
+devengo y la confirmación externa de nómina. No asumir que los 50 EUR del
+cálculo live anterior forman parte de un snapshot o de una nómina abonada. Los
+20 EUR de diferencia solo se pueden registrar después de esa conciliación y de
+confirmar que los 70 EUR justificados no duplican importes ya aplicados.
+
+## Procedimiento de regularización
+
+1. Administración ejecuta las consultas read-only anteriores y conserva la
+   evidencia en el expediente restringido.
+2. Se compara cada Opportunity firmada con la identidad entrante/saliente, la
+   banda de días y el snapshot de octubre/noviembre; se comprueba nómina y
+   ajustes previos, incluidos `idempotency_key=NULL`.
+3. Si la diferencia sigue pendiente, Administración usa la interfaz existente
+   para registrar `appraiser_speed` con beneficiario, matrículas, compra,
+   salida, devengo, mes de aplicación abierto, importe original/correcto,
+   referencia de autorización y motivo. El backend vuelve a verificar la
+   evidencia y no desplaza el mes.
+4. Dirección o Administración autorizan con motivo y referencia. El estado
+   queda `authorized`; el snapshot no cambia.
+5. Administración realiza el paso externo de nómina según el procedimiento
+   empresarial y registra únicamente su referencia en `applied`. Esta acción no
+   ejecuta pagos desde la aplicación; la conciliación final debe evitar el doble
+   abono.
+
+Codex no registra este ajuste real, no autoriza una regularización productiva y
+no ejecuta pagos.
+
+## Despliegue, configuración y rollback
+
+No se ha desplegado ni se han ejecutado migraciones productivas. Un despliegue
+autorizado debe:
+
+1. Verificar SHA, estado limpio, backups, PHP 8.3+ para dependencias de
+   desarrollo/Pint, Composer lockfile, permisos DB y compatibilidad MySQL/
+   MariaDB.
+2. Aplicar las migraciones aditivas de `idempotency_key` y
+   `2026_12_22_090000_add_adjustment_workflow_tracking.php` con la cuenta DBA
+   autorizada; comprobar índice único y FKs tanto en base vacía como existente.
+3. Ejecutar el procedimiento Composer normal y regenerar cachés de
+   configuración, rutas y vistas (`php artisan optimize:clear` o equivalente).
+4. Mantener `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` hasta
+   verificar el contrato Salesforce real. No sincronizar Salesforce ni activar
+   heurísticas como parte del despliegue.
+5. Ejecutar smoke tests read-only por rol y verificar la exportación general,
+   el conflicto de exportación específica Financiero, la tarjeta de cierres y
+   la lectura de ajustes.
+
+No cambian inputs de Vite ni `public/build/`; no ejecutar `npm install`, `npm
+ci` o `npm run build` por esta PR. Rollback restaura código y configuración
+como unidad, conserva migraciones, auditoría, regularizaciones y snapshots, y
+no usa `git reset --hard`, `git clean -fdx` ni borrado de datos como rutina.
+
+## Interfaz y capturas
+
+La interfaz fue verificada mediante respuestas HTTP y pruebas de contenido real
+del XLSX. El host de automatización UI no pudo crear el proceso de navegador
+(`CreateProcessWithLogonW failed: 1920`), por lo que no se adjunta una captura
+fabricada. La revisión visual independiente debe capturar la tarjeta unificada,
+la autorización histórica, la hoja de estado financiero pendiente y el detalle
+VN/VO sobre el SHA final publicado.
+
+## Estado de la PR
+
+Se mantiene abierta y en draft. No se hace merge, despliegue, sincronización
+Salesforce, modificación productiva, regularización real ni cambio de
+aprobadores.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions,delegations,financials,adjustments
+Docs-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "resources/views/reports/commercial-commissions/partials/commission-management.blade.php", "routes/web.php"]
+Docs-Financial-Impact: updated
+Docs-Financial-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php"]
+Docs-Commercial-Formula-Impact: updated
+Docs-Commercial-Formula-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "docs/Calculo_comisiones_comerciales.txt"]

@@ -1,5 +1,49 @@
 # Informe de Comisiones
 
+## PR #201 — integridad económica, cierres autorizados y regularizaciones
+
+La tarjeta unificada conserva una fila efectiva por ámbito y distingue lectura
+de snapshot, preparación, aprobación y regularización. La autorización
+histórica de Delegaciones es un contrato separado de la certificación
+ordinaria: conserva los `NULL`, estados e incidencias técnicos originales,
+registra por separado el importe operativo completo aceptado y exige identidad,
+conciliación, objetivos y ausencia de incidencias económicas reales. No marca
+indiscriminadamente las fuentes como verificadas ni convierte un importe
+operativo en certificado. El snapshot queda congelado con huella, usuario,
+motivo y referencia; Dirección aprueba la versión almacenada sin reconstruirla
+desde datos live.
+
+La exportación general de Dirección/Administración continúa con los ámbitos
+certificables cuando Financieros está pendiente. Su hoja financiera muestra
+inequívocamente `No disponible · pendiente de certificación` y `Sin importe
+económico`; no presenta ceros inventados ni bloquea los demás ámbitos. Cuando
+Financieros sí es exportable, la hoja histórica reutiliza el payload central de
+snapshot/candidato y `Financieros VN VO` añade el desglose de Opportunity. La
+clasificación VN/VO requiere un valor explícito de Salesforce; no se infiere
+por tipo Venta/Cambio, matrícula o nombre.
+
+La rapidez de Tasadores identifica un Cambio por el vehículo entrante
+(`appraised_vehicle_id`/`appraised_vehicle_plate`) cuando es compra y por el
+vehículo saliente (`vehicle_interest_id`/`vehicle_plate`) cuando es salida.
+Identidades ausentes o contradictorias no se sustituyen silenciosamente. La
+deduplicación impide que una fila duplicada consuma dos veces la misma salida
+física sin un nuevo ciclo acreditado.
+
+Las regularizaciones `appraiser_speed` se registran como evidencia pendiente,
+con beneficiario, oportunidades, vehículo, fechas, importe y clave de
+idempotencia canónica verificados server-side. Un mes de aplicación congelado
+no se desplaza automáticamente. Administración/Dirección autoriza y
+Administración confirma la aplicación externa con referencia; la aplicación
+no ejecuta pagos, no modifica snapshots y debe conciliarse manualmente con
+nómina antes de evitar un doble pago. Los ajustes históricos sin idempotency
+key o evidencia suficiente bloquean la creación de un duplicado y requieren
+revisión expresa.
+
+En diciembre, mientras
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, Financieros
+permanece pendiente de certificación: el flag no restaura la lógica anterior,
+no activa heurísticas y no autoriza sincronización Salesforce.
+
 ## Aislamiento del registro central de rutas — 2026-12-16
 
 El registro compartido `routes/web.php` mantiene las rutas de cada informe

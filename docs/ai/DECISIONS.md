@@ -1,5 +1,38 @@
 # Decisiones técnicas
 
+## 2026-12-22 — contratos fail-closed de Comisiones y regularización separada
+
+La rapidez de Tasadores usa la identidad del vehículo entrante cuando un
+`Cambio` es la compra de origen (`appraised_vehicle_id`/
+`appraised_vehicle_plate`) y la identidad saliente cuando la operación es la
+salida (`vehicle_interest_id`/`vehicle_plate`). ID y matrícula se tratan como
+evidencia conjunta: una contradicción bloquea la coincidencia. Las filas
+duplicadas no abren un nuevo ciclo físico sin una adquisición posterior a la
+salida anterior.
+
+La autorización histórica de Delegaciones no es una certificación técnica. El
+payload técnico queda inmutable, incluidos `NULL`, estados e incidencias; la
+autorización guarda por separado el total operativo completo, su desglose,
+huella, actor, motivo y referencia. Solo cubre incidencias históricas locales
+explícitas, mantiene bloqueos económicos/globales y no marca componentes
+bloqueados como verificados. El caso extraordinario de Castellón continúa
+limitado a noviembre de 2026.
+
+La exportación financiera reutiliza un único resolvedor: snapshot definitivo,
+candidato íntegro o live provisional sin cierre congelado. Un definitivo nunca
+se reconstruye. Si Financieros no es certificable, la exportación general
+mantiene los demás ámbitos y presenta una hoja sin importe económico. Los
+valores económicos nulos bloquean el payload; no se convierten en cero. VN/VO
+requiere clasificación explícita de Salesforce, por lo que
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` conserva el
+bloqueo desde diciembre y no activa heurísticas.
+
+Las regularizaciones son una segunda capa auditada, no una mutación del
+snapshot: el servicio verifica evidencia local read-only, exige mes de
+aplicación abierto y explícito, usa una clave canónica y bloquea equivalentes
+históricos con evidencia incompleta. `authorize` y `apply` son estados
+separados; `apply` solo registra la confirmación externa y nunca ejecuta pagos.
+
 ## 2026-12-16 — revisión aditiva de cierres y cobertura operacional por cuenta
 
 Los meses económicos cerrados no se reabren para corregir una cuenta o una

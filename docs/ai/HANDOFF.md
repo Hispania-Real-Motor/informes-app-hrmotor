@@ -1,5 +1,129 @@
 # Handoff para agentes
 
+## 2026-12-22 — PR #201: integridad económica y preparación autorizada
+
+### Resumen de la tarea
+
+Se mantiene la rama existente `codex/commission-final-improvements` y la PR
+#201 en draft. Se corrigió la identidad entrante de Cambio para rapidez de
+Tasadores, la deduplicación de ciclos físicos, la preparación autorizada de
+Delegaciones y la exportación financiera general. Financieros ahora resuelve
+un payload central con prioridad snapshot definitivo → candidato íntegro →
+live provisional; un definitivo nunca se recalcula. La exportación general
+mantiene los demás ámbitos cuando Financieros no es certificable y escribe una
+hoja inequívoca sin importes económicos.
+
+La clasificación VN/VO es exclusivamente explícita de Salesforce. Desde
+diciembre de 2026, con
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, Financieros queda
+fail-closed; el flag no restaura la lógica anterior, no habilita heurísticas y
+no autoriza sincronización.
+
+### Archivos modificados
+
+Código, pruebas y documentación afectada:
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Models/CommercialCommissionAdjustment.php`
+- `database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php`
+- `config/salesforce.php`, `routes/web.php`, `app/Support/SimpleXlsxWorkbookWriter.php`
+- vistas Blade de gestión y Delegaciones
+- `tests/Feature/CommercialCommissionAdjustmentTest.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `docs/informe-comisiones.md`, `docs/informe-comisiones-financieras.md`,
+  `docs/Calculo_comisiones_comerciales.txt`, `docs/matriz-trazabilidad-kpi.md`,
+  `docs/operaciones-produccion.md`, `docs/ai/DECISIONS.md` y este handoff
+
+### Decisiones adoptadas
+
+- Un Cambio usado como compra sigue `appraised_vehicle_id`/
+  `appraised_vehicle_plate`; una salida Venta/Cambio sigue
+  `vehicle_interest_id`/`vehicle_plate`.
+- Identidad ausente o contradictoria no recibe un fallback silencioso ni un
+  incentivo de rapidez.
+- La autorización histórica de Delegaciones conserva `NULL`, estados e
+  incidencias técnicos y congela por separado los importes operativos
+  aceptados. No convierte fuentes bloqueadas en verificadas.
+- Un importe financiero desconocido no se convierte en cero. Solo un cero
+  explícito de Salesforce es económico válido.
+- Las regularizaciones son registros auditables; la aplicación solo confirma
+  una referencia externa y no ejecuta pagos.
+
+### Cambios de base de datos
+
+La migración `2026_12_22_090000_add_adjustment_workflow_tracking.php` añade
+trazabilidad nullable (`authorized_by`, `authorized_at`, motivo/referencia de
+autorización, `applied_by` y referencia externa) a la tabla existente. La
+migración previa de `idempotency_key` conserva su índice único nullable. No se
+ejecutaron migraciones productivas, backfills ni cambios de datos.
+
+### Seguridad y rendimiento
+
+Se mantienen CSRF, validación server-side, gates por rol, bloqueos
+transaccionales, snapshots inmutables y lecturas sin escrituras. La evidencia
+de ajustes verifica beneficiario, oportunidades, fechas, vehículo y diferencia
+antes de crear una solicitud. Los roles no autorizados no reciben ajustes ni
+acceso financiero. La exportación general evita una segunda construcción live
+de Financieros cuando existe snapshot y no duplica hojas ni importes. No se
+añaden llamadas Salesforce ni dependencias frontend.
+
+### Pruebas ejecutadas
+
+- `scripts/setup-worktree.ps1`: correcto, sin `.env` ni credenciales.
+- `scripts/test-preflight.ps1`: `PREFLIGHT_STATUS=READY`.
+- `CommercialCommissionAdjustmentTest.php`: 8 tests, 41 assertions, correcto.
+- `ExceptionalDelegationsClosureTest.php`: 24 tests, 177 assertions, correcto;
+  incluye flujo HTTP real de diciembre, fingerprint anti-tamper, snapshot con
+  `NULL` técnico y verificación real del ZIP XLSX.
+- rapidez de Tasadores: 3 tests, 29 assertions, correcto.
+- exportación/financieros focalizados: 10 tests, 95 assertions, correcto;
+  se inspeccionó `xl/workbook.xml` y las hojas XML reales del XLSX.
+- `CommissionMonthClosureTest.php`: 32 tests, 259 assertions, correcto.
+- `StoreManagerSettlementIntegrationTest.php`: 107 tests, 694 assertions,
+  correcto.
+- permisos/readiness/XLSX: 33/100, 13/103 y 3/29 assertions, correctos.
+- gobernanza, fórmulas, API y organización: 26/191, 24/97, 14/98 y 20/80
+  assertions, correctos.
+- Pint sobre los PHP afectados, lint PHP y `git diff --check`: correctos.
+
+El agente `report_docs_maintainer` fue invocado y terminó con fallback manual:
+Python/validador documental no está disponible en este host. Se revisaron
+manualmente los documentos funcionales, matriz, decisiones y enlaces, y
+`git diff --check` pasó. Esta entrada se entrega junto con el SHA final de la
+PR; los seis checks remotos se verificarán sobre ese mismo commit y no se
+certificará CI de otro SHA.
+
+### Acciones manuales necesarias
+
+Para Jesús Herrera se debe consultar en modo read-only el snapshot de octubre,
+el candidato/definitivo de noviembre, las cinco matrículas y los ajustes
+anteriores (incluidos los que tienen `idempotency_key` nulo). Solo después de
+conciliar que el live justificable y el snapshot/nómina no se solapan puede
+Administración registrar una regularización explícita; Dirección/Admin la
+autoriza y Administración registra la referencia externa. Codex no crea el
+ajuste real ni ejecuta pagos.
+
+### Riesgos y pendientes
+
+- El contrato Salesforce de clasificación VN/VO sigue sin verificar; no activar
+  el flag ni sincronizar Salesforce desde este cambio.
+- La revisión técnica independiente debe realizarse sobre el SHA final
+  publicado, no sobre una ejecución anterior.
+- Las capturas de navegador dependen del host UI; si el host no permite crear el
+  proceso, se debe entregar la evidencia HTTP/XLSX real y declarar la captura
+  no disponible, sin fabricar imágenes.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/financials/adjustments
+Docs-Financial-Impact: updated
+Docs-Commercial-Formula-Impact: updated
+
 ## 2026-12-22 — cierre de PR #201 y refresh de seguridad del lockfile
 
 El SHA funcional y documental `a3be7f4076b10f55786ab4d33f2a55bb3bb71992`

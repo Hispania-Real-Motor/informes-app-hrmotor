@@ -1,5 +1,49 @@
 # Operaciones de producción
 
+## PR #201 — despliegue controlado de integridad de Comisiones (preparación)
+
+Esta sección describe requisitos, no autoriza el despliegue ni operaciones
+productivas desde Codex. La entrega añade la migración aditiva
+`2026_12_22_090000_add_adjustment_workflow_tracking.php` y depende de la
+migración existente de `idempotency_key`; ambas deben aplicarse con una cuenta
+DBA autorizada después de verificar backup, privilegios, FKs, índice único y
+compatibilidad MySQL/MariaDB. No ejecutar sincronizaciones Salesforce,
+regularizaciones reales, pagos, reaperturas ni modificaciones de snapshots como
+parte del release.
+
+Antes de publicar, comprobar que el commit, `composer.lock`, PHP 8.3+ para
+Pint/dependencias de desarrollo, manifests y `public/build/` corresponden al
+release. Este cambio solo modifica PHP, configuración, rutas, migraciones y
+Blade; no cambian inputs de Vite y no requiere `npm install`, `npm run build`
+ni regeneración de assets. Sí requiere regenerar caché de rutas y vistas si el
+entorno las utiliza, además de la caché de configuración por el nuevo flag.
+
+Secuencia autorizada mínima:
+
+1. Verificar `git rev-parse HEAD`, estado limpio, backups y migraciones
+   pendientes; hacer `php artisan migrate --force` en la ventana aprobada y
+   confirmar las nuevas columnas/índice sin ejecutar datos de negocio.
+2. Ejecutar el procedimiento Composer habitual con el lockfile publicado;
+   después `php artisan optimize:clear` o la secuencia equivalente de cachés de
+   la plataforma, y regenerar las cachés de rutas/vistas/configuración.
+3. Confirmar que `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` sigue
+   desactivado salvo certificación documental del contrato real. Desactivado
+   significa Financieros pendiente; no restaura lógica anterior ni activa
+   heurísticas.
+4. Hacer smoke tests read-only: acceso por rol, gestión unificada,
+   exportación general con Financieros no certificable, exportación financiera
+   específica en conflicto, detalle de cierres y lectura de ajustes. No
+   registrar ni autorizar un ajuste real.
+5. Registrar el SHA, resultado de migración, manifests, cachés y checks de CI.
+
+Rollback: restaurar código y configuración del release anterior como unidad,
+sin ejecutar `git reset --hard`, `git clean -fdx` ni `migrate:rollback` como
+procedimiento habitual. Conservar las columnas, el índice, auditoría,
+regularizaciones y snapshots; la aplicación anterior ignora de forma segura
+las columnas nuevas. Si el problema es de caché, invalidar/regenerar solo las
+cachés del release y detener el tráfico según el procedimiento normal. Una
+reversión de esquema requiere un plan DBA separado y no debe borrar evidencia.
+
 ## Roster Store Manager: sincronización desde Salesforce local (preparación)
 
 Esta integración queda preparada para revisión y **no autoriza una ejecución

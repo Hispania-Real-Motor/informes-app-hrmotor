@@ -162,6 +162,8 @@ Route::middleware('reports.auth')->group(function () {
             Route::post('/closure/reopen', [CommercialCommissionClosureController::class, 'reopen'])->name('closure.reopen');
             Route::get('/adjustments', [CommercialCommissionClosureController::class, 'adjustments'])->name('adjustments.index');
             Route::post('/adjustments', [CommercialCommissionClosureController::class, 'storeAdjustment'])->name('adjustments.store');
+            Route::post('/adjustments/{adjustment}/authorize', [CommercialCommissionClosureController::class, 'authorizeAdjustment'])->name('adjustments.authorize');
+            Route::post('/adjustments/{adjustment}/apply', [CommercialCommissionClosureController::class, 'applyAdjustment'])->name('adjustments.apply');
         });
 
     Route::prefix('informes/stock')
