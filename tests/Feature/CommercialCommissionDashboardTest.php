@@ -767,6 +767,7 @@ class CommercialCommissionDashboardTest extends TestCase
                 ],
             ],
             'store_manager_economic_team_status_label' => 'Equipo económico con miembros',
+            'store_manager_economic_team_status' => 'populated',
             'store_manager_issues' => [],
             'total_commission' => 350.0,
         ], [
@@ -786,6 +787,7 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'remote_error',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'store_manager_operational_total' => 410.0,
             'store_manager_partial_total' => null,
@@ -808,6 +810,7 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'remote_error',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'store_manager_partial_total' => -150.0,
             'store_manager_partial_estimate_total' => 0.0,
@@ -829,6 +832,7 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'not_mapped',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'total_commission' => null,
         ]];
@@ -854,7 +858,7 @@ class CommercialCommissionDashboardTest extends TestCase
             ->assertDontSee('Diagnostico de datos base')
             ->assertDontSee('El informe no esta listo para calculo final.')
             ->assertDontSee('Pendiente EUR');
-        $response->assertSee('Incidencias de preparación (4)');
+        $response->assertSee('Incidencias de preparación (7)');
         $response->assertSee('Málaga Santa Bárbara: Reseñas: not_mapped');
         $html = $response->getContent();
         preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
@@ -4158,6 +4162,182 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(30.0, $row['appraiser_financing_commission']);
         $this->assertEquals(20.0, $row['appraiser_speed_under_30_amount']);
         $this->assertEquals(830.0, $row['final_commission']);
+    }
+
+    public function test_tasador_rapidez_considera_cambio_por_el_vehiculo_saliente_y_expone_su_tipo(): void
+    {
+        config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');
+        SalesforceUser::create([
+            'salesforce_id' => '005-SPEED-CHANGE',
+            'name' => 'Tasador Cambio',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'commission_appraiser' => true,
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-PURCHASE',
+            'name' => 'Compra Cambio rapidez',
+            'owner_id' => '005-SPEED-CHANGE',
+            'owner_name' => 'Tasador Cambio',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-05',
+            'gestion_de_venta' => false,
+            'vehicle_interest_id' => '01t-OUTGOING-CHANGE',
+            'vehicle_plate' => 'CAMB-3374',
+            'appraised_vehicle_id' => '01t-INCOMING-CHANGE',
+            'appraised_vehicle_plate' => 'ENTRA-3374',
+        ]);
+
+        // The incoming vehicle must not create a false match.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-WRONG-EXIT',
+            'name' => 'Salida vehículo entrante',
+            'owner_id' => '005-OTHER-SPEED',
+            'owner_name' => 'Otro propietario',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-10',
+            'vehicle_interest_id' => '01t-INCOMING-CHANGE',
+            'vehicle_plate' => 'ENTRA-3374',
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-EXIT',
+            'name' => 'Cambio de salida posterior',
+            'owner_id' => '005-OTHER-SPEED',
+            'owner_name' => 'Otro propietario',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-28',
+            'vehicle_interest_id' => '01t-OUTGOING-CHANGE',
+            'vehicle_plate' => 'CAMB-3374',
+        ]);
+
+        $row = collect(app(CommercialCommissionDashboardService::class)->build('2026-09')['summary_rows'])
+            ->firstWhere('commercial_id', '005-SPEED-CHANGE');
+        $detail = $row['details']['appraiser_speed'][0] ?? null;
+
+        $this->assertNotNull($row);
+        $this->assertNotNull($detail);
+        $this->assertSame('SPEED-CHANGE-EXIT', $detail['sale_opportunity_id']);
+        $this->assertSame('Cambio', $detail['exit_operation_type']);
+        $this->assertSame('01t-OUTGOING-CHANGE', $detail['vehicle_id']);
+        $this->assertSame('CAMB-3374', $detail['vehicle_plate']);
+        $this->assertEquals(23, $detail['days_to_sale']);
+        $this->assertEquals(20.0, $detail['commission_amount']);
+        $this->assertEquals(20.0, $row['appraiser_speed_amount']);
+    }
+
+    public function test_tasador_rapidez_respeta_limites_y_no_duplica_una_salida(): void
+    {
+        config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');
+        SalesforceUser::create([
+            'salesforce_id' => '005-SPEED-BOUNDARIES',
+            'name' => 'Tasador Límites',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'commission_appraiser' => true,
+        ]);
+
+        $purchases = [
+            ['id' => 'SPEED-29-PURCHASE', 'plate' => 'SPEED-29', 'exit' => 'SPEED-29-EXIT', 'exit_date' => '2026-10-04', 'exit_type' => 'Venta'],
+            ['id' => 'SPEED-30-PURCHASE', 'plate' => 'SPEED-30', 'exit' => 'SPEED-30-EXIT', 'exit_date' => '2026-10-05', 'exit_type' => 'Cambio'],
+            ['id' => 'SPEED-60-PURCHASE', 'plate' => 'SPEED-60', 'exit' => 'SPEED-60-EXIT', 'exit_date' => '2026-11-04', 'exit_type' => 'Venta'],
+            ['id' => 'SPEED-61-PURCHASE', 'plate' => 'SPEED-61', 'exit' => 'SPEED-61-EXIT', 'exit_date' => '2026-11-05', 'exit_type' => 'Cambio'],
+        ];
+
+        foreach ($purchases as $purchase) {
+            SalesforceOpportunity::create([
+                'salesforce_id' => $purchase['id'],
+                'name' => $purchase['id'],
+                'owner_id' => '005-SPEED-BOUNDARIES',
+                'owner_name' => 'Tasador Límites',
+                'owner_is_active' => true,
+                'stage_name' => 'Contrato',
+                'record_type_name' => $purchase['exit_type'] === 'Cambio' ? 'Cambio' : 'Tasacion',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-09-05',
+                'gestion_de_venta' => false,
+                'vehicle_plate' => $purchase['plate'],
+            ]);
+
+            SalesforceOpportunity::create([
+                'salesforce_id' => $purchase['exit'],
+                'name' => $purchase['exit'],
+                'owner_id' => '005-OTHER-SPEED',
+                'owner_name' => 'Otro propietario',
+                'owner_is_active' => true,
+                'stage_name' => 'Contrato',
+                'record_type_name' => $purchase['exit_type'],
+                'cv_signed' => true,
+                'cv_signed_date' => $purchase['exit_date'],
+                'vehicle_plate' => $purchase['plate'],
+            ]);
+        }
+
+        // A lost and a confirmed-deleted exit never replace a valid one.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-29-LOST',
+            'name' => 'Salida perdida',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Cerrada perdida',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-20',
+            'vehicle_plate' => 'SPEED-29',
+        ]);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-30-DELETED',
+            'name' => 'Salida eliminada',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-20',
+            'vehicle_plate' => 'SPEED-30',
+            'is_deleted' => true,
+            'deletion_detection_source' => SalesforceOpportunity::DELETION_SOURCE_QUERY_ALL,
+        ]);
+
+        // Same physical exit, duplicated purchase row: only one incentive.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-29-DUPLICATE-PURCHASE',
+            'name' => 'Compra duplicada',
+            'owner_id' => '005-SPEED-BOUNDARIES',
+            'owner_name' => 'Tasador Límites',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Tasacion',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-06',
+            'gestion_de_venta' => false,
+            'vehicle_plate' => 'SPEED-29',
+        ]);
+
+        $row = collect(app(CommercialCommissionDashboardService::class)->build('2026-09')['summary_rows'])
+            ->firstWhere('commercial_id', '005-SPEED-BOUNDARIES');
+        $details = collect($row['details']['appraiser_speed']);
+
+        $this->assertNotNull($row);
+        $this->assertSame(5, $details->count());
+        $this->assertSame(1, $details->where('sale_opportunity_id', 'SPEED-29-EXIT')->count());
+        $this->assertEquals(29, $details->firstWhere('purchase_opportunity_id', 'SPEED-29-PURCHASE')['days_to_sale']);
+        $this->assertEquals(30, $details->firstWhere('purchase_opportunity_id', 'SPEED-30-PURCHASE')['days_to_sale']);
+        $this->assertEquals(60, $details->firstWhere('purchase_opportunity_id', 'SPEED-60-PURCHASE')['days_to_sale']);
+        $this->assertEquals(61, $details->firstWhere('purchase_opportunity_id', 'SPEED-61-PURCHASE')['days_to_sale']);
+        $this->assertSame('<30', $details->firstWhere('purchase_opportunity_id', 'SPEED-29-PURCHASE')['incentive_band']);
+        $this->assertSame('30-60', $details->firstWhere('purchase_opportunity_id', 'SPEED-30-PURCHASE')['incentive_band']);
+        $this->assertSame('30-60', $details->firstWhere('purchase_opportunity_id', 'SPEED-60-PURCHASE')['incentive_band']);
+        $this->assertSame('>60', $details->firstWhere('purchase_opportunity_id', 'SPEED-61-PURCHASE')['incentive_band']);
+        $this->assertEquals(40.0, $row['appraiser_speed_amount']);
     }
 
     public function test_tasador_desglosa_ocho_tasaciones_y_dos_cambios_sin_duplicar_la_comision(): void

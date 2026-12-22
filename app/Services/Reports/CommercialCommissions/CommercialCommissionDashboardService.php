@@ -216,6 +216,7 @@ class CommercialCommissionDashboardService
             'ready' => $blockingIssues === [],
             'month' => $selectedMonth->format('Y-m'),
             'month_label' => $selectedMonth->translatedFormat('F Y'),
+            'appraiser_speed_rule_version' => CommercialCommissionFormulaConfigService::APPRAISER_SPEED_RULE_VERSION,
             'month_is_current' => $monthContext['is_current'],
             'economic_status' => $monthContext['status'],
             'last_updated_label' => $this->lastUpdatedLabel(),
@@ -4254,9 +4255,22 @@ class CommercialCommissionDashboardService
 
         $sales = $this->salesForPurchasedVehicles($purchases);
         $details = [];
-        $usedPurchaseAppraisals = [];
+        $usedExitOperations = [];
 
-        foreach ($purchases as $purchase) {
+        /**
+         * The same physical exit must not pay two incentives when duplicated
+         * purchase rows are present. The earliest signed purchase receives the
+         * first eligible exit, independently of database row order.
+         */
+        $orderedPurchases = $purchases
+            ->filter(fn (SalesforceOpportunity $purchase): bool => $purchase->cv_signed_date !== null)
+            ->sortBy(fn (SalesforceOpportunity $purchase): string => implode('|', [
+                CarbonImmutable::parse($purchase->cv_signed_date)->startOfDay()->toDateString(),
+                (string) $purchase->salesforce_id,
+            ]))
+            ->values();
+
+        foreach ($orderedPurchases as $purchase) {
             $purchaseDate = $purchase->cv_signed_date ? CarbonImmutable::parse($purchase->cv_signed_date)->startOfDay() : null;
 
             if ($purchaseDate === null) {
@@ -4266,14 +4280,30 @@ class CommercialCommissionDashboardService
             /** @var SalesforceOpportunity|null $sale */
             $sale = $sales
                 ->filter(function (SalesforceOpportunity $candidate) use ($purchase, $purchaseDate): bool {
-                    if (! $candidate->cv_signed_date || ! $this->sameVehicle($purchase, $candidate)) {
+                    if ($candidate->salesforce_id === $purchase->salesforce_id
+                        || ! $candidate->cv_signed_date
+                        || ! $this->sameVehicle($purchase, $candidate)) {
                         return false;
                     }
 
                     return CarbonImmutable::parse($candidate->cv_signed_date)->startOfDay()->greaterThan($purchaseDate);
                 })
-                ->sortBy(fn (SalesforceOpportunity $candidate) => optional($candidate->cv_signed_date)?->toDateString() ?? '')
+                ->reject(function (SalesforceOpportunity $candidate) use ($usedExitOperations): bool {
+                    $key = $this->exitOperationKey($candidate);
+
+                    return $key !== '' && isset($usedExitOperations[$key]);
+                })
+                ->sortBy(fn (SalesforceOpportunity $candidate): string => implode('|', [
+                    optional($candidate->cv_signed_date)?->toDateString() ?? '',
+                    (string) $candidate->salesforce_id,
+                ]))
                 ->first();
+            if ($sale !== null) {
+                $exitKey = $this->exitOperationKey($sale);
+                if ($exitKey !== '') {
+                    $usedExitOperations[$exitKey] = true;
+                }
+            }
             $saleDate = $sale?->cv_signed_date ? CarbonImmutable::parse($sale->cv_signed_date)->startOfDay() : null;
             $days = $saleDate ? $purchaseDate->diffInDays($saleDate) : null;
             $band = $days === null ? 'No vendida' : ($days < 30 ? '<30' : ($days <= 60 ? '30-60' : '>60'));
@@ -4281,13 +4311,16 @@ class CommercialCommissionDashboardService
 
             $details[] = [
                 'owner_id' => (string) $purchase->owner_id,
-                'vehicle_plate' => $this->purchaseVehiclePlate($purchase),
+                'vehicle_id' => $this->speedVehicleId($purchase),
+                'vehicle_plate' => $this->speedVehiclePlate($purchase),
                 'purchase_opportunity_id' => $purchase->salesforce_id,
                 'purchase_opportunity_name' => $purchase->name,
+                'purchase_operation_type' => $purchase->record_type_name,
                 'purchase_date' => $purchaseDate->toDateString(),
                 'sale_opportunity_id' => $sale?->salesforce_id,
                 'sale_opportunity_name' => $sale?->name,
                 'sale_date' => $saleDate?->toDateString(),
+                'exit_operation_type' => $sale?->record_type_name,
                 'days_to_sale' => $days,
                 'incentive_band' => $band,
                 'commission_amount' => $amount,
@@ -4299,8 +4332,8 @@ class CommercialCommissionDashboardService
 
     private function salesForPurchasedVehicles(Collection $purchases): Collection
     {
-        $vehicleIds = $purchases->map(fn (SalesforceOpportunity $row) => $this->purchaseVehicleId($row))->filter()->unique()->values();
-        $plates = $purchases->map(fn (SalesforceOpportunity $row) => $this->purchaseVehiclePlate($row))->filter()->unique()->values();
+        $vehicleIds = $purchases->map(fn (SalesforceOpportunity $row) => $this->speedVehicleId($row))->filter()->unique()->values();
+        $plates = $purchases->map(fn (SalesforceOpportunity $row) => $this->speedVehiclePlate($row))->filter()->unique()->values();
         $normalizedPlates = $plates->map(fn ($plate) => $this->normalizePlate($plate))->filter()->unique()->values();
 
         if ($vehicleIds->isEmpty() && $plates->isEmpty() && $normalizedPlates->isEmpty()) {
@@ -4311,7 +4344,7 @@ class CommercialCommissionDashboardService
             ->select(self::OPPORTUNITY_COLUMNS)
             ->where('cv_signed', true)
             ->whereRaw('LOWER(COALESCE(stage_name, \'\')) <> ?', ['cerrada perdida']);
-        $this->applyRecordTypeFilter($query, ['venta']);
+        $this->applyRecordTypeFilter($query, ['venta', 'cambio']);
         $query->where(function (Builder $builder) use ($vehicleIds, $plates, $normalizedPlates): void {
             $hasCondition = false;
 
@@ -4338,13 +4371,13 @@ class CommercialCommissionDashboardService
 
     private function sameVehicle(SalesforceOpportunity $purchase, SalesforceOpportunity $sale): bool
     {
-        $purchaseVehicleId = $this->purchaseVehicleId($purchase);
+        $purchaseVehicleId = $this->speedVehicleId($purchase);
 
         if ($purchaseVehicleId !== '' && $purchaseVehicleId === (string) $sale->vehicle_interest_id) {
             return true;
         }
 
-        $purchasePlate = $this->normalizePlate($this->purchaseVehiclePlate($purchase));
+        $purchasePlate = $this->normalizePlate($this->speedVehiclePlate($purchase));
         $salePlate = $this->normalizePlate($sale->vehicle_plate);
 
         return $purchasePlate !== '' && $purchasePlate === $salePlate;
@@ -4358,6 +4391,30 @@ class CommercialCommissionDashboardService
     private function purchaseVehiclePlate(SalesforceOpportunity $purchase): string
     {
         return (string) ($purchase->appraised_vehicle_plate ?: $purchase->vehicle_plate ?: '');
+    }
+
+    /**
+     * A Cambio has two vehicle identities: appraised_* is the vehicle entering
+     * the trade, while vehicle_interest_id/vehicle_plate identify the vehicle
+     * that exits. Speed incentives must follow the latter.
+     */
+    private function speedVehicleId(SalesforceOpportunity $purchase): string
+    {
+        return $this->isChange($purchase)
+            ? (string) ($purchase->vehicle_interest_id ?: '')
+            : $this->purchaseVehicleId($purchase);
+    }
+
+    private function speedVehiclePlate(SalesforceOpportunity $purchase): string
+    {
+        return $this->isChange($purchase)
+            ? (string) ($purchase->vehicle_plate ?: '')
+            : $this->purchaseVehiclePlate($purchase);
+    }
+
+    private function exitOperationKey(SalesforceOpportunity $operation): string
+    {
+        return trim((string) ($operation->salesforce_id ?: ''));
     }
 
     private function buildDelegationRows(CarbonImmutable $periodStart, CarbonImmutable $periodEnd, array $formulaSettings): array
@@ -5130,6 +5187,7 @@ class CommercialCommissionDashboardService
             'historical_purchase_candidates_count' => 0,
             'matched_purchase_commissions_count' => 0,
             'monthly_operation_purchase_logic' => $this->usesMonthlyPurchaseCommission($periodStart),
+            'appraiser_speed_rule_version' => CommercialCommissionFormulaConfigService::APPRAISER_SPEED_RULE_VERSION,
         ];
 
         if ($issues !== []) {

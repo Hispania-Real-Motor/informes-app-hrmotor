@@ -157,8 +157,9 @@
                 (($row['store_manager_local_status_code'] ?? 'calculated') !== 'calculated'
                     ? 'Estado local: '.($row['store_manager_local_status_label'] ?? $row['store_manager_local_status_code'])
                     : null),
-                (($row['store_manager_economic_team_status'] ?? 'complete') !== 'complete'
-                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'])
+                (($row['store_manager_economic_team_status'] ?? 'unknown') === 'empty_pending'
+                    || ! in_array((string) ($row['store_manager_economic_team_status'] ?? 'unknown'), ['populated', 'empty_justified', 'complete'], true)
+                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'] ?? 'estado no reconocido')
                     : null),
                 (($row['reviews_exception_applied'] ?? false) !== true
                     && ($row['reviews_technical_status'] ?? 'available') !== 'available'
@@ -1135,10 +1136,10 @@
 
                                                 <div class="table-shell is-hidden" data-commercial-detail-tab-panel="appraiser-speed">
                                                     <table data-sortable-table="appraiser-speed-{{ $row['commercial_id'] }}">
-                                                        <thead><tr><th colspan="8">Incentivo rapidez de venta</th></tr><tr><th data-sortable="true">Matricula</th><th data-sortable="true">Compra</th><th data-sortable="true">Fecha compra</th><th data-sortable="true">Venta posterior</th><th data-sortable="true">Fecha venta</th><th class="num" data-sortable="true">Dias</th><th data-sortable="true">Tramo</th><th class="num" data-sortable="true">Incentivo</th></tr></thead>
+                                                        <thead><tr><th colspan="9">Incentivo rapidez de salida</th></tr><tr><th data-sortable="true">Matricula</th><th data-sortable="true">Compra</th><th data-sortable="true">Fecha compra</th><th data-sortable="true">Salida</th><th data-sortable="true">Tipo salida</th><th data-sortable="true">Fecha salida</th><th class="num" data-sortable="true">Dias</th><th data-sortable="true">Tramo</th><th class="num" data-sortable="true">Incentivo</th></tr></thead>
                                                         <tbody data-sort-body="appraiser-speed-{{ $row['commercial_id'] }}">
                                                         @forelse ($appraiserSpeedDetails as $detail)
-                                                            <tr><td>{{ $detail['vehicle_plate'] ?: '-' }}</td><td>{{ $detail['purchase_opportunity_name'] }}</td><td>{{ $detail['purchase_date'] }}</td><td>{{ $detail['sale_opportunity_name'] ?: '-' }}</td><td>{{ $detail['sale_date'] ?: '-' }}</td><td class="num">{{ $detail['days_to_sale'] ?? '-' }}</td><td>{{ $detail['incentive_band'] }}</td><td class="num">{{ number_format($detail['commission_amount'], 2, ',', '.') }}</td></tr>
+                                                            <tr><td>{{ $detail['vehicle_plate'] ?: '-' }}</td><td>{{ $detail['purchase_opportunity_name'] }}</td><td>{{ $detail['purchase_date'] }}</td><td>{{ $detail['sale_opportunity_name'] ?: '-' }}</td><td>{{ $detail['exit_operation_type'] ?: '-' }}</td><td>{{ $detail['sale_date'] ?: '-' }}</td><td class="num">{{ $detail['days_to_sale'] ?? '-' }}</td><td>{{ $detail['incentive_band'] }}</td><td class="num">{{ number_format($detail['commission_amount'], 2, ',', '.') }}</td></tr>
                                                         @empty
                                                             <tr><td colspan="8">Sin compras para auditar rapidez.</td></tr>
                                                         @endforelse
