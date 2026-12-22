@@ -1871,3 +1871,61 @@ histórico y respaldada por una incidencia equivalente en
 operativo distinto, o una de esas dos causas sin correspondencia en cualquiera
 de los campos estructurados, bloquea la preparación extraordinaria. No se
 elimina ninguna incidencia ni se modifica el cálculo, importe o snapshot.
+
+### Regla de rapidez de tasadores: salida Venta o Cambio
+
+`resolveAppraiserSpeedDetails()` resuelve la salida válida con
+`salesForPurchasedVehicles()` usando los tipos `venta` y `cambio`, siempre con
+contrato firmado, sin etapa `Cerrada perdida` y respetando el scope activo de
+oportunidades no eliminadas. La selección es la primera fecha firmada posterior
+a la compra, con desempate determinista por `salesforce_id`; una salida ya
+asignada no puede volver a pagar por una compra duplicada. La oportunidad de
+compra no puede relacionarse consigo misma.
+
+Para `Cambio` la identidad de velocidad es el vehículo saliente
+(`vehicle_interest_id`, `vehicle_plate`). La identidad `appraised_*` es el
+vehículo entrante y queda fuera de esta relación. La imputación sigue siendo el
+mes de compra y los límites son `<30` = 20 EUR, `30-60` = 10 EUR y `>60` =
+0 EUR. El payload expone el tipo de compra y de salida para poder distinguir
+Venta/Cambio en la auditoría.
+
+La corrección se identifica con
+`APPRAISER_SPEED_RULE_VERSION=2026-12-21.1`, separada de la versión económica
+global. La compatibilidad de candidatos solo exige la versión nueva cuando el
+snapshot contiene una compra Cambio de tasador. No se recalculan snapshots
+definitivos ni se invalidan candidatos ajenos a la modificación.
+
+### Registro controlado de diferencias
+
+`CommercialCommissionAdjustmentService` registra una diferencia pendiente,
+nunca un pago. Requiere la evidencia de identidad, concepto, matrícula,
+oportunidades, meses, importes original/correcto, diferencia, motivo,
+autorización y responsable. Comprueba ambos campos de diferencia contra
+`correct_amount - original_amount`, rechaza cero y resuelve el siguiente mes
+abierto. La clave idempotente se deriva de la identidad económica, concepto,
+vehículo, compra, salida y mes original; las repeticiones compatibles reutilizan
+el mismo registro y las incompatibles fallan.
+
+La aplicación operativa debe: (1) comparar el snapshot candidato o definitivo
+del mes original y del mes de aplicación; (2) consultar ajustes previos; (3)
+separar valor live, importe congelado e importe ya aplicado; (4) obtener la
+autorización y registrar la diferencia pendiente; y (5) verificar la auditoría
+antes de cualquier proceso de pago externo. Este cambio no incluye una
+regularización productiva ni modifica snapshots existentes.
+
+### Estado económico efectivo y autorización histórica
+
+La tarjeta única de gestión consume `managementOverview()` y muestra el estado
+económico efectivo por ámbito, no dos cuadros competidores. La fila de
+Delegaciones incorpora la fotografía extraordinaria, su importe congelado,
+fechas, responsable, autorización e incidencias; la exportación y la API
+mantienen sus contratos snapshot-first y de permisos. Los estados técnicos se
+traducen a etiquetas funcionales en español.
+
+Solo se puede autorizar una incidencia histórica local cuando todas las filas
+tienen importe operativo conocido, identidad verificable y la huella del
+dataset coincide. Bloqueos económicos, fuentes pendientes, duplicidades,
+descuadres, conciliación global y causas desconocidas continúan bloqueando.
+La causa excepcional de Castellón de noviembre no se convierte en regla
+general. `populated` es normal para el equipo económico; `empty_pending` y
+desconocido se mantienen como incidencias fail-closed.

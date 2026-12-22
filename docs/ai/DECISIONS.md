@@ -2878,3 +2878,48 @@ en `store_manager_issues`. El campo no se acepta por estar simplemente lleno:
 cualquier mensaje operativo distinto, reconocido pero no respaldado, o mezcla
 con otra incidencia mantiene el rechazo fail-closed. La excepción de Castellón
 y el resto de gates de cierre no cambian.
+
+## 2026-12-21 — rapidez Venta/Cambio con versionado acotado
+
+La salida válida del incentivo de rapidez es `Venta` o `Cambio`. En un Cambio
+la identidad que debe continuar hasta la salida es la del vehículo saliente,
+no la tasación entrante. La resolución ordena compras y salidas de forma
+determinista, excluye autorrelaciones y evita que una salida física pague dos
+veces por filas duplicadas.
+
+Se eligió una versión independiente de la regla de rapidez para no invalidar
+indiscriminadamente candidatos ni reinterpretar definitivos. Solo un candidato
+de Comerciales que contiene una compra Cambio de tasador y no tiene esa versión
+debe prepararse de nuevo. La corrección no recalcula ni sobrescribe snapshots
+definitivos.
+
+## 2026-12-21 — ajustes económicos pendientes e idempotentes
+
+Las diferencias se registran como evidencia pendiente, no como pagos ni como
+mutaciones del cálculo original. La identidad económica se fija con beneficiario,
+concepto, vehículo, oportunidades de compra/salida y mes original; una clave
+única y el contexto versionado hacen idempotentes los reintentos y rechazan una
+colisión con evidencia o diferencia incompatible. El servidor valida por
+separado `amount` y `pending_difference`, resuelve el primer mes abierto y
+conserva responsable y autorización.
+
+La aplicación no incorpora excepciones permanentes para una persona o matrícula
+concreta. Administración debe conciliar snapshots y ajustes previos, distinguir
+live/congelado/aplicado y autorizar antes de cualquier pago externo; Codex no
+ejecuta esa regularización.
+
+## 2026-12-21 — una proyección efectiva para la gestión de cierres
+
+La gestión se proyecta en una única tarjeta y una fila por ámbito visible. La
+preparación extraordinaria de Delegaciones se integra en su fila mediante una
+proyección server-side de `effective_status`, importe, snapshot, autorización,
+responsable e incidencias. El API comparte el estado efectivo sin exponer
+detalles económicos innecesarios y los permisos de preparación/aprobación no se
+derivan de la presentación.
+
+La autorización histórica generalizada queda limitada a incidencias locales de
+acreditación con importe completo, identidad verificable y huella coincidente.
+Los bloqueos económicos, fuentes, duplicidades, desconocidos y conciliación
+global continúan fail-closed. La excepción de Castellón de noviembre no se
+generaliza; un equipo `populated` deja de ser un falso incidente y un estado
+`empty_pending` o desconocido sigue bloqueando.

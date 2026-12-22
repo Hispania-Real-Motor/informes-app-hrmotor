@@ -16499,6 +16499,149 @@ Docs-Outside-Paths: []
 Docs-Outside-Reason: el cambio se limita a Comisiones → Delegaciones y su auditoría documental
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
 
+## 2026-12-21 — mejora definitiva de tasadores, ajustes y gestión de cierres
+
+### Resumen de la tarea
+
+Se incorporó la salida `Cambio` al incentivo de rapidez de tasadores, usando la
+identidad del vehículo saliente y manteniendo la imputación al mes de compra,
+los límites vigentes y la exclusión de duplicidades. Se añadió una versión
+independiente de esta regla para exigir una nueva preparación solo a candidatos
+afectados, sin reinterpretar snapshots definitivos.
+
+La regularización económica quedó modelada como registro pendiente, auditable e
+idempotente. El servidor exige evidencia completa, valida por separado el
+importe solicitado y la diferencia calculada, resuelve el primer mes abierto y
+no modifica cálculos, snapshots ni pagos. No se registró ninguna regularización
+productiva.
+
+La gestión de cierres se proyecta en una única tarjeta con una fila por ámbito
+visible. La fila de Delegaciones incorpora el estado extraordinario efectivo,
+snapshot, autorización, responsable, importe e incidencias. La autorización
+histórica ordinaria solo permite incidencias locales de acreditación con importe
+completo, identidad verificable y huella coincidente; los bloqueos económicos,
+de fuentes, identidad, duplicidad, conciliación y mensajes desconocidos siguen
+fail-closed. `populated` dejó de producir el falso aviso de equipo económico;
+`empty_pending` y desconocido siguen bloqueando.
+
+### Archivos modificados
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionFormulaConfigService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionClosureController.php`
+- `app/Models/CommercialCommissionAdjustment.php`
+- `app/Models/CommercialCommissionClosure.php`
+- `app/Models/CommercialCommissionClosureEvent.php`
+- `database/migrations/2026_12_21_130000_add_idempotency_key_to_commercial_commission_adjustments.php`
+- `routes/web.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `resources/views/reports/commercial-commissions/partials/commission-management.blade.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `tests/Feature/CommissionVisibilitySecurityTest.php`
+- `tests/Feature/CommercialCommissionAdjustmentTest.php`
+- `docs/informe-comisiones.md`
+- `docs/Calculo_comisiones_comerciales.txt`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+### Decisiones adoptadas
+
+- `Venta` y `Cambio` son salidas válidas; para `Cambio` se sigue el vehículo
+  saliente y se muestra el tipo de salida.
+- La versión de rapidez es independiente para no invalidar candidatos no
+  afectados ni tocar definitivos.
+- Los ajustes se crean `pending`, con clave única y contexto versionado; no
+  existe un endpoint que marque un pago aplicado dentro de este cambio.
+- La tarjeta de gestión consume una proyección efectiva server-side y mantiene
+  la separación de permisos entre preparación, aprobación, auditoría y roles
+  restringidos.
+- La aceptación histórica es estructurada y limitada; no se introdujeron
+  heurísticas VN/VO, nuevas excepciones de negocio ni cambios al sincronizador
+  Salesforce.
+
+### Cambios de base de datos
+
+Se añadió una migración que incorpora `idempotency_key` nullable y único a
+`commercial_commission_adjustments`. No se ejecutó ninguna migración local ni
+productiva. El `down()` conserva deliberadamente la guarda de idempotencia para
+no retirar el control de auditoría mediante un rollback accidental.
+
+### Seguridad e integridad
+
+Las rutas POST conservan autorización server-side, CSRF y validación. La ruta
+GET de ajustes solo está disponible para perfiles con gestión de cierres
+económicos y no escribe. El API de estados para auditoría redacciona metadatos
+de aprobación y expone el estado efectivo sin detalles económicos internos. No
+se ampliaron permisos de Comerciales, Área Manager, Financiero ni Auditor.
+Los snapshots y cierres históricos no se mutan; no se hicieron consultas ni
+escrituras en Salesforce.
+
+### Rendimiento
+
+La tarjeta unificada reutiliza cierres y snapshots y solo calcula readiness del
+ámbito activo cuando es necesario. Se cargaron relaciones de eventos y
+responsables de forma anticipada para evitar N+1 en el estado. No se añadieron
+dashboards live adicionales ni dependencias. Los cambios son Blade/PHP; no hubo
+entrada Vite ni modificación de `public/build/`, por lo que no corresponde un
+build de frontend.
+
+### Pruebas y verificaciones
+
+- `CommissionMonthClosureTest`: 32 tests, 259 assertions — correcto.
+- `ExceptionalDelegationsClosureTest`: 23 tests, 141 assertions — correcto.
+- `CommercialCommissionAdjustmentTest`: 3 tests, 22 assertions — correcto.
+- `CommercialCommissionDashboardTest`: 81 tests, 798 assertions — correcto.
+- `CommercialCommissionApiTest`: 26 tests, 191 assertions — correcto.
+- `CommissionScopeApproverTest`: 27 tests, 261 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 103 assertions — correcto.
+- `CommercialCommissionSourceReadinessTest`: 33 tests, 100 assertions — correcto.
+- `CommercialCommissionFormulaSettingsTest`: 14 tests, 98 assertions — correcto.
+- `SimpleXlsxWorkbookWriterTest`: 3 tests, 29 assertions — correcto.
+- `php -l` sobre los PHP afectados, Pint y `git diff --check` — correctos.
+- Preflight y setup del worktree aislado — correctos; no se copió `.env` ni se
+  usaron credenciales de producción.
+
+### Acciones manuales necesarias
+
+Administración debe conciliar los snapshots candidato/definitivo del mes
+original y del mes de aplicación, revisar ajustes previos y distinguir el
+importe live del congelado y del ya aplicado antes de registrar cualquier
+diferencia. Después deberá seguir el circuito de autorización y el proceso de
+pago externo vigente. Codex no debe preparar, aprobar, pagar, sincronizar
+Salesforce ni activar flags en producción.
+
+### Riesgos y elementos pendientes
+
+- Los candidatos anteriores que contengan compras Cambio de tasador deben
+  prepararse de nuevo antes de aprobarse; los definitivos no se recalculan.
+- No se verificaron datos productivos de un beneficiario concreto ni se ejecutó
+  una regularización; queda pendiente la conciliación humana autorizada.
+- La migración debe aplicarse mediante el procedimiento normal de despliegue,
+  con backup y comprobación de manifest/esquema; no se ejecutó en este
+  worktree.
+- El agente personalizado `report_docs_maintainer` fue invocado con el diff
+  completo, pero no devolvió resultado tras varios minutos y se cerró. Se
+  aplicó el fallback documental por el agente principal, siguiendo la guía,
+  y se revisará el diff documental y el validador antes de publicar.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/delegations/readiness/adjustments
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: no se modifican fórmulas ni el motor de comisiones financieras; los ajustes son registros pendientes auditables
+Docs-Financial-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php
+Docs-Commercial-Formula-Impact: updated
+Docs-Commercial-Formula-Impact-Reason: la regla de rapidez de tasadores incorpora Cambio con versión independiente y deduplicación de salidas
+Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php
+Docs-Outside-Paths: []
+Docs-Outside-Reason: todos los cambios pertenecen al módulo de Comisiones y a su documentación
+Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
 ## 2026-12-19 — correcciones finales PR #198 con casuística de producción
 
 ### Resumen

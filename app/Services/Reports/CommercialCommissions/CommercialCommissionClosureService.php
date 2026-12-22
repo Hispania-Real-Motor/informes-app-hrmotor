@@ -68,7 +68,7 @@ class CommercialCommissionClosureService
         $this->assertScopeAvailableForMonth($scope, $selected);
         $monthKey = $selected->format('Y-m');
         $closure = CommercialCommissionClosure::query()
-            ->with(['approver:id,name', 'reopener:id,name'])
+            ->with(['approver:id,name', 'reopener:id,name', 'events.reportUser:id,name'])
             ->where(['month' => $monthKey, 'closure_scope' => $scope])
             ->first();
 
@@ -79,10 +79,28 @@ class CommercialCommissionClosureService
     public function statuses(?string $month): array
     {
         $selected = $this->monthResolver->resolve($month);
-
-        return collect($this->availableScopes($selected))
+        $statuses = collect($this->availableScopes($selected))
             ->mapWithKeys(fn (string $scope): array => [$scope => $this->status($month, $scope)])
             ->all();
+
+        if ($selected->format('Y-m') === self::EXCEPTIONAL_DELEGATIONS_MONTH) {
+            $exceptional = $this->exceptionalDelegationsSnapshot($selected->format('Y-m'));
+            if ($exceptional !== null && isset($statuses[CommercialCommissionClosure::SCOPE_DELEGATIONS])) {
+                $exceptionalStatus = $exceptional['closure']['status'] ?? null;
+                $statuses[CommercialCommissionClosure::SCOPE_DELEGATIONS] = [
+                    ...$statuses[CommercialCommissionClosure::SCOPE_DELEGATIONS],
+                    'effective_status' => $exceptionalStatus,
+                    'effective_status_label' => $exceptionalStatus === CommercialCommissionClosure::STATUS_DEFINITIVE
+                        ? 'Aprobado extraordinariamente'
+                        : 'Preparado excepcionalmente',
+                    'effective_closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL,
+                    'effective_data_cutoff_at' => $exceptional['closure']['data_cutoff_at'] ?? null,
+                    'effective_snapshot_version' => (int) ($exceptional['closure']['snapshot_version'] ?? 0),
+                ];
+            }
+        }
+
+        return $statuses;
     }
 
     public function availableScopes(CarbonImmutable|string $month): array
@@ -104,8 +122,13 @@ class CommercialCommissionClosureService
             ->all();
     }
 
-    public function prepare(string $month, string $scope, array|ReportUser $legacyComponentsOrUser, ?ReportUser $user = null): CommercialCommissionClosure
-    {
+    public function prepare(
+        string $month,
+        string $scope,
+        array|ReportUser $legacyComponentsOrUser,
+        ?ReportUser $user = null,
+        ?array $authorization = null,
+    ): CommercialCommissionClosure {
         $user ??= $legacyComponentsOrUser instanceof ReportUser ? $legacyComponentsOrUser : null;
         if (! $user instanceof ReportUser) {
             throw ValidationException::withMessages(['user' => 'No se ha podido resolver el usuario que prepara el cierre.']);
@@ -116,10 +139,31 @@ class CommercialCommissionClosureService
         $this->assertNaturalMonthFinished($selected);
         $this->assertOrdinaryDelegationsNotBlockedByExceptional($scope, $selected->format('Y-m'));
         $candidate = $this->buildSnapshotPayload($selected->format('Y-m'), $scope);
-        if (! $candidate['readiness']['ready']) {
+        $historicalAuthorization = $candidate['readiness']['ready']
+            ? null
+            : $this->resolveHistoricalAuthorization(
+                $scope,
+                $selected->format('Y-m'),
+                $candidate['dashboard'],
+                $candidate['readiness'],
+                $authorization,
+                $user,
+            );
+        if (! $candidate['readiness']['ready'] && $historicalAuthorization === null) {
             throw ValidationException::withMessages([
                 'sources' => $candidate['readiness']['blocking'],
             ]);
+        }
+        if ($historicalAuthorization !== null) {
+            $candidate['dashboard']['closure_authorization'] = $historicalAuthorization;
+            $candidate['issues'] = array_values(array_unique([
+                ...($candidate['issues'] ?? []),
+                ...collect($historicalAuthorization['incidents'] ?? [])
+                    ->pluck('message')
+                    ->filter()
+                    ->map(fn (mixed $message): string => (string) $message)
+                    ->all(),
+            ]));
         }
         if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
             && $selected->greaterThanOrEqualTo(CarbonImmutable::parse(StoreManagerCommissionPlanCalculator::EFFECTIVE_FROM))) {
@@ -130,10 +174,10 @@ class CommercialCommissionClosureService
             );
         }
         $components = collect($candidate['readiness']['components'])
-            ->map(fn (array $component): bool => ! $component['blocking'])
+            ->map(fn (array $component): bool => $historicalAuthorization !== null || ! $component['blocking'])
             ->all();
 
-        return DB::transaction(function () use ($selected, $scope, $components, $candidate, $user): CommercialCommissionClosure {
+        return DB::transaction(function () use ($selected, $scope, $components, $candidate, $user, $historicalAuthorization): CommercialCommissionClosure {
             $monthKey = $selected->format('Y-m');
             if ($scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
                 && $monthKey === self::EXCEPTIONAL_DELEGATIONS_MONTH) {
@@ -154,7 +198,14 @@ class CommercialCommissionClosureService
             $closure->fill([
                 'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
                 'component_statuses' => $components,
-                'issues' => $candidate['readiness']['warnings'],
+                'issues' => array_values(array_unique([
+                    ...($candidate['readiness']['warnings'] ?? []),
+                    ...collect($historicalAuthorization['incidents'] ?? [])
+                        ->pluck('message')
+                        ->filter()
+                        ->map(fn (mixed $message): string => (string) $message)
+                        ->all(),
+                ])),
                 'data_cutoff_at' => $candidate['data_cutoff_at'],
                 'formula_version' => CommercialCommissionFormulaConfigService::VERSION,
             ])->save();
@@ -175,6 +226,7 @@ class CommercialCommissionClosureService
                 'closure_scope' => $scope,
                 'snapshot_version' => $version,
                 'source_state' => $candidate['source_state'],
+                'historical_authorization' => $historicalAuthorization,
             ]);
 
             return $closure->fresh();
@@ -423,7 +475,7 @@ class CommercialCommissionClosureService
         }
 
         $closure = CommercialCommissionClosure::query()
-            ->with(['approver:id,name'])
+            ->with(['approver:id,name', 'events.reportUser:id,name'])
             ->where([
                 'month' => self::EXCEPTIONAL_DELEGATIONS_MONTH,
                 'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL,
@@ -529,6 +581,9 @@ class CommercialCommissionClosureService
                 : ($isPending ? 'Preparado excepcionalmente' : 'Sin preparar'),
             'status' => $status,
             'closure' => $record['closure'] ?? null,
+            'snapshot_dashboard' => is_array($payload) && is_array($payload['delegations'] ?? null)
+                ? $payload['delegations']
+                : null,
             'snapshot_version' => $record['closure']['snapshot_version'] ?? null,
             'data_cutoff_at' => $record['closure']['data_cutoff_at'] ?? null,
             'authorization' => $exceptional['authorization'] ?? [],
@@ -541,7 +596,7 @@ class CommercialCommissionClosureService
             'proposed_visible_total' => $exceptional['proposed_visible_total'] ?? ($candidate['accepted_total'] ?? null),
             'dataset_fingerprint' => $exceptional['dataset_fingerprint'] ?? ($candidate['dataset_fingerprint'] ?? null),
             'blocking' => $blocking,
-            'can_prepare' => $canPrepare && $record === null && $blocking === [],
+            'can_prepare' => $canPrepare && $record === null && $candidate !== null && $blocking === [],
             'can_approve' => $canApproveCandidate,
             'has_snapshot' => $record !== null,
         ];
@@ -770,6 +825,7 @@ class CommercialCommissionClosureService
         array $approvalScopes = [],
         ?string $knownScope = null,
         ?array $knownDashboard = null,
+        ?array $knownExceptionalOverview = null,
     ): array {
         $monthKey = $this->monthResolver->resolve($month)->format('Y-m');
         $availableScopes = $this->availableScopes($monthKey);
@@ -779,8 +835,13 @@ class CommercialCommissionClosureService
 
         return collect($availableScopes)
             ->filter(fn (string $scope): bool => in_array($scope, $visibleScopes, true))
-            ->map(function (string $scope) use ($monthKey, $canPrepare, $approvalScopes, $knownScope, $knownDashboard): array {
+            ->map(function (string $scope) use ($monthKey, $canPrepare, $approvalScopes, $knownScope, $knownDashboard, $knownExceptionalOverview): array {
                 $status = $this->status($monthKey, $scope);
+                $exceptional = $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                    && $monthKey === self::EXCEPTIONAL_DELEGATIONS_MONTH
+                    && is_array($knownExceptionalOverview)
+                    ? $knownExceptionalOverview
+                    : null;
                 $snapshotModel = null;
                 $snapshotDashboard = null;
                 $snapshotStatuses = [];
@@ -800,6 +861,12 @@ class CommercialCommissionClosureService
                         ? $status['component_statuses']
                         : [];
                 }
+                if ($exceptional !== null && is_array($exceptional['snapshot_dashboard'] ?? null)) {
+                    $snapshotDashboard = $exceptional['snapshot_dashboard'];
+                    $snapshotStatuses = is_array($exceptional['closure']['component_statuses'] ?? null)
+                        ? $exceptional['closure']['component_statuses']
+                        : [];
+                }
 
                 $readiness = $canPrepare && $knownScope === $scope && $knownDashboard !== null
                     ? $this->sourceReadiness->inspect($scope, $monthKey, $knownDashboard)
@@ -816,6 +883,7 @@ class CommercialCommissionClosureService
                         (string) $candidateFormulaVersion,
                         $monthKey,
                         $scope,
+                        $snapshotDashboard,
                     ));
                 $candidateIntegrityValid = ! $isCandidate;
                 $candidateBlockingMessage = null;
@@ -837,6 +905,36 @@ class CommercialCommissionClosureService
                 $candidateReady = ! $isCandidate
                     || ($hasCandidateSnapshot && $requiredComponentsReady && $formulaCompatible && $candidateIntegrityValid);
                 $hasApprovalPermission = in_array($scope, $approvalScopes, true);
+                $snapshotAuthorization = is_array($snapshotDashboard)
+                    ? data_get($snapshotDashboard, 'closure_authorization')
+                    : null;
+                if ($exceptional !== null) {
+                    $snapshotAuthorization = is_array($exceptional['authorization'] ?? null)
+                        ? $exceptional['authorization']
+                        : ['mode' => 'exceptional_historical_authorization'];
+                    $isCandidate = ($exceptional['status'] ?? null) === CommercialCommissionClosure::STATUS_PENDING_APPROVAL;
+                    $hasCandidateSnapshot = true;
+                    $candidateReady = $exceptional['can_approve'] ?? $isCandidate;
+                }
+                $historicalAuthorizationAvailable = $this->historicalAuthorizationAvailable(
+                    $scope,
+                    is_array($snapshotDashboard)
+                        ? $snapshotDashboard
+                        : ($knownScope === $scope ? $knownDashboard : null),
+                    $readiness,
+                );
+                $incidentSummary = $exceptional !== null
+                    ? $this->exceptionalIncidentSummary($exceptional)
+                    : $this->incidentSummary($readiness, $scope, $knownDashboard);
+                $effectiveState = $this->managementEffectiveState(
+                    $exceptional !== null
+                        && ($exceptional['status'] ?? 'unprepared') !== 'unprepared'
+                        ? ['is_prepared' => true, 'status' => $exceptional['status'] ?? null]
+                        : $status,
+                    $readiness,
+                    $snapshotAuthorization,
+                    $historicalAuthorizationAvailable,
+                );
 
                 return [
                     'scope' => $scope,
@@ -846,14 +944,18 @@ class CommercialCommissionClosureService
                     'readiness' => $readiness,
                     'prepared_source_state' => $snapshotModel?->source_state ?? [],
                     'component_statuses' => $snapshotStatuses,
-                    'final_total' => is_array($snapshotDashboard)
+                    'final_total' => $exceptional !== null
+                        ? (is_numeric($exceptional['proposed_visible_total'] ?? null) ? (float) $exceptional['proposed_visible_total'] : null)
+                        : (is_array($snapshotDashboard)
                         ? $this->finalTotal($snapshotDashboard, $scope)
-                        : null,
+                        : null),
                     'alerts' => is_array($snapshotDashboard) && $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
                         ? $this->delegationManagerAlerts($snapshotDashboard, $monthKey)
                         : [],
                     'approval_permission' => $hasApprovalPermission,
-                    'can_approve' => $hasApprovalPermission && $isCandidate && $candidateReady,
+                    'can_approve' => $exceptional !== null
+                        ? ($exceptional['can_approve'] ?? false)
+                        : ($hasApprovalPermission && $isCandidate && $candidateReady),
                     'candidate_ready' => $candidateReady,
                     'candidate_snapshot_exists' => $hasCandidateSnapshot,
                     'candidate_formula_version' => $candidateFormulaVersion,
@@ -862,10 +964,157 @@ class CommercialCommissionClosureService
                     'formula_compatible' => $formulaCompatible,
                     'formula_blocking_message' => $formulaCompatible ? null : $candidateBlockingMessage,
                     'candidate_blocking_message' => $candidateBlockingMessage,
+                    'effective_status_code' => $effectiveState['code'],
+                    'effective_status_label' => $effectiveState['label'],
+                    'source_status_code' => $readiness === null
+                        ? 'not_checked'
+                        : (($readiness['blocking'] ?? []) === [] ? 'verified' : 'pending'),
+                    'source_status_label' => $readiness === null
+                        ? 'Pendiente de verificación'
+                        : ((($readiness['blocking'] ?? []) === []) ? 'Fuentes verificadas' : 'Fuentes pendientes'),
+                    'historical_authorization' => is_array($snapshotAuthorization) ? $snapshotAuthorization : null,
+                    'historical_authorization_available' => $historicalAuthorizationAvailable,
+                    'dataset_fingerprint' => $knownScope === $scope && is_array($knownDashboard)
+                        && $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+                        ? $this->exceptionalDatasetFingerprint($knownDashboard)
+                        : null,
+                    'incident_summary' => $incidentSummary,
+                    'exceptional' => $exceptional,
+                    'effective_exceptional' => $exceptional !== null,
                 ];
             })
             ->values()
             ->all();
+    }
+
+    /** @param array<string, mixed>|null $dashboard
+     * @param  array<string, mixed>|null  $readiness
+     */
+    private function historicalAuthorizationAvailable(string $scope, ?array $dashboard, ?array $readiness): bool
+    {
+        if ($scope !== CommercialCommissionClosure::SCOPE_DELEGATIONS
+            || ! is_array($dashboard)
+            || ! is_array($readiness)
+            || ($readiness['blocking'] ?? []) === []
+            || filled($dashboard['issues'] ?? [])
+            || filled($dashboard['delegation_global_issues'] ?? [])) {
+            return false;
+        }
+
+        $rows = collect($dashboard['delegation_rows'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+        $details = collect($readiness['blocking_details'] ?? [])
+            ->filter(fn (mixed $detail): bool => is_array($detail))
+            ->values();
+        if ($rows->isEmpty() || $details->isEmpty()) {
+            return false;
+        }
+
+        $seenKeys = [];
+        foreach ($details as $detail) {
+            if (($detail['type'] ?? null) !== 'local_store_manager') {
+                return false;
+            }
+            $storeKey = trim((string) ($detail['store_key'] ?? ''));
+            if ($storeKey === '' || isset($seenKeys[$storeKey]) || ! $rows->has($storeKey)) {
+                return false;
+            }
+            $seenKeys[$storeKey] = true;
+            if (! $this->isAuthorizedExceptionalLocalReadinessRow($rows->get($storeKey), false)) {
+                return false;
+            }
+        }
+
+        return is_numeric($this->finalTotal($dashboard, $scope))
+            && collect($rows->values())->every(fn (array $row): bool => $this->exceptionalVisibleAmount($row) !== null);
+    }
+
+    /** @param array<string, mixed>|null $readiness */
+    private function incidentSummary(?array $readiness, string $scope, ?array $dashboard): array
+    {
+        if (! is_array($readiness)) {
+            return [
+                'count' => 0,
+                'affected_delegations' => 0,
+                'blocking_count' => 0,
+                'historical_authorizable_count' => 0,
+                'warning_count' => 0,
+            ];
+        }
+
+        $details = collect($readiness['blocking_details'] ?? [])
+            ->filter(fn (mixed $detail): bool => is_array($detail))
+            ->values();
+        $historical = $scope === CommercialCommissionClosure::SCOPE_DELEGATIONS
+            && $this->historicalAuthorizationAvailable($scope, $dashboard, $readiness);
+        $historicalCount = $historical
+            ? $details->filter(fn (array $detail): bool => ($detail['type'] ?? null) === 'local_store_manager')->count()
+            : 0;
+
+        return [
+            'count' => $details->count() + count(array_unique(array_filter(array_map('strval', $readiness['warnings'] ?? [])))),
+            'affected_delegations' => $details->pluck('delegation')->filter()->unique()->count(),
+            'blocking_count' => max(0, $details->count() - $historicalCount),
+            'historical_authorizable_count' => $historicalCount,
+            'warning_count' => count(array_unique(array_filter(array_map('strval', $readiness['warnings'] ?? [])))),
+        ];
+    }
+
+    /** @param array<string, mixed> $exceptional */
+    private function exceptionalIncidentSummary(array $exceptional): array
+    {
+        $incidents = collect($exceptional['original_incidents'] ?? [])
+            ->filter(fn (mixed $incident): bool => is_array($incident))
+            ->values();
+
+        return [
+            'count' => $incidents->count(),
+            'affected_delegations' => $incidents->pluck('delegation')->filter()->unique()->count(),
+            'blocking_count' => 0,
+            'historical_authorizable_count' => $incidents->count(),
+            'warning_count' => 0,
+        ];
+    }
+
+    /** @param array<string, mixed> $status
+     * @param  array<string, mixed>|null  $readiness
+     * @param  array<string, mixed>|null  $authorization
+     * @return array{code: string, label: string}
+     */
+    private function managementEffectiveState(
+        array $status,
+        ?array $readiness,
+        ?array $authorization,
+        bool $historicalAuthorizationAvailable,
+    ): array {
+        if (($status['is_prepared'] ?? false) !== true) {
+            if ($readiness === null) {
+                return ['code' => 'unprepared', 'label' => 'Sin preparar'];
+            }
+            if ($historicalAuthorizationAvailable) {
+                return ['code' => 'requires_review', 'label' => 'Requiere revisión'];
+            }
+            if (($readiness['blocking'] ?? []) !== []) {
+                return ['code' => 'sources_pending', 'label' => 'Fuentes pendientes'];
+            }
+
+            return ['code' => 'ready_to_prepare', 'label' => 'Listo para preparar'];
+        }
+
+        if (($status['status'] ?? null) === CommercialCommissionClosure::STATUS_REOPENED) {
+            return ['code' => 'reopened', 'label' => 'Reabierto'];
+        }
+
+        if (($status['status'] ?? null) === CommercialCommissionClosure::STATUS_DEFINITIVE) {
+            return is_array($authorization)
+                ? ['code' => 'approved_with_authorized_incidents', 'label' => 'Aprobado con incidencias autorizadas']
+                : ['code' => 'definitive', 'label' => 'Definitivo'];
+        }
+
+        return is_array($authorization)
+            ? ['code' => 'prepared_with_authorized_incidents', 'label' => 'Preparado con incidencias autorizadas']
+            : ['code' => 'prepared_pending_approval', 'label' => 'Preparado — pendiente de aprobación'];
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -902,6 +1151,7 @@ class CommercialCommissionClosureService
                         (string) $snapshotModel->formula_version,
                         $monthKey,
                         $scope,
+                        $this->dashboardFromSnapshot($snapshotModel->payload, $scope),
                     )),
             ];
         })->values()->all();
@@ -979,6 +1229,12 @@ class CommercialCommissionClosureService
     private function statusPayload(CarbonImmutable $selected, string $scope, ?CommercialCommissionClosure $closure): array
     {
         $default = $selected->isCurrentMonth() ? CommercialCommissionClosure::STATUS_PROVISIONAL : CommercialCommissionClosure::STATUS_PENDING_APPROVAL;
+        $preparedEvent = $closure?->events
+            ? $closure->events
+                ->whereIn('action', ['prepared', 'exceptional_prepared'])
+                ->sortByDesc('created_at')
+                ->first()
+            : null;
 
         return [
             'month' => $selected->format('Y-m'), 'closure_scope' => $scope, 'status' => $closure?->status ?? $default,
@@ -992,6 +1248,17 @@ class CommercialCommissionClosureService
             'approved_by_name' => $closure?->approver?->name,
             'approved_at' => $closure?->approved_at?->toIso8601String(), 'reopened_by' => $closure?->reopener ? ['id' => $closure->reopener->id, 'name' => $closure->reopener->name] : null,
             'reopened_at' => $closure?->reopened_at?->toIso8601String(), 'reopen_reason' => $closure?->reopen_reason,
+            'prepared_by' => $preparedEvent?->reportUser ? ['id' => $preparedEvent->reportUser->id, 'name' => $preparedEvent->reportUser->name] : null,
+            'prepared_at' => $preparedEvent?->created_at?->toIso8601String(),
+            'effective_status' => $closure?->status ?? $default,
+            'effective_status_label' => match ($closure?->status ?? $default) {
+                CommercialCommissionClosure::STATUS_DEFINITIVE => 'Definitivo',
+                CommercialCommissionClosure::STATUS_PENDING_APPROVAL => 'Preparado — pendiente de aprobación',
+                CommercialCommissionClosure::STATUS_REOPENED => 'Reabierto',
+                CommercialCommissionClosure::STATUS_PROVISIONAL => 'Provisional',
+                default => 'Sin preparar',
+            },
+            'effective_closure_scope' => $scope,
             'snapshot_version' => (int) ($closure?->snapshot_version ?? 0),
         ];
     }
@@ -1009,8 +1276,12 @@ class CommercialCommissionClosureService
         };
     }
 
-    private function isCandidateFormulaCompatible(string $candidateVersion, string $month, string $scope): bool
-    {
+    private function isCandidateFormulaCompatible(
+        string $candidateVersion,
+        string $month,
+        string $scope,
+        ?array $candidateDashboard = null,
+    ): bool {
         if (! in_array($scope, [
             CommercialCommissionClosure::SCOPE_COMMERCIALS,
             CommercialCommissionClosure::SCOPE_DELEGATIONS,
@@ -1019,11 +1290,50 @@ class CommercialCommissionClosureService
             return true;
         }
 
-        return $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
+        if (! $this->formulaConfig->isEconomicFormulaVersionCompatibleForMonth(
             $candidateVersion,
             $month,
             $scope,
-        );
+        )) {
+            return false;
+        }
+
+        if ($scope !== CommercialCommissionClosure::SCOPE_COMMERCIALS
+            || ! $this->dashboardContainsAppraiserChangePurchase($candidateDashboard)) {
+            return true;
+        }
+
+        return data_get($candidateDashboard, 'appraiser_speed_rule_version')
+            === CommercialCommissionFormulaConfigService::APPRAISER_SPEED_RULE_VERSION
+            || data_get($candidateDashboard, 'diagnostics.appraiser_speed_rule_version')
+                === CommercialCommissionFormulaConfigService::APPRAISER_SPEED_RULE_VERSION;
+    }
+
+    /** @param array<string, mixed>|null $dashboard */
+    private function dashboardContainsAppraiserChangePurchase(?array $dashboard): bool
+    {
+        if (! is_array($dashboard)) {
+            return false;
+        }
+
+        return collect($dashboard['summary_rows'] ?? [])->contains(function (mixed $row): bool {
+            if (! is_array($row) || ($row['is_appraiser'] ?? false) !== true) {
+                return false;
+            }
+
+            if ((int) ($row['changes_count'] ?? 0) > 0) {
+                return true;
+            }
+
+            return collect(data_get($row, 'details.purchases', []))->contains(function (mixed $purchase): bool {
+                if (! is_array($purchase)) {
+                    return false;
+                }
+
+                return Str::of((string) ($purchase['record_type_name'] ?? $purchase['purchase_operation_type'] ?? ''))
+                    ->lower()->ascii()->trim()->toString() === 'cambio';
+            });
+        });
     }
 
     /** @return array<int, string> */
@@ -1085,6 +1395,7 @@ class CommercialCommissionClosureService
 
     private function assertCandidateEconomicIntegrity(CommercialCommissionSnapshot $candidate, string $month, string $scope): void
     {
+        $dashboard = $this->dashboardFromSnapshot($candidate->payload, $scope);
         if (in_array($scope, [
             CommercialCommissionClosure::SCOPE_COMMERCIALS,
             CommercialCommissionClosure::SCOPE_DELEGATIONS,
@@ -1094,6 +1405,7 @@ class CommercialCommissionClosureService
                 (string) $candidate->formula_version,
                 $month,
                 $scope,
+                $dashboard,
             )) {
             throw ValidationException::withMessages([
                 'snapshot' => 'El candidato económico no incorpora la versión de reglas vigente para su periodo y ámbito. Debe prepararse de nuevo.',
@@ -1102,7 +1414,7 @@ class CommercialCommissionClosureService
 
         if ($scope === CommercialCommissionClosure::SCOPE_COMMERCIALS) {
             $this->assertCommercialDashboardEconomicIntegrity(
-                $this->dashboardFromSnapshot($candidate->payload, $scope),
+                $dashboard,
             );
         }
 
@@ -1612,7 +1924,129 @@ class CommercialCommissionClosureService
             || $normalized === 'el historial del responsable de tienda no esta verificado';
     }
 
-    private function isAuthorizedExceptionalLocalReadinessRow(array $row): bool
+    /**
+     * Accept only the reusable historical-accreditation path. Economic,
+     * identity, reconciliation, unknown-amount and source blocks remain
+     * fail-closed. Castellón's November-only exception is deliberately not
+     * eligible here.
+     *
+     * @param  array<string, mixed>  $dashboard
+     * @param  array<string, mixed>  $readiness
+     * @param  array<string, mixed>|null  $authorization
+     * @return array<string, mixed>|null
+     */
+    private function resolveHistoricalAuthorization(
+        string $scope,
+        string $month,
+        array $dashboard,
+        array $readiness,
+        ?array $authorization,
+        ReportUser $user,
+    ): ?array {
+        if ($authorization === null) {
+            return null;
+        }
+
+        if ($scope !== CommercialCommissionClosure::SCOPE_DELEGATIONS) {
+            throw ValidationException::withMessages([
+                'authorization' => 'La aceptación histórica solo está disponible para incidencias autorizables de Delegaciones.',
+            ]);
+        }
+
+        if (($authorization['accept_historical_incidents'] ?? false) !== true) {
+            throw ValidationException::withMessages([
+                'accept_historical_incidents' => 'Debe aceptarse expresamente el conjunto de incidencias históricas mostrado.',
+            ]);
+        }
+
+        $reason = trim((string) ($authorization['authorization_reason'] ?? ''));
+        $reference = trim((string) ($authorization['authorization_reference'] ?? ''));
+        $fingerprint = strtolower(trim((string) ($authorization['dataset_fingerprint'] ?? '')));
+        if (mb_strlen($reason) < 10 || $reference === '') {
+            throw ValidationException::withMessages([
+                'authorization' => 'La justificación y la referencia de autorización son obligatorias.',
+            ]);
+        }
+        if (! preg_match('/\A[a-f0-9]{64}\z/i', $fingerprint)
+            || ! hash_equals($this->exceptionalDatasetFingerprint($dashboard), $fingerprint)) {
+            throw ValidationException::withMessages([
+                'dataset' => 'El dataset económico mostrado ha cambiado. Revise las incidencias y vuelva a preparar.',
+            ]);
+        }
+
+        if (filled($dashboard['issues'] ?? []) || filled($dashboard['delegation_global_issues'] ?? [])) {
+            throw ValidationException::withMessages([
+                'authorization' => 'Las incidencias globales de conciliación no son autorizables por este flujo.',
+            ]);
+        }
+
+        $details = collect($readiness['blocking_details'] ?? [])
+            ->filter(fn (mixed $detail): bool => is_array($detail))
+            ->values();
+        $rows = collect($dashboard['delegation_rows'] ?? [])
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+        if ($details->isEmpty() || $rows->isEmpty()) {
+            throw ValidationException::withMessages([
+                'authorization' => 'No existe un conjunto estructurado de incidencias históricas que pueda aceptarse.',
+            ]);
+        }
+
+        $seenKeys = [];
+        $incidents = $details->map(function (array $detail) use ($rows, &$seenKeys): array {
+            if (($detail['type'] ?? null) !== 'local_store_manager') {
+                throw ValidationException::withMessages([
+                    'authorization' => 'Solo las incidencias históricas locales de responsable pueden aceptarse.',
+                ]);
+            }
+
+            $storeKey = trim((string) ($detail['store_key'] ?? ''));
+            if ($storeKey === '' || isset($seenKeys[$storeKey]) || ! $rows->has($storeKey)) {
+                throw ValidationException::withMessages([
+                    'authorization' => 'La incidencia histórica no tiene una identidad física única y verificable.',
+                ]);
+            }
+            $seenKeys[$storeKey] = true;
+            $row = $rows->get($storeKey);
+            if (! $this->isAuthorizedExceptionalLocalReadinessRow($row, false)) {
+                throw ValidationException::withMessages([
+                    'authorization' => 'La incidencia de '.$storeKey.' contiene causas económicas, de identidad o no reconocidas.',
+                ]);
+            }
+
+            return [
+                'type' => 'historical_accreditation',
+                'delegation' => $detail['delegation'] ?? ($row['delegation_name'] ?? $storeKey),
+                'store_key' => $storeKey,
+                'message' => trim((string) ($detail['message'] ?? '')),
+                'underlying' => $detail['underlying'] ?? [],
+            ];
+        })->all();
+
+        $finalTotal = $this->finalTotal($dashboard, $scope);
+        if (! is_numeric($finalTotal)
+            || $details->count() !== count($seenKeys)
+            || collect($rows->values())->contains(fn (array $row): bool => $this->exceptionalVisibleAmount($row) === null)) {
+            throw ValidationException::withMessages([
+                'authorization' => 'El importe operativo completo de todas las delegaciones debe estar determinado antes de autorizar incidencias históricas.',
+            ]);
+        }
+
+        return [
+            'mode' => 'historical_incidents_authorized',
+            'scope' => $scope,
+            'month' => $month,
+            'reason' => $reason,
+            'reference' => $reference,
+            'dataset_fingerprint' => $fingerprint,
+            'incidents' => $incidents,
+            'prepared_by' => ['id' => $user->id, 'name' => $user->name],
+            'prepared_at' => now()->toIso8601String(),
+            'accepted_operational_total' => round((float) $finalTotal, 2),
+        ];
+    }
+
+    private function isAuthorizedExceptionalLocalReadinessRow(array $row, bool $allowCastellonException = true): bool
     {
         $certificationIssues = collect($row['store_manager_certification_issues'] ?? [])
             ->map(fn (mixed $issue): string => trim((string) $issue))
@@ -1630,7 +2064,7 @@ class CommercialCommissionClosureService
             (string) ($row['delegation_name'] ?? ''),
             (string) ($row['store_manager_target_key'] ?? ''),
         );
-        $castellonEmptyTeamIsAuthorized = $isCastellon
+        $castellonEmptyTeamIsAuthorized = $allowCastellonException && $isCastellon
             && $this->isAuthorizedCastellonEmptyEconomicTeam($row, $economicIssues->all());
 
         $aggregatedIssues = collect($row['store_manager_issues'] ?? [])
@@ -1773,6 +2207,11 @@ class CommercialCommissionClosureService
     /** @return array<string, mixed> */
     private function exceptionalStatusPayload(CommercialCommissionClosure $closure): array
     {
+        $preparedEvent = $closure->events
+            ->where('action', 'exceptional_prepared')
+            ->sortByDesc('created_at')
+            ->first();
+
         return [
             'month' => $closure->month,
             'closure_scope' => $closure->closure_scope,
@@ -1784,6 +2223,8 @@ class CommercialCommissionClosureService
             'formula_version' => $closure->formula_version,
             'approved_by' => $closure->approver ? ['id' => $closure->approver->id, 'name' => $closure->approver->name] : null,
             'approved_at' => $closure->approved_at?->toIso8601String(),
+            'prepared_by' => $preparedEvent?->reportUser ? ['id' => $preparedEvent->reportUser->id, 'name' => $preparedEvent->reportUser->name] : null,
+            'prepared_at' => $preparedEvent?->created_at?->toIso8601String(),
             'snapshot_version' => (int) $closure->snapshot_version,
         ];
     }

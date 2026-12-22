@@ -259,7 +259,8 @@ class CommissionVisibilitySecurityTest extends TestCase
             ->getJson('/informes/comisiones-comerciales/data/closure?month=2026-07')
             ->assertOk()
             ->assertJsonStructure(['closures' => ['commercials' => [
-                'month', 'closure_scope', 'status', 'approved_by', 'approved_at',
+                'month', 'closure_scope', 'status', 'effective_status', 'effective_status_label',
+                'effective_closure_scope', 'approved_by', 'approved_at',
             ]]])
             ->assertJsonMissingPath('closures.commercials.component_statuses')
             ->assertJsonMissingPath('closures.commercials.issues')
@@ -267,7 +268,16 @@ class CommissionVisibilitySecurityTest extends TestCase
             ->assertJsonMissingPath('closures.commercials.formula_version');
 
         $this->assertSame(
-            ['month', 'closure_scope', 'status', 'approved_by', 'approved_at'],
+            [
+                'month',
+                'closure_scope',
+                'status',
+                'effective_status',
+                'effective_status_label',
+                'effective_closure_scope',
+                'approved_by',
+                'approved_at',
+            ],
             array_keys($response->json('closures.commercials')),
         );
     }

@@ -241,22 +241,23 @@ class CommercialCommissionDashboardController extends Controller
         if ($role === ReportUser::ROLE_FINANCIAL) {
             $approvalScopes = array_values(array_intersect($approvalScopes, ['financials']));
         }
+        $exceptionalDelegationsOverview = $payload['month'] === CommercialCommissionClosureService::EXCEPTIONAL_DELEGATIONS_MONTH
+            && ($canPrepareEconomicClosures || $canApproveExceptionalDelegations)
+            ? $closureService->exceptionalDelegationsOverview(
+                $payload['month'],
+                $activeCommissionTab === 'delegations' && $canPrepareEconomicClosures ? $payload : null,
+                $canPrepareEconomicClosures,
+                $canApproveExceptionalDelegations,
+            )
+            : null;
         $commissionManagementOverview = $closureService->managementOverview(
             $payload['month'],
             $canPrepareEconomicClosures,
             $approvalScopes,
             $closureScope,
             $activeClosureDashboard,
+            $exceptionalDelegationsOverview,
         );
-        $exceptionalDelegationsOverview = $activeCommissionTab === 'delegations'
-            && ($canPrepareEconomicClosures || $canApproveExceptionalDelegations)
-            ? $closureService->exceptionalDelegationsOverview(
-                $payload['month'],
-                $canPrepareEconomicClosures ? $payload : null,
-                $canPrepareEconomicClosures,
-                $canApproveExceptionalDelegations,
-            )
-            : null;
         // Keep the existing view data contracts for audit helpers and tests,
         // while the page renders the single merged management card.
         $directorApprovalOverview = collect($commissionManagementOverview)

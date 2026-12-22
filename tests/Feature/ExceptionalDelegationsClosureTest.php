@@ -299,6 +299,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
             ->assertOk()
             ->assertSee('Preparar excepcionalmente');
         $this->assertStringContainsString($fingerprint, $adminPage->getContent());
+        $this->assertSame(1, substr_count($adminPage->getContent(), 'id="commission-management-title"'));
+        $this->assertStringNotContainsString('exceptional-delegations-title', $adminPage->getContent());
 
         $this->actingAsReportUser($admin)
             ->post('/informes/comisiones-comerciales/closure/prepare-exceptional-delegations', [
@@ -335,6 +337,11 @@ class ExceptionalDelegationsClosureTest extends TestCase
             $snapshotOperationalRows->pluck('store_manager_operational_issues')->all(),
         );
 
+        $effectiveStatuses = $service->statuses('2026-11');
+        $this->assertSame(CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $effectiveStatuses['delegations']['effective_status']);
+        $this->assertSame('Preparado excepcionalmente', $effectiveStatuses['delegations']['effective_status_label']);
+        $this->assertSame(CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL, $effectiveStatuses['delegations']['effective_closure_scope']);
+
         CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
             'report_user_id' => $director->id,
             'configured_at' => now(),
@@ -342,8 +349,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $this->actingAsReportUser($director)
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
-            ->assertSee('Fotografía extraordinaria congelada', false)
-            ->assertSee('Aprobar extraordinariamente');
+            ->assertSee('Snapshot congelado', false)
+            ->assertSee('Aprobar excepcionalmente');
 
         $this->actingAsReportUser($director)
             ->post('/informes/comisiones-comerciales/closure/approve-exceptional-delegations', [
@@ -616,8 +623,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $directorPage = $this->actingAsReportUser($director)
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
-            ->assertSee('Fotografía extraordinaria congelada', false)
-            ->assertSee('Aprobar extraordinariamente');
+            ->assertSee('Snapshot congelado', false)
+            ->assertSee('Aprobar excepcionalmente');
 
         $this->actingAsReportUser($director)
             ->post('/informes/comisiones-comerciales/closure/approve-exceptional-delegations', [
@@ -639,7 +646,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
             (float) $acceptedBeforeApproval,
             (float) data_get(CommercialCommissionSnapshot::query()->latest('id')->firstOrFail()->payload, 'exceptional.accepted_amounts.total'),
         );
-        $this->assertStringContainsString('Aprobar extraordinariamente', $directorPage->getContent());
+        $this->assertStringContainsString('Aprobar excepcionalmente', $directorPage->getContent());
     }
 
     public function test_exceptional_preparation_requires_both_explicit_confirmations_and_stays_outside_ordinary_scopes(): void
