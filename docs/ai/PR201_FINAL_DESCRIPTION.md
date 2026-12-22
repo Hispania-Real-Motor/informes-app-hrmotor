@@ -204,6 +204,6 @@ Docs-Financial-Impact: updated
 Docs-Financial-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php"]
 Docs-Commercial-Formula-Impact: updated
 Docs-Commercial-Formula-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "docs/Calculo_comisiones_comerciales.txt"]
-Docs-Outside-Paths: ["database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]
-Docs-Outside-Reason: Esta migración añade únicamente columnas de trazabilidad del flujo de autorización y aplicación de regularizaciones; no define fuentes, cálculos, filtros ni vistas de los seis informes.
-Docs-Outside-Evidence: ["database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]
+Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php", "database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]
+Docs-Outside-Reason: El escritor XLSX genérico solo serializa hojas ya calculadas y la migración añade columnas de trazabilidad; ninguna ruta define fuentes, cálculos, filtros ni vistas de los seis informes.
+Docs-Outside-Evidence: ["app/Support/SimpleXlsxWorkbookWriter.php", "database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]
