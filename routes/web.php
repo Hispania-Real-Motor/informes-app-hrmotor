@@ -160,6 +160,7 @@ Route::middleware('reports.auth')->group(function () {
             Route::post('/closure/approve', [CommercialCommissionClosureController::class, 'approve'])->name('closure.approve');
             Route::post('/closure/approve-exceptional-delegations', [CommercialCommissionClosureController::class, 'approveExceptionalDelegations'])->name('closure.approve-exceptional-delegations');
             Route::post('/closure/reopen', [CommercialCommissionClosureController::class, 'reopen'])->name('closure.reopen');
+            Route::get('/adjustments', [CommercialCommissionClosureController::class, 'adjustments'])->name('adjustments.index');
             Route::post('/adjustments', [CommercialCommissionClosureController::class, 'storeAdjustment'])->name('adjustments.store');
         });
 

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class CommercialCommissionAdjustment extends Model
 {
     protected $fillable = [
-        'operation_id', 'original_month', 'application_month', 'amount', 'reason', 'status',
+        'operation_id', 'idempotency_key', 'original_month', 'application_month', 'amount', 'reason', 'status',
         'created_by', 'applied_at', 'source_context',
     ];
 
