@@ -629,6 +629,11 @@ sigue siendo read-only y no realiza consultas Salesforce.
 - `docs/informe-comisiones.md`
 - `docs/Calculo_comisiones_comerciales.txt`
 - `docs/matriz-trazabilidad-kpi.md`
+- `docs/informe-llamadas.md`
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/informe-reservas-ventas.md`
+- `docs/informe-stock.md`
 - `docs/ai/DECISIONS.md`
 - `docs/ai/HANDOFF.md`
 
