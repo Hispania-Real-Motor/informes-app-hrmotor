@@ -3,16 +3,17 @@
 ## 2026-12-22 — cierre de PR #201 y refresh de seguridad del lockfile
 
 El SHA funcional y documental `a3be7f4076b10f55786ab4d33f2a55bb3bb71992`
-continúa siendo el HEAD de `codex/commission-final-improvements`. Para
+se conserva como antecedente en `codex/commission-final-improvements`. Para
 desbloquear el auditor de runtime de CI se actualizó únicamente `composer.lock`
 con parches publicados: `league/commonmark` 2.10.11 → 2.11.1 y
 `laravel/pint` v1.29.1 → v1.33.0. No se modificaron `composer.json`, código de
 aplicación, migraciones, permisos, fórmulas, Salesforce ni assets frontend.
 
 `composer audit --locked --format=json` queda sin advisories después del
-refresh. El cambio debe publicarse como un commit posterior en la misma PR y
-certificarse con los seis checks sobre su nuevo SHA; no se debe reutilizar una
-ejecución anterior ni relajar `scripts/validate-composer-runtime-audit.php`.
+refresh. El refresh se publicó como
+`e0c5ed35be398d7b30963a3bb2351b18d54f5052` en la misma PR y los seis checks
+terminaron correctamente sobre ese SHA. No se reutilizó una ejecución anterior
+ni se relajó `scripts/validate-composer-runtime-audit.php`.
 
 ### Seguridad, rendimiento y despliegue
 
@@ -35,22 +36,22 @@ ha ejecutado ninguna operación productiva en esta tarea.
 - Feature de Comisiones con filtro `Commission`: 329 tests y 2.364
   aserciones, correctos.
 - Pint sobre los PHP afectados, lint PHP y `git diff --check`: correctos.
-- Pendientes de publicación: push, verificación exacta del HEAD remoto y los
-  seis checks CI sobre el SHA final.
+- HEAD local, HEAD remoto y `pull/201.head.sha`:
+  `e0c5ed35be398d7b30963a3bb2351b18d54f5052`, idénticos.
+- `test`, `october-provisional-mysql`, `october-provisional-mariadb`,
+  `stock-mysql-8-0`, `stock-mariadb-10-6` y `docs-integrity`: completados con
+  conclusión `success` sobre el SHA final.
+- PR #201: abierta y en draft. No se hizo merge ni despliegue.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: unchanged
-Docs-Scope: commissions/delegations/readiness/adjustments/dependencies
+Docs-Scope: commissions/delegations/readiness/adjustments
 Docs-Financial-Impact: unchanged
 Docs-Financial-Reason: el refresh solo actualiza dependencias bloqueadas y no modifica fórmulas, snapshots ni importes financieros
 Docs-Financial-Evidence: composer.lock
 Docs-Commercial-Formula-Impact: unchanged
 Docs-Commercial-Formula-Reason: no cambia la regla comercial ni su evidencia; solo corrige el lockfile de runtime
 Docs-Commercial-Formula-Evidence: composer.lock
-Docs-Outside-Paths: []
-Docs-Outside-Reason: no hay rutas funcionales fuera del alcance documentado; composer.lock solo refleja parches de seguridad
-Docs-Outside-Evidence: composer.lock
-
 ## Integración final de `main` y actualización segura de Vite
 
 `origin/main` se verificó en `cfb39256cc998485cb3773fbfac744e053befd6e` y se
