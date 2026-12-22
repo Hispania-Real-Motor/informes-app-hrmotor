@@ -11,9 +11,10 @@ aplicación, migraciones, permisos, fórmulas, Salesforce ni assets frontend.
 
 `composer audit --locked --format=json` queda sin advisories después del
 refresh. El refresh se publicó como
-`e0c5ed35be398d7b30963a3bb2351b18d54f5052` en la misma PR y los seis checks
-terminaron correctamente sobre ese SHA. No se reutilizó una ejecución anterior
-ni se relajó `scripts/validate-composer-runtime-audit.php`.
+`e0c5ed35be398d7b30963a3bb2351b18d54f5052` y el cierre documental final como
+`8ce0ba6394746ed4a53bbc84d5e6b0f3fde907bf`, ambos en la misma PR. Los seis
+checks terminaron correctamente sobre el SHA final. No se reutilizó una
+ejecución anterior ni se relajó `scripts/validate-composer-runtime-audit.php`.
 
 ### Seguridad, rendimiento y despliegue
 
@@ -37,7 +38,7 @@ ha ejecutado ninguna operación productiva en esta tarea.
   aserciones, correctos.
 - Pint sobre los PHP afectados, lint PHP y `git diff --check`: correctos.
 - HEAD local, HEAD remoto y `pull/201.head.sha`:
-  `e0c5ed35be398d7b30963a3bb2351b18d54f5052`, idénticos.
+  `8ce0ba6394746ed4a53bbc84d5e6b0f3fde907bf`, idénticos.
 - `test`, `october-provisional-mysql`, `october-provisional-mariadb`,
   `stock-mysql-8-0`, `stock-mariadb-10-6` y `docs-integrity`: completados con
   conclusión `success` sobre el SHA final.
