@@ -1,5 +1,56 @@
 # Handoff para agentes
 
+## 2026-12-22 — cierre de PR #201 y refresh de seguridad del lockfile
+
+El SHA funcional y documental `a3be7f4076b10f55786ab4d33f2a55bb3bb71992`
+continúa siendo el HEAD de `codex/commission-final-improvements`. Para
+desbloquear el auditor de runtime de CI se actualizó únicamente `composer.lock`
+con parches publicados: `league/commonmark` 2.10.11 → 2.11.1 y
+`laravel/pint` v1.29.1 → v1.33.0. No se modificaron `composer.json`, código de
+aplicación, migraciones, permisos, fórmulas, Salesforce ni assets frontend.
+
+`composer audit --locked --format=json` queda sin advisories después del
+refresh. El cambio debe publicarse como un commit posterior en la misma PR y
+certificarse con los seis checks sobre su nuevo SHA; no se debe reutilizar una
+ejecución anterior ni relajar `scripts/validate-composer-runtime-audit.php`.
+
+### Seguridad, rendimiento y despliegue
+
+El lockfile conserva versiones deterministas y evita desplegar dependencias con
+avisos conocidos. No requiere migraciones ni build Vite. El despliegue, cuando
+sea autorizado, debe incluir el `composer.lock` junto con el código y ejecutar
+el procedimiento Composer habitual del repositorio; no se ha desplegado ni se
+ha ejecutado ninguna operación productiva en esta tarea.
+
+### Validación de esta adenda
+
+- `composer validate --no-check-publish --strict`: correcto.
+- `composer audit --locked --format=json`: sin advisories.
+- Suite completa mediante `scripts/run-testing-tests.ps1`: 2.190 tests,
+  2.161 correctos, 15 fallos, 13 errores, 1 omitido y 17 risky. Los fallos y
+  errores quedan confinados a `OperationalMonitorSchedulerTest`,
+  `OperationalTaskReviewTest`, `CampaignPublicationRetryTest` y
+  `SeoExecutiveDailyEmailTest`; son incidencias preexistentes y no afectan a
+  Comisiones ni al refresh del lockfile.
+- Feature de Comisiones con filtro `Commission`: 329 tests y 2.364
+  aserciones, correctos.
+- Pint sobre los PHP afectados, lint PHP y `git diff --check`: correctos.
+- Pendientes de publicación: push, verificación exacta del HEAD remoto y los
+  seis checks CI sobre el SHA final.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: unchanged
+Docs-Scope: commissions/delegations/readiness/adjustments/dependencies
+Docs-Financial-Impact: unchanged
+Docs-Financial-Reason: el refresh solo actualiza dependencias bloqueadas y no modifica fórmulas, snapshots ni importes financieros
+Docs-Financial-Evidence: composer.lock
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Reason: no cambia la regla comercial ni su evidencia; solo corrige el lockfile de runtime
+Docs-Commercial-Formula-Evidence: composer.lock
+Docs-Outside-Paths: []
+Docs-Outside-Reason: no hay rutas funcionales fuera del alcance documentado; composer.lock solo refleja parches de seguridad
+Docs-Outside-Evidence: composer.lock
+
 ## Integración final de `main` y actualización segura de Vite
 
 `origin/main` se verificó en `cfb39256cc998485cb3773fbfac744e053befd6e` y se
