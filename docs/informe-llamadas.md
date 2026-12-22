@@ -363,3 +363,9 @@ cierres o exportaciones del informe de Llamadas.
 Las rutas POST de preparación y aprobación extraordinarias pertenecen
 exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
 acciones, fuentes, permisos, cierres ni datos al informe de Llamadas.
+
+#### Impacto transversal de la gestión de comisiones — 2026-12-21
+
+`routes/web.php` añade únicamente la ruta protegida de ajustes bajo el prefijo
+de Comisiones. El informe de Llamadas no consume esa ruta ni cambia su
+universo, cálculo, permisos, cierres o exportaciones.
