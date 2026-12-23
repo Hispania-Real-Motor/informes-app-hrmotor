@@ -80,9 +80,6 @@ Docs-Financial-Impact-Evidence: resources/views/reports/commercial-commissions/i
 Docs-Commercial-Formula-Impact: unchanged
 Docs-Commercial-Formula-Impact-Reason: no cambia fórmulas, importes, penalizaciones, snapshots, cierres ni datos live
 Docs-Commercial-Formula-Impact-Evidence: tests/Feature/CommercialCommissionDashboardTest.php
-Docs-Outside-Paths: []
-Docs-Outside-Reason: todas las rutas modificadas pertenecen al informe de Comisiones o a su documentación
-Docs-Outside-Evidence: resources/views/reports/commercial-commissions/index.blade.php
 
 ## 2026-12-24 — PR #201: visibilidad completa de penalizaciones comerciales
 

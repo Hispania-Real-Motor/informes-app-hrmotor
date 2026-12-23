@@ -56,6 +56,3 @@ Docs-Financial-Impact-Evidence: resources/views/reports/commercial-commissions/i
 Docs-Commercial-Formula-Impact: unchanged
 Docs-Commercial-Formula-Impact-Reason: el acceso tolerante y el colspan no cambian fórmulas, importes, snapshots ni resultados económicos
 Docs-Commercial-Formula-Impact-Evidence: tests/Feature/CommercialCommissionDashboardTest.php
-Docs-Outside-Paths: []
-Docs-Outside-Reason: el diff funcional está limitado al informe de Comisiones y sus pruebas
-Docs-Outside-Evidence: resources/views/reports/commercial-commissions/index.blade.php
