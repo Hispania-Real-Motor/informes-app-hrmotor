@@ -69,7 +69,16 @@ class CommercialCommissionAdjustmentService
             ]);
         }
 
-        $originalAmount = round((float) $data['original_amount'], 2);
+        $originalAmountReconciliation = $this->closures->reconcileAppraiserSpeedOriginal($data);
+        $reconciledOriginalAmount = round((float) $originalAmountReconciliation['original_amount'], 2);
+        $submittedOriginalAmount = round((float) $data['original_amount'], 2);
+        if (abs($submittedOriginalAmount - $reconciledOriginalAmount) > 0.009) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'El importe original indicado no coincide con el snapshot o regularización previa reconciliada por operación.',
+            ]);
+        }
+
+        $originalAmount = $reconciledOriginalAmount;
         $correctAmount = round((float) $data['correct_amount'], 2);
         $pendingDifference = round($correctAmount - $originalAmount, 2);
         $submittedAmount = round((float) ($data['amount'] ?? 0), 2);
@@ -78,6 +87,11 @@ class CommercialCommissionAdjustmentService
             : $submittedAmount;
         $expectedAmount = round((float) data_get($evidence, 'expected_amount'), 2);
 
+        if (abs($correctAmount - $expectedAmount) > 0.009) {
+            throw ValidationException::withMessages([
+                'correct_amount' => 'El importe correcto debe coincidir exactamente con el incentivo acreditado por las oportunidades firmadas.',
+            ]);
+        }
         if (abs($pendingDifference - $expectedAmount) > 0.009) {
             throw ValidationException::withMessages([
                 'amount' => 'La diferencia económica no coincide con el importe de rapidez acreditado por las oportunidades firmadas.',
@@ -99,7 +113,7 @@ class CommercialCommissionAdjustmentService
 
         $idempotencyKey = $this->idempotencyKey($data, $concept);
         $context = [
-            'schema_version' => 2,
+            'schema_version' => 3,
             'source' => 'manual_audited_adjustment',
             'operation_id' => trim((string) $data['operation_id']),
             'concept' => $concept,
@@ -124,7 +138,8 @@ class CommercialCommissionAdjustmentService
                 'report_user_name' => $actor->name,
             ],
             'evidence' => $evidence,
-            'verification_mode' => 'read_only_salesforce_evidence_and_snapshot_reconciliation_required',
+            'original_amount_reconciliation' => $originalAmountReconciliation,
+            'verification_mode' => 'read_only_salesforce_evidence_and_definitive_snapshot_reconciliation',
             'workflow' => [],
         ];
 

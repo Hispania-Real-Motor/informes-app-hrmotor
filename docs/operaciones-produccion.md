@@ -11,6 +11,31 @@ compatibilidad MySQL/MariaDB. No ejecutar sincronizaciones Salesforce,
 regularizaciones reales, pagos, reaperturas ni modificaciones de snapshots como
 parte del release.
 
+### Requisitos adicionales de esta corrección
+
+Esta fase no añade migraciones ni cambia assets. Antes de registrar una
+regularización individual, Administración debe comprobar en lectura el
+snapshot definitivo de Comerciales y localizar un detalle único por
+beneficiario, compra, salida, matrícula y mes. Para el caso de Jesús Herrera,
+la evidencia de 05/10/2026 a 28/10/2026 son 23 días y 20 EUR; sin importe
+anterior acreditado, el formulario correcto es `original_amount=0`,
+`correct_amount=20` y `amount=20`. Los 50 EUR de otras operaciones permanecen
+fuera de esa identidad. Si el snapshot solo contiene un agregado, no se debe
+introducir una cifra manual: se conserva el bloqueo y se aporta evidencia
+externa autorizada por el procedimiento empresarial antes de reintentar.
+
+Para un cierre mixto de Delegaciones, verificar primero readiness real, que las
+filas calculadas sigan calculadas, que las incidencias históricas solo afecten
+las filas autorizables y que el mapa aceptado tenga una entrada por tienda sin
+duplicidades. La aprobación y el XLSX deben consumir el snapshot congelado; no
+se debe reconstruir un definitivo ni corregir sus `NULL`.
+
+La comprobación operativa de Financieros mantiene
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` hasta disponer del
+contrato Salesforce VN/VO real. El flag desactivado no recupera la lógica
+anterior ni habilita heurísticas o sincronizaciones; los snapshots definitivos
+anteriores y sus exportaciones históricas sí deben seguir leyendo su payload.
+
 Antes de publicar, comprobar que el commit, `composer.lock`, PHP 8.3+ para
 Pint/dependencias de desarrollo, manifests y `public/build/` corresponden al
 release. Este cambio solo modifica PHP, configuración, rutas, migraciones y

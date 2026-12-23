@@ -11,8 +11,10 @@ externas.
   contradictorias no reciben fallback silencioso ni incentivo.
 - La preparación histórica autorizada de Delegaciones conserva `NULL`, estados
   e incidencias técnicos y congela por separado los importes operativos
-  completos aceptados. La autorización no verifica fuentes bloqueadas ni
-  sustituye la certificación ordinaria.
+  completos aceptados. En un cierre mixto, `historical_store_keys` solo contiene
+  las filas afectadas y `accepted_totals` suma una vez las filas históricas y
+  las calculadas. La autorización no verifica fuentes bloqueadas ni sustituye
+  la certificación ordinaria.
 - La exportación financiera general reutiliza el payload central de cierres:
   snapshot definitivo, candidato válido o live provisional sin cierre
   congelado. Un definitivo nunca se recalcula.
@@ -24,8 +26,10 @@ externas.
   cero. `Venta`, `Cambio`, matrícula o nombre no clasifican VN/VO.
 - Las regularizaciones `appraiser_speed` verifican evidencia server-side,
   mantienen idempotencia, rechazan equivalentes históricos incompletos y
-  separan `pending`, `authorized` y la confirmación externa `applied`. La
-  aplicación no ejecuta pagos.
+  separan `pending`, `authorized` y la confirmación externa `applied`. El
+  importe original procede del detalle único del snapshot definitivo o de un
+  ajuste previo reconciliado; si no existe importe anterior, el caso verificado
+  es `20 - 0 = 20 EUR`, no `70 - 50`. La aplicación no ejecuta pagos.
 
 Con `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` desde
 diciembre de 2026, Financieros queda fail-closed. El flag no restaura la lógica
@@ -36,11 +40,11 @@ anterior, no activa heurísticas y no autoriza una sincronización Salesforce.
 Pruebas focalizadas locales ejecutadas con los wrappers del repositorio:
 
 - `CommercialCommissionDashboardTest.php`: 87 tests, 841 assertions.
-- `ExceptionalDelegationsClosureTest.php`: 24 tests, 177 assertions.
+- `ExceptionalDelegationsClosureTest.php`: 26 tests, 215 assertions.
 - `CommissionMonthClosureTest.php`: 32 tests, 259 assertions.
-- `CommercialCommissionAdjustmentTest.php`: 8 tests, 41 assertions.
-- `CommercialCommissionSourceReadinessTest.php`: 13 tests, 103 assertions.
-- `CommissionVisibilitySecurityTest.php`: 33 tests, 100 assertions.
+- `CommercialCommissionAdjustmentTest.php`: 10 tests, 50 assertions.
+- `CommercialCommissionSourceReadinessTest.php`: 33 tests, 100 assertions.
+- `CommissionVisibilitySecurityTest.php`: 13 tests, 103 assertions.
 - `CommissionScopeApproverTest.php`: 27 tests, 261 assertions.
 - `StoreManagerSettlementIntegrationTest.php`: 107 tests, 694 assertions.
 - `CommissionGovernanceEvolutionTest.php`: 26 tests, 191 assertions.
@@ -57,6 +61,25 @@ importe operativo congelado, la etiqueta de autorización y la ausencia de
 duplicidades. La regresión financiera inspecciona el valor del snapshot en la
 hoja y comprueba que un campo nulo produce `No disponible`/`Sin importe
 económico`, no un cero.
+
+La prueba mixta contiene 35 delegaciones reales del fixture (16 calculadas y
+19 históricas), prepara por HTTP, conserva el snapshot raw, aprueba y vuelve a
+leer pantalla/XLSX. El total aceptado es la suma única de las 35 filas y una
+incidencia económica nueva produce rechazo sin snapshot.
+
+La reconciliación de regularizaciones exige un detalle único por operación en
+el snapshot definitivo de Comerciales. Un snapshot agregado sin detalle no se
+convierte en una cifra inventada: el backend rechaza el registro y el
+procedimiento exige evidencia externa autorizada. El fixture de regularización
+mantiene las otras tres operaciones separadas y ya no usa 50/70 como evidencia
+de una sola operación.
+
+El mantenedor `report_docs_maintainer` fue invocado según la guía, pero el host
+no pudo crear procesos (`CreateProcessWithLogonW failed: 32`). No modificó
+archivos; la actualización documental y su revisión se realizaron mediante el
+fallback del agente principal. El diff documental se revisó manualmente; el
+validador Python local no pudo ejecutarse porque Python no está instalado y
+queda pendiente de `docs-integrity` remoto sobre el SHA publicado.
 
 ## Caso Jesús Herrera: verificación read-only
 
@@ -128,11 +151,15 @@ dump($rows);
 ### Diferencia realmente pendiente
 
 Comparar, para la identidad autorizada, `correct_amount - original_amount`,
-`amount`, `pending_difference`, la evidencia `expected_amount`, el snapshot de
-devengo y la confirmación externa de nómina. No asumir que los 50 EUR del
-cálculo live anterior forman parte de un snapshot o de una nómina abonada. Los
-20 EUR de diferencia solo se pueden registrar después de esa conciliación y de
-confirmar que los 70 EUR justificados no duplican importes ya aplicados.
+`amount`, `pending_difference`, la evidencia `expected_amount`, el detalle
+único del snapshot de devengo y la confirmación externa de nómina. Para la
+operación de Jesús Herrera, la evidencia es compra 05/10/2026, salida
+28/10/2026, 23 días e incentivo correcto de 20 EUR. Si no consta incentivo
+anterior ni pago/ajuste equivalente, el importe original es 0 y la diferencia
+válida es `20 - 0 = 20 EUR`. Los 50 EUR de las otras tres operaciones se
+mantienen separados; no se acepta `50/70` como evidencia de esta operación.
+Si el snapshot solo contiene agregados, el backend bloquea el registro hasta
+que exista evidencia externa autorizada.
 
 ## Procedimiento de regularización
 
@@ -145,7 +172,9 @@ confirmar que los 70 EUR justificados no duplican importes ya aplicados.
    para registrar `appraiser_speed` con beneficiario, matrículas, compra,
    salida, devengo, mes de aplicación abierto, importe original/correcto,
    referencia de autorización y motivo. El backend vuelve a verificar la
-   evidencia y no desplaza el mes.
+   evidencia Salesforce local, reconcilia el original contra el snapshot
+   definitivo y no desplaza el mes. Un snapshot agregado sin detalle no se
+   registra: requiere evidencia externa autorizada.
 4. Dirección o Administración autorizan con motivo y referencia. El estado
    queda `authorized`; el snapshot no cambia.
 5. Administración realiza el paso externo de nómina según el procedimiento

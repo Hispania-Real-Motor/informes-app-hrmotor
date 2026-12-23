@@ -1105,6 +1105,14 @@ campos económicos ya documentados en la actualización focal de Store Manager.
 | Incidencias operativas duplicadas | `store_manager_operational_issues` + `store_manager_certification_issues` + `store_manager_issues` → `isAuthorizedExceptionalLocalReadinessRow()` | Solo se aceptan la confirmación de cierre y la asignación provisional de cierre cuando coinciden semánticamente en los tres campos. Un mensaje operativo diferente o no respaldado bloquea; no se alteran importes ni snapshots. |
 | Casuística productiva de siete delegaciones | `ExceptionalDelegationsClosureTest::representativeProductionDashboard()` → Badalona, Girona, Lliçà de Vall, Málaga Almacha, Málaga Ortega, Málaga Santa Bárbara y Villalba | La fixture conserva 16 calculadas, 18 provisionales, Castellón parcial, cuatro `confirmed_closing`, tres `provisional_closing`, campos económicos/globales vacíos y la aprobación HTTP con snapshot inmutable. |
 
+### Correcciones finales PR #201 — cierre mixto y conciliación por operación
+
+| Contrato/KPI | Fuente y transformación | Estado y límites |
+|---|---|---|
+| Cierre mixto de Delegaciones | `blocking_details` local + `delegation_rows` → `historicalAuthorizationAvailable()`/`resolveHistoricalAuthorization()` → `historical_store_keys` y `accepted_totals` → aprobación/pantalla/XLSX | Las filas calculadas mantienen el contrato ordinario y las filas históricas usan el contrato operativo autorizado. El mapa aceptado contiene cada tienda una vez; el snapshot técnico conserva `NULL`, estados e incidencias. Incidencias económicas, globales o identidades duplicadas siguen bloqueando. `ExceptionalDelegationsClosureTest` comprueba 16 calculadas + 19 históricas con readiness real y HTTP completo. |
+| Importe original de rapidez | Snapshot definitivo `commercials.summary_rows[].details.appraiser_speed[]` o `original_amount_reconciliation` de un ajuste previo → `CommercialCommissionClosureService::reconcileAppraiserSpeedOriginal()` → `CommercialCommissionAdjustmentService::register()` | La coincidencia exige beneficiario, compra, salida, matrícula y mes, con un único detalle y `commission_amount` numérico. Si no consta importe anterior, el caso verificado es `20 - 0 = 20 EUR`; un agregado de otras operaciones no se reutiliza. Snapshot agregado sin detalle bloquea y requiere evidencia externa autorizada; no se acepta una cifra manual. |
+| Auditoría e idempotencia de regularización | Contexto versionado, clave SHA-256 e historial de estados → `commercial_commission_adjustments` | Se mantienen `pending`/`authorized`/`applied`, confirmación externa sin pago y bloqueo de equivalentes históricos incompletos. `CommercialCommissionAdjustmentTest` cubre 20-0, rechazo de 50-70, agregado sin detalle, reintento y permisos. |
+
 ### Mejora de tasadores, regularizaciones y cierres — 2026-12-21
 
 | Contrato/KPI | Fuente y transformación | Estado y límites |

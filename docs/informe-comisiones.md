@@ -2,6 +2,26 @@
 
 ## PR #201 — integridad económica, cierres autorizados y regularizaciones
 
+### Corrección final de cierre mixto y regularización por operación
+
+En un cierre mixto de Delegaciones, las filas calculadas conservan el contrato
+ordinario (`calculated`, identidad, objetivos, componentes e importe numérico)
+y solo las filas con incidencia histórica local entran en
+`historical_store_keys`. El mapa `accepted_totals` contiene una única entrada
+por tienda física y suma ambos grupos exactamente una vez. La aprobación vuelve
+a validar cada fila según su grupo; una incidencia económica, global o de
+identidad no se transforma en histórica autorizable.
+
+Para una regularización individual de rapidez, el importe original debe
+coincidir con el detalle único de la operación en el snapshot definitivo de
+Comerciales o con un ajuste previo que ya tenga esa reconciliación. Para el
+caso de Jesús Herrera (compra 05/10/2026, salida 28/10/2026, 23 días), el
+incentivo correcto es 20 EUR y, si no existe incentivo anterior ni ajuste o
+pago equivalente, la diferencia válida es `20 - 0 = 20 EUR`. Los 50 EUR de
+otras operaciones no se reutilizan para esa identidad. Un snapshot que solo
+conserve agregados se rechaza y requiere evidencia externa autorizada; la
+aplicación no inventa el importe ni ejecuta pagos.
+
 La tarjeta unificada conserva una fila efectiva por ámbito y distingue lectura
 de snapshot, preparación, aprobación y regularización. La autorización
 histórica de Delegaciones es un contrato separado de la certificación

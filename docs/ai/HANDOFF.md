@@ -1,5 +1,115 @@
 # Handoff para agentes
 
+## 2026-12-23 — PR #201: cierre mixto y conciliación por operación
+
+### Resumen de la tarea
+
+Se corrigió el contrato mixto de `Delegaciones`: una autorización histórica
+solo cubre las filas locales afectadas y conserva las filas calculadas bajo el
+contrato económico ordinario. La suma aceptada contiene cada tienda física una
+sola vez; el snapshot técnico mantiene `NULL`, estados e incidencias originales
+y la presentación/XLSX marca únicamente las filas históricas como autorizadas.
+
+La regularización `appraiser_speed` ya no acepta el `original_amount` del
+formulario como evidencia. Lo reconcilia con el detalle único de la operación
+en el snapshot definitivo de Comerciales o con una regularización previa que ya
+tenga esa reconciliación trazada. Para la operación de Jesús Herrera, si no
+consta importe anterior, el caso correcto es `20 - 0 = 20 EUR`; el agregado de
+otras operaciones no se reutiliza. Un snapshot agregado sin detalle por
+operación queda bloqueado y requiere evidencia externa autorizada antes de
+registrar nada.
+
+Se verificó que el flag financiero continúa `false`: desde diciembre el live de
+Financieros queda fail-closed, el flag no restaura heurísticas ni activa
+Salesforce, y los snapshots definitivos históricos siguen siendo la fuente de
+las exportaciones históricas.
+
+### Archivos modificados en esta fase
+
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php`
+- `tests/Feature/ExceptionalDelegationsClosureTest.php`
+- `tests/Feature/CommercialCommissionAdjustmentTest.php`
+- `docs/ai/HANDOFF.md`, `docs/ai/DECISIONS.md` y
+  `docs/ai/PR201_FINAL_DESCRIPTION.md`
+- `docs/informe-comisiones.md`, `docs/Calculo_comisiones_comerciales.txt`,
+  `docs/matriz-trazabilidad-kpi.md` y `docs/operaciones-produccion.md`
+
+### Decisiones adoptadas
+
+- `historical_store_keys` identifica exclusivamente las filas autorizadas;
+  `accepted_totals` contiene el mapa físico completo y no se suma en paralelo a
+  otro mapa económico.
+- Las filas calculadas deben conservar estado `calculated`, total numérico,
+  identidad y componentes sin incidencias; las filas históricas deben superar
+  el contrato operativo autorizado. Una incidencia económica nueva sigue
+  bloqueando.
+- El importe original de una regularización solo puede provenir de un detalle
+  único del snapshot definitivo o de una reconciliación previa confiable. No se
+  permite sustituir un agregado por una cifra manual.
+
+### Cambios de base de datos
+
+No se añadió ninguna migración en esta fase y no se ejecutaron migraciones,
+sincronizaciones Salesforce, pagos ni regularizaciones económicas reales. La
+PR conserva la migración aditiva de trazabilidad de la fase anterior; el
+despliegue autorizado debe comprobar y aplicar esa migración con DBA si aún no
+está instalada.
+
+### Seguridad y rendimiento
+
+La preparación y aprobación siguen separadas y fail-closed, con fingerprint,
+identidad física, objetivos, componentes y validación económica server-side.
+La reconciliación de ajustes es read-only sobre snapshots/ajustes locales; no
+consulta Salesforce ni reconstruye dashboards. Se mantiene la idempotencia,
+la confirmación externa separada y el mínimo privilegio. No se añadieron
+consultas frontend, dependencias ni assets.
+
+### Pruebas ejecutadas
+
+- `scripts/test-preflight.ps1`: `PREFLIGHT_STATUS=READY`.
+- `ExceptionalDelegationsClosureTest.php`: 26 tests, 215 assertions, correcto;
+  incluye readiness real, flujo HTTP mixto 16/19, aprobación, XML real del
+  XLSX, NULL técnico, no duplicidad y bloqueo económico.
+- `CommercialCommissionAdjustmentTest.php`: 10 tests, 50 assertions, correcto;
+  incluye 20-0, rechazo de 50-70, snapshot agregado, idempotencia y estados.
+- `CommercialCommissionDashboardTest.php`: 87 tests, 841 assertions, correcto;
+  incluye snapshots financieros definitivos/candidatos, exportación general y
+  flag VN/VO desactivado.
+- `CommercialCommissionSourceReadinessTest.php`: 33 tests, 100 assertions;
+  `CommissionMonthClosureTest.php`: 32 tests, 259 assertions;
+  `CommissionVisibilitySecurityTest.php`: 13 tests, 103 assertions;
+  `SimpleXlsxWorkbookWriterTest.php`: 3 tests, 29 assertions; todos correctos.
+- Pint sobre los cuatro PHP afectados, `php -l` sobre esos PHP y
+  `git diff --check`: correctos.
+
+El agente personalizado `report_docs_maintainer` fue invocado, pero el entorno
+no pudo crear procesos (`CreateProcessWithLogonW failed: 32`) y no modificó
+archivos ni ejecutó el validador. Se aplicó el procedimiento documental como
+fallback del agente principal. El diff documental se revisó manualmente; las
+pruebas documentales locales no pudieron ejecutarse porque Python no está
+instalado en el host (`python` solo apunta al alias de Microsoft Store). El
+validador `docs-integrity` queda pendiente de su ejecución remota sobre el SHA
+publicado.
+
+### Acciones manuales necesarias
+
+No hay build frontend para esta fase. Antes de un despliegue autorizado se
+requieren SHA/estado limpio, backup, Composer con lockfile, migración aditiva
+si falta, cachés de configuración/rutas/vistas, smoke tests read-only por rol y
+flag financiero falso. El rollback debe restaurar código/configuración como
+unidad, conservar snapshots y auditoría y no usar `git reset --hard`,
+`git clean -fdx` ni borrar evidencia.
+
+### Riesgos o elementos pendientes
+
+El contrato real Salesforce VN/VO sigue sin certificarse. Un snapshot de
+regularización que solo tenga agregados no permite registrar el ajuste hasta
+que exista evidencia externa autorizada. Las capturas visuales no pudieron
+obtenerse porque el host UI falló al crear el proceso; no se adjunta una imagen
+fabricada. Falta publicar este estado en la misma PR y verificar los seis
+checks remotos sobre el SHA final.
+
 ## 2026-12-22 — PR #201: integridad económica y preparación autorizada
 
 ### Resumen de la tarea

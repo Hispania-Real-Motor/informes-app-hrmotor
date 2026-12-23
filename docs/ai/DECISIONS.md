@@ -1,5 +1,23 @@
 # Decisiones técnicas
 
+## 2026-12-23 — cierre mixto y regularización reconciliada por operación
+
+La autorización histórica de Delegaciones se resuelve por fila física. El
+payload guarda `historical_store_keys` solo para las incidencias locales
+afectadas y `accepted_totals` con una única entrada por cada tienda: las filas
+históricas usan `store_manager_operational_total` y las calculadas usan
+`total_commission`. La validación de aprobación aplica el contrato operativo
+solo al primer grupo y el contrato económico ordinario al segundo; una
+incidencia económica o una identidad duplicada mantiene el bloqueo.
+
+El importe original de `appraiser_speed` no se confía al formulario. La fuente
+primaria es el detalle único de la operación en el snapshot definitivo de
+Comerciales; una regularización previa solo se reutiliza si ya conserva esa
+reconciliación confiable. Un snapshot agregado sin detalle por operación es
+insuficiente y se rechaza hasta que exista evidencia externa autorizada. Esta
+decisión evita convertir un agregado de varias operaciones en el importe de
+una sola y conserva la idempotencia sin ejecutar pagos.
+
 ## 2026-12-22 — contratos fail-closed de Comisiones y regularización separada
 
 La rapidez de Tasadores usa la identidad del vehículo entrante cuando un

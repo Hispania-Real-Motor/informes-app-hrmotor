@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\CommercialCommissionAdjustment;
 use App\Models\CommercialCommissionClosure;
+use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportUser;
 use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceUser;
@@ -51,6 +52,83 @@ class CommercialCommissionAdjustmentTest extends TestCase
             'vehicle_interest_id' => 'VEHICLE-TEST-001',
             'vehicle_plate' => 'TEST123',
         ]);
+
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-10',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => [
+                'sales' => true,
+                'purchases' => true,
+                'cancellations' => true,
+                'reviews' => true,
+                'adjustments' => true,
+            ],
+            'issues' => [],
+            'data_cutoff_at' => now(),
+            'formula_version' => 'adjustment-test',
+            'snapshot_version' => 1,
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-10',
+            'version' => 1,
+            'formula_version' => 'adjustment-test',
+            'data_cutoff_at' => now(),
+            'created_at' => now(),
+            'payload' => [
+                'commercials' => [
+                    'month' => '2026-10',
+                    'summary_rows' => [[
+                        'commercial_id' => '005-test-beneficiary',
+                        'details' => [
+                            'appraiser_speed' => [
+                                [
+                                    'owner_id' => '005-test-beneficiary',
+                                    'purchase_opportunity_id' => 'OP-PURCHASE-001',
+                                    'sale_opportunity_id' => 'OP-EXIT-001',
+                                    'vehicle_plate' => 'TEST123',
+                                    'purchase_date' => '2026-10-05',
+                                    'sale_date' => '2026-10-28',
+                                    'days_to_sale' => 23,
+                                    'commission_amount' => 0.0,
+                                ],
+                                [
+                                    'owner_id' => '005-test-beneficiary',
+                                    'purchase_opportunity_id' => 'OP-PURCHASE-002',
+                                    'sale_opportunity_id' => 'OP-EXIT-002',
+                                    'vehicle_plate' => 'OTHER001',
+                                    'purchase_date' => '2026-10-06',
+                                    'sale_date' => '2026-10-29',
+                                    'days_to_sale' => 23,
+                                    'commission_amount' => 20.0,
+                                ],
+                                [
+                                    'owner_id' => '005-test-beneficiary',
+                                    'purchase_opportunity_id' => 'OP-PURCHASE-003',
+                                    'sale_opportunity_id' => 'OP-EXIT-003',
+                                    'vehicle_plate' => 'OTHER002',
+                                    'purchase_date' => '2026-10-07',
+                                    'sale_date' => '2026-11-06',
+                                    'days_to_sale' => 30,
+                                    'commission_amount' => 20.0,
+                                ],
+                                [
+                                    'owner_id' => '005-test-beneficiary',
+                                    'purchase_opportunity_id' => 'OP-PURCHASE-004',
+                                    'sale_opportunity_id' => 'OP-EXIT-004',
+                                    'vehicle_plate' => 'OTHER003',
+                                    'purchase_date' => '2026-10-08',
+                                    'sale_date' => '2026-12-07',
+                                    'days_to_sale' => 60,
+                                    'commission_amount' => 10.0,
+                                ],
+                            ],
+                        ],
+                    ]],
+                ],
+            ],
+        ]);
     }
 
     public function test_admin_registers_a_pending_audited_adjustment_once_and_keeps_evidence(): void
@@ -69,8 +147,11 @@ class CommercialCommissionAdjustmentTest extends TestCase
         $this->assertSame(20.0, (float) $adjustment->amount);
         $this->assertSame('005-test-beneficiary', data_get($adjustment->source_context, 'beneficiary.salesforce_id'));
         $this->assertSame('OP-EXIT-001', data_get($adjustment->source_context, 'exit_opportunity_id'));
-        $this->assertSame('read_only_salesforce_evidence_and_snapshot_reconciliation_required', data_get($adjustment->source_context, 'verification_mode'));
+        $this->assertSame('read_only_salesforce_evidence_and_definitive_snapshot_reconciliation', data_get($adjustment->source_context, 'verification_mode'));
         $this->assertSame(23, data_get($adjustment->source_context, 'evidence.days_to_sale'));
+        $this->assertSame('commercial_snapshot', data_get($adjustment->source_context, 'original_amount_reconciliation.source'));
+        $this->assertSame(1, data_get($adjustment->source_context, 'original_amount_reconciliation.snapshot_version'));
+        $this->assertSame(0.0, (float) data_get($adjustment->source_context, 'original_amount'));
 
         $this->post(route('reports.commercial-commissions.adjustments.store'), $data)
             ->assertRedirect()
@@ -142,10 +223,10 @@ class CommercialCommissionAdjustmentTest extends TestCase
         $this->post(route('reports.commercial-commissions.adjustments.store'), $inconsistentAmount)
             ->assertSessionHasErrors('amount');
 
-        $zero = [...$this->validAdjustmentData(), 'original_amount' => '20.00', 'correct_amount' => '20.00', 'amount' => '0.00', 'pending_difference' => '0.00'];
+        $zero = [...$this->validAdjustmentData(), 'original_amount' => '0.00', 'correct_amount' => '0.00', 'amount' => '0.00', 'pending_difference' => '0.00'];
 
         $this->post(route('reports.commercial-commissions.adjustments.store'), $zero)
-            ->assertSessionHasErrors('amount');
+            ->assertSessionHasErrors('correct_amount');
 
         $this->assertDatabaseCount('commercial_commission_adjustments', 0);
     }
@@ -203,8 +284,7 @@ class CommercialCommissionAdjustmentTest extends TestCase
 
         $changedEvidenceContext = [
             ...$data,
-            'original_amount' => '40.00',
-            'correct_amount' => '60.00',
+            'authorization_reference' => 'AUDIT-TEST-002',
             'amount' => '20.00',
             'pending_difference' => '20.00',
         ];
@@ -212,6 +292,39 @@ class CommercialCommissionAdjustmentTest extends TestCase
             ->assertSessionHasErrors('idempotency_key');
 
         $this->assertDatabaseCount('commercial_commission_adjustments', 1);
+    }
+
+    public function test_adjustment_rejects_an_arbitrary_original_amount_even_when_difference_matches(): void
+    {
+        $this->post(route('reports.commercial-commissions.adjustments.store'), [
+            ...$this->validAdjustmentData(),
+            'original_amount' => '50.00',
+            'correct_amount' => '70.00',
+        ])->assertSessionHasErrors('original_amount');
+
+        $this->assertDatabaseCount('commercial_commission_adjustments', 0);
+    }
+
+    public function test_adjustment_rejects_an_aggregate_snapshot_without_operation_level_detail(): void
+    {
+        $snapshot = CommercialCommissionSnapshot::query()->firstOrFail();
+        $snapshot->update([
+            'payload' => [
+                'commercials' => [
+                    'month' => '2026-10',
+                    'summary_rows' => [[
+                        'commercial_id' => '005-test-beneficiary',
+                        'appraiser_speed_amount' => 50.0,
+                        'details' => [],
+                    ]],
+                ],
+            ],
+        ]);
+
+        $this->post(route('reports.commercial-commissions.adjustments.store'), $this->validAdjustmentData())
+            ->assertSessionHasErrors('original_amount');
+
+        $this->assertDatabaseCount('commercial_commission_adjustments', 0);
     }
 
     public function test_financial_and_viewer_profiles_cannot_manage_adjustments(): void
@@ -251,8 +364,8 @@ class CommercialCommissionAdjustmentTest extends TestCase
             'exit_opportunity_id' => 'OP-EXIT-001',
             'original_month' => '2026-10',
             'application_month' => '2026-11',
-            'original_amount' => '50.00',
-            'correct_amount' => '70.00',
+            'original_amount' => '0.00',
+            'correct_amount' => '20.00',
             'amount' => '20.00',
             'pending_difference' => '20.00',
             'authorization_reference' => 'AUDIT-TEST-001',

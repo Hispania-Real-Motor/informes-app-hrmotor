@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports\CommercialCommissions;
 
+use App\Models\CommercialCommissionAdjustment;
 use App\Models\CommercialCommissionApprover;
 use App\Models\CommercialCommissionClosure;
 use App\Models\CommercialCommissionClosureEvent;
@@ -550,6 +551,133 @@ class CommercialCommissionClosureService
         );
     }
 
+    /**
+     * Reconcile the original amount of an appraiser-speed adjustment against
+     * an immutable commercial snapshot. Live dashboard calculations and form
+     * values are never accepted as the source of the original amount.
+     *
+     * A previously registered adjustment may be reused only when its own
+     * source context already records a trusted reconciliation. This preserves
+     * idempotent retries without turning an old arbitrary amount into evidence.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function reconcileAppraiserSpeedOriginal(array $data): array
+    {
+        $month = trim((string) ($data['original_month'] ?? ''));
+        $beneficiaryId = $this->canonicalAdjustmentSalesforceId($data['beneficiary_salesforce_id'] ?? '');
+        $purchaseId = $this->canonicalAdjustmentSalesforceId($data['purchase_opportunity_id'] ?? '');
+        $exitId = $this->canonicalAdjustmentSalesforceId($data['exit_opportunity_id'] ?? '');
+        $plate = $this->normalizeAdjustmentPlate($data['vehicle_plate'] ?? '');
+
+        if (! preg_match('/\A\d{4}-(0[1-9]|1[0-2])\z/', $month)
+            || $beneficiaryId === ''
+            || $purchaseId === ''
+            || $exitId === ''
+            || $plate === '') {
+            throw ValidationException::withMessages([
+                'original_amount' => 'La identidad de la operación no permite reconciliar un importe original verificable.',
+            ]);
+        }
+
+        $priorAdjustment = CommercialCommissionAdjustment::query()
+            ->where('original_month', $month)
+            ->get()
+            ->first(function (CommercialCommissionAdjustment $adjustment) use ($beneficiaryId, $purchaseId, $exitId, $plate): bool {
+                $context = is_array($adjustment->source_context) ? $adjustment->source_context : [];
+                $reconciliation = data_get($context, 'original_amount_reconciliation');
+
+                return strtolower(trim((string) data_get($context, 'concept'))) === 'appraiser_speed'
+                    && $this->canonicalAdjustmentSalesforceId(data_get($context, 'beneficiary.salesforce_id')) === $beneficiaryId
+                    && $this->canonicalAdjustmentSalesforceId(data_get($context, 'purchase_opportunity_id')) === $purchaseId
+                    && $this->canonicalAdjustmentSalesforceId(data_get($context, 'exit_opportunity_id')) === $exitId
+                    && $this->normalizeAdjustmentPlate(data_get($context, 'vehicle_plate')) === $plate
+                    && is_numeric(data_get($context, 'original_amount'))
+                    && is_array($reconciliation)
+                    && in_array($reconciliation['source'] ?? null, ['commercial_snapshot', 'prior_adjustment'], true);
+            });
+        if ($priorAdjustment !== null) {
+            $context = is_array($priorAdjustment->source_context) ? $priorAdjustment->source_context : [];
+            $reconciliation = is_array(data_get($context, 'original_amount_reconciliation'))
+                ? data_get($context, 'original_amount_reconciliation')
+                : [];
+
+            return [
+                'source' => 'prior_adjustment',
+                'adjustment_id' => $priorAdjustment->id,
+                'adjustment_status' => $priorAdjustment->status,
+                'original_amount' => round((float) data_get($context, 'original_amount'), 2),
+                'snapshot_version' => $reconciliation['snapshot_version'] ?? null,
+                'detail' => $reconciliation['detail'] ?? [],
+            ];
+        }
+
+        $closure = CommercialCommissionClosure::query()
+            ->where([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+                'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            ])
+            ->first();
+        $snapshot = $closure === null
+            ? null
+            : CommercialCommissionSnapshot::query()
+                ->where('closure_id', $closure->id)
+                ->where('version', (int) $closure->snapshot_version)
+                ->first();
+        $summaryRows = is_array($snapshot?->payload)
+            ? data_get($snapshot->payload, 'commercials.summary_rows', [])
+            : [];
+        $details = collect(is_array($summaryRows) ? $summaryRows : [])
+            ->filter(fn (mixed $row): bool => is_array($row))
+            ->flatMap(fn (array $row): Collection => collect(data_get($row, 'details.appraiser_speed', []))
+                ->filter(fn (mixed $detail): bool => is_array($detail)))
+            ->values();
+        $matches = $details->filter(function (array $detail) use ($month, $beneficiaryId, $purchaseId, $exitId, $plate): bool {
+            if ($this->canonicalAdjustmentSalesforceId($detail['owner_id'] ?? '') !== $beneficiaryId
+                || $this->canonicalAdjustmentSalesforceId($detail['purchase_opportunity_id'] ?? '') !== $purchaseId
+                || $this->canonicalAdjustmentSalesforceId($detail['sale_opportunity_id'] ?? '') !== $exitId
+                || $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? '') !== $plate
+                || ! is_numeric($detail['commission_amount'] ?? null)
+                || blank($detail['purchase_date'] ?? null)
+                || blank($detail['sale_date'] ?? null)) {
+                return false;
+            }
+
+            try {
+                return CarbonImmutable::parse((string) $detail['purchase_date'])->format('Y-m') === $month;
+            } catch (\Throwable) {
+                return false;
+            }
+        })->values();
+
+        if ($snapshot === null || $matches->count() !== 1) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'No existe un snapshot definitivo con un detalle único por operación para el importe original. No se acepta un importe arbitrario; aporte evidencia externa autorizada si el snapshot solo conserva agregados.',
+            ]);
+        }
+
+        $detail = $matches->first();
+
+        return [
+            'source' => 'commercial_snapshot',
+            'closure_status' => $closure->status,
+            'snapshot_version' => (int) $snapshot->version,
+            'original_amount' => round((float) $detail['commission_amount'], 2),
+            'detail' => [
+                'owner_id' => (string) ($detail['owner_id'] ?? ''),
+                'purchase_opportunity_id' => (string) ($detail['purchase_opportunity_id'] ?? ''),
+                'sale_opportunity_id' => (string) ($detail['sale_opportunity_id'] ?? ''),
+                'vehicle_plate' => $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? ''),
+                'purchase_date' => (string) ($detail['purchase_date'] ?? ''),
+                'sale_date' => (string) ($detail['sale_date'] ?? ''),
+                'days_to_sale' => $detail['days_to_sale'] ?? null,
+                'commission_amount' => round((float) $detail['commission_amount'], 2),
+            ],
+        ];
+    }
+
     /** @return array<string, mixed>|null */
     public function exceptionalDelegationsOverview(
         ?string $month,
@@ -919,18 +1047,23 @@ class CommercialCommissionClosureService
             return $payload;
         }
 
-        $acceptedTotals = is_array($authorization['accepted_operational_totals'] ?? null)
-            ? $authorization['accepted_operational_totals']
-            : [];
+        $acceptedTotals = is_array($authorization['accepted_totals'] ?? null)
+            ? $authorization['accepted_totals']
+            : (is_array($authorization['accepted_operational_totals'] ?? null)
+                ? $authorization['accepted_operational_totals']
+                : []);
+        $historicalStoreKeys = is_array($authorization['historical_store_keys'] ?? null)
+            ? array_fill_keys(array_map('strval', $authorization['historical_store_keys']), true)
+            : array_fill_keys(array_map('strval', array_keys($acceptedTotals)), true);
         $payload['delegations']['delegation_rows'] = collect($payload['delegations']['delegation_rows'] ?? [])
-            ->map(function (mixed $row) use ($acceptedTotals): mixed {
+            ->map(function (mixed $row) use ($acceptedTotals, $historicalStoreKeys): mixed {
                 if (! is_array($row)) {
                     return $row;
                 }
 
                 $storeKey = (string) ($row['store_manager_target_key'] ?? '');
                 $accepted = $acceptedTotals[$storeKey] ?? null;
-                if (! is_numeric($accepted)) {
+                if (! isset($historicalStoreKeys[$storeKey]) || ! is_numeric($accepted)) {
                     return $row;
                 }
 
@@ -1235,13 +1368,21 @@ class CommercialCommissionClosureService
             || ! is_array($readiness)
             || ($readiness['blocking'] ?? []) === []
             || filled($dashboard['issues'] ?? [])
-            || filled($dashboard['delegation_global_issues'] ?? [])) {
+            || filled($dashboard['delegation_global_issues'] ?? [])
+            || filled($readiness['global_issues'] ?? [])) {
             return false;
         }
 
-        $rows = collect($dashboard['delegation_rows'] ?? [])
+        $rawRows = collect($dashboard['delegation_rows'] ?? [])
             ->filter(fn (mixed $row): bool => is_array($row))
-            ->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+            ->values();
+        $rowKeys = $rawRows->map(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+        if ($rawRows->isEmpty()
+            || $rowKeys->contains('')
+            || $rowKeys->unique()->count() !== $rowKeys->count()) {
+            return false;
+        }
+        $rows = $rawRows->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
         $details = collect($readiness['blocking_details'] ?? [])
             ->filter(fn (mixed $detail): bool => is_array($detail))
             ->values();
@@ -1264,8 +1405,55 @@ class CommercialCommissionClosureService
             }
         }
 
-        return $details->count() === $rows->count()
-            && collect($rows->values())->every(fn (array $row): bool => $this->isAuthorizedExceptionalLocalReadinessRow($row, false));
+        $detailMessages = $details
+            ->pluck('message')
+            ->map(fn (mixed $message): string => trim((string) $message))
+            ->filter()
+            ->unique();
+        if (collect($readiness['blocking'] ?? [])
+            ->map(fn (mixed $message): string => trim((string) $message))
+            ->filter()
+            ->reject(fn (string $message): bool => $detailMessages->contains($message))
+            ->isNotEmpty()) {
+            return false;
+        }
+
+        return collect($rows)->every(function (array $row) use ($seenKeys): bool {
+            $storeKey = trim((string) ($row['store_manager_target_key'] ?? ''));
+
+            return isset($seenKeys[$storeKey]) || $this->isCalculatedStoreManagerRow($row);
+        });
+    }
+
+    /** @param array<string, mixed> $row */
+    private function isCalculatedStoreManagerRow(array $row): bool
+    {
+        if (($row['store_manager_plan'] ?? null) !== 'october_2026'
+            || ($row['store_manager_status'] ?? null) !== 'calculated'
+            || ($row['store_manager_status_code'] ?? null) !== 'calculated'
+            || ($row['store_manager_local_status_code'] ?? null) !== 'calculated'
+            || ! is_numeric($row['total_commission'] ?? null)) {
+            return false;
+        }
+
+        foreach ([
+            'store_manager_issues',
+            'store_manager_certification_issues',
+            'store_manager_economic_issues',
+            'store_manager_membership_issues',
+            'store_manager_blocking_membership_issues',
+            'store_manager_uncertainty_issues',
+            'store_manager_blocking_uncertainty_issues',
+            'store_manager_operational_issues',
+            'store_manager_identity_issues',
+            'store_manager_global_issues',
+        ] as $field) {
+            if (collect($row[$field] ?? [])->filter()->isNotEmpty()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @param array<string, mixed>|null $readiness */
@@ -2241,18 +2429,38 @@ class CommercialCommissionClosureService
         $details = collect($readiness['blocking_details'] ?? [])
             ->filter(fn (mixed $detail): bool => is_array($detail))
             ->values();
-        $rows = collect($dashboard['delegation_rows'] ?? [])
+        $rawRows = collect($dashboard['delegation_rows'] ?? [])
             ->filter(fn (mixed $row): bool => is_array($row))
-            ->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
-        if ($details->isEmpty() || $rows->isEmpty()) {
+            ->values();
+        $rowKeys = $rawRows->map(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+        if ($details->isEmpty()
+            || $rawRows->isEmpty()
+            || $rowKeys->contains('')
+            || $rowKeys->unique()->count() !== $rowKeys->count()) {
             throw ValidationException::withMessages([
-                'authorization' => 'No existe un conjunto estructurado de incidencias históricas que pueda aceptarse.',
+                'authorization' => 'No existe un conjunto estructurado de incidencias históricas con identidades físicas únicas que pueda aceptarse.',
+            ]);
+        }
+        $rows = $rawRows
+            ->keyBy(fn (array $row): string => trim((string) ($row['store_manager_target_key'] ?? '')));
+        $detailMessages = $details
+            ->pluck('message')
+            ->map(fn (mixed $message): string => trim((string) $message))
+            ->filter()
+            ->unique();
+        if (collect($readiness['blocking'] ?? [])
+            ->map(fn (mixed $message): string => trim((string) $message))
+            ->filter()
+            ->reject(fn (string $message): bool => $detailMessages->contains($message))
+            ->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'authorization' => 'El cierre contiene bloqueos de origen o globales que no pueden autorizarse como incidencias históricas locales.',
             ]);
         }
 
         $seenKeys = [];
-        $acceptedOperationalTotals = [];
-        $incidents = $details->map(function (array $detail) use ($rows, &$seenKeys, &$acceptedOperationalTotals): array {
+        $historicalOperationalTotals = [];
+        $incidents = $details->map(function (array $detail) use ($rows, &$seenKeys, &$historicalOperationalTotals): array {
             if (($detail['type'] ?? null) !== 'local_store_manager') {
                 throw ValidationException::withMessages([
                     'authorization' => 'Solo las incidencias históricas locales de responsable pueden aceptarse.',
@@ -2272,7 +2480,7 @@ class CommercialCommissionClosureService
                     'authorization' => 'La incidencia de '.$storeKey.' contiene causas económicas, de identidad o no reconocidas.',
                 ]);
             }
-            $acceptedOperationalTotals[$storeKey] = round((float) $row['store_manager_operational_total'], 2);
+            $historicalOperationalTotals[$storeKey] = round((float) $row['store_manager_operational_total'], 2);
 
             return [
                 'type' => 'historical_accreditation',
@@ -2283,15 +2491,27 @@ class CommercialCommissionClosureService
             ];
         })->all();
 
-        $acceptedOperationalTotal = round(array_sum($acceptedOperationalTotals), 2);
+        $calculatedRows = $rows->reject(fn (array $row, string $storeKey): bool => isset($seenKeys[$storeKey]));
         if ($details->count() !== count($seenKeys)
-            || $details->count() !== $rows->count()
-            || count($acceptedOperationalTotals) !== $rows->count()
-            || collect($rows->values())->contains(fn (array $row): bool => ! $this->isAuthorizedExceptionalLocalReadinessRow($row, false))) {
+            || $calculatedRows->contains(fn (array $row): bool => ! $this->isCalculatedStoreManagerRow($row))) {
             throw ValidationException::withMessages([
-                'authorization' => 'El importe operativo completo de todas las delegaciones debe estar determinado antes de autorizar incidencias históricas.',
+                'authorization' => 'Cada fila no afectada debe estar calculada y cada incidencia histórica debe tener evidencia operativa completa antes de autorizar el cierre mixto.',
             ]);
         }
+
+        $acceptedTotals = $rows->mapWithKeys(function (array $row, string $storeKey) use ($historicalOperationalTotals): array {
+            $amount = isset($historicalOperationalTotals[$storeKey])
+                ? $historicalOperationalTotals[$storeKey]
+                : ($row['total_commission'] ?? null);
+            if (! is_numeric($amount)) {
+                throw ValidationException::withMessages([
+                    'authorization' => 'La fila '.$storeKey.' no contiene un importe económico único y verificable.',
+                ]);
+            }
+
+            return [$storeKey => round((float) $amount, 2)];
+        })->all();
+        $acceptedOperationalTotal = round(array_sum($acceptedTotals), 2);
 
         return [
             'mode' => 'historical_incidents_authorized',
@@ -2303,8 +2523,16 @@ class CommercialCommissionClosureService
             'incidents' => $incidents,
             'prepared_by' => ['id' => $user->id, 'name' => $user->name],
             'prepared_at' => now()->toIso8601String(),
-            'accepted_operational_totals' => $acceptedOperationalTotals,
+            // Keep the historical field name for existing consumers, but make
+            // its contract explicit: one accepted amount per physical row,
+            // using operational evidence only for historical rows and the
+            // already-calculated total for ordinary rows.
+            'accepted_operational_totals' => $acceptedTotals,
+            'accepted_totals' => $acceptedTotals,
+            'historical_operational_totals' => $historicalOperationalTotals,
+            'historical_store_keys' => array_values(array_keys($historicalOperationalTotals)),
             'accepted_operational_total' => $acceptedOperationalTotal,
+            'accepted_total' => $acceptedOperationalTotal,
         ];
     }
 
@@ -2478,6 +2706,18 @@ class CommercialCommissionClosureService
         return array_map(fn (mixed $item): mixed => $this->canonicalizeFingerprintValue($item), $value);
     }
 
+    private function canonicalAdjustmentSalesforceId(mixed $value): string
+    {
+        $value = trim((string) $value);
+
+        return strlen($value) === 18 ? strtolower($value) : $value;
+    }
+
+    private function normalizeAdjustmentPlate(mixed $value): string
+    {
+        return strtoupper(preg_replace('/[^A-Za-z0-9]+/', '', (string) $value) ?? '');
+    }
+
     private function assertExceptionalDelegationsMonth(string $month): void
     {
         if ($month !== self::EXCEPTIONAL_DELEGATIONS_MONTH) {
@@ -2582,9 +2822,12 @@ class CommercialCommissionClosureService
         string $formulaVersion,
         array $authorization,
     ): void {
+        $acceptedTotals = is_array($authorization['accepted_totals'] ?? null)
+            ? $authorization['accepted_totals']
+            : ($authorization['accepted_operational_totals'] ?? null);
         if (($authorization['mode'] ?? null) !== 'historical_incidents_authorized'
             || ! is_numeric($authorization['accepted_operational_total'] ?? null)
-            || ! is_array($authorization['accepted_operational_totals'] ?? null)) {
+            || ! is_array($acceptedTotals)) {
             throw ValidationException::withMessages([
                 'snapshot' => 'La autorización histórica no contiene un total operativo aceptado e inmutable.',
             ]);
@@ -2599,21 +2842,37 @@ class CommercialCommissionClosureService
         $rows = collect($dashboard['delegation_rows'] ?? [])
             ->filter(fn (mixed $row): bool => is_array($row))
             ->keyBy(fn (array $row): string => (string) ($row['store_manager_target_key'] ?? ''));
-        $acceptedTotals = $authorization['accepted_operational_totals'];
         if ($rows->isEmpty() || $rows->keys()->contains('')) {
             throw ValidationException::withMessages([
                 'snapshot' => 'El snapshot autorizado no contiene identidades físicas completas de Delegaciones.',
             ]);
         }
+        $historicalStoreKeys = is_array($authorization['historical_store_keys'] ?? null)
+            ? array_fill_keys(array_map('strval', $authorization['historical_store_keys']), true)
+            : array_fill_keys(array_map('strval', array_keys($acceptedTotals)), true);
+        if ($historicalStoreKeys === []
+            || collect(array_keys($historicalStoreKeys))->contains(fn (string $storeKey): bool => ! $rows->has($storeKey))) {
+            throw ValidationException::withMessages([
+                'snapshot' => 'El snapshot autorizado contiene identidades históricas que no pertenecen al desglose físico congelado.',
+            ]);
+        }
 
         $recomputed = 0.0;
         foreach ($rows as $storeKey => $row) {
-            if (! $this->isAuthorizedExceptionalLocalReadinessRow($row, false)
+            $isHistorical = isset($historicalStoreKeys[$storeKey]);
+            $rowAmount = $isHistorical
+                ? ($row['store_manager_operational_total'] ?? null)
+                : ($row['total_commission'] ?? null);
+            $rowIsValid = $isHistorical
+                ? $this->isAuthorizedExceptionalLocalReadinessRow($row, false)
+                : $this->isCalculatedStoreManagerRow($row);
+            if (! $rowIsValid
                 || ! array_key_exists($storeKey, $acceptedTotals)
                 || ! is_numeric($acceptedTotals[$storeKey])
-                || abs((float) $acceptedTotals[$storeKey] - (float) $row['store_manager_operational_total']) > 0.009) {
+                || ! is_numeric($rowAmount)
+                || abs((float) $acceptedTotals[$storeKey] - (float) $rowAmount) > 0.009) {
                 throw ValidationException::withMessages([
-                    'snapshot' => 'El importe operativo autorizado no coincide con la evidencia completa de la delegación '.$storeKey.'.',
+                    'snapshot' => 'El importe autorizado no coincide con la evidencia completa de la delegación '.$storeKey.'.',
                 ]);
             }
 
@@ -2627,7 +2886,12 @@ class CommercialCommissionClosureService
             ]);
         }
 
-        $this->assertStoreManagerDashboardEconomicIntegrity($dashboard, $month, $formulaVersion, true);
+        $this->assertStoreManagerDashboardEconomicIntegrity(
+            $dashboard,
+            $month,
+            $formulaVersion,
+            $historicalStoreKeys,
+        );
     }
 
     /** @param array<string, mixed> $dashboard */
@@ -2635,7 +2899,7 @@ class CommercialCommissionClosureService
         array $dashboard,
         string $month,
         string $formulaVersion,
-        bool $authorizedOperational = false,
+        array $historicalStoreKeys = [],
     ): void {
         if (! $this->isCandidateFormulaCompatible(
             $formulaVersion,
@@ -2711,12 +2975,14 @@ class CommercialCommissionClosureService
             ]);
         }
 
-        $invalidRow = collect($rows)->first(function (mixed $rawRow) use ($targetKeys, $targetByKey, $expectedStoreManagerPlan, $isOctober, $month, $authorizedOperational): bool {
+        $invalidRow = collect($rows)->first(function (mixed $rawRow) use ($targetKeys, $targetByKey, $expectedStoreManagerPlan, $isOctober, $month, $historicalStoreKeys): bool {
             if (! is_array($rawRow)) {
                 return true;
             }
 
             $row = $rawRow;
+            $targetKey = (string) ($row['store_manager_target_key'] ?? '');
+            $usesOperationalContract = isset($historicalStoreKeys[$targetKey]);
             $subtotals = $row['team_subtotals'] ?? null;
             $components = $row['team_components'] ?? null;
             $required = [
@@ -2729,11 +2995,10 @@ class CommercialCommissionClosureService
                 $row['store_deliveries_incentive'] ?? null,
                 $row['store_purchases_incentive'] ?? null,
                 $row['store_reviews_adjustment'] ?? null,
-                $authorizedOperational
+                $usesOperationalContract
                     ? ($row['store_manager_operational_total'] ?? null)
                     : ($row['total_commission'] ?? null),
             ];
-            $targetKey = (string) ($row['store_manager_target_key'] ?? '');
             $targetDefinition = $targetByKey[$targetKey] ?? null;
             $reviewException = $this->formulaConfig->storeManagerReviewExceptionFor(
                 (string) ($row['delegation_name'] ?? ''),
@@ -2774,12 +3039,12 @@ class CommercialCommissionClosureService
                 : null;
 
             if (($row['store_manager_plan'] ?? null) !== $expectedStoreManagerPlan
-                || (! $authorizedOperational && ($row['store_manager_status'] ?? null) !== 'calculated')
+                || (! $usesOperationalContract && ($row['store_manager_status'] ?? null) !== 'calculated')
                 || ! $reviewPayloadIsValid
-                || (! $authorizedOperational && ($row['store_manager_history_status'] ?? null) !== 'verified')
-                || (! $authorizedOperational && ($row['team_roster_status'] ?? null) !== 'verified')
-                || (! $authorizedOperational && filled($row['store_manager_issues'] ?? []))
-                || ($authorizedOperational && (($row['store_manager_operational_complete'] ?? false) !== true
+                || (! $usesOperationalContract && ($row['store_manager_history_status'] ?? null) !== 'verified')
+                || (! $usesOperationalContract && ($row['team_roster_status'] ?? null) !== 'verified')
+                || (! $usesOperationalContract && filled($row['store_manager_issues'] ?? []))
+                || ($usesOperationalContract && (($row['store_manager_operational_complete'] ?? false) !== true
                     || ! is_numeric($row['store_manager_operational_total'] ?? null)))
                 || blank($row['delegation_name'] ?? null)
                 || ! in_array($targetKey, $targetKeys, true)
@@ -2832,7 +3097,7 @@ class CommercialCommissionClosureService
                 2,
             ));
 
-            $expectedTotal = $authorizedOperational
+            $expectedTotal = $usesOperationalContract
                 ? (float) $row['store_manager_operational_total']
                 : (float) $row['total_commission'];
 

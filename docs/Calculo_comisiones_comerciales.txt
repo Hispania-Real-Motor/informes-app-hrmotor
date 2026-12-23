@@ -36,6 +36,17 @@ Los registros históricos sin clave o sin evidencia suficiente bloquean un
 nuevo registro equivalente. El mes de aplicación es explícito y debe estar
 abierto; no se desplaza automáticamente.
 
+El `original_amount` no procede del formulario: debe reconciliarse con un
+detalle único de `details.appraiser_speed` en el snapshot definitivo de
+Comerciales o con una regularización previa que ya conserve esa prueba. Para
+la operación de Jesús Herrera (05/10/2026 → 28/10/2026, 23 días), el incentivo
+correcto es 20 EUR; si no existe importe anterior ni ajuste/pago equivalente,
+la operación se expresa como `20 - 0 = 20 EUR`. El agregado de 50 EUR de otras
+tres operaciones no forma parte de esa diferencia. Un snapshot agregado sin
+detalle físico por operación bloquea el registro y requiere evidencia externa
+autorizada; no se inventa el importe original ni se convierte en cero por
+defecto.
+
 El estado `pending` solo conserva una solicitud auditable. La autorización
 incluye motivo y referencia; la confirmación `applied` solo registra la
 referencia de aplicación externa y marca expresamente que la aplicación no
