@@ -66,9 +66,10 @@ debe recibir código, manifests y assets como una unidad.
 - `ExceptionalDelegationsClosureTest.php`: 26 tests, 215 assertions, correcto.
 - `CommissionMonthClosureTest.php`: 32 tests, 259 assertions, correcto.
 - `php -l`, Pint sobre los PHP afectados y `git diff --check`: correctos.
-- `npm run build`: correcto. `npm run verify:assets` se ejecutará de nuevo
-  después del commit, porque su contrato comprueba que `public/build/` ya
-  coincida con `HEAD`.
+- `npm run build`: correcto. La verificación de CI reveló que su paso previo de
+  `view:clear` produce el hash canónico `app-nsHzapZ0.css`; se reprodujo esa
+  secuencia con el PHP canónico y se regeneró el asset. `npm run
+  verify:assets` queda preparado para pasar contra el nuevo `HEAD`.
 
 El agente `report_docs_maintainer` fue invocado según la guía, pero no pudo
 crear procesos (`CreateProcessWithLogonW failed: 32`) y no modificó archivos.
