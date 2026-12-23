@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\ReportUser;
 use App\Services\Campaigns\CampaignAttributionBuilderService;
 use App\Services\Campaigns\CampaignBusinessScope;
+use App\Services\Campaigns\CampaignDailyOperationalAutomation;
 use App\Services\Campaigns\CampaignOperationalAttributionBuilder;
+use App\Services\Operations\OperationalTaskService;
 use App\Services\Reports\Leads\ProvisionalInterestSourceUnavailable;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -145,6 +147,56 @@ class CampaignOperationalAttributionTest extends TestCase
             ->update(['active_projection_key' => (string) Str::uuid()]);
         $this->getJson($url)->assertOk()->assertJsonPath('availability.mode', 'platform_independent_only')
             ->assertJsonPath('kpis.interests_salesforce', null);
+    }
+
+    public function test_automatic_monthly_fallback_keeps_detail_rankings_and_export_on_the_same_source(): void
+    {
+        $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $this->buildAndActivate(2026, 10);
+        $admin = $this->reportUser(ReportUser::ROLE_ADMIN);
+        $this->withSession($this->sessionFor($admin));
+        $query = 'start_date=2026-10-01&end_date=2026-10-31&campaign_status=';
+
+        $this->getJson('/informes/campanas/data/summary?'.$query)
+            ->assertOk()->assertJsonPath('availability.mode', 'operational_provisional')
+            ->assertJsonPath('kpis.interests_salesforce', 2);
+        $this->getJson('/informes/campanas/data/campaigns?'.$query)
+            ->assertOk()->assertJsonPath('items.0.leads_salesforce', 2);
+        $this->getJson('/informes/campanas/data/rankings?'.$query)
+            ->assertOk()->assertJsonPath('rankings.top_leads_salesforce.0.leads_salesforce', 2);
+
+        $csv = $this->get('/informes/campanas/export/campaigns.csv?'.$query)
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('Intereses Salesforce', $csv);
+        $this->assertStringContainsString(',2,', $csv);
+    }
+
+    public function test_scheduler_failure_preserves_the_last_active_attribution_version(): void
+    {
+        $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $active = $this->buildAndActivate(2026, 10);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-20 12:00:00', 'Europe/Madrid'));
+        config()->set([
+            'campaign_operational.daily_automation_enabled' => true,
+            'campaign_operational.enabled_months' => ['2026-10'],
+        ]);
+        $this->mock(OperationalTaskService::class, function ($mock): void {
+            $mock->shouldReceive('claim')->once()->andThrow(new \RuntimeException('dependency unavailable'));
+        });
+
+        try {
+            app(CampaignDailyOperationalAutomation::class)->run();
+            $this->fail('A failed dependency must stop the scheduler.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('dependency unavailable', $exception->getMessage());
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+
+        $this->assertSame($active['run_id'], DB::table('campaign_operational_months')->value('active_run_id'));
+        $this->assertSame('completed', DB::table('campaign_operational_runs')->where('id', $active['run_id'])->value('status'));
     }
 
     public function test_operational_attribution_isolated_for_each_business_and_consolidated_without_duplicates(): void

@@ -17541,7 +17541,11 @@ artefactos/manifest de CSS. Esos cambios ajenos no se revirtieron ni se editaron
 La trazabilidad actual documenta el fallback automático de fuente oficial a la
 atribución mensual activa, su independencia de F2/F5, el gate de lectura para
 Marketing, el bloqueo de auditoría operativa para lectores, la cadena de seis
-tareas del scheduler y la alineación CSS de **Limpiar filtros**.
+tareas del scheduler y la alineación CSS de **Limpiar filtros**. La revisión de
+las regresiones nuevas añade que el CSV ordinario conserva el mismo run que el
+detalle/ranking cuando el fallback queda acreditado, que la autoactivación solo
+opera con cobertura completa y flag explícito, y que un fallo no reemplaza el
+run activo anterior.
 
 Los únicos documentos modificados por este fallback son:
 
@@ -17570,7 +17574,9 @@ configuración o asset.
 - La automatización diaria encadena Meta, Google, Interests operacional,
   Opportunities, relación directa Opportunity–Interest y estado actual; solo
   después prepara el run. La activación queda separada y su autoactivación está
-  desactivada por defecto.
+  desactivada por defecto; la regresión opt-in demuestra que un run completo sí
+  puede activarse, mientras que una dependencia fallida conserva el puntero
+  activo anterior.
 - No hay cambios de base de datos, migraciones, variables de entorno,
   sincronizaciones ni consultas a Salesforce o bases productivas ejecutadas por
   esta revisión. No se incluyen secretos, PII ni datos productivos.
@@ -17586,22 +17592,22 @@ configuración o asset.
   `python scripts/check_documentation_integrity.py --help`; Windows solo
   expone el alias de Microsoft Store y el validador documental local no pudo
   ejecutarse. No se afirma resultado de `check_documentation_integrity.py`.
-- Las regresiones focalizadas pasaron: `CampaignDailyOperationalAutomationTest`
-  5/5 (21 aserciones), `CampaignOperationalAttributionTest` 19/19 (195),
+- En la validación de cierre, `CampaignOperationalAttributionTest` pasó 21/21
+  (209 aserciones), `CampaignDailyOperationalAutomationTest` 6/6 (35),
   `CampaignDashboardTest` 94/94 (929), `MonthlyOperationalPeriodCommandTest`
-  6/6 (14), `OperationalTasksTest` 47/47 (797) y JavaScript 125/125.
+  6/6 (14), `OperationalTasksTest` 47/47 (797) y JavaScript 125/125. Pint
+  pasó sobre los PHP afectados, `npm run build` terminó con Vite 8.3.7,
+  `composer audit` no detectó avisos y `npm audit --audit-level=moderate`
+  devolvió 0 vulnerabilidades.
 - Pint pasó sobre los PHP afectados. `php artisan view:clear`, `npm run build`
   con Vite 8.3.7 y la auditoría de assets fueron ejecutados; el validador de
   assets requiere que el nuevo artefacto esté ya registrado en Git y se
   repetirá después del commit.
-- `composer audit` y `npm audit --audit-level=high` terminaron sin
-  vulnerabilidades.
-- La suite PHP completa terminó con 2.190 tests: 2.161 pasados, 15 fallos,
-  13 errores y 1 omitido. Los fallos pertenecen a los tests preexistentes de
-  `OperationalMonitorSchedulerTest`, `OperationalTaskReviewTest`,
-  `CampaignPublicationRetryTest` y `SeoExecutiveDailyEmailTest`, por la
-  allowlist de scheduler/configuración de correo; no se modificaron para
-  maquillar el resultado.
+- La suite PHP completa terminó con 2.221 tests: 2.192 correctos, 15 fallos,
+  13 errores, 1 omitido y 17 risky. Los fallos quedaron acotados a las suites
+  preexistentes de monitor/revisión operacional, una reserva operacional y el
+  mailer SEO por allowlist/entorno; no afectan a las suites de Campañas
+  focalizadas y no se modificaron para maquillar el resultado.
 
 ### Acciones manuales y riesgos pendientes
 
@@ -17612,9 +17618,10 @@ funcionales. Revisar también en CI la coherencia del manifest y del asset CSS
 concurrente; esta revisión documental no certifica el build ni la cobertura
 productiva.
 
-El agente personalizado `report_docs_maintainer` fue invocado para la revisión
-documental y sus cambios fueron revisados; el agente confirmó que el validador
-documental no es ejecutable en este Windows por falta de Python utilizable.
+El agente personalizado `report_docs_maintainer` fue invocado y terminó; solo
+modificó la documentación de Campañas indicada arriba. Confirmó que el
+validador documental no puede ejecutarse localmente por falta de Python
+utilizable; `docs-integrity` debe verificarse en CI sobre el SHA publicado.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: updated

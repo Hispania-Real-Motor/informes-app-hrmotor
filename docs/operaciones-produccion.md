@@ -310,6 +310,14 @@ huellas no pueden acreditarse, la lectura devuelve el payload seguro de
 métricas de plataforma y un aviso; no convierte la ausencia de Interests en
 cero.
 
+El CSV ordinario de campañas conserva esa misma precedencia de fuente para
+`exportRows()`: cuando la lectura automática queda en
+`operational_provisional`, detalle, rankings y exportación parten del mismo run
+y sus mismas filas. Si la proyección no puede acreditarse, la exportación no
+degrada silenciosamente a una cobertura parcial de plataforma ni fabrica
+Interests; mantiene el error de fuente no disponible. Esto es independiente del
+CSV de auditoría de atribución operativa, cuyo acceso sigue restringido.
+
 El gate de lectura es `ReportUserAccess::canViewCampaigns`. Administración y
 Dirección conservan acceso y Marketing es el rol funcional demostrado por la
 regresión para leer KPI provisionales. La lectura no concede acciones de
@@ -331,7 +339,10 @@ Una dependencia fallida detiene la cadena antes de construirla. La tarea no
 incluye `salesforce-sync-interest-reporting`, no tiene ejecución manual y no
 publica por sí sola. La autoactivación requiere
 `CAMPAIGN_OPERATIONAL_DAILY_AUTO_ACTIVATE_ENABLED=true`, permanece desactivada
-por defecto y sigue sujeta a la política de cobertura.
+por defecto y solo activa un run preparado cuando la cobertura de Opportunities
+es completa y la política de calidad lo permite. Si una dependencia falla, el
+puntero del último run activo permanece sin cambios; una preparación nueva no
+puede sustituir una versión activa por una ejecución incompleta.
 
 ### Diagnóstico local, periodo implícito y presentación — 2026-12-23
 

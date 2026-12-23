@@ -86,17 +86,25 @@ siguiente:
 - La auditoría de atribución operativa y su CSV mantienen un gate adicional:
   aunque el lector tenga acceso al informe, `source=operational` solo se admite
   para Administración o Dirección. La auditoría KPI individual continúa
-  separada y no se abre para esta fuente. El CSV ordinario de campañas no se
-  debe confundir con el CSV de auditoría de atribuciones.
+  separada y no se abre para esta fuente. El CSV ordinario de campañas es un
+  contrato distinto, pero `CampaignDashboardDatasetService::exportRows()` aplica
+  el mismo fallback mensual que el resumen, el detalle y los rankings: solo
+  devuelve la proyección cuando el payload queda en
+  `operational_provisional`; si la proyección no puede acreditarse, no sustituye
+  los datos faltantes por métricas de plataforma ni por ceros y mantiene el
+  error de fuente no disponible.
 - La automatización diaria es una tarea de scheduler independiente, no una
   lectura HTTP. Con `campaigns-sync-daily-operational` habilitada, la cadena
   reclama y ejecuta, en orden, Meta, Google, Interests operacional,
   Opportunities, snapshot directo Opportunity–Interest y estado actual; solo
   después prepara el run de atribución. Una dependencia fallida detiene la
-  preparación. `daily_automation_enabled` y `daily_automation_auto_activate_enabled`
-  permanecen desactivados por defecto; la preparación no activa el puntero salvo
-  que la segunda bandera se habilite explícitamente y la política de calidad se
-  cumpla. La tarea excluye `salesforce-sync-interest-reporting`.
+  preparación y conserva el run activo anterior. `daily_automation_enabled` y
+  `daily_automation_auto_activate_enabled` permanecen desactivados por defecto;
+  la preparación no activa el puntero salvo que la segunda bandera se habilite
+  explícitamente, la cobertura de Opportunities sea completa y la política de
+  calidad se cumpla. Con esa activación opt-in, el run preparado pasa a ser el
+  activo y el dashboard conserva el aislamiento por `business_scope`. La tarea
+  excluye `salesforce-sync-interest-reporting`.
 - En escritorio, `.campaigns-filter-bar` tiene seis columnas y
   `.campaign-filter-actions` ocupa ahora `grid-column: 5 / -1`: **Limpiar
   filtros** queda alineado a la derecha en las columnas 5–6. Las reglas de

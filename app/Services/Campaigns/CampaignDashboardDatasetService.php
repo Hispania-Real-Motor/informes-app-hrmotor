@@ -193,11 +193,23 @@ class CampaignDashboardDatasetService
             return $this->operationalPayload($request)['campaigns'];
         }
 
+        try {
+            $campaigns = $this->payload($request, false, false)['campaigns'];
+        } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null
+                && (($operational['summary']['availability']['mode'] ?? null) === 'operational_provisional')) {
+                return $operational['campaigns'];
+            }
+
+            throw new InterestDatasetUnavailable('No existe una fuente de Interests disponible para la exportación.');
+        }
+
         return array_map(function (array $row): array {
             unset($row['current_status']);
 
             return $row;
-        }, $this->campaignEntityRows($this->payload($request, false, false)['campaigns']));
+        }, $this->campaignEntityRows($campaigns));
     }
 
     public function attributionAuditRows(Request $request): array
