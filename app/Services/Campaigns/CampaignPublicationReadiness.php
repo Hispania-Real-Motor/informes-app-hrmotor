@@ -9,6 +9,7 @@ use App\Services\Salesforce\InterestGenerationReader;
 use App\Services\Salesforce\SalesforceInterestSyncService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Persistent source lineage for attribution and published campaign snapshots. */
@@ -27,7 +28,10 @@ class CampaignPublicationReadiness
         'opportunities' => ['salesforce_opportunities', 'salesforce'],
     ];
 
-    public function __construct(private readonly CampaignOpenInvestmentWindow $openWindow) {}
+    public function __construct(
+        private readonly CampaignOpenInvestmentWindow $openWindow,
+        private readonly CampaignOperationalRelationshipEvidence $relationshipEvidence,
+    ) {}
 
     /** @return array{ready:bool, reason:?string, retry_task:?string, ids:array<string,int|string>, cutoff:?CarbonImmutable} */
     public function sources(?CarbonInterface $start = null, ?CarbonInterface $end = null): array
@@ -123,6 +127,71 @@ class CampaignPublicationReadiness
             'direct_cutoff_at' => $direct?->source_cutoff_at?->toDateTimeString(),
             'fingerprint' => hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR)),
         ];
+    }
+
+    /** Monthly relationship evidence for the pinned operational Interest run. */
+    public function operationalOpportunityEvidenceForMonth(array $source, string $endDate, bool $refresh = false): array
+    {
+        $key = 'campaign-operational-relationship-v2:'.hash('sha256', json_encode([
+            'source_run_id' => $source['run_id'], 'end_date' => $endDate,
+        ], JSON_THROW_ON_ERROR));
+        if ($refresh) {
+            Cache::forget($key);
+        }
+
+        return Cache::remember($key, now()->addMinutes(5), fn (): array => $this->relationshipEvidence->current($source, $endDate));
+    }
+
+    /**
+     * Validate the persisted version without recalculating all monthly rows in
+     * a dashboard request. Legacy runs are deliberately not promoted from HTTP;
+     * an administrative build refreshes and compares the materialized evidence.
+     */
+    public function operationalRelationshipIsCurrent(object $run, array $source, string $endDate): bool
+    {
+        if ((int) ($run->relationship_fingerprint_version ?? 1) < 2) {
+            return false;
+        }
+
+        return is_string($run->relationship_fingerprint)
+            && preg_match('/\A[a-f0-9]{64}\z/D', $run->relationship_fingerprint) === 1;
+    }
+
+    /**
+     * Explicit, idempotent legacy transition used by the administrative build
+     * path. A normal HTTP read never calls this method or writes evidence.
+     */
+    public function promoteLegacyOperationalRelationship(object $run, array $source, string $endDate, array $current): bool
+    {
+        if ((int) ($run->relationship_fingerprint_version ?? 1) >= 2) {
+            return hash_equals((string) $run->relationship_fingerprint, (string) ($current['fingerprint'] ?? ''));
+        }
+        if (! ($current['available'] ?? false)
+            || ! $this->relationshipEvidence->matchesMaterializedAttributions((int) $run->id, $source, $endDate)) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($run, $current): bool {
+            $candidate = DB::table('campaign_operational_runs')->where('id', $run->id)->lockForUpdate()->first([
+                'relationship_fingerprint', 'relationship_fingerprint_version',
+            ]);
+            if ($candidate === null) {
+                return false;
+            }
+            if ((int) ($candidate->relationship_fingerprint_version ?? 1) >= 2) {
+                return hash_equals((string) $candidate->relationship_fingerprint, (string) $current['fingerprint']);
+            }
+
+            return DB::table('campaign_operational_runs')->where('id', $run->id)
+                ->where(function ($query): void {
+                    $query->whereNull('relationship_fingerprint_version')->orWhere('relationship_fingerprint_version', '<', 2);
+                })->update([
+                    'relationship_fingerprint' => $current['fingerprint'],
+                    'relationship_fingerprint_version' => 2,
+                    'relationship_fingerprint_migrated_at' => now(),
+                    'updated_at' => now(),
+                ]) === 1;
+        });
     }
 
     public function needsAttribution(array $ids): bool

@@ -52,6 +52,14 @@ mantiene sus dominios existentes. Los modelos persistidos
 al dominio de Comisiones aunque vivan bajo `app/Models/`; el validador los
 mapea explícitamente para no clasificarlos como rutas ajenas a informes.
 
+Las migraciones aditivas que auditan runs de Campañas también se clasifican de
+forma explícita en `EXACT` cuando su nombre no permite inferir con seguridad el
+dominio desde un prefijo de aplicación. Por ejemplo,
+`2026_12_25_120000_add_relationship_fingerprint_migration_audit.php` pertenece
+solo a Campañas y debe conservar una prueba en
+`tests/documentation/test_check_documentation_integrity.py`. No se debe usar
+`Docs-Outside-*` para una migración que cambia el esquema de un informe.
+
 ## Instalación y reconocimiento
 
 El agente de proyecto está en `.codex/agents/report_docs_maintainer.toml`,

@@ -18510,3 +18510,175 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: campaigns
 Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Http/Controllers/Reports/Campaigns/CampaignDashboardDataController.php", "app/Services/Campaigns/CampaignDailyOperationalAutomation.php", "resources/css/reports/leads-dashboard.css", "tests/Feature/CampaignOperationalAttributionTest.php", "tests/Feature/CampaignDailyOperationalAutomationTest.php"]
+
+## 2027-01 — integridad histórica mensual de Campañas
+
+### Resumen y archivos modificados
+
+Se corrigió la invalidación de atribuciones operativas causada por comparar
+cada run con la última ejecución global de Opportunities y del snapshot directo.
+La nueva `CampaignOperationalRelationshipEvidence` calcula una huella por run
+mensual de Interests, por lotes y sin exponer identificadores crudos. La huella
+incluye referencias directas, unicidad de la relación inversa y los campos
+locales que determinan Opportunity, reserva, venta, compra e importe; no incluye
+el ID de una sincronización de otro período. La huella económica abierta se
+limitó igualmente a ejecuciones de plataforma que se solapan con el período.
+
+Archivos de aplicación y esquema:
+
+- `app/Services/Campaigns/CampaignOperationalRelationshipEvidence.php`
+- `app/Services/Campaigns/CampaignPublicationReadiness.php`
+- `app/Services/Campaigns/CampaignOperationalAttributionBuilder.php`
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`
+- `database/migrations/2026_12_24_120000_add_relationship_fingerprint_version_to_campaign_operational_runs.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+
+Documentación actualizada: `docs/informe-campanas.md`,
+`docs/operaciones-produccion.md`, `docs/ai/DECISIONS.md` y
+`docs/ai/PROJECT_CONTEXT.md`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La migración es aditiva: añade `relationship_fingerprint_version` (1 para
+  runs existentes, 2 para nuevas preparaciones) y el índice
+  `(run_id, inverse_opportunity_salesforce_id)`. No modifica snapshots,
+  atribuciones oficiales, cierres, Comisiones ni datos de Salesforce.
+- Los runs legacy no se aceptan ignorando su huella anterior. Antes de
+  promoverse a versión 2, sus filas materializadas se comparan con la
+  evidencia mensual actual; una discrepancia bloquea la lectura.
+- La limpieza de detalles directos antiguos queda documentada: la última
+  fotografía completa debe contener la relación global consultable. Un run
+  incompleto, con cutoff insuficiente o sin huella válida mantiene el último
+  puntero y bloquea métricas comerciales, sin aparentar cobertura.
+- La evidencia se carga por lotes y usa índices existentes de snapshot directo,
+  Opportunities y el nuevo índice de filas operativas. La caché de evidencia se
+  invalida por run/cambios locales; no se hacen llamadas a proveedores ni
+  consultas globales de Interests en el payload cuando la evidencia comercial
+  ya está bloqueada.
+- No se ejecutaron sincronizaciones, migraciones productivas, cierres,
+  backfills, despliegues ni operaciones contra producción.
+
+### Pruebas ejecutadas
+
+- `CampaignOperationalAttributionTest.php`: 24/24, 222 aserciones. Incluye
+  snapshot de otro período sin invalidación, cambio real del mes, transición
+  legacy, aislamiento, permisos, fallo de scheduler y continuidad de
+  resumen/detalle/rankings/exportación.
+- `CampaignDailyOperationalAutomationTest.php`: 6/6, 35 aserciones.
+- `CampaignPublicationReadinessTest.php`: 10/10, 28 aserciones.
+- `CampaignCommandsTest.php`: 25/25, 499 aserciones.
+- `CampaignDashboardTest.php`: 94/94, 929 aserciones.
+- `OperationalTasksTest.php`: 47/47, 797 aserciones.
+- `node --test tests/js/*.test.mjs`: 125/125.
+- Pint sobre los PHP afectados: correcto; `git diff --check`: correcto.
+- `npm run build`: correcto con Vite 8.3.7. El build sustituyó el CSS
+  versionado `app-nsHzapZ0.css` por `app-BF55ePsE.css` y actualizó el manifest;
+  ambos artefactos se conservan para publicarse como unidad.
+- `composer audit --locked --no-dev`: sin avisos.
+- `npm audit`: 0 vulnerabilidades.
+- La suite PHP completa terminó con 2.260 tests: 2.231 correctos, 15 fallos,
+  13 errores, 1 omitido y 17 risky. Los fallos quedaron concentrados en las
+  suites preexistentes de `OperationalMonitorSchedulerTest` y
+  `OperationalTaskReviewTest`, por la allowlist/configuración del scheduler,
+  además de `CampaignPublicationRetryTest` con la misma tarea no habilitada y
+  un transporte de correo SEO no disponible. No se modificaron esos módulos ni
+  se maquilló el resultado.
+- El validador documental local no pudo ejecutarse porque Windows no dispone de
+  Python ni `py.exe`; queda pendiente de `docs-integrity` en CI.
+
+### Acciones manuales y riesgos pendientes
+
+Antes de una integración, ejecutar `docs-integrity`, la suite PHP completa y
+`verify:assets` sobre el commit publicado. Para el mes vigente, usar la cadena
+de scheduler documentada y activar solo con cobertura completa y autorización
+explícita. La evidencia histórica ausente del proveedor requiere una operación
+adicional aprobada o un snapshot certificado; una revisión manual no la
+convierte en métrica certificada.
+
+El agente `report_docs_maintainer` fue invocado pero no devolvió cambios tras
+varios intervalos y se cerró. La documentación de esta tarea se completó como
+fallback manual; no se afirma una edición delegada.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignOperationalRelationshipEvidence.php", "app/Services/Campaigns/CampaignOperationalAttributionBuilder.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignDailyOperationalAutomation.php", "tests/Feature/CampaignOperationalAttributionTest.php"]
+
+## PR #204 — estabilidad económica abierta y transición legacy (2027-01)
+
+### Resumen y archivos modificados
+
+Se estabilizó la huella económica de meses abiertos para que las nuevas
+sincronizaciones Meta/Google con la misma ventana móvil no invaliden un mes
+cuando sus métricas efectivas y su cobertura por cuenta no han cambiado. Se
+mantuvieron las invalidaciones por cambios reales del mes, la cobertura
+parcial, el aislamiento de cuenta y los snapshots de meses cerrados.
+
+Archivos de código y pruebas:
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/CampaignOperationalAttributionBuilder.php`
+- `app/Services/Campaigns/CampaignPublicationReadiness.php`
+- `database/migrations/2026_12_25_120000_add_relationship_fingerprint_migration_audit.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+
+Documentación actualizada: `docs/informe-campanas.md`,
+`docs/operaciones-produccion.md`, `docs/ai/DECISIONS.md`,
+`docs/ai/PROJECT_CONTEXT.md` y `docs/matriz-trazabilidad-kpi.md`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La huella abierta excluye IDs de runs, timestamps y diagnósticos volátiles;
+  conserva filas económicas canónicas y cobertura efectiva. El solapamiento de
+  plataformas usa intervalos `[inicio, fin)`.
+- La caché de evidencia de relaciones se identifica por el run mensual de
+  Interests y su fecha, no por las últimas ejecuciones globales. El builder
+  invalida esa entrada y recalcula de forma controlada; HTTP valida la versión
+  v2 persistida sin fingerprint masivo en caché fría.
+- HTTP no promueve runs legacy. La transición v1→v2 solo ocurre en el builder
+  administrativo después de comparar filas materializadas; usa transacción,
+  bloqueo de fila, actualización idempotente y `relationship_fingerprint_migrated_at`.
+  La migración es aditiva y no cambia snapshots, atribuciones oficiales,
+  cierres, permisos, Comisiones ni Contact Center.
+- No se ejecutaron migraciones, sincronizaciones, backfills, despliegues ni
+  operaciones productivas. La migración solo se validó dentro del entorno de
+  pruebas aislado.
+- La medición local con 25.547 Interests sintéticos y cargas por lotes registró
+  27.555 ms de build, 451 ms de HTTP, 90 consultas HTTP y 72 MB de memoria pico;
+  la lectura HTTP no consultó `salesforce_interest_operational_rows`.
+
+### Pruebas ejecutadas
+
+- `CampaignOperationalAttributionTest.php`: 27/27, 239 aserciones.
+- `CampaignPublicationReadinessTest.php`: 10/10, 28 aserciones.
+- `CampaignCommandsTest.php`: 25/25, 499 aserciones.
+- `CampaignDailyOperationalAutomationTest.php`: 6/6, 35 aserciones.
+- `CampaignDashboardTest.php`: 94/94, 929 aserciones.
+- `OperationalTasksTest.php`: 47/47, 797 aserciones.
+- Regresión focalizada de volumen: 25.547/25.547 Interests, 1/1 test,
+  5 aserciones.
+- Pint sobre los PHP afectados: correcto; la suite focalizada posterior a Pint
+  volvió a pasar.
+
+### Acciones manuales y riesgos pendientes
+
+El agente `report_docs_maintainer` fue invocado, pero no pudo crear procesos por
+el bloqueo del host (`CreateProcessWithLogonW failed: 32`) y no modificó ningún
+archivo. Se aplicó el fallback manual: se revisó el diff, se actualizaron los
+documentos funcionales, la matriz, las decisiones y este handoff. No se afirma
+una edición delegada.
+
+El validador documental local no pudo ejecutarse porque Python no está instalado
+en este Windows. En GitHub Actions, sobre el SHA publicado `0b902938…`,
+`docs-integrity`, `test`, `october-provisional-mysql`,
+`october-provisional-mariadb`, `stock-mysql-8-0` y `stock-mariadb-10-6`
+terminaron correctamente. Localmente también pasaron JavaScript, Composer/npm
+audit y Pint; no hubo cambios de frontend ni inputs de build en esta corrección.
+La evidencia publicitaria histórica ausente requiere una operación autorizada
+del proveedor o snapshot certificado; una revisión manual no la certifica.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignPublicationReadiness.php", "app/Services/Campaigns/CampaignOperationalAttributionBuilder.php", "tests/Feature/CampaignOperationalAttributionTest.php"]

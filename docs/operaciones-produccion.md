@@ -2937,3 +2937,73 @@ comerciales no certificadas y que Dirección mantiene el acceso operativo de
 HR Motor. Confirmar también que los CSV no contienen valores interpretables
 como fórmulas. Estas comprobaciones son de lectura; no constituyen permiso de
 despliegue ni de sincronización productiva.
+
+### Integridad histórica y retención de snapshots directos — 2027-01
+
+La lectura de un run operativo histórico no compara ya su huella con el ID de
+la última sincronización global. La huella mensual de relaciones se calcula
+contra el run de Interests del mes, las referencias directas de la última
+fotografía completa y las Opportunities locales relevantes. Por ello, una
+ejecución posterior de otro período puede convivir con noviembre; un cambio
+real de esos datos obliga a preparar una nueva versión y la versión activa
+anterior permanece hasta una activación válida.
+
+La limpieza de detalle de `salesforce_opportunity_interest_directs` no es una
+fuente de recuperación histórica independiente: conserva la ejecución completa
+más reciente, que debe volver a contener la relación global consultable. Si la
+última ejecución está incompleta, tiene cutoff insuficiente o carece de huella
+válida, el informe bloquea la evidencia comercial en vez de aparentar cobertura.
+No se deben borrar snapshots, reabrir cierres ni ejecutar backfills para
+resolver ese bloqueo sin una autorización operativa separada.
+
+El cambio de esquema es aditivo y añade
+`relationship_fingerprint_version` a `campaign_operational_runs`, con valor 1
+para datos existentes y valor 2 para nuevas preparaciones, además del índice
+mensual de relaciones inversas. Los runs antiguos solo se promueven a versión 2
+cuando la comparación de sus filas materializadas con la evidencia local
+actual es exacta; no se reescriben sus atribuciones ni snapshots.
+
+Para actualizar el mes vigente, usar únicamente la cadena de scheduler ya
+documentada, comprobar sus seis dependencias y revisar que el resultado sea
+`prepared`/`completed` con `opportunity_coverage_complete=true` antes de
+activar. Una ejecución parcial o fallida deja el run activo anterior. La
+recuperación de evidencia económica histórica ausente requiere una operación
+adicional aprobada del proveedor o un snapshot certificado; una revisión
+manual no convierte esos datos en métricas certificadas.
+
+## Campañas — estabilidad de huellas abiertas y transición legacy (2027-01)
+
+Las sincronizaciones Meta/Google pueden volver a descargar una ventana móvil de
+120 días. La huella económica mensual abierta no usa el ID del run, `updated_at`,
+la hora de consulta ni mensajes de diagnóstico: conserva solo las métricas
+efectivas y la cobertura por cuenta del mes. Por ello, un run nuevo con los
+mismos valores no invalida noviembre o diciembre; un cambio material de ese
+mes sí exige una nueva preparación. Una variación exclusiva de otro mes no
+reabre el mes consultado. Los meses cerrados permanecen fijados a su snapshot y
+a sus revisiones aprobadas.
+
+Las ventanas se interpretan como `[period_start_at, period_end_at)`. Antes de
+considerar una ejecución válida, verificar que `period_end_at` sea estrictamente
+posterior al inicio del segmento y que la relación de cuentas del run cubra
+cada `(platform, account_id)` solicitado. Una cuenta ausente queda bloqueada o
+parcial y no se representa como gasto cero.
+
+El dashboard no muta runs legacy ni recorre el journal completo en una lectura
+HTTP en caché fría: para una huella v2 solo comprueba la versión persistida. Un run con
+`relationship_fingerprint_version` inferior a 2 permanece no publicable hasta
+una transición explícita del builder administrativo. La transición bloquea la
+fila, fuerza evidencia fresca, compara las atribuciones materializadas con la evidencia mensual y, solo
+si coinciden, persiste la huella v2 y `relationship_fingerprint_migrated_at`
+en una transacción idempotente. Si falla la comparación, se conserva el run y
+el puntero activo anterior; no se reescriben atribuciones, snapshots ni cierres.
+La migración de la columna es aditiva y no debe ejecutarse manualmente en
+producción fuera del procedimiento normal de release.
+
+La prueba local de rendimiento con 25.547 Interests sintéticos usó inserciones
+por lotes. Registró 27.555 ms de preparación, 451 ms de lectura HTTP, 90
+consultas HTTP y 72 MB de memoria pico, sin leer
+`salesforce_interest_operational_rows` durante la petición. Estas cifras son
+orientativas del entorno SQLite local; CI debe repetir la validación en su
+entorno canónico. La recuperación de evidencia publicitaria histórica ausente
+requiere una operación autorizada del proveedor o un snapshot certificado; una
+revisión manual no certifica por sí sola el mes.
