@@ -13,6 +13,18 @@ No certifican valores VO productivos ni activan el flag Salesforce.
 | Actualización controlada | `salesforce:sync-opportunities --from=2026-12-01 --to=2027-01-01` reutiliza el sincronizador por lotes, `updateOrCreate` por `salesforce_id` y `ReportSyncRun`. | El modo por periodo relee alta/reserva/firma y detecta cambios de Product2.Family aunque no cambie `Opportunity.LastModifiedDate`; `--modified` solo cubre cambios con LastModifiedDate y no sustituye el refresco del periodo abierto. No usa `--fresh`/`--all-history`, no modifica snapshots definitivos y no se ejecuta contra producción en esta PR. |
 | Certificación y atribución | `FinancialCommissionDashboardService` mantiene las vigencias, fórmulas independientes VN/VO y el bloqueo de contrato; la atribución Denisse/Cristina no se recalcula por el diagnóstico. | `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` no restaura la lógica anterior ni habilita heurísticas. Los permisos, cierres y candidatos siguen fail-closed. |
 
+## Integridad histórica de la atribución operativa de Campañas — 2027-01
+
+Estas filas documentan la estabilización de la evidencia mensual de
+`source=operational`. No certifican datos externos, no reconstruyen meses
+cerrados y no cambian las fórmulas ni los permisos de los informes.
+
+| KPI/contrato | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Identidad y versión mensual | `CampaignOperationalRelationshipEvidence` lee el run mensual fijado por `OperationalInterestSourceReader`, contrasta Opportunities y referencias directas disponibles y calcula un fingerprint versionado por Interest y relación. `CampaignOperationalAttributionBuilder` persiste `relationship_fingerprint_version=2`; la migración añade el índice de búsqueda inversa sin alterar snapshots anteriores. | El fingerprint no incluye identificadores globales de runs de otros periodos. Un cambio material en el mismo mes exige una nueva versión; una sincronización global de otro periodo no invalida una versión mensual vigente. La evidencia sigue siendo local, sintética y fail-closed cuando falta cobertura. |
+| Readiness, dashboard y exportación | `CampaignPublicationReadiness::operationalRelationshipIsCurrent()` valida el fingerprint mensual y promueve una fila legacy solo después de comparar sus atribuciones materializadas con la evidencia actual. `CampaignDashboardDatasetService` usa ese mismo periodo y restringe el fingerprint económico de meses abiertos a runs cuya ventana se solapa con el periodo solicitado. | Resumen, detalle, rankings y exportaciones conservan la misma versión mensual. Los meses cerrados permanecen basados en snapshots; no se reabren, reescriben ni completan por inferencia. |
+| Automatización diaria y retención | `CampaignDailyOperationalAutomation` evalúa dependencias con el final del mes calculado y conserva el último run activo si una preparación o validación falla. `docs/operaciones-produccion.md` describe la retención del run, sus detalles y la limitación de recuperar evidencia histórica externa. | El scheduler sigue deshabilitado por defecto y la activación requiere la política de cobertura existente. No se ejecutan sincronizaciones, backfills ni operaciones productivas como parte de esta corrección. |
+
 ## Exportación general financiera P7 — 2026-12-21
 
 Esta ficha documenta la disponibilidad parcial del libro general; no cambia
