@@ -1,5 +1,29 @@
 # Informe de Comisiones
 
+## Hotfix de compatibilidad con snapshots históricos — 2026-12-23
+
+Los snapshots históricos de **Rapidez de salida** pueden no contener la clave
+`exit_operation_type` o conservarla con valor `null`. La vista trata ese campo
+como opcional y presenta `—` cuando no existe evidencia explícita; no convierte
+la ausencia en `Venta` ni `Cambio`. Los valores explícitos de ambas operaciones
+se conservan sin reinterpretación. La fila vacía de la tabla mantiene nueve
+columnas, igual que su cabecera.
+
+La corrección es únicamente de lectura y presentación. El dashboard live sigue
+produciendo `exit_operation_type` cuando Salesforce lo aporta, mientras los
+snapshots candidatos, definitivos y extraordinarios continúan siendo la fuente
+autorizada del período correspondiente. No se consulta Salesforce para
+completar un snapshot legado, no se reconstruyen snapshots, no se modifican
+importes o penalizaciones y el XLSX conserva la estructura histórica y sus
+importes. Las regresiones comprueban HTTP 200 para noviembre congelado,
+Venta/Cambio explícitos, clave ausente o nula, tabla vacía, XLSX real y
+diciembre live.
+
+No requiere migraciones, Composer, variables de entorno ni build de frontend:
+solo cambia una plantilla Blade y sus pruebas. El despliegue debe publicar el
+código de la rama como unidad, sin sincronización Salesforce, reapertura de
+cierres, edición de snapshots ni regularizaciones productivas.
+
 ## PR #201 — integridad económica, cierres autorizados y regularizaciones
 
 ### Corrección final de cierre mixto y regularización por operación

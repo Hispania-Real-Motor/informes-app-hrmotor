@@ -1,5 +1,86 @@
 # Handoff para agentes
 
+## 2026-12-23 — hotfix de compatibilidad con snapshots históricos
+
+### Resumen de la tarea
+
+Se corrigió el HTTP 500 que podía producirse al abrir un snapshot histórico de
+Comisiones cuyo detalle de rapidez no contenía `exit_operation_type`. La vista
+usa ahora un acceso tolerante y muestra `—` ante clave ausente o valor nulo,
+sin inferir `Venta` o `Cambio`. También se corrigió la fila vacía de esa tabla
+para que use `colspan=9`, coherente con la cabecera.
+
+### Archivos modificados
+
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `docs/informe-comisiones.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+- `docs/ai/PR_HISTORICAL_SNAPSHOT_HOTFIX_DESCRIPTION.md`
+
+### Decisiones adoptadas
+
+- `exit_operation_type` es opcional para la presentación de snapshots
+  históricos; la ausencia no es evidencia de ningún tipo de operación.
+- El payload autorizado del snapshot sigue siendo la fuente de pantalla y
+  exportación. No se consulta Salesforce para completar datos antiguos y no se
+  reconstruye ni actualiza ningún snapshot.
+- Los valores económicos, penalizaciones, permisos y prioridad entre
+  candidatos/definitivos/extraordinarios permanecen intactos.
+
+### Cambios de base de datos
+
+Ninguno. No hay migraciones, cambios de esquema, variables de entorno ni
+dependencias nuevas.
+
+### Seguridad y rendimiento
+
+La corrección no amplía rutas ni permisos y no expone datos adicionales. Solo
+evita un acceso a una clave inexistente durante el renderizado; no introduce
+consultas, llamadas a Salesforce, N+1, reconstrucción de snapshots ni cambios
+en memoria del exportador.
+
+### Pruebas ejecutadas
+
+- `CommercialCommissionDashboardTest.php`: 92 tests, 893 assertions — correcto.
+- `CommissionMonthClosureTest.php`: 32 tests, 259 assertions — correcto.
+- `CommercialCommissionAdjustmentTest.php`: 12 tests, 73 assertions — correcto.
+- `CommissionVisibilitySecurityTest.php`: 13 tests, 103 assertions — correcto.
+- Regresiones focalizadas: snapshot histórico (2 tests, 20 assertions), XLSX
+  histórico (1 test, 10 assertions) y diciembre live (1 test, 3 assertions) —
+  correctas.
+- Pint sobre el PHP modificado, `php -l` y `git diff --check` — correctos.
+- El agente personalizado `report_docs_maintainer` fue invocado, pero quedó sin
+  respuesta y no modificó archivos; se aplicó y revisó el fallback documental
+  manual conforme a `docs/guia-mantenimiento-documental.md`.
+
+### Acciones manuales necesarias
+
+Publicar el SHA final de esta rama y desplegarlo mediante el procedimiento
+habitual de código si se autoriza. No ejecutar migraciones, Composer, build de
+frontend, sincronización Salesforce, reapertura de cierres, reconstrucción de
+snapshots ni regularizaciones económicas. Verificar los seis checks remotos
+del SHA final y mantener la PR abierta en draft.
+
+### Riesgos o pendientes
+
+El hotfix cubre la incompatibilidad concreta acreditada: la ausencia o nulidad
+de `exit_operation_type`. Otros campos históricos solo deben hacerse
+opcionales cuando exista evidencia concreta de otra clave ausente; no se
+aplican fallbacks heurísticos ni se presentan importes incompletos como cero.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions
+Docs-Financial-Impact: unchanged
+Docs-Financial-Impact-Reason: el cambio afecta únicamente a la lectura tolerante de un campo de presentación del detalle histórico de Comerciales; no toca Financieros ni su certificación
+Docs-Financial-Impact-Evidence: resources/views/reports/commercial-commissions/index.blade.php
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Impact-Reason: no cambia fórmulas, importes, penalizaciones, snapshots, cierres ni datos live
+Docs-Commercial-Formula-Impact-Evidence: tests/Feature/CommercialCommissionDashboardTest.php
+
 ## 2026-12-24 — PR #201: visibilidad completa de penalizaciones comerciales
 
 ### Resumen de la tarea

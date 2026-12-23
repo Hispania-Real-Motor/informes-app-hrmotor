@@ -4570,6 +4570,120 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(20.0, $row['appraiser_speed_amount']);
     }
 
+    public function test_snapshot_historico_de_rapidez_tolera_tipo_de_salida_ausente_o_nulo_y_no_infiere_venta_o_cambio(): void
+    {
+        $this->seedCommercialPenaltySnapshot();
+
+        $snapshot = CommercialCommissionSnapshot::query()
+            ->where('month', '2026-11')
+            ->get()
+            ->first(fn (CommercialCommissionSnapshot $candidate): bool => is_array($candidate->payload['commercials'] ?? null));
+
+        $this->assertNotNull($snapshot);
+        $payload = $snapshot->payload;
+        $historicalDetail = static fn (string $suffix): array => [
+            'vehicle_plate' => 'LEGACY-'.$suffix,
+            'purchase_opportunity_name' => 'Compra histórica '.$suffix,
+            'purchase_date' => '2026-10-01',
+            'sale_opportunity_name' => 'Salida histórica '.$suffix,
+            'sale_date' => '2026-10-05',
+            'days_to_sale' => 4,
+            'incentive_band' => '0-30 días',
+            'commission_amount' => 20.0,
+        ];
+        $missingType = $historicalDetail('MISSING');
+        $nullType = [...$historicalDetail('NULL'), 'exit_operation_type' => null];
+        $saleType = [...$historicalDetail('SALE'), 'exit_operation_type' => 'Venta'];
+        $changeType = [...$historicalDetail('CHANGE'), 'exit_operation_type' => 'Cambio'];
+        $appraiserRow = $payload['commercials']['summary_rows'][0];
+        $appraiserRow['commercial_id'] = 'HISTORICAL-APPRAISER';
+        $appraiserRow['commercial_name'] = 'Tasador histórico';
+        $appraiserRow['is_appraiser'] = true;
+        $appraiserRow['details']['appraiser_speed'] = [$missingType, $nullType, $saleType, $changeType];
+        $emptyAppraiserRow = $appraiserRow;
+        $emptyAppraiserRow['commercial_id'] = 'HISTORICAL-EMPTY';
+        $emptyAppraiserRow['commercial_name'] = 'Tasador sin rapidez';
+        $emptyAppraiserRow['details']['appraiser_speed'] = [];
+        $payload['commercials']['summary_rows'] = [$appraiserRow, $emptyAppraiserRow];
+        $snapshot->update(['payload' => $payload]);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales?month=2026-11')
+            ->assertOk();
+
+        $html = $response->getContent();
+        preg_match('/<table data-sortable-table="appraiser-speed-HISTORICAL-APPRAISER".*?<\/table>/s', $html, $speedMatches);
+        $speedTable = $speedMatches[0] ?? '';
+        $this->assertNotSame('', $speedTable);
+        $this->assertSame(2, substr_count($speedTable, '<td>-</td>'));
+        $this->assertStringContainsString('<td>Venta</td>', $speedTable);
+        $this->assertStringContainsString('<td>Cambio</td>', $speedTable);
+
+        preg_match('/<table data-sortable-table="appraiser-speed-HISTORICAL-EMPTY".*?<\/table>/s', $html, $emptyMatches);
+        $emptyTable = $emptyMatches[0] ?? '';
+        $this->assertStringContainsString('<td colspan="9">Sin compras para auditar rapidez.</td>', $emptyTable);
+        $this->assertStringContainsString('836,42 EUR', $html);
+        $this->assertStringContainsString('201,75 EUR', $html);
+        $this->assertStringContainsString('93,66 EUR', $html);
+    }
+
+    public function test_snapshot_historico_mantiene_importes_penalizaciones_y_estructura_en_xlsx_general(): void
+    {
+        $this->seedCommercialPenaltySnapshot();
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-11')
+            ->assertOk();
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $commercialSheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Comerciales', $workbook);
+        $this->assertStringContainsString('Pen. descuentos', $commercialSheet);
+        $this->assertStringContainsString('<v>836.42</v>', $commercialSheet);
+        $this->assertStringContainsString('<v>201.75</v>', $commercialSheet);
+        $this->assertStringContainsString('<v>93.66</v>', $commercialSheet);
+        $this->assertStringContainsString('<v>295.41</v>', $commercialSheet);
+        $this->assertSame(1, substr_count($commercialSheet, '<v>836.42</v>'));
+        $this->assertSame(1, substr_count($commercialSheet, '<v>93.66</v>'));
+    }
+
+    public function test_dashboard_live_de_diciembre_sigue_respondiendo_200(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-15 12:00:00');
+
+        try {
+            $this->createCommercialUser('005-LIVE-DECEMBER', 'Comercial diciembre');
+            SalesforceOpportunity::create([
+                'salesforce_id' => 'LIVE-DECEMBER-SALE',
+                'name' => 'Venta live diciembre',
+                'owner_id' => '005-LIVE-DECEMBER',
+                'owner_name' => 'Comercial diciembre',
+                'owner_is_active' => true,
+                'stage_name' => 'Contrato',
+                'record_type_name' => 'Venta',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-12-10',
+                'opo_for_importe_total' => 10000,
+                'importe_financiado' => 0,
+                'beneficio_financiacion_comercial' => 0,
+                'garantia_total' => 0,
+                'gestion_de_venta' => false,
+            ]);
+
+            $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+                ->get('/informes/comisiones-comerciales?month=2026-12')
+                ->assertOk()
+                ->assertSee('Venta live diciembre')
+                ->assertSee('Comercial diciembre');
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
     public function test_tasador_rapidez_distingue_cambio_entrante_salida_original_identidad_ausente_y_contradictoria(): void
     {
         config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');

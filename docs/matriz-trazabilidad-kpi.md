@@ -1,5 +1,15 @@
 # Matriz de trazabilidad de KPIs
 
+## Compatibilidad retroactiva de snapshots de Comisiones — 2026-12-23
+
+Estas entradas documentan una corrección de lectura sobre evidencia congelada;
+no cambian fórmulas, fuentes, universos, cierres, permisos ni snapshots.
+
+| KPI/contrato | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Tipo de salida en Rapidez de Tasadores | `resources/views/reports/commercial-commissions/index.blade.php` consume `details.appraiser_speed[*].exit_operation_type` con coalescencia nula; `CommercialCommissionDashboardService` sigue aportando el valor live cuando existe. `CommercialCommissionDashboardTest::test_snapshot_historico_de_rapidez_tolera_tipo_de_salida_ausente_o_nulo_y_no_infiere_venta_o_cambio` inspecciona el HTML de un snapshot definitivo. | Una clave ausente o nula se presenta como `—`; solo los valores explícitos se muestran como `Venta` o `Cambio`. No se consulta Salesforce, no se infiere el tipo y no se reescribe la evidencia histórica. La tabla vacía conserva `colspan=9`. |
+| Paridad económica de snapshot y XLSX | `CommercialCommissionClosureService::definitiveSnapshot()` mantiene el payload autorizado; `CommercialCommissionDashboardController::exportCommissionsXlsx()` y `commercialCommissionSheet()` reutilizan los importes del snapshot. `CommercialCommissionDashboardTest::test_snapshot_historico_mantiene_importes_penalizaciones_y_estructura_en_xlsx_general` inspecciona `xl/worksheets/sheet1.xml`. | Noviembre congelado conserva comisión, penalizaciones, estructura histórica y ausencia de duplicidades. Los candidatos, definitivos y extraordinarios no cambian de prioridad ni se reconstruyen. Diciembre live mantiene HTTP 200 en su regresión específica. |
+
 ## Comisiones: penalizaciones visibles y regularización reconciliada — 2026-12-24
 
 Estas filas describen la presentación vigente y no certifican datos
