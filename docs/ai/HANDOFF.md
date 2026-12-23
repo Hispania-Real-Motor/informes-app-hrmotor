@@ -16884,6 +16884,12 @@ negocio pendiente.
   Windows solo expone el alias de Microsoft Store para `python.exe` y no hay un
   intérprete local disponible. El resultado queda bloqueado hasta disponer de
   Python y debe quedar cubierto por CI.
+- La primera ejecución del job `test` del nuevo SHA falló únicamente en
+  `npm run verify:assets`: el build de CI, después de `php artisan view:clear`,
+  generó `app-nsHzapZ0.css` mientras el commit conservaba
+  `app-BF55ePsE.css`. Se reprodujo el orden exacto del workflow, se sustituyó
+  el artefacto generado obsoleto y el verificador local quedó preparado para el
+  nuevo commit; no se modificaron fuentes ni lógica funcional.
 
 ### Acciones manuales y riesgos pendientes
 
