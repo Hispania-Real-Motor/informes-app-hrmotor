@@ -69,7 +69,10 @@ debe recibir código, manifests y assets como una unidad.
 - `npm run build`: correcto. La verificación de CI reveló que su paso previo de
   `view:clear` produce el hash canónico `app-nsHzapZ0.css`; se reprodujo esa
   secuencia con el PHP canónico y se regeneró el asset. `npm run
-  verify:assets` queda preparado para pasar contra el nuevo `HEAD`.
+  verify:assets`: correcto contra el nuevo `HEAD`.
+- Los seis checks remotos del SHA publicado terminaron `success`: `test`,
+  `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity`.
 
 El agente `report_docs_maintainer` fue invocado según la guía, pero no pudo
 crear procesos (`CreateProcessWithLogonW failed: 32`) y no modificó archivos.

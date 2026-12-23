@@ -60,6 +60,9 @@ Pruebas focalizadas locales ejecutadas con los wrappers del repositorio:
 - `SimpleXlsxWorkbookWriterTest.php`: 3 tests, 29 assertions.
 - `php -l` sobre todos los PHP afectados, Laravel Pint sobre los PHP
   afectados y `git diff --check`: correctos.
+- Los seis checks remotos del SHA final publicado terminaron correctamente:
+  `test`, `october-provisional-mariadb`, `october-provisional-mysql`,
+  `stock-mariadb-10-6`, `stock-mysql-8-0` y `docs-integrity`.
 
 La integración de diciembre utiliza el readiness real y verifica el contenido
 del ZIP XLSX (`xl/workbook.xml` y hojas XML), incluidos el `NULL` técnico, el
