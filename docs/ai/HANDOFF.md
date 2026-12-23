@@ -18669,8 +18669,12 @@ archivo. Se aplicó el fallback manual: se revisó el diff, se actualizaron los
 documentos funcionales, la matriz, las decisiones y este handoff. No se afirma
 una edición delegada.
 
-El validador documental local, la suite JavaScript, Composer/npm audit, build,
-suite PHP completa y CI todavía deben verificarse sobre el commit publicado.
+El validador documental local no pudo ejecutarse porque Python no está instalado
+en este Windows. En GitHub Actions, sobre el SHA publicado `0b902938…`,
+`docs-integrity`, `test`, `october-provisional-mysql`,
+`october-provisional-mariadb`, `stock-mysql-8-0` y `stock-mariadb-10-6`
+terminaron correctamente. Localmente también pasaron JavaScript, Composer/npm
+audit y Pint; no hubo cambios de frontend ni inputs de build en esta corrección.
 La evidencia publicitaria histórica ausente requiere una operación autorizada
 del proveedor o snapshot certificado; una revisión manual no la certifica.
 
