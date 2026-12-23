@@ -33,12 +33,18 @@ return [
         'contract_verified' => (bool) env('SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED', false),
         'allowed_segments' => ['vn', 'vo'],
         'allowed_financing_statuses' => ['financed', 'not_financed'],
-        // Only the Salesforce value confirmed by the project owner is accepted
-        // here. VO remains intentionally empty until the read-only diagnostic
-        // verifies the real Product2.Family picklist value(s).
+        // These are exact Product2.Family picklist values from the verified
+        // Salesforce contract. The resolver trims and compares case
+        // insensitively, but never performs approximate matching.
         'product_family_values' => [
             'vn' => ['Nuevo'],
-            'vo' => [],
+            'vo' => ['Ocasión', 'Seminuevo'],
         ],
+        // Salesforce can return a retrieved Product2 relation with Family
+        // explicitly null/empty. That evidence is VO only when the relation
+        // itself was returned (or its lookup id is present); absent or
+        // incomplete relations remain pending.
+        'empty_family_maps_to_vo' => true,
+        'empty_family_requires_retrieved_relation' => true,
     ],
 ];

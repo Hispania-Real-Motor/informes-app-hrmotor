@@ -4,11 +4,13 @@
 
 El sincronizador de Opportunities reutiliza la relación existente
 `OPP_BUS_Vehiculo_de_interes__r` y selecciona
-`OPP_BUS_Vehiculo_de_interes__r.Family` en la misma SOQL por lotes. `Family =
-Nuevo` se materializa como `financial_vehicle_segment=vn`; los valores VO solo
-se aceptan cuando estén incluidos en la lista explícita verificada, que queda
-vacía hasta confirmar el picklist real. Nulos, desconocidos o ausencia de
-Product2 quedan pendientes y nunca se clasifican por Venta/Cambio, matrícula,
+`OPP_BUS_Vehiculo_de_interes__r.Family` en la misma SOQL por lotes. El resolver
+central aplica igualdad exacta tras `trim` y normalización de mayúsculas:
+`Nuevo` se materializa como `financial_vehicle_segment=vn`, y `Ocasión` o
+`Seminuevo` como `vo`. Family `null` o vacía solo se materializa como `vo` si
+la relación Product2 fue recuperada; una relación ausente, incompleta, `Moto`,
+`Renting`, `Depósito` o un valor desconocido queda pendiente. El Family original
+se conserva en `raw_payload`. Nunca se clasifica por Venta/Cambio, matrícula,
 nombre, precio o zona.
 
 `Importe_financiado__c` se conserva en `importe_financiado` y genera
@@ -21,9 +23,13 @@ no cambian fórmulas, tramos, permisos, cierres ni snapshots.
 La conciliación local de un período autorizado se ejecuta, cuando sea aprobada,
 con `salesforce:sync-opportunities --from=... --to=...` y se audita mediante
 `ReportSyncRun`; es reejecutable por `salesforce_id` y no debe usarse para
-reescribir cierres definitivos. El diagnóstico read-only
+reescribir cierres definitivos. El modo por periodo vuelve a leer las
+Opportunities cuyo alta, reserva o firma cae en el rango y es el procedimiento
+acotado para detectar cambios de Product2.Family aunque no cambie
+`Opportunity.LastModifiedDate`; `--modified` no lo sustituye. El diagnóstico read-only
 `reports:diagnose-financial-vehicle-classification --month=YYYY-MM --json`
-resume `Family`, VN/VO, financiación, importes, cartera, beneficiario e IDs sin
+reutiliza el mismo universo y atribución del dashboard y resume Family, razón
+VN/VO/pendiente, financiación, importes, cartera, beneficiario e IDs sin
 consultar Salesforce ni escribir datos.
 
 `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` permanece activo.

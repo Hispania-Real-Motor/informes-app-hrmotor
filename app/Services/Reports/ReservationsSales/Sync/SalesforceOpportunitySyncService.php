@@ -5,6 +5,7 @@ namespace App\Services\Reports\ReservationsSales\Sync;
 use App\Models\LeadRaw;
 use App\Models\SalesforceLead;
 use App\Models\SalesforceOpportunity;
+use App\Services\Reports\FinancialCommissions\FinancialVehicleClassificationResolver;
 use App\Services\Reports\ReservasVentas\OpportunityPortalNormalizer;
 use App\Services\Salesforce\SalesforceClient;
 use App\Services\Salesforce\SalesforceLeadFieldResolver;
@@ -36,6 +37,7 @@ class SalesforceOpportunitySyncService
         private readonly OpportunityPortalNormalizer $portalNormalizer,
         private readonly SalesforceLeadFieldResolver $leadFieldResolver,
         private readonly SalesforcePhoneNormalizer $phoneNormalizer = new SalesforcePhoneNormalizer,
+        private readonly FinancialVehicleClassificationResolver $financialVehicleClassification = new FinancialVehicleClassificationResolver,
     ) {}
 
     public function sync(CarbonInterface $periodStart, CarbonInterface $periodEnd, bool $modifiedOnly = false): array
@@ -557,40 +559,14 @@ SOQL;
 
     private function financialVehicleSegment(array $record): ?string
     {
-        $family = data_get($record, 'OPP_BUS_Vehiculo_de_interes__r.Family');
-        if (! is_string($family) || trim($family) === '') {
-            return null;
-        }
-
-        $normalizedFamily = Str::of($family)->lower()->trim()->toString();
-        $configuredValues = config('commercial_commissions.financial_vehicle_classification.product_family_values', []);
-
-        foreach (['vn', 'vo'] as $segment) {
-            $values = collect(data_get($configuredValues, $segment, []))
-                ->filter(fn (mixed $value): bool => is_string($value) && trim($value) !== '')
-                ->map(fn (string $value): string => Str::of($value)->lower()->trim()->toString())
-                ->all();
-
-            if (in_array($normalizedFamily, $values, true)) {
-                return $segment;
-            }
-        }
-
-        return null;
+        return $this->financialVehicleClassification->segment($record);
     }
 
     private function financialFinancingStatus(array $record): ?string
     {
-        $amount = $this->salesforceValue($record, 'Importe_financiado__c');
-        if (! is_numeric($amount)) {
-            return null;
-        }
-
-        $amount = (float) $amount;
-
-        return $amount > 0
-            ? 'financed'
-            : ($amount === 0.0 ? 'not_financed' : null);
+        return $this->financialVehicleClassification->financingStatus(
+            $this->salesforceValue($record, 'Importe_financiado__c'),
+        );
     }
 
     private function queryLeads(array $emails, array $phones): array

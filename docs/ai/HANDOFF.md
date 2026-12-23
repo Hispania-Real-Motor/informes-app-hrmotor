@@ -1,6 +1,6 @@
 # Handoff para agentes
 
-## PR #200 — integración definitiva de Family y financiación — 2026-12-24
+## PR #200 — integración definitiva del contrato Family y financiación — 2026-12-24
 
 ### Estado de la tarea
 
@@ -8,18 +8,27 @@ La rama de trabajo es `codex/phase4-main-integration` en el worktree existente
 `phase3-integration`; la PR #200 sigue abierta y en draft. Se integró la
 clasificación desde la relación ya consultada de Opportunity sin crear otra
 PR, worktree, campo Salesforce, usuario, aprobador o sincronización productiva.
+La rama incorporó `origin/main` en `549469e3` antes de esta corrección.
 
 ### Implementación y límites
 
 - `SalesforceOpportunitySyncService` selecciona
+  `OPP_BUS_Vehiculo_de_interes__c`, `OPP_BUS_Vehiculo_de_interes__r.Name` y
   `OPP_BUS_Vehiculo_de_interes__r.Family` en la SOQL existente y conserva el
   valor original en `raw_payload`.
-- `Nuevo` se mapea a `vn`. La lista explícita VO sigue vacía hasta verificar el
-  picklist real; Family nulo, desconocido o sin vehículo queda pendiente. No
-  se usan heurísticas.
+- `FinancialVehicleClassificationResolver` centraliza `Nuevo` → `vn`,
+  `Ocasión`/`Seminuevo` → `vo` y Family nulo/vacío → `vo` solo con relación
+  Product2 recuperada. `Moto`, `Renting`, `Depósito`, desconocido, relación
+  incompleta o sin vehículo queda pendiente; no se usan heurísticas.
 - `Importe_financiado__c` produce `financed`/`not_financed`/pendiente según
   positivo/cero explícito/nulo-negativo-inválido. `Financiaci_n_pagada__c` no
   participa.
+- El diagnóstico consume `FinancialCommissionDashboardService::diagnosticRows()`
+  y comparte universo, filtros, atribución temporal y exclusiones con la
+  pantalla; solo añade razones de Family desde `raw_payload`.
+- VN no financiada se excluye antes de exigir campos económicos únicamente con
+  importe financiado numérico igual a cero. Las contradicciones permanecen
+  bloqueadas y no se convierten en cero.
 - La atribución temporal, las fórmulas, los tramos, los permisos, los cierres,
   los candidatos y los snapshots definitivos no se reinterpretan. El
   diagnóstico es read-only y no realiza llamadas Salesforce.
@@ -32,8 +41,10 @@ sincronizador existente con el rango civil exacto, por ejemplo
 revisar el `ReportSyncRun`, ejecutar
 `php artisan reports:diagnose-financial-vehicle-classification --month=2026-12 --json`
 y conciliar por Opportunity ID. No se deben usar `--fresh` ni `--all-history`,
-ni tocar un snapshot definitivo. Los cambios de Family en periodos abiertos se
-pueden volver a sincronizar con `--modified` dentro del rango autorizado.
+ni tocar un snapshot definitivo. Para cambios de Family que no actualicen
+`Opportunity.LastModifiedDate` debe repetirse el rango completo sin `--modified`;
+el modo por periodo relee alta/reserva/firma. `--modified` solo cubre cambios
+descubiertos por `LastModifiedDate`.
 
 El flag `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` permanece en
 `false`; no restaura la lógica anterior ni autoriza la sincronización. Antes de
@@ -54,31 +65,29 @@ delegación efectiva.
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: commissions
-Docs-Matrix-Reason: la fuente de clasificación y el estado de financiación del informe financiero cambian de staging no alimentado a una proyección estricta desde la SOQL existente, manteniendo el bloqueo hasta certificar VO.
-Docs-Matrix-Evidence: ["app/Services/Reports/ReservationsSales/Sync/SalesforceOpportunitySyncService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "tests/Unit/SalesforceOpportunitySyncServiceTest.php"]
+Docs-Matrix-Reason: la fuente de clasificación y el diagnóstico del informe financiero usan el contrato Product2.Family real, el resolver central y el mismo universo del dashboard, manteniendo el bloqueo hasta la certificación operativa.
+Docs-Matrix-Evidence: ["app/Services/Reports/ReservationsSales/Sync/SalesforceOpportunitySyncService.php", "app/Services/Reports/FinancialCommissions/FinancialVehicleClassificationResolver.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "tests/Unit/FinancialVehicleClassificationResolverTest.php", "tests/Unit/SalesforceOpportunitySyncServiceTest.php"]
 Docs-Outside-Paths: []
 Docs-Outside-Reason: no se modifican rutas ajenas a los informes; el sincronizador compartido se documenta como fuente de Comisiones y se conservan los contratos de los demás consumidores.
 Docs-Outside-Evidence: app/Services/Reports/ReservationsSales/Sync/SalesforceOpportunitySyncService.php
 
 ### Pruebas y restricciones
 
-Pruebas focalizadas ejecutadas en el entorno aislado: sincronizador
-`23/23` (164 assertions), diagnóstico `1/1` (18), dashboard financiero
-`103/103` (1.004), scopes `31/31` (297), seguridad `13/13` (103), atribución
-`9/9` (22), Contact Center `7/7` (48), ajustes `12/12` (73), cierres de
-Delegaciones `26/26` (215), configuración de fórmulas `14/14` (98) y
-migraciones financieras en SQLite efímero `2/2` (16). Pint, PHP lint de 25
-archivos, `git diff --check`, build Vite y referencias de 27 assets también
-pasaron.
+Pruebas focalizadas ejecutadas en el entorno aislado: resolver
+`3/3` (21 assertions), sincronizador `24/24` (180), diagnóstico `2/2` (21),
+dashboard financiero `105/105` (1.012), scopes `31/31` (297), seguridad
+`13/13` (103), cierres `33/33` (265), atribución `9/9` (22), migraciones
+financieras en SQLite efímero `2/2` (16) y Reservas/Ventas compartido
+`85/85` (1.452). Pint, PHP lint de los archivos afectados,
+`git diff --check` y `npm run verify:assets` también pasaron. No se ejecutó
+build Vite porque no cambió ningún input frontend.
 
-La suite completa local terminó con `2.242` tests, `2.213` pasados y fallos
-concentrados en `OperationalMonitorSchedulerTest`, `OperationalTaskReviewTest`,
-un test de publicación operativa y un test de correo; no afectan a las rutas
-financieras ni al sincronizador modificado y requieren diagnóstico separado de
-infraestructura/configuración. El preflight detectó temporalmente la operación
-Git de merge activa; debe repetirse después del commit de integración. El
-validador documental no pudo ejecutarse localmente porque el entorno carece de
-Python/py; `docs-integrity` remoto queda como verificación obligatoria.
+La suite completa local histórica terminó con `2.242` tests, `2.213` pasados y
+fallos concentrados en monitores/tareas operativas y correo; no afectan a las
+rutas financieras ni al sincronizador modificado y requieren diagnóstico
+separado de infraestructura/configuración. En esta revisión, el validador
+documental no pudo ejecutarse localmente porque el entorno carece de
+`python`/`py`; `docs-integrity` remoto queda como verificación obligatoria.
 
 No se han ejecutado migraciones productivas, sincronizaciones Salesforce,
 despliegues, regularizaciones reales ni cambios en snapshots definitivos.

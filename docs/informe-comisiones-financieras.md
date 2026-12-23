@@ -1,31 +1,38 @@
 # Guia de revision de comisiones financieras
 
-## 2026-12-24 — sincronización explícita desde Product2.Family y diagnóstico local
+## 2026-12-24 — contrato real Product2.Family, diagnóstico común y refresco acotado
 
-La SOQL existente de `SalesforceOpportunitySyncService` incorpora la relación
-ya disponible de la Opportunity, sin una consulta adicional por vehículo:
+La SOQL existente de `SalesforceOpportunitySyncService` ya obtiene, en la misma
+consulta por lotes y sin N+1, `OPP_BUS_Vehiculo_de_interes__c`,
+`OPP_BUS_Vehiculo_de_interes__r.Name` y
+`OPP_BUS_Vehiculo_de_interes__r.Family`. El registro original completo se
+conserva en `raw_payload`; no se consulta Product2 por separado.
 
-```sql
-OPP_BUS_Vehiculo_de_interes__r.Family
-```
+El resolver central aplica únicamente igualdad exacta después de `trim` y
+normalización de mayúsculas/minúsculas, sin aproximaciones:
 
-El valor se conserva en `raw_payload` y se materializa de forma estricta en
-`financial_vehicle_segment`:
+La consulta Salesforce de validación aportada para este cierre devolvió los
+conteos `Family` siguientes: vacío/null `404.830`, `Ocasión` `28`, `Moto` `1`,
+`Seminuevo` `879`, `Renting` `3`, `Depósito` `1` y `Nuevo` `299`. Son evidencia
+de contrato y cobertura para esta revisión, no una carga local ni una
+sincronización ejecutada por la PR.
 
-| Product2.Family | `financial_vehicle_segment` | Estado |
+| Product2.Family | `financial_vehicle_segment` | Motivo diagnóstico |
 |---|---|---|
-| `Nuevo` | `vn` | Valor confirmado por el responsable del proyecto |
-| Valor de ocasión verificado explícitamente en `product_family_values.vo` | `vo` | Pendiente de identificar con evidencia real; la configuración actual está vacía |
-| Nulo, ausente, desconocido o sin relación Product2 | `NULL` | Revisión; no se infiere VN/VO |
+| `Nuevo` | `vn` | `vn_nuevo` |
+| `Ocasión` | `vo` | `vo_ocasion` |
+| `Seminuevo` | `vo` | `vo_seminuevo` |
+| `null` o cadena vacía con relación Product2 recuperada | `vo` | `vo_empty_family_normalized` |
+| `Moto`, `Renting`, `Depósito`, cualquier valor desconocido o relación incompleta | `NULL` | `pending_family` |
+| Sin relación Product2 | `NULL` | `no_vehicle` |
 
-No se usan tipo Venta/Cambio, matrícula, nombre, precio, antigüedad, zona ni
-ninguna otra heurística. Hasta que el diagnóstico read-only confirme el valor
-real de ocasión, ningún valor no documentado se acepta como `vo`.
-
-`Importe_financiado__c` se persiste en `importe_financiado` y alimenta
-`financial_financing_status`: importe numérico positivo → `financed`, cero
-explícito → `not_financed`, nulo/negativo/no numérico → `NULL` pendiente. La
-columna `Financiaci_n_pagada__c` no participa en esta decisión.
+La familia vacía está controlada por `empty_family_maps_to_vo` y exige una
+relación recuperada mediante `empty_family_requires_retrieved_relation`; ambas
+son opciones centralizadas para poder desactivarla sin introducir otra
+heurística. Un `Family` omitido no equivale a `null`. El indicador de financiación
+usa exclusivamente `Importe_financiado__c`: positivo → `financed`, cero
+explícito → `not_financed`, nulo/negativo/no numérico → pendiente. Nunca usa
+`Financiaci_n_pagada__c`.
 
 El diagnóstico administrativo de solo lectura es:
 
@@ -33,17 +40,18 @@ El diagnóstico administrativo de solo lectura es:
 php artisan reports:diagnose-financial-vehicle-classification --month=2026-12 --json
 ```
 
-Lee únicamente `salesforce_opportunities` y las vigencias locales de
-atribución. Informa valores reales de `Family` ya recibidos, conteos VN/VO y
-pendientes, estados de financiación, importes financiados, comisión,
-descuento, garantía, cartera original, beneficiario efectivo cuando la
-atribución local es resoluble y Opportunity IDs. No consulta Salesforce, no
-escribe datos, no reconstruye snapshots y no ejecuta cierres.
+`FinancialVehicleClassificationDiagnosticService` reutiliza
+`FinancialCommissionDashboardService::diagnosticRows()`: mismo periodo por
+`cv_signed_date`, etapa/tipo Venta-Cambio, atribución temporal y exclusiones.
+Solo añade la explicación de `Family` desde `raw_payload`, y distingue VN Nuevo,
+VO Ocasión, VO Seminuevo, VO de familia vacía normalizada, pendiente y sin
+vehículo. No consulta Salesforce, no escribe datos, no reconstruye snapshots y
+no ejecuta cierres.
 
 ### Procedimiento controlado para diciembre
 
-La ejecución autorizada, todavía no realizada por esta PR, es acotada e
-idempotente:
+La ejecución productiva autorizada, todavía no realizada por esta PR, es
+acotada, auditable e idempotente:
 
 1. Verificar que el período está abierto y que no existe un snapshot financiero
    definitivo que deba permanecer inmutable.
@@ -52,15 +60,18 @@ idempotente:
    `updateOrCreate` por `salesforce_id` hace la escritura reejecutable y
    `ReportSyncRun` deja la ejecución auditable. No usar `--fresh`,
    `--all-history` ni una sincronización global.
-3. Para cambios posteriores de Family en períodos abiertos, repetir el rango
-   autorizado con `--modified`; nunca usarlo para reinterpretar un cierre
-   definitivo.
-4. Ejecutar el diagnóstico anterior y conciliar por Opportunity ID antes de
-   cambiar el estado de certificación.
-5. Solo tras confirmar los valores VO reales, nulos, importes y cobertura con
-   una fuente Salesforce autorizada puede el responsable aprobar la activación
-   del flag y desplegar el mismo código/configuración. Esta PR no activa el
-   flag ni ejecuta los pasos 2–5 contra producción.
+3. Para detectar cambios de Product2.Family aunque no cambie
+   `Opportunity.LastModifiedDate`, repetir el rango completo abierto sin
+   `--modified`: el modo por periodo vuelve a leer las Opportunities cuyo
+   `CreatedDate`, reserva o firma cae en el rango. `--modified` solo cubre el
+   descubrimiento estrecho por `LastModifiedDate` y no sustituye este refresco
+   de Family.
+4. Ejecutar el diagnóstico y conciliar por Opportunity ID, razón de
+   clasificación, estado de financiación y beneficiario antes de cambiar el
+   estado de certificación.
+5. Solo tras confirmar los valores VO, nulos, importes y cobertura con una
+   fuente Salesforce autorizada puede aprobarse la activación del flag y el
+   despliegue. Esta PR no activa el flag ni ejecuta pasos contra producción.
 
 Mientras `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, diciembre
 y posteriores permanecen fail-closed; el flag no restaura la lógica anterior,
@@ -175,14 +186,14 @@ La pestaña sigue leyendo exclusivamente la replica local de
 se ha ejecutado una sincronizacion en esta revision.
 
 El contrato confirmado para clasificación es la relación estándar
-`OPP_BUS_Vehiculo_de_interes__r` → `Product2.Family` (`Family`, picklist), con
-`Nuevo` como valor VN. Los valores VO reales aún no están verificados en el
-repositorio ni en una respuesta Salesforce autorizada; por eso
-`product_family_values.vo` permanece vacío y cualquier otro valor queda
-pendiente. El indicador usa exclusivamente `Importe_financiado__c` con la
-semántica descrita arriba. La configuración
-`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` queda cerrada por
-defecto (`false`) hasta completar la conciliación real.
+`OPP_BUS_Vehiculo_de_interes__r` → `Product2.Family` (`Family`, picklist):
+`Nuevo` es VN y `Ocasión`/`Seminuevo` son VO. Family `null` o vacía se normaliza
+a VO únicamente cuando la relación Product2 fue recuperada; una relación
+ausente o incompleta queda pendiente. Esta regla sustituye la redacción
+provisional anterior que dejaba vacía la lista VO. El indicador usa
+exclusivamente `Importe_financiado__c` con la semántica descrita arriba. La
+configuración `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` queda
+cerrada por defecto (`false`) hasta completar la certificación operativa.
 
 ### Clasificacion y atribucion efectiva
 

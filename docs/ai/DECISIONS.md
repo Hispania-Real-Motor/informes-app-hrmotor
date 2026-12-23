@@ -1,29 +1,35 @@
 # Decisiones técnicas
 
-## 2026-12-24 — clasificación explícita de vehículos y financiación desde Salesforce
+## 2026-12-24 — contrato Family exacto y diagnóstico sobre el universo común
 
-El sincronizador reutiliza la relación existente de Opportunity y añade
-`OPP_BUS_Vehiculo_de_interes__r.Family` a la misma SOQL por lotes. Solo el valor
-confirmado `Nuevo` se mapea a `financial_vehicle_segment=vn`. La lista de
-familias VO permanece vacía hasta contrastar el picklist real; un valor nulo,
-desconocido o sin Product2 queda pendiente y nunca se clasifica por Venta,
-Cambio, matrícula, nombre, precio o zona.
+Se centraliza en `FinancialVehicleClassificationResolver` la resolución de
+`Product2.Family` y `Importe_financiado__c`. `Nuevo` → `vn`, `Ocasión` y
+`Seminuevo` → `vo`, y Family `null`/vacía → `vo` solo si la relación Product2
+fue recuperada. La familia original permanece en `raw_payload`; valores
+`Moto`, `Renting`, `Depósito`, desconocidos, omitidos o relaciones incompletas
+quedan pendientes. La comparación solo hace `trim` y normalización de
+mayúsculas/minúsculas, sin heurísticas.
 
-`Importe_financiado__c` es la única fuente del estado local:
-`financed` para un número positivo, `not_financed` para cero explícito y
-pendiente para nulo, negativo o inválido. `Financiaci_n_pagada__c` no decide la
-financiación. El `raw_payload` conserva el Family recibido para auditoría; no
-se añaden consultas Product2 por Opportunity ni N+1.
+`FinancialVehicleClassificationDiagnosticService` ya no mantiene una consulta
+o atribución paralela: consume `FinancialCommissionDashboardService::diagnosticRows()`
+para compartir fecha de firma, etapa/tipo, universo, exclusiones y resolución
+temporal de beneficiario. El resolver añade razones explicativas sin publicar
+un cálculo ni consultar Salesforce. Esto permite auditar una discrepancia entre
+el Family actual en `raw_payload` y la columna local materializada sin duplicar
+la economía del dashboard.
 
-La conciliación se expone mediante el diagnóstico read-only
-`reports:diagnose-financial-vehicle-classification`, que resume Family,
-clasificación, financiación, importes, cartera, beneficiario e IDs sin llamar a
-Salesforce ni modificar snapshots. La actualización autorizada de diciembre
-usa el comando existente con rango exacto y es reejecutable por
-`salesforce_id`; no se ejecuta en producción durante esta PR. El flag
+La resincronización de un periodo abierto usa el modo por rango existente, que
+relee Opportunities cuyo alta, reserva o firma cae en el rango y por tanto puede
+detectar un cambio de Product2 aunque no cambie `Opportunity.LastModifiedDate`.
+`--modified` solo cubre cambios descubiertos por `LastModifiedDate` y no es el
+procedimiento único para Family. No se añade N+1 ni un scheduler global.
+
+La exclusión de VN no financiada se aplica únicamente con `status=not_financed`
+y `importe_financiado` numérico igual a cero; un estado contradictorio con
+importe nulo/negativo sigue bloqueado y no se presenta como cero. El flag
 `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` continúa en `false` y
-mantiene el comportamiento fail-closed; activarlo requiere conciliación real,
-aprobación y revisión del primer candidato.
+mantiene el comportamiento fail-closed; no restaura la lógica anterior, no
+habilita heurísticas y no autoriza una sincronización productiva.
 ## 2026-12-23 — fallback mensual acotado y separación lectura/auditoría en Campañas
 
 La lectura de Campañas conserva la fuente oficial como primera opción. Solo

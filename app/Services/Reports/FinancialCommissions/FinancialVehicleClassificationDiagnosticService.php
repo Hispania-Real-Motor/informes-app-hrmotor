@@ -2,31 +2,25 @@
 
 namespace App\Services\Reports\FinancialCommissions;
 
-use App\Models\SalesforceOpportunity;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Read-only reconciliation of the local evidence used by VN/VO commissions.
  *
  * The service never calls Salesforce and never changes opportunities,
- * snapshots, closures or attribution periods. Product2.Family is read from the
- * raw payload already persisted by the opportunity synchronizer.
+ * snapshots, closures or attribution periods. It uses the dashboard's
+ * filtered universe and row mapper, while the resolver explains the exact
+ * Product2.Family evidence persisted in each raw payload.
  */
 class FinancialVehicleClassificationDiagnosticService
 {
-    private const ZONE_PORTFOLIOS = [
-        'zona carlos' => ['key' => 'zona_carlos', 'label' => 'Carlos'],
-        'zona cristina' => ['key' => 'zona_cristina', 'label' => 'Cristina'],
-        'zona irene' => ['key' => 'zona_irene', 'label' => 'Irene'],
-        'zona nuria' => ['key' => 'zona_nuria', 'label' => 'Nuria'],
-    ];
-
     public function __construct(
+        private readonly FinancialCommissionDashboardService $dashboard,
         private readonly FinancialCommissionAttributionService $attributions,
+        private readonly FinancialVehicleClassificationResolver $classification,
     ) {}
 
     /**
@@ -40,27 +34,20 @@ class FinancialVehicleClassificationDiagnosticService
             throw ValidationException::withMessages(['period' => 'El final exclusivo debe ser posterior al inicio.']);
         }
 
-        $operations = SalesforceOpportunity::query()
-            ->select([
-                'salesforce_id', 'cv_signed_date', 'financial_zone', 'owner_delegation',
-                'financial_vehicle_segment', 'financial_financing_status', 'importe_financiado',
-                'financial_commission', 'financial_discount', 'garantia_total', 'raw_payload',
-            ])
-            ->where('cv_signed_date', '>=', $from->toDateString())
-            ->where('cv_signed_date', '<', $to->toDateString())
-            ->orderBy('cv_signed_date')
-            ->orderBy('salesforce_id')
-            ->get();
-
-        $attributionIndex = $this->attributions->periodIndex($from, $to);
-        $rows = $operations->map(fn (SalesforceOpportunity $operation): array => $this->operationRow($operation, $attributionIndex))
+        $projections = $this->dashboard->diagnosticRows($from, $to);
+        $rows = $projections->map(fn (array $projection): array => $this->operationRow(
+            $projection['operation'],
+            $projection['row'],
+        ))
             ->values();
+        $attributionIndex = $this->attributions->periodIndex($from, $to);
 
         return [
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'operations_count' => $rows->count(),
             'family_values' => $this->familyValues($rows),
+            'classification_reasons' => $this->classificationReasons($rows),
             'financing_statuses' => $this->financingStatuses($rows),
             'totals' => [
                 'importe_financiado' => $this->sumNumeric($rows, 'importe_financiado'),
@@ -73,74 +60,49 @@ class FinancialVehicleClassificationDiagnosticService
                 'overlaps' => $attributionIndex['overlaps'] ?? [],
                 'invalid' => $attributionIndex['invalid'] ?? [],
                 'source' => 'commercial_commission_financial_attributions',
+                'universe_source' => 'financial_commission_dashboard',
             ],
         ];
     }
 
-    /** @param array{periods: Collection, overlaps: array<int, string>, invalid: array<int, string>} $attributionIndex */
-    private function operationRow(SalesforceOpportunity $operation, array $attributionIndex): array
+    /**
+     * @param  array<string, mixed>  $dashboardRow
+     * @return array<string, mixed>
+     */
+    private function operationRow(mixed $operation, array $dashboardRow): array
     {
-        $family = data_get($operation->raw_payload, 'OPP_BUS_Vehiculo_de_interes__r.Family');
-        $family = is_string($family) && trim($family) !== '' ? trim($family) : null;
-        $segment = in_array($operation->financial_vehicle_segment, ['vn', 'vo'], true)
-            ? $operation->financial_vehicle_segment
+        $evidence = $this->classification->evidence($operation->raw_payload);
+        $segment = in_array($dashboardRow['segment'] ?? null, ['vn', 'vo'], true)
+            ? $dashboardRow['segment']
             : null;
-        $status = in_array($operation->financial_financing_status, ['financed', 'not_financed'], true)
-            ? $operation->financial_financing_status
+        $status = in_array($dashboardRow['financial_financing_status'] ?? null, ['financed', 'not_financed'], true)
+            ? $dashboardRow['financial_financing_status']
             : null;
-        $zone = trim((string) ($operation->financial_zone ?? ''));
-        $zoneKey = Str::of($zone)->lower()->trim()->toString();
-        $portfolio = self::ZONE_PORTFOLIOS[$zoneKey] ?? null;
-        $beneficiary = $this->effectiveBeneficiary($operation, $segment, $status, $portfolio, $attributionIndex);
 
         return [
             'opportunity_id' => (string) $operation->salesforce_id,
             'cv_signed_date' => $operation->cv_signed_date?->toDateString(),
-            'product_family' => $family,
+            'product_family' => $this->classification->familyLabel($evidence),
+            'product_family_raw' => $evidence['family_raw'] ?? null,
+            'family_normalized' => $evidence['family_normalized'] ?? null,
+            'family_relation_state' => $evidence['relation_state'] ?? 'unknown',
+            'classification_reason' => $evidence['reason'] ?? FinancialVehicleClassificationResolver::REASON_PENDING_FAMILY,
+            'classification_segment_from_evidence' => $evidence['segment'] ?? null,
             'financial_vehicle_segment' => $segment,
+            'classification_consistent' => ($evidence['segment'] ?? null) === $segment,
             'financial_financing_status' => $status,
             'importe_financiado' => $this->numericOrNull($operation->importe_financiado),
             'financial_commission' => $this->numericOrNull($operation->financial_commission),
             'financial_discount' => $this->numericOrNull($operation->financial_discount),
             'garantia_total' => $this->numericOrNull($operation->garantia_total),
-            'original_portfolio' => $zone !== '' ? $zone : (string) ($operation->owner_delegation ?? 'Sin zona'),
-            'effective_beneficiary' => $beneficiary['label'],
-            'effective_beneficiary_status' => $beneficiary['status'],
-        ];
-    }
-
-    /** @param array<string, mixed>|null $portfolio @param array{periods: Collection, overlaps: array<int, string>, invalid: array<int, string>} $attributionIndex */
-    private function effectiveBeneficiary(
-        SalesforceOpportunity $operation,
-        ?string $segment,
-        ?string $status,
-        ?array $portfolio,
-        array $attributionIndex,
-    ): array {
-        if ($segment === 'vn' && $status === 'not_financed') {
-            return ['label' => 'Excluida · VN no financiada', 'status' => 'excluded'];
-        }
-
-        if ($segment === 'vo' && $portfolio !== null && $portfolio['key'] !== 'zona_cristina') {
-            return ['label' => $portfolio['label'], 'status' => 'original_zone'];
-        }
-
-        $portfolioKey = $segment === 'vn' && $status === 'financed'
-            ? 'vn_financiado'
-            : (($segment === 'vo' && $portfolio !== null) ? $portfolio['key'] : null);
-        if ($portfolioKey === null || $segment === null || $operation->cv_signed_date === null) {
-            return ['label' => null, 'status' => 'pendiente'];
-        }
-
-        $date = CarbonImmutable::parse($operation->cv_signed_date)->startOfDay();
-        $attribution = $this->attributions->resolve($attributionIndex, $portfolioKey, $segment, $date);
-        if ($attribution === null) {
-            return ['label' => null, 'status' => 'pendiente'];
-        }
-
-        return [
-            'label' => (string) $attribution->effective_responsible_label,
-            'status' => 'resolved',
+            'original_portfolio' => ($dashboardRow['zone_name'] ?? 'Sin Zona') !== 'Sin Zona'
+                ? $dashboardRow['zone_name']
+                : ($dashboardRow['delegation_name'] ?? 'Sin zona'),
+            'effective_beneficiary' => $dashboardRow['effective_beneficiary'] ?? null,
+            'effective_beneficiary_status' => $dashboardRow['effective_beneficiary_status'] ?? 'pendiente',
+            'financial_data_complete' => $dashboardRow['financial_data_complete'] ?? false,
+            'financial_data_issues' => $dashboardRow['financial_data_issues'] ?? [],
+            'excluded_reason' => $dashboardRow['excluded_reason'] ?? null,
         ];
     }
 
@@ -154,9 +116,27 @@ class FinancialVehicleClassificationDiagnosticService
                 'mapped_vn' => $group->where('financial_vehicle_segment', 'vn')->count(),
                 'mapped_vo' => $group->where('financial_vehicle_segment', 'vo')->count(),
                 'pending_classification' => $group->whereNull('financial_vehicle_segment')->count(),
+                'classification_reasons' => $group
+                    ->groupBy('classification_reason')
+                    ->map->count()
+                    ->all(),
                 'opportunity_ids' => $group->pluck('opportunity_id')->values()->all(),
             ])
             ->sortBy('family')
+            ->values()
+            ->all();
+    }
+
+    /** @param Collection<int, array<string, mixed>> $rows */
+    private function classificationReasons(Collection $rows): array
+    {
+        return $rows->groupBy('classification_reason')
+            ->map(fn (Collection $group, string $reason): array => [
+                'reason' => $reason,
+                'operations_count' => $group->count(),
+                'opportunity_ids' => $group->pluck('opportunity_id')->values()->all(),
+            ])
+            ->sortBy('reason')
             ->values()
             ->all();
     }

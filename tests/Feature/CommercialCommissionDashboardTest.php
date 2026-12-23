@@ -1626,6 +1626,63 @@ class CommercialCommissionDashboardTest extends TestCase
         );
     }
 
+    public function test_vn_no_financiada_no_bloquea_por_campos_economicos_irrelevantes(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-DEC-VN-NO-FIN-INCOMPLETE',
+            'name' => 'VN no financiada sin campos económicos',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'financial_vehicle_segment' => 'vn',
+            'financial_financing_status' => 'not_financed',
+            'opo_for_importe_total' => null,
+            'importe_financiado' => 0,
+            'financial_commission' => null,
+            'financial_discount' => null,
+            'garantia_total' => null,
+            'interest_rate' => null,
+            'cv_signed_date' => '2026-12-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertTrue($payload['ready']);
+        $this->assertSame(1, $payload['diagnostics']['universe_operations_count']);
+        $this->assertSame(1, $payload['diagnostics']['vn_not_financed_operations_count']);
+        $this->assertSame(0, $payload['diagnostics']['incomplete_economic_operations_count'] ?? 0);
+        $this->assertSame([], $payload['summary_rows']);
+        $this->assertSame([], $payload['detail_rows']);
+    }
+
+    public function test_vn_no_financiada_con_importe_financiado_nulo_no_se_trata_como_cero(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);
+
+        SalesforceOpportunity::query()->create([
+            'salesforce_id' => 'FIN-DEC-VN-NO-FIN-CONTRADICTION',
+            'name' => 'VN no financiada contradictoria',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'financial_vehicle_segment' => 'vn',
+            'financial_financing_status' => 'not_financed',
+            'importe_financiado' => null,
+            'cv_signed_date' => '2026-12-15',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertFalse($payload['ready']);
+        $this->assertStringContainsString('importes económicos incompletos', implode(' ', $payload['issues']));
+    }
+
     public function test_dashboard_financieros_usa_solo_financiado_elegible_para_rentabilidad_consolidada(): void
     {
         config()->set('commercial_commissions.financial_vehicle_classification.contract_verified', true);

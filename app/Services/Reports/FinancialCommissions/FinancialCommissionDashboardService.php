@@ -7,9 +7,11 @@ use App\Models\SalesforceOpportunity;
 use App\Services\Reports\CommercialCommissions\CommercialCommissionFormulaConfigService;
 use App\Services\Reports\CommercialCommissions\CommissionMonthResolver;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class FinancialCommissionDashboardService
 {
@@ -84,34 +86,13 @@ class FinancialCommissionDashboardService
         $settings = $this->formulaConfig->forMonth($selectedMonth);
         $issues = $this->blockingIssues($selectedMonth);
         $classificationConfig = config('commercial_commissions.financial_vehicle_classification', []);
-        $classificationEffectiveFrom = CarbonImmutable::parse(
-            (string) data_get($classificationConfig, 'effective_from', self::VEHICLE_SEGMENT_EFFECTIVE_FROM),
-            config('app.timezone'),
-        )->startOfDay();
-        $requiresVehicleClassification = $periodStart->greaterThanOrEqualTo($classificationEffectiveFrom);
+        $requiresVehicleClassification = $this->requiresVehicleClassification($periodStart);
 
         if ($issues !== []) {
             return $this->emptyPayload($selectedMonth->format('Y-m'), $selectedMonth->translatedFormat('F Y'), $issues);
         }
 
-        $operations = SalesforceOpportunity::query()
-            ->select(self::OPPORTUNITY_COLUMNS)
-            ->where('cv_signed_date', '>=', $periodStart->toDateString())
-            ->where('cv_signed_date', '<', $periodEnd->toDateString())
-            ->whereRaw("LOWER(COALESCE(stage_name, '')) <> ?", ['cerrada perdida'])
-            ->where(function ($builder): void {
-                $builder
-                    ->whereRaw("LOWER(COALESCE(opportunity_record_type_formula, '')) IN (?, ?)", ['venta', 'cambio'])
-                    ->orWhere(function ($fallback): void {
-                        $fallback
-                            ->where(function ($emptyFormula): void {
-                                $emptyFormula->whereNull('opportunity_record_type_formula')
-                                    ->orWhere('opportunity_record_type_formula', '');
-                            })
-                            ->whereRaw("LOWER(COALESCE(record_type_name, '')) IN (?, ?)", ['venta', 'cambio']);
-                    });
-            })
-            ->get();
+        $operations = $this->queryOperations($periodStart, $periodEnd);
 
         $financialSettings = $settings['financials'] ?? [];
         $excludedInterestRates = collect($financialSettings['excluded_interest_rates'] ?? [])
@@ -131,6 +112,7 @@ class FinancialCommissionDashboardService
             ))
             ->values();
         $incompleteEconomicRows = $mapped
+            ->reject(fn (array $row): bool => ($row['financially_excluded'] ?? false) === true)
             ->filter(fn (array $row): bool => ($row['financial_data_complete'] ?? false) !== true)
             ->values();
         if ($incompleteEconomicRows->isNotEmpty()) {
@@ -257,6 +239,43 @@ class FinancialCommissionDashboardService
         ];
     }
 
+    /**
+     * Returns the same filtered opportunity universe and row mapping as the
+     * dashboard without applying the publication/contract gate. It is used by
+     * the read-only classification diagnostic so its counts and attribution
+     * cannot drift from the report.
+     *
+     * @return Collection<int, array{operation: SalesforceOpportunity, row: array<string, mixed>}>
+     */
+    public function diagnosticRows(CarbonInterface|string $from, CarbonInterface|string $to): Collection
+    {
+        $periodStart = CarbonImmutable::parse($from, config('app.timezone'))->startOfDay();
+        $periodEnd = CarbonImmutable::parse($to, config('app.timezone'))->startOfDay();
+        if (! $periodEnd->greaterThan($periodStart)) {
+            throw ValidationException::withMessages(['period' => 'El final exclusivo debe ser posterior al inicio.']);
+        }
+
+        $classificationEffectiveFrom = $this->classificationEffectiveFrom();
+        $classificationAppliesToRange = $periodEnd->greaterThan($classificationEffectiveFrom);
+        $attributionIndex = $classificationAppliesToRange
+            ? $this->attributions->periodIndex($periodStart, $periodEnd)
+            : ['periods' => collect(), 'overlaps' => [], 'invalid' => []];
+
+        return $this->queryOperations($periodStart, $periodEnd, true)
+            ->map(function (SalesforceOpportunity $opportunity) use ($attributionIndex): array {
+                return [
+                    'operation' => $opportunity,
+                    'row' => $this->mapOperation(
+                        $opportunity,
+                        [],
+                        $this->requiresVehicleClassification($this->operationDate($opportunity)),
+                        $attributionIndex,
+                    ),
+                ];
+            })
+            ->values();
+    }
+
     private function mapOperation(
         SalesforceOpportunity $opportunity,
         array $excludedInterestRates,
@@ -278,10 +297,23 @@ class FinancialCommissionDashboardService
         $normalizedInterestRate = $this->normalizeInterestRate($interestRate);
         $excludedInterestRate = $normalizedInterestRate !== ''
             && in_array($normalizedInterestRate, $excludedInterestRates, true);
-        $financialDataIssues = collect(self::REQUIRED_ECONOMIC_FIELDS)
-            ->filter(fn (string $label, string $column): bool => ! is_numeric($opportunity->{$column}))
-            ->values()
-            ->all();
+        $segment = $requiresVehicleClassification
+            ? $this->normalizeVehicleSegment($opportunity->financial_vehicle_segment)
+            : null;
+        $financingStatus = $requiresVehicleClassification
+            ? $this->normalizeFinancingStatus($opportunity->financial_financing_status)
+            : null;
+        $explicitZeroFinancedAmount = is_numeric($opportunity->importe_financiado)
+            && (float) $opportunity->importe_financiado === 0.0;
+        $financiallyExcluded = $segment === self::SEGMENT_VN
+            && $financingStatus === self::FINANCING_STATUS_NOT_FINANCED
+            && $explicitZeroFinancedAmount;
+        $financialDataIssues = $financiallyExcluded
+            ? []
+            : collect(self::REQUIRED_ECONOMIC_FIELDS)
+                ->filter(fn (string $label, string $column): bool => ! is_numeric($opportunity->{$column}))
+                ->values()
+                ->all();
 
         $row = [
             'responsible_key' => $responsible['key'] ?? null,
@@ -305,6 +337,7 @@ class FinancialCommissionDashboardService
             'premium_guarantee' => $this->nullableMoney($opportunity->garantia_total),
             'financial_data_complete' => $financialDataIssues === [],
             'financial_data_issues' => $financialDataIssues,
+            'financially_excluded' => $financiallyExcluded,
             'interest_rate' => $interestRate,
             'profitability_eligible' => $normalizedInterestRate !== '' && ! $excludedInterestRate,
             'missing_interest_rate' => $interestRate === '',
@@ -312,14 +345,14 @@ class FinancialCommissionDashboardService
             'profitability_reason' => $interestRate === ''
                 ? 'Tipo de interes vacio'
                 : ($excludedInterestRate ? 'Tipo de interes excluido' : 'Incluida'),
-            'segment' => $requiresVehicleClassification ? null : 'legacy',
-            'segment_label' => $requiresVehicleClassification ? null : 'Histórico',
-            'financial_financing_status' => $requiresVehicleClassification
-                ? $this->normalizeFinancingStatus($opportunity->financial_financing_status)
-                : null,
+            'segment' => $requiresVehicleClassification ? $segment : 'legacy',
+            'segment_label' => $requiresVehicleClassification ? $this->segmentLabel($segment) : 'Histórico',
+            'financial_financing_status' => $financingStatus,
             'vehicle_classification_review' => false,
             'attribution_review' => false,
             'excluded_reason' => null,
+            'effective_beneficiary' => null,
+            'effective_beneficiary_status' => 'pendiente',
             'portfolio_key' => null,
             'attribution_effective_from' => null,
             'attribution_effective_until' => null,
@@ -331,12 +364,8 @@ class FinancialCommissionDashboardService
             return $row;
         }
 
-        $segment = $this->normalizeVehicleSegment($opportunity->financial_vehicle_segment);
-        $financingStatus = $row['financial_financing_status'];
         $amountFinanced = (float) $row['amount_financed'];
         $operationDate = $this->operationDate($opportunity);
-        $row['segment'] = $segment;
-        $row['segment_label'] = $this->segmentLabel($segment);
         $row['vehicle_classification'] = $segment;
 
         if ($segment === null) {
@@ -350,8 +379,10 @@ class FinancialCommissionDashboardService
         if ($segment === self::SEGMENT_VN) {
             $row['unknown_financial_zone'] = false;
 
-            if ($financingStatus === self::FINANCING_STATUS_NOT_FINANCED && $amountFinanced <= 0) {
+            if ($financingStatus === self::FINANCING_STATUS_NOT_FINANCED && $explicitZeroFinancedAmount) {
                 $row['excluded_reason'] = 'VN no financiada';
+                $row['effective_beneficiary'] = 'Excluida · VN no financiada';
+                $row['effective_beneficiary_status'] = 'excluded';
                 $row['responsible_key'] = null;
                 $row['summary_label'] = 'VN no financiada';
 
@@ -387,6 +418,8 @@ class FinancialCommissionDashboardService
         if ($responsible['key'] !== 'zona_cristina') {
             $row['segment'] = self::SEGMENT_VO;
             $row['segment_label'] = $this->segmentLabel(self::SEGMENT_VO);
+            $row['effective_beneficiary'] = $responsible['label'];
+            $row['effective_beneficiary_status'] = 'original_zone';
 
             return $row;
         }
@@ -420,6 +453,8 @@ class FinancialCommissionDashboardService
 
         $row['responsible_key'] = (string) $attribution->effective_responsible_key;
         $row['summary_label'] = (string) $attribution->effective_responsible_label;
+        $row['effective_beneficiary'] = (string) $attribution->effective_responsible_label;
+        $row['effective_beneficiary_status'] = 'resolved';
         $row['responsible_email'] = $attribution->effective_responsible_email;
         $row['original_responsible_key'] = $attribution->original_responsible_key;
         $row['original_responsible_label'] = $attribution->original_responsible_label;
@@ -848,6 +883,54 @@ class FinancialCommissionDashboardService
     private function normalizeInterestRate(string $value): string
     {
         return Str::of($value)->replace(',', '.')->replace('%', '')->trim()->toString();
+    }
+
+    private function requiresVehicleClassification(CarbonImmutable $periodStart): bool
+    {
+        return $periodStart->greaterThanOrEqualTo($this->classificationEffectiveFrom());
+    }
+
+    private function classificationEffectiveFrom(): CarbonImmutable
+    {
+        return CarbonImmutable::parse(
+            (string) config(
+                'commercial_commissions.financial_vehicle_classification.effective_from',
+                self::VEHICLE_SEGMENT_EFFECTIVE_FROM,
+            ),
+            config('app.timezone'),
+        )->startOfDay();
+    }
+
+    private function queryOperations(
+        CarbonImmutable $periodStart,
+        CarbonImmutable $periodEnd,
+        bool $includeRawPayload = false,
+    ): Collection {
+        $columns = self::OPPORTUNITY_COLUMNS;
+        if ($includeRawPayload) {
+            $columns[] = 'raw_payload';
+        }
+
+        return SalesforceOpportunity::query()
+            ->select($columns)
+            ->where('cv_signed_date', '>=', $periodStart->toDateString())
+            ->where('cv_signed_date', '<', $periodEnd->toDateString())
+            ->whereRaw("LOWER(COALESCE(stage_name, '')) <> ?", ['cerrada perdida'])
+            ->where(function ($builder): void {
+                $builder
+                    ->whereRaw("LOWER(COALESCE(opportunity_record_type_formula, '')) IN (?, ?)", ['venta', 'cambio'])
+                    ->orWhere(function ($fallback): void {
+                        $fallback
+                            ->where(function ($emptyFormula): void {
+                                $emptyFormula->whereNull('opportunity_record_type_formula')
+                                    ->orWhere('opportunity_record_type_formula', '');
+                            })
+                            ->whereRaw("LOWER(COALESCE(record_type_name, '')) IN (?, ?)", ['venta', 'cambio']);
+                    });
+            })
+            ->orderBy('cv_signed_date')
+            ->orderBy('salesforce_id')
+            ->get();
     }
 
     private function blockingIssues(CarbonImmutable $month): array
