@@ -24,6 +24,13 @@ return [
         '2026-11' => 'salesforce.november_2026_provisional_enabled',
     ],
     'interest_monthly_current_sync_enabled' => (bool) env('SALESFORCE_INTEREST_MONTHLY_CURRENT_SYNC_ENABLED', false),
+    // The VN/VO financial classification contract is intentionally fail-closed
+    // until Salesforce fields and semantics are verified. It never restores the
+    // former heuristic calculation when disabled.
+    'financial_vehicle_classification_verified' => filter_var(
+        env('SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED', false),
+        FILTER_VALIDATE_BOOLEAN,
+    ),
 
     'token_url' => env('SALESFORCE_TOKEN_URL', 'https://login.salesforce.com/services/oauth2/token'),
     'authorize_url' => env('SALESFORCE_AUTHORIZE_URL', 'https://login.salesforce.com/services/oauth2/authorize'),

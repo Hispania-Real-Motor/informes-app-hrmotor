@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CommercialCommissionClosureEvent extends Model
 {
@@ -13,4 +14,9 @@ class CommercialCommissionClosureEvent extends Model
     ];
 
     protected $casts = ['context' => 'array', 'created_at' => 'datetime'];
+
+    public function reportUser(): BelongsTo
+    {
+        return $this->belongsTo(ReportUser::class, 'report_user_id');
+    }
 }

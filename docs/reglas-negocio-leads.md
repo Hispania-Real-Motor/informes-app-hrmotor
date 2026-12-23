@@ -868,3 +868,9 @@ Intereses, sus filtros, cálculos, permisos, cierres o exportaciones.
 Las rutas POST de preparación y aprobación extraordinarias pertenecen
 exclusivamente a Comisiones → Delegaciones para noviembre de 2026. No añaden
 acciones, fuentes, permisos, cierres ni datos al universo de Leads o Intereses.
+
+#### Impacto transversal de la gestión de comisiones — 2026-12-21
+
+`routes/web.php` añade únicamente la ruta protegida de ajustes bajo el prefijo
+de Comisiones. Leads e Intereses no consumen esa ruta ni cambian su universo,
+filtros, cálculos, permisos, cierres o exportaciones.

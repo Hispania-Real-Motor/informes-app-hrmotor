@@ -15,6 +15,12 @@ class CommercialCommissionFormulaConfigService
 {
     public const VERSION = '2026-12-17.1';
 
+    /**
+     * Independent version for the appraiser speed rule. It allows closure
+     * validation to target only old candidates containing Cambio purchases.
+     */
+    public const APPRAISER_SPEED_RULE_VERSION = '2026-12-21.1';
+
     private const PREVIOUS_VERSION = '2026-12-14.1';
 
     private const ECONOMIC_OPPORTUNITY_EXCLUSION_SCOPES = [

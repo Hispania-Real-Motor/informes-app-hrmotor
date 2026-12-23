@@ -42,6 +42,92 @@ Los diagnósticos de sync y atribución añadidos al dashboard son lecturas loca
 agregadas y sujetas al permiso existente. No autorizan sincronizaciones, no
 exponen PII y no cambian fórmulas, snapshots, cierres ni permisos.
 
+## 2026-12-23 — campos opcionales en la presentación de snapshots históricos
+
+Los campos añadidos al dashboard no pueden asumirse presentes en snapshots
+anteriores. Para `appraiser_speed.exit_operation_type`, la vista usa
+coalescencia nula y muestra `—` si la clave falta o vale `null`; solo un valor
+explícito puede aparecer como `Venta` o `Cambio`. Esta decisión evita tanto el
+error HTTP 500 como una clasificación histórica inventada.
+
+La frontera de evidencia no se mueve: el dashboard live conserva su resolución
+actual, los snapshots candidatos/definitivos/extraordinarios siguen siendo la
+fuente autorizada de su período y el exportador conserva sus columnas e
+importes. No se añade una consulta Salesforce, no se reconstruye un snapshot y
+no se relajan permisos o comprobaciones de integridad. La prueba de regresión
+lee el HTML y el OOXML generado, incluyendo la fila vacía de nueve columnas,
+para demostrar que la corrección no cambia la economía publicada.
+
+## 2026-12-24 — desglose de penalizaciones comerciales solo de presentación
+
+La visibilidad económica se resuelve en la capa de presentación a partir de
+los campos ya existentes del dashboard o snapshot. `discount_penalty_amount`
+es el importe nominal anterior al tramo de entregas; su impacto visible se
+deriva como `discount_penalty_amount * delivery_bracket_percent / 100`.
+`total_penalties` mantiene su contrato vigente —garantías, reseñas y
+financiación posteriores al tramo— y no vuelve a incluir el descuento. El
+`Impacto pen. total` mostrado es la suma informativa de ambos conceptos y
+nunca alimenta `final_commission`.
+
+La misma semántica se usa en pantalla, detalle y XLSX. Las columnas de
+descuentos y garantías son visibles por defecto; reseñas, financiación y
+cancelación financiera siguen visibles y el selector/ordenación numérica
+continúan activos. Si falta un importe o el porcentaje del tramo, se muestra
+`Pendiente` en vez de convertir una ausencia histórica en cero. No se
+recalcula ni modifica un snapshot y no se consulta Salesforce durante la
+lectura.
+
+## 2026-12-23 — cierre mixto y regularización reconciliada por operación
+
+La autorización histórica de Delegaciones se resuelve por fila física. El
+payload guarda `historical_store_keys` solo para las incidencias locales
+afectadas y `accepted_totals` con una única entrada por cada tienda: las filas
+históricas usan `store_manager_operational_total` y las calculadas usan
+`total_commission`. La validación de aprobación aplica el contrato operativo
+solo al primer grupo y el contrato económico ordinario al segundo; una
+incidencia económica o una identidad duplicada mantiene el bloqueo.
+
+El importe original de `appraiser_speed` no se confía al formulario. La fuente
+primaria es el detalle único de la operación en el snapshot definitivo de
+Comerciales; una regularización previa solo se reutiliza si ya conserva esa
+reconciliación confiable. Un snapshot agregado sin detalle por operación es
+insuficiente y se rechaza hasta que exista evidencia externa autorizada. Esta
+decisión evita convertir un agregado de varias operaciones en el importe de
+una sola y conserva la idempotencia sin ejecutar pagos.
+
+## 2026-12-22 — contratos fail-closed de Comisiones y regularización separada
+
+La rapidez de Tasadores usa la identidad del vehículo entrante cuando un
+`Cambio` es la compra de origen (`appraised_vehicle_id`/
+`appraised_vehicle_plate`) y la identidad saliente cuando la operación es la
+salida (`vehicle_interest_id`/`vehicle_plate`). ID y matrícula se tratan como
+evidencia conjunta: una contradicción bloquea la coincidencia. Las filas
+duplicadas no abren un nuevo ciclo físico sin una adquisición posterior a la
+salida anterior.
+
+La autorización histórica de Delegaciones no es una certificación técnica. El
+payload técnico queda inmutable, incluidos `NULL`, estados e incidencias; la
+autorización guarda por separado el total operativo completo, su desglose,
+huella, actor, motivo y referencia. Solo cubre incidencias históricas locales
+explícitas, mantiene bloqueos económicos/globales y no marca componentes
+bloqueados como verificados. El caso extraordinario de Castellón continúa
+limitado a noviembre de 2026.
+
+La exportación financiera reutiliza un único resolvedor: snapshot definitivo,
+candidato íntegro o live provisional sin cierre congelado. Un definitivo nunca
+se reconstruye. Si Financieros no es certificable, la exportación general
+mantiene los demás ámbitos y presenta una hoja sin importe económico. Los
+valores económicos nulos bloquean el payload; no se convierten en cero. VN/VO
+requiere clasificación explícita de Salesforce, por lo que
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` conserva el
+bloqueo desde diciembre y no activa heurísticas.
+
+Las regularizaciones son una segunda capa auditada, no una mutación del
+snapshot: el servicio verifica evidencia local read-only, exige mes de
+aplicación abierto y explícito, usa una clave canónica y bloquea equivalentes
+históricos con evidencia incompleta. `authorize` y `apply` son estados
+separados; `apply` solo registra la confirmación externa y nunca ejecuta pagos.
+
 ## 2026-12-16 — revisión aditiva de cierres y cobertura operacional por cuenta
 
 Los meses económicos cerrados no se reabren para corregir una cuenta o una
@@ -2920,3 +3006,48 @@ en `store_manager_issues`. El campo no se acepta por estar simplemente lleno:
 cualquier mensaje operativo distinto, reconocido pero no respaldado, o mezcla
 con otra incidencia mantiene el rechazo fail-closed. La excepción de Castellón
 y el resto de gates de cierre no cambian.
+
+## 2026-12-21 — rapidez Venta/Cambio con versionado acotado
+
+La salida válida del incentivo de rapidez es `Venta` o `Cambio`. En un Cambio
+la identidad que debe continuar hasta la salida es la del vehículo saliente,
+no la tasación entrante. La resolución ordena compras y salidas de forma
+determinista, excluye autorrelaciones y evita que una salida física pague dos
+veces por filas duplicadas.
+
+Se eligió una versión independiente de la regla de rapidez para no invalidar
+indiscriminadamente candidatos ni reinterpretar definitivos. Solo un candidato
+de Comerciales que contiene una compra Cambio de tasador y no tiene esa versión
+debe prepararse de nuevo. La corrección no recalcula ni sobrescribe snapshots
+definitivos.
+
+## 2026-12-21 — ajustes económicos pendientes e idempotentes
+
+Las diferencias se registran como evidencia pendiente, no como pagos ni como
+mutaciones del cálculo original. La identidad económica se fija con beneficiario,
+concepto, vehículo, oportunidades de compra/salida y mes original; una clave
+única y el contexto versionado hacen idempotentes los reintentos y rechazan una
+colisión con evidencia o diferencia incompatible. El servidor valida por
+separado `amount` y `pending_difference`, resuelve el primer mes abierto y
+conserva responsable y autorización.
+
+La aplicación no incorpora excepciones permanentes para una persona o matrícula
+concreta. Administración debe conciliar snapshots y ajustes previos, distinguir
+live/congelado/aplicado y autorizar antes de cualquier pago externo; Codex no
+ejecuta esa regularización.
+
+## 2026-12-21 — una proyección efectiva para la gestión de cierres
+
+La gestión se proyecta en una única tarjeta y una fila por ámbito visible. La
+preparación extraordinaria de Delegaciones se integra en su fila mediante una
+proyección server-side de `effective_status`, importe, snapshot, autorización,
+responsable e incidencias. El API comparte el estado efectivo sin exponer
+detalles económicos innecesarios y los permisos de preparación/aprobación no se
+derivan de la presentación.
+
+La autorización histórica generalizada queda limitada a incidencias locales de
+acreditación con importe completo, identidad verificable y huella coincidente.
+Los bloqueos económicos, fuentes, duplicidades, desconocidos y conciliación
+global continúan fail-closed. La excepción de Castellón de noviembre no se
+generaliza; un equipo `populated` deja de ser un falso incidente y un estado
+`empty_pending` o desconocido sigue bloqueando.
