@@ -1,5 +1,42 @@
 # Informe de Comisiones
 
+## PR #200 — alimentación controlada de VN/VO desde Salesforce
+
+El sincronizador de Opportunities reutiliza la relación existente
+`OPP_BUS_Vehiculo_de_interes__r` y selecciona
+`OPP_BUS_Vehiculo_de_interes__r.Family` en la misma SOQL por lotes. El resolver
+central aplica igualdad exacta tras `trim` y normalización de mayúsculas:
+`Nuevo` se materializa como `financial_vehicle_segment=vn`, y `Ocasión` o
+`Seminuevo` como `vo`. Family `null` o vacía solo se materializa como `vo` si
+la relación Product2 fue recuperada; una relación ausente, incompleta, `Moto`,
+`Renting`, `Depósito` o un valor desconocido queda pendiente. El Family original
+se conserva en `raw_payload`. Nunca se clasifica por Venta/Cambio, matrícula,
+nombre, precio o zona.
+
+`Importe_financiado__c` se conserva en `importe_financiado` y genera
+`financial_financing_status` (`financed` para positivo, `not_financed` para
+cero explícito y pendiente para nulo/negativo/inválido). No se consulta
+`Financiaci_n_pagada__c` para decidir la financiación. La atribución Denisse y
+la sustitución VO de Cristina reutilizan el motor y las vigencias ya existentes;
+no cambian fórmulas, tramos, permisos, cierres ni snapshots.
+
+La conciliación local de un período autorizado se ejecuta, cuando sea aprobada,
+con `salesforce:sync-opportunities --from=... --to=...` y se audita mediante
+`ReportSyncRun`; es reejecutable por `salesforce_id` y no debe usarse para
+reescribir cierres definitivos. El modo por periodo vuelve a leer las
+Opportunities cuyo alta, reserva o firma cae en el rango y es el procedimiento
+acotado para detectar cambios de Product2.Family aunque no cambie
+`Opportunity.LastModifiedDate`; `--modified` no lo sustituye. El diagnóstico read-only
+`reports:diagnose-financial-vehicle-classification --month=YYYY-MM --json`
+reutiliza el mismo universo y atribución del dashboard y resume Family, razón
+VN/VO/pendiente, financiación, importes, cartera, beneficiario e IDs sin
+consultar Salesforce ni escribir datos.
+
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` permanece activo.
+No restaura la lógica anterior, no habilita heurísticas y no autoriza una
+sincronización productiva; la activación requiere primero la conciliación real
+del picklist VO y la evidencia económica.
+
 ## Hotfix de compatibilidad con snapshots históricos — 2026-12-23
 
 Los snapshots históricos de **Rapidez de salida** pueden no contener la clave
@@ -135,6 +172,29 @@ preparación normal como la re-preparación de un candidato inválido. La vista
 mantiene el mensaje para restablecer el mes natural y el POST conserva sus
 validaciones.
 
+## 2026-12-21 — exportación general y disponibilidad financiera parcial
+
+La exportación general de `/informes/comisiones-comerciales/export/comisiones.xlsx`
+para Dirección y Administración resuelve también Financieros mediante el
+payload central usado por la pantalla y la auditoría. Prioriza el snapshot
+definitivo y, en su ausencia, un candidato válido; no reconstruye en vivo un
+periodo financiero definitivo. Cuando está listo, conserva la hoja histórica
+`Financieros` y sus hojas de detalle existentes, incluido el desglose VN/VO.
+
+Si Financieros no es certificable, el libro general sigue exportando los demás
+ámbitos que sí cumplen sus propios contratos y añade una hoja `Financieros`
+textual marcada como **Pendiente de certificación**. No proyecta importes
+parciales, ceros económicos ni desglose financiero; tampoco muestra las
+incidencias internas. La exportación dedicada de Financiero y del Auditor
+asignado conserva su bloqueo fail-closed, y ningún perfil obtiene acceso
+financiero nuevo.
+
+En diciembre, mientras
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, este fallback no
+reactiva la lógica financiera anterior ni clasifica VN/VO por heurísticas. Solo
+los ámbitos con evidencia y certificación propia se incluyen con importes; la
+certificación financiera queda pendiente hasta verificar el contrato Salesforce.
+
 ## 2026-12-18 — coherencia económica de Delegaciones y candidatos de cierre
 
 La presentación ejecutiva de **Comisiones → Delegaciones** separa ahora la
@@ -171,6 +231,31 @@ Este ajuste es de presentación, trazabilidad y protección de la acción de
 aprobación. No cambia fórmulas, universos, objetivos, fuentes, permisos,
 snapshots aprobados ni cierres, y no requiere migraciones, dependencias nuevas
 ni build de frontend.
+## 2026-12-15 — Financieros: staging VN/VO y sustitución temporal de Cristina
+
+La pestaña **Financieros** conserva su universo mensual y sus fórmulas
+históricas, pero desde `2026-12-01` calcula por separado los segmentos VN y VO
+cuando existen datos locales válidos. La cartera VN financiada y la cartera VO
+original de Zona Cristina se atribuyen inicialmente a Denisse mediante
+vigencias locales; la cartera original se conserva para auditoría y no se
+reasignan otras pestañas de Comisiones.
+
+El contrato canónico Salesforce/API de esos dos campos de clasificación sigue
+pendiente. `financial_vehicle_segment` y `financial_financing_status` son
+columnas de staging local: el sincronizador vigente no las selecciona ni las
+persiste desde Salesforce y no se documenta ningún API name por conjetura. El
+flag de verificación está cerrado por defecto, por lo que diciembre y meses
+posteriores permanecen no listos para cierre/exportación hasta verificar la
+fuente externa. La discrepancia y la cadena completa están en la [guía de
+Financieros](informe-comisiones-financieras.md) y en la [matriz de
+trazabilidad](matriz-trazabilidad-kpi.md).
+
+La atribución temporal se resuelve por la fecha de firma de cada Opportunity
+con intervalos semiabiertos; un candidato financiero de diciembre que no
+contenga la evidencia VN/VO exigida se bloquea también en pantalla,
+aprobación y XLSX. Los snapshots definitivos históricos se conservan sin
+reinterpretarse. No se ha añadido una política de cancelaciones o
+regularizaciones.
 
 ## 2026-12-15 — rol Contact Center de solo lectura
 
@@ -1188,11 +1273,15 @@ Resumen funcional:
   citas y Opportunity por mes de evento; incluye además un bloque independiente
   de Responsable Contact Center basado en las entregas elegibles de compañía.
 - Área Manager: ámbito de zona y delegaciones normalizadas.
-- Financieros: ventas/cambios por fecha de firma y zona financiera. Los bloques 1
-  y 3 usan todo el universo elegible; el bloque 2 usa solo operaciones con interés
-  informado y no excluido. Carlos/Cristina conservan los tres bloques; desde
-  2026-06 Irene/Nuria usan exclusivamente comisión neta por 0,005. La comisión
-  final se recalcula sobre la réplica local.
+- Financieros: ventas/cambios por fecha de firma y zona financiera. Desde
+  `2026-12-01`, VN/VO se agrupan por segmento y responsable efectivo cuando la
+  clasificación local es válida; VN no financiada se excluye y una clasificación
+  ausente no se convierte en VO. Los bloques 1 y 3 usan todo el universo elegible;
+  el bloque 2 usa solo operaciones con interés informado y no excluido.
+  Carlos/Cristina conservan los tres bloques históricos; desde 2026-06 Irene/Nuria
+  usan exclusivamente comisión neta por 0,005. La comisión final se recalcula
+  sobre la réplica local y no se publica como definitiva si falta el contrato
+  externo de clasificación.
 
 La identidad principal de una persona es Salesforce User ID; el nombre es solo
 una etiqueta y no debe usarse para unir registros.
@@ -1298,8 +1387,10 @@ El Auditor de comisiones no recibe administración de usuarios, configuración d
 fórmulas ni cierres. Márgenes, penalizaciones y comisiones globales se filtran en
 servidor; ocultar una pestaña en Blade no sustituye la autorización de endpoint,
 exportación, fila y columna. El detalle financiero asignado no incluye la
-conciliación/diagnóstico interno, no habilita exportaciones ni se propaga a
-otros scopes. Una asignación inactiva, eliminada, incoherente o perteneciente a
+conciliación/diagnóstico interno ni se propaga a otros scopes. Como excepción
+acotada, un aprobador activo de `financials` puede descargar el XLSX financiero
+que sustenta esa aprobación; no puede descargar otros scopes ni CSV de
+auditoría. Una asignación inactiva, eliminada, incoherente o perteneciente a
 otro usuario falla cerrada.
 
 ## Penalizaciones financieras

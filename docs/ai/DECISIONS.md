@@ -1,5 +1,35 @@
 # Decisiones técnicas
 
+## 2026-12-24 — contrato Family exacto y diagnóstico sobre el universo común
+
+Se centraliza en `FinancialVehicleClassificationResolver` la resolución de
+`Product2.Family` y `Importe_financiado__c`. `Nuevo` → `vn`, `Ocasión` y
+`Seminuevo` → `vo`, y Family `null`/vacía → `vo` solo si la relación Product2
+fue recuperada. La familia original permanece en `raw_payload`; valores
+`Moto`, `Renting`, `Depósito`, desconocidos, omitidos o relaciones incompletas
+quedan pendientes. La comparación solo hace `trim` y normalización de
+mayúsculas/minúsculas, sin heurísticas.
+
+`FinancialVehicleClassificationDiagnosticService` ya no mantiene una consulta
+o atribución paralela: consume `FinancialCommissionDashboardService::diagnosticRows()`
+para compartir fecha de firma, etapa/tipo, universo, exclusiones y resolución
+temporal de beneficiario. El resolver añade razones explicativas sin publicar
+un cálculo ni consultar Salesforce. Esto permite auditar una discrepancia entre
+el Family actual en `raw_payload` y la columna local materializada sin duplicar
+la economía del dashboard.
+
+La resincronización de un periodo abierto usa el modo por rango existente, que
+relee Opportunities cuyo alta, reserva o firma cae en el rango y por tanto puede
+detectar un cambio de Product2 aunque no cambie `Opportunity.LastModifiedDate`.
+`--modified` solo cubre cambios descubiertos por `LastModifiedDate` y no es el
+procedimiento único para Family. No se añade N+1 ni un scheduler global.
+
+La exclusión de VN no financiada se aplica únicamente con `status=not_financed`
+y `importe_financiado` numérico igual a cero; un estado contradictorio con
+importe nulo/negativo sigue bloqueado y no se presenta como cero. El flag
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` continúa en `false` y
+mantiene el comportamiento fail-closed; no restaura la lógica anterior, no
+habilita heurísticas y no autoriza una sincronización productiva.
 ## 2026-12-23 — fallback mensual acotado y separación lectura/auditoría en Campañas
 
 La lectura de Campañas conserva la fuente oficial como primera opción. Solo
@@ -197,6 +227,34 @@ interfaz no ofrece Aprobar. La autorización server-side de `approve()` permanec
 intacta; readiness live solo se inspecciona para el ámbito activo y no se
 construyen los seis dashboards para mostrar la tarjeta. No hay migraciones,
 fórmulas, dependencias, fuentes ni snapshots definitivos modificados.
+## 2026-12-16 — estabilización P1–P6 de Financieros VN/VO en integración
+
+- `activeIndex()` debe descomponer la clave de índice en cartera y segmento y
+  llamar a `resolve()` con su contrato completo. Una clave malformada o una
+  vigencia solapada no puede elegir beneficiario arbitrariamente.
+- El consolidado conserva una rentabilidad únicamente informativa: su
+  denominador es `profitability_eligible_amount_financed`, es decir, el importe
+  financiado de las operaciones elegibles para el bloque 2. El consolidado no
+  selecciona ni recalcula coeficientes de incentivo; los segmentos siguen siendo
+  la fuente económica.
+- La integridad de un candidato financiero no definitivo se comprueba contra
+  la configuración vigente de `contract_verified`, además de los marcadores
+  guardados en el snapshot. Si el flag se desactiva después de preparar el
+  candidato, aprobación, exportación, auditoría y pestaña financiera fallan
+  cerrado. Un snapshot definitivo histórico queda fuera de esta revalidación.
+- Cada nivel de agregación conserva `portfolio_key`, etiqueta de cartera,
+  responsable original, beneficiario efectivo, zona y delegación. Los valores
+  mixtos se muestran como `Varias carteras`/`Varias zonas`; nunca se toma la
+  primera fila como representante. VN financiada mantiene la etiqueta
+  transversal y no se presenta como cartera VO antigua.
+- La hoja histórica `Financieros` conserva sus dos columnas. El desglose nuevo
+  identifica tipo de fila, responsable efectivo/original, cartera, regla,
+  denominador elegible B2 y observación de no suma. Los incentivos se rotulan
+  como coeficientes decimales; los ratios y porcentajes se rotulan como tales.
+- `transition()` exige una fila ancla existente, mantiene la transacción,
+  `lockForUpdate()` y la unicidad de cartera/segmento/fecha. Una cartera no
+  configurada falla cerrado en vez de permitir que dos transiciones concurrentes
+  creen la primera vigencia sin ancla.
 
 ## 2026-12-15 — identidad de campaña acotada por cuenta en matching y operación
 
@@ -272,6 +330,47 @@ acredita la cuenta publicitaria exacta de HR Renting. Las cuentas de HR Motor,
 desconocidas o ausentes permanecen excluidas. Esta excepción depende de la
 precedencia de identificadores publicitarios y no permite que el nombre asigne
 negocio.
+## 2026-12-15 — segmentación financiera VN/VO y atribución temporal cerrada
+
+- Desde `2026-12-01`, Financieros mantiene el cálculo histórico anterior al
+  corte y, para los meses nuevos, exige dos valores canónicos locales:
+  `financial_vehicle_segment` (`vn`/`vo`) y
+  `financial_financing_status` (`financed`/`not_financed`). La ausencia de un
+  contrato Salesforce/API verificado mantiene
+  `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` y bloquea la
+  publicación definitiva. No se infiere el segmento por nombre, matrícula,
+  delegación, tipo de oportunidad, owner o importe positivo.
+- VN financiada y VO de Zona Cristina se representan como carteras distintas
+  en `commercial_commission_financial_attributions`; ambas apuntan inicialmente
+  a la identidad local `denisse_aguirre` y conservan la cartera/responsable
+  original de VO. La fila efectiva incluye un contacto configurado localmente,
+  sin crear ni activar un `ReportUser` real.
+  Las vigencias son `[effective_from, effective_until)`, sin retornos
+  automáticos ni solapamientos, y las transiciones futuras deben ser
+  transaccionales y auditadas por actor/motivo.
+- VN y VO ejecutan independientemente los tramos, ratios, bloques y redondeos
+  existentes. La consolidación de Denisse suma resultados segmentados y no
+  vuelve a seleccionar un tramo sobre un ratio combinado. La atribución de VN
+  es transversal a delegación; las demás zonas VO y las reglas especiales de
+  Irene/Nuria permanecen vigentes.
+- La vigencia se resuelve por la fecha de firma de cada Opportunity usando una
+  carga única por mes; no se aproxima una transición futura al primer día del
+  mes. La aprobación y publicación de un candidato de diciembre o posterior
+  exigen evidencia VN/VO, contrato verificado, desglose segmentado y cero
+  revisiones. Un snapshot definitivo histórico se conserva aunque use el
+  payload anterior.
+- La pantalla y el XLSX exponen consolidado, segmentos, delegaciones y
+  Opportunities desde la misma proyección de snapshot/live. Un aprobador
+  activo con scope `financials` puede descargar únicamente el XLSX financiero;
+  no se amplían scopes, CSV ni acciones administrativas. Snapshots definitivos
+  e identidades históricas se conservan; la política de cancelaciones y
+  regularizaciones queda pendiente de decisión de negocio y no se cambia.
+- El cierre financiero conserva las componentes `sales` e `incentives`; no se
+  incorporan `cancellations` ni `adjustments` a las atribuciones VN/VO. Las
+  migraciones son aditivas y el rollback local probado retira únicamente la
+  tabla, columnas e índices nuevos, preservando la tabla de oportunidades y
+  los cierres/snapshots compartidos.
+
 ## 2026-12-15 — contrato externo de responsables de noviembre
 
 - El CSV mensual de responsables se trata como evidencia externa de negocio:
@@ -3007,6 +3106,21 @@ cualquier mensaje operativo distinto, reconocido pero no respaldado, o mezcla
 con otra incidencia mantiene el rechazo fail-closed. La excepción de Castellón
 y el resto de gates de cierre no cambian.
 
+## 2026-12-21 — disponibilidad parcial de la exportación general financiera
+
+La rama general de exportación para Dirección y Administración debe reutilizar
+el resolver financiero central y no construir un dashboard financiero paralelo.
+Un snapshot definitivo o candidato válido alimenta las hojas históricas y el
+desglose VN/VO desde el mismo payload que pantalla y auditoría; así se evita
+recalcular un periodo definitivo o contabilizar una operación dos veces.
+
+Cuando el ámbito Financieros no es certificable, el libro general conserva los
+ámbitos que sí son exportables y representa Financieros con una hoja textual
+pendiente, sin importes, ceros ni incidencias internas. La exportación dedicada
+de Financiero/Auditor sigue bloqueando fail-closed. Esta decisión mantiene la
+integridad financiera sin convertir un bloqueo de una pestaña en un bloqueo
+silencioso de los demás ámbitos, y no modifica permisos, cierres, migraciones,
+Salesforce ni la política de regularizaciones.
 ## 2026-12-21 — rapidez Venta/Cambio con versionado acotado
 
 La salida válida del incentivo de rapidez es `Venta` o `Cambio`. En un Cambio

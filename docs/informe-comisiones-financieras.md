@@ -1,5 +1,84 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-24 — contrato real Product2.Family, diagnóstico común y refresco acotado
+
+La SOQL existente de `SalesforceOpportunitySyncService` ya obtiene, en la misma
+consulta por lotes y sin N+1, `OPP_BUS_Vehiculo_de_interes__c`,
+`OPP_BUS_Vehiculo_de_interes__r.Name` y
+`OPP_BUS_Vehiculo_de_interes__r.Family`. El registro original completo se
+conserva en `raw_payload`; no se consulta Product2 por separado.
+
+El resolver central aplica únicamente igualdad exacta después de `trim` y
+normalización de mayúsculas/minúsculas, sin aproximaciones:
+
+La consulta Salesforce de validación aportada para este cierre devolvió los
+conteos `Family` siguientes: vacío/null `404.830`, `Ocasión` `28`, `Moto` `1`,
+`Seminuevo` `879`, `Renting` `3`, `Depósito` `1` y `Nuevo` `299`. Son evidencia
+de contrato y cobertura para esta revisión, no una carga local ni una
+sincronización ejecutada por la PR.
+
+| Product2.Family | `financial_vehicle_segment` | Motivo diagnóstico |
+|---|---|---|
+| `Nuevo` | `vn` | `vn_nuevo` |
+| `Ocasión` | `vo` | `vo_ocasion` |
+| `Seminuevo` | `vo` | `vo_seminuevo` |
+| `null` o cadena vacía con relación Product2 recuperada | `vo` | `vo_empty_family_normalized` |
+| `Moto`, `Renting`, `Depósito`, cualquier valor desconocido o relación incompleta | `NULL` | `pending_family` |
+| Sin relación Product2 | `NULL` | `no_vehicle` |
+
+La familia vacía está controlada por `empty_family_maps_to_vo` y exige una
+relación recuperada mediante `empty_family_requires_retrieved_relation`; ambas
+son opciones centralizadas para poder desactivarla sin introducir otra
+heurística. Un `Family` omitido no equivale a `null`. El indicador de financiación
+usa exclusivamente `Importe_financiado__c`: positivo → `financed`, cero
+explícito → `not_financed`, nulo/negativo/no numérico → pendiente. Nunca usa
+`Financiaci_n_pagada__c`.
+
+El diagnóstico administrativo de solo lectura es:
+
+```bash
+php artisan reports:diagnose-financial-vehicle-classification --month=2026-12 --json
+```
+
+`FinancialVehicleClassificationDiagnosticService` reutiliza
+`FinancialCommissionDashboardService::diagnosticRows()`: mismo periodo por
+`cv_signed_date`, etapa/tipo Venta-Cambio, atribución temporal y exclusiones.
+Solo añade la explicación de `Family` desde `raw_payload`, y distingue VN Nuevo,
+VO Ocasión, VO Seminuevo, VO de familia vacía normalizada, pendiente y sin
+vehículo. No consulta Salesforce, no escribe datos, no reconstruye snapshots y
+no ejecuta cierres.
+
+### Procedimiento controlado para diciembre
+
+La ejecución productiva autorizada, todavía no realizada por esta PR, es
+acotada, auditable e idempotente:
+
+1. Verificar que el período está abierto y que no existe un snapshot financiero
+   definitivo que deba permanecer inmutable.
+2. Ejecutar el mecanismo existente para el rango civil exacto:
+   `php artisan salesforce:sync-opportunities --from=2026-12-01 --to=2027-01-01 --debug-soql`.
+   `updateOrCreate` por `salesforce_id` hace la escritura reejecutable y
+   `ReportSyncRun` deja la ejecución auditable. No usar `--fresh`,
+   `--all-history` ni una sincronización global.
+3. Para detectar cambios de Product2.Family aunque no cambie
+   `Opportunity.LastModifiedDate`, repetir el rango completo abierto sin
+   `--modified`: el modo por periodo vuelve a leer las Opportunities cuyo
+   `CreatedDate`, reserva o firma cae en el rango. `--modified` solo cubre el
+   descubrimiento estrecho por `LastModifiedDate` y no sustituye este refresco
+   de Family.
+4. Ejecutar el diagnóstico y conciliar por Opportunity ID, razón de
+   clasificación, estado de financiación y beneficiario antes de cambiar el
+   estado de certificación.
+5. Solo tras confirmar los valores VO, nulos, importes y cobertura con una
+   fuente Salesforce autorizada puede aprobarse la activación del flag y el
+   despliegue. Esta PR no activa el flag ni ejecuta pasos contra producción.
+
+Mientras `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, diciembre
+y posteriores permanecen fail-closed; el flag no restaura la lógica anterior,
+no habilita heurísticas y no autoriza la sincronización. Los snapshots
+definitivos e históricos siguen siendo la evidencia prioritaria y no se
+modifican.
+
 ## 2026-12-22 — integridad fail-closed, VN/VO y exportación centralizada
 
 El payload financiero no convierte un campo económico desconocido en `0,00`.
@@ -69,6 +148,101 @@ readiness live del ámbito activo lo permite. `approve()` mantiene la validació
 server-side y el cierre fail-closed. No se modifican fórmulas financieras,
 permisos, snapshots definitivos ni cierres.
 
+## 2026-12-21 — exportación general P7: paridad y disponibilidad parcial
+
+La exportación general de Comisiones para Dirección y Administración reutiliza
+`financialExportPayload()` y el mismo resolver central que la pantalla, la
+auditoría y la exportación financiera asignada. La prioridad es un snapshot
+definitivo; después, un candidato válido con su integridad comprobada. Un
+periodo financiero definitivo no se recalcula en vivo.
+
+Cuando el payload financiero está listo, el libro general conserva la hoja
+histórica `Financieros` y añade `Financieros detalle` y `Detalle financieros`
+cuando existen filas, incluyendo el desglose VN/VO y sus Opportunity IDs. Las
+hojas de resumen, segmentos/delegaciones y detalle se generan desde ese único
+payload; no se suma de nuevo una operación entre niveles.
+
+Si Financieros no es certificable, la exportación general no bloquea los demás
+ámbitos autorizados. Conserva sus hojas y añade una hoja `Financieros` textual
+con estado **Pendiente de certificación**, periodo y la indicación de que no
+hay importes ni desglose disponibles. Esa hoja no contiene celdas numéricas ni
+expone importes parciales, ceros engañosos o el detalle técnico de las
+incidencias. La exportación dedicada de Financiero y del Auditor asignado
+mantiene su respuesta de conflicto cuando el payload no está listo.
+
+Con
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, el comportamiento
+de diciembre sigue siendo conservador: no se restaura automáticamente la
+lógica financiera anterior ni se inventa una clasificación VN/VO. Los demás
+ámbitos pueden exportarse si sus propios contratos son certificables; Financieros
+queda identificado como pendiente hasta disponer del contrato Salesforce real.
+
+## Vigencia funcional 2026-12 — VN/VO y sustitucion temporal de Cristina
+
+Esta adenda describe el comportamiento implementado para los periodos desde
+`2026-12-01`. Los meses anteriores conservan el calculo historico por zona.
+La pestaña sigue leyendo exclusivamente la replica local de
+`salesforce_opportunities`; no hace llamadas a Salesforce durante el render ni
+se ha ejecutado una sincronizacion en esta revision.
+
+El contrato confirmado para clasificación es la relación estándar
+`OPP_BUS_Vehiculo_de_interes__r` → `Product2.Family` (`Family`, picklist):
+`Nuevo` es VN y `Ocasión`/`Seminuevo` son VO. Family `null` o vacía se normaliza
+a VO únicamente cuando la relación Product2 fue recuperada; una relación
+ausente o incompleta queda pendiente. Esta regla sustituye la redacción
+provisional anterior que dejaba vacía la lista VO. El indicador usa
+exclusivamente `Importe_financiado__c` con la semántica descrita arriba. La
+configuración `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` queda
+cerrada por defecto (`false`) hasta completar la certificación operativa.
+
+### Clasificacion y atribucion efectiva
+
+Desde diciembre, una fila solo entra en los agregados si la regla siguiente la
+resuelve sin incidencias:
+
+- `vn` con estado `financed` y `importe_financiado > 0` usa la cartera
+  `vn_financiado`. La atribucion local inicial vigente desde `2026-12-01`
+  asigna esa cartera a `denisse_aguirre` (Denisse Aguirre), sin responsable
+  original de zona.
+- `vn` con estado `not_financed` y `importe_financiado <= 0` queda excluida
+  con motivo `VN no financiada`.
+- `vn` con estado ausente/contradictorio o importe financiado no positivo queda
+  en revision. No se convierte automaticamente en `vo`.
+- `vo` de una zona conocida distinta de Zona Cristina conserva el responsable
+  resuelto por zona. `vo` de Zona Cristina usa la cartera `zona_cristina` y la
+  atribucion local inicial la asigna a Denisse desde `2026-12-01`; conserva
+  Cristina como responsable original para auditoria.
+- Una zona explicita desconocida sigue sin responsable automatico. Una
+  atribucion ausente, una vigencia solapada o una clasificacion pendiente
+  deja el payload `ready=false` y bloquea cierres/exportaciones.
+
+Las vigencias de `commercial_commission_financial_attributions` son
+semiabiertas: `effective_from` incluye el inicio, `effective_until` excluye el
+fin y `NULL` significa abierta. `FinancialCommissionAttributionService` crea
+las transiciones dentro de una transaccion, cierra la vigencia anterior en la
+fecha nueva y rechaza fechas duplicadas o solapamientos futuros. La resolución
+de una fila usa su `cv_signed_date`, no el primer día del mes: una transición
+posterior se aplica desde su fecha inclusiva y deja fuera la fecha final
+exclusiva. Así, un retorno futuro a mitad de mes puede atribuir las operaciones
+anteriores y posteriores a beneficiarios distintos, mientras
+`vn_financiado|vn` mantiene su propia vigencia. No hay fecha de retorno
+codificada ni se ha inventado una fecha productiva; solo una transición
+posterior validada puede cerrar la sustitución.
+
+Los intervalos inválidos se rechazan al persistir el modelo y los solapamientos
+o configuraciones inválidas hacen fallar cerrado el informe. La carga de
+vigencias se realiza una vez por periodo y se resuelve en memoria por
+Opportunity, sin consultas N+1. La transición bloquea las filas de la cartera
+en una transacción, registra actor/motivo si existe un usuario administrativo y
+mantiene la unicidad de
+`(portfolio_key, segment, effective_from)`.
+
+La migracion inicial registra dos atribuciones locales, ambas desde
+`2026-12-01`: `vn_financiado|vn` → Denisse y `zona_cristina|vo` → Denisse.
+El registro efectivo conserva el contacto configurado localmente; esto
+documenta la atribucion vigente en staging, no una confirmacion del contrato
+externo ni evidencia productiva.
+
 ## Alcance
 
 La pestana `Financieros` calcula comisiones mensuales desde la replica local de
@@ -88,13 +262,21 @@ financiero completo y de solo lectura cuando selecciona ese scope: indicadores,
 resumen por responsable, detalle por delegacion y trazabilidad por Opportunity.
 La asignacion se comprueba en servidor y falla cerrada si pertenece a otro
 usuario, esta inactiva, eliminada o es incoherente. No concede otros scopes,
-configuracion, reapertura, acciones administrativas ni exportaciones. La vista
-compartida fuerza la ocultacion del diagnostico y conciliacion internos.
+configuracion, reapertura ni acciones administrativas. Ademas, esa asignacion
+activa permite exportar unicamente el XLSX financiero; no concede otros scopes
+ni los CSV de auditoria. La vista compartida fuerza la ocultacion del
+diagnostico y conciliacion internos.
 
 La fuente visible coincide con la que se aprueba: snapshot candidato en
 `pending_approval`, snapshot definitivo en `definitive` y calculo live en
-`provisional` o `reopened`. La proyeccion reutiliza ese dashboard y no ejecuta
-una segunda formula ni mezcla importes vivos con el snapshot persistido.
+`provisional` o `reopened`. Para diciembre o posterior, un candidato
+pendiente también debe conservar la evidencia de clasificación, contrato
+verificado, desglose `segment_summary_rows` y contadores de revisión a cero;
+si no, la pantalla y el XLSX responden como no listos y la aprobación exige
+preparar de nuevo. Un snapshot definitivo existente se sigue
+leyendo/exportando sin reconstruirlo, incluso si su payload histórico no
+contiene VN/VO. La proyección reutiliza ese dashboard y no ejecuta una segunda
+fórmula ni mezcla importes vivos con el snapshot persistido.
 
 ## Universo mensual
 
@@ -153,6 +335,8 @@ hayan exportado.
 | Descuento financiero | `OPO_DIV_Descuento_financiera__c` | `financial_discount` |
 | Garantia | `Garant_a_Total__c` | `garantia_total` |
 | Tipo de interes | `Inter_s_elegido__c` | `interest_rate` |
+| Familia del vehículo | `OPP_BUS_Vehiculo_de_interes__r.Family` | `raw_payload` + `financial_vehicle_segment` |
+| Estado de financiacion | Derivado de `Importe_financiado__c` | `financial_financing_status` |
 
 `financial_commission` se persiste sin sustituirla por beneficio comercial ni
 por una formula derivada. Un nulo económico conserva el significado de dato no
@@ -174,6 +358,14 @@ organizaciones Salesforce no lo exponen. Si Salesforce rechaza la primera SOQL,
 el sincronizador reintenta una sola vez sin ese campo. Si el segundo intento
 falla, propaga el error. Este fallback no elimina ningun campo financiero ni
 modifica los filtros.
+
+La SOQL actual ya incluye `OPP_BUS_Vehiculo_de_interes__r.Family` y
+`saveRecord()` rellena ambas columnas locales sin consultas N+1. El comando de
+sincronización existente permanece sin cambios de interfaz y mantiene sus
+rangos, lotes e idempotencia. La implementación local no afirma valores VO que
+no estén documentados: antes de activar `contract_verified` se necesita
+confirmar los valores permitidos, semántica de nulos y cobertura con una fuente
+externa autorizada mediante el diagnóstico read-only.
 
 ## Responsable y delegacion
 
@@ -224,6 +416,13 @@ financiero, `ready=false` bloquea cierres/exportaciones hasta resolverla.
 `General` y `Sin Zona` siguen excluidas por diseno y no se consideran zonas
 desconocidas.
 
+La tabla de responsables anterior es la resolucion original por zona. Desde
+`2026-12-01`, la atribucion efectiva puede sobrescribirla solo para las
+carteras segmentadas descritas en esta adenda: VN financiada es transversal y
+VO de Zona Cristina conserva `zona_cristina` como cartera original pero tiene a
+Denisse como responsable efectivo. `OwnerId` sigue identificando al comercial
+propietario de la Opportunity, no al responsable financiero.
+
 ## Formulas
 
 ### Carlos y Cristina
@@ -241,7 +440,9 @@ Para el bloque 2 solo entran operaciones con interes informado y distinto de
 
 ```text
 beneficio valido = comision financiera valida - descuento financiero valido
-rentabilidad = beneficio valido / importe financiado valido
+importe financiado elegible = suma de `importe_financiado` de operaciones con
+interes informado y no excluido
+rentabilidad = beneficio valido / importe financiado elegible
 bloque 2 = beneficio valido * incentivo de rentabilidad
 ```
 
@@ -269,18 +470,61 @@ total = comision neta * 0.005
 se suman al total especial. La configuracion usa las claves tecnicas de zona,
 no nombres visibles ni Salesforce User IDs.
 
+### Aplicacion por segmento desde diciembre de 2026
+
+La clasificacion no introduce tramos ni coeficientes nuevos por nombre de
+segmento. El servicio agrupa primero por responsable efectivo y segmento,
+calcula para cada grupo los mismos bloques configurables y despues consolida
+los subtotales por responsable. Los ratios se recalculan sobre las sumas del
+segmento; no se selecciona un coeficiente a partir de un ratio combinado de VN
+y VO. El total consolidado es la suma de los totales de sus segmentos.
+
+La ausencia de `Inter_s_elegido__c` o un interes excluido sigue afectando solo
+al bloque 2. Los bloques 1 y 3 conservan la operacion cuando la fila ya fue
+incluida por su segmento y atribucion.
+
 ## Payload y UI
 
 El servicio construye una sola coleccion y deriva de ella:
 
-- `summary_rows`: total por responsable;
-- `delegation_rows`: total por responsable y delegacion;
+- `segment_summary_rows`: total por responsable efectivo y segmento desde
+  diciembre;
+- `summary_rows`: total consolidado por responsable cuando hay segmentacion, o
+  total historico por responsable antes de diciembre;
+- `delegation_rows`: total por responsable efectivo, segmento y delegacion;
 - `detail_rows`: Opportunities incluidas con su `Opportunity.Id`;
-- `diagnostics`: universo, incluidos, excluidos y sumas economicas.
+- `diagnostics`: universo, incluidos, excluidos, sumas economicas, recuentos
+  VN/VO y Opportunity IDs en revision.
 
-La UI separa Carlos/Cristina de Irene/Nuria. La tabla por delegacion permite
-contrastar agregados y el detalle por Opportunity permanece plegado. El Blade
-solo presenta valores ya calculados.
+La UI muestra el desglose de segmentos y una tabla consolidada por responsable;
+no se deben sumar ambas tablas. La tabla consolidada puede mostrar la
+rentabilidad informativa y el importe financiado elegible B2, pero esos campos
+no recalculan incentivos: los bloques se obtienen exclusivamente de los
+segmentos. La tabla por delegacion y el detalle presentan segmento, cartera
+original, responsable efectivo y delegación sin seleccionar arbitrariamente la
+primera cartera cuando hay valores mixtos. El Blade solo presenta valores ya
+calculados; las filas en revision no entran en `detail_rows`, pero sus IDs se
+conservan en diagnostico.
+
+El XLSX financiero dedicado usa la misma fuente que la pantalla: `Financieros` para
+el consolidado histórico, `Financieros detalle` para segmentos/delegaciones y,
+cuando hay filas incluidas, `Detalle financieros` con estado de clasificacion,
+financiacion, responsable original/efectivo, cartera original y vigencia de atribucion. `Financieros detalle`
+identifica el tipo de fila, el denominador elegible B2 y las observaciones de
+no suma entre niveles. Los campos `Coeficiente incentivo bloque 1/2/3` conservan
+el decimal de configuración; los campos `%` son porcentajes. El endpoint usa el
+snapshot candidato/definitivo de `financials` si existe y, en su ausencia, el
+calculo live. Si `ready=false`, responde conflicto y no exporta. Un candidato
+obsoleto de diciembre no puede saltarse este control por ser una fila
+persistida; los snapshots definitivos históricos se conservan.
+
+La exportación general de Dirección y Administración aplica el mismo payload y
+las mismas tres hojas cuando está listo. Si `ready=false`, no responde conflicto
+por el ámbito financiero: conserva las hojas certificables de los demás ámbitos
+y sustituye Financieros por una hoja textual pendiente, sin importes ni celdas
+numéricas. La diferencia es únicamente de disponibilidad parcial del libro
+general; no relaja la integridad financiera ni cambia el contrato de la
+exportación dedicada.
 
 Por redondeo a centimos, la ultima delegacion de un responsable puede recibir un
 ajuste maximo de centimos para garantizar:
@@ -293,10 +537,37 @@ La suma de comision financiera no requiere ajuste y se conserva exactamente.
 Cuando existe, `rounding_adjustment` se muestra en la tabla por delegacion y se
 cuenta en el diagnostico administrativo; no modifica las bases economicas.
 
-## Conciliacion de julio de 2026
+## Cancelaciones, regularizaciones y alcance de cierre
 
-Tras la sincronizacion acotada, la comparacion entre la SOQL de contraste y la
-replica local por `Opportunity.Id` dio:
+Esta fase no introduce una política nueva de cancelaciones,
+regularizaciones, anulaciones o compensaciones financieras. El scope
+Financieros congela las componentes existentes de ventas e incentivos; las
+componentes de cancelaciones y ajustes pertenecen al cierre de Comerciales y
+no se aplican automáticamente a las atribuciones VN/VO. No se reabre
+noviembre ni se invalidan candidatos o snapshots históricos por esta
+limitación. Cualquier regularización futura requiere una decisión de negocio,
+su propia evidencia y pruebas antes de incorporarse.
+
+En el contrato de cierre, `financials` exige únicamente las componentes
+`sales` e `incentives` de `CommercialCommissionClosureService`.
+`cancellations` y `adjustments` no son componentes del scope financiero en
+esta fase: siguen perteneciendo a Comerciales y no se convierten en una
+regularización financiera por el hecho de segmentar VN/VO.
+
+## Rendimiento e integridad operativa
+
+El dashboard carga todas las vigencias que intersectan el mes con una única
+consulta local y resuelve las fechas de operación en memoria; las pruebas
+sintéticas comprueban que no aparece una consulta por Opportunity. La
+exportación mantiene la autorización y los límites existentes y reutiliza un
+único payload de snapshot/live. Las mediciones realizadas son locales y
+orientativas, no un SLO productivo ni una carga representativa de Salesforce.
+
+## Evidencia historica — conciliacion de julio de 2026
+
+En una auditoria historica anterior a esta fase, tras una sincronizacion
+acotada, la comparacion entre la SOQL de contraste y la replica local por
+`Opportunity.Id` dio:
 
 - SOQL de contraste Salesforce: 680 IDs.
 - Replica local: los mismos 680 IDs.
@@ -381,19 +652,35 @@ se refrescaba. La diferencia aproximada observada era `105.128,40 EUR`
 (`718.638,40 - ~613.510`), pero el corte anterior de produccion no se conservo y
 no es posible atribuir honestamente esa cifra a una lista exacta de IDs.
 
-En local, al inicio de la auditoria faltaban los 680 IDs de julio. Tras el
-resync, la comparacion por ID y campos economicos dio cero diferencias. El
+En aquella auditoria historica, al inicio faltaban los 680 IDs de julio. Tras
+el resync de esa auditoria, la comparacion por ID y campos economicos dio cero
+diferencias. El
 segundo defecto era independiente: Irene/Nuria se seleccionaban por el owner
 comercial, por lo que la regla especial no cubria sus delegaciones completas.
 
-## Despliegue y verificacion
+## Esquema, verificacion y pendientes de activacion
 
-No hay migraciones ni variables de entorno nuevas.
+El cambio añade las migraciones locales
+`2026_12_15_090000_add_financial_vehicle_classification_to_salesforce_opportunities.php`
+y
+`2026_12_15_091000_create_commercial_commission_financial_attributions.php`.
+La primera agrega las columnas de staging e indices; la segunda crea la tabla
+de vigencias, claves unicas/indices y las dos atribuciones iniciales de Denisse.
+Las pruebas locales ejercitan la aplicación y rollback de ambas migraciones;
+no se ejecutaron migraciones productivas, despliegues ni sincronizaciones.
+El rollback comprobado es acotado: el `down` de la primera migración retira
+solo sus columnas e índices nuevos y el de la segunda elimina la tabla de
+atribuciones. No se elimina la tabla base `salesforce_opportunities` ni las
+tablas de cierre o snapshots; la prueba de migración verifica que esos
+artefactos compartidos permanecen y que la funcionalidad local puede
+reaplicarse.
 
-```bash
-php artisan optimize:clear
-php artisan salesforce:sync-opportunities --from=2026-07-01 --to=2026-08-01 -vvv
-```
+La variable `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` solo puede
+pasar a `true` despues de verificar el contrato externo y su mapeo. Esa
+verificacion debe comprobar, como minimo, API name, valores VN/VO, estado de
+financiacion, nulos, fecha/corte y cobertura por Opportunity; la implementacion
+actual no permite completar esos datos por conjetura. Hasta entonces, el
+dashboard de diciembre o posterior queda no listo y el XLSX/cierre se bloquea.
 
 Validar despues que el diagnostico de julio muestre 680 operaciones y los
 sumatorios anteriores. Si Salesforce cambia desde el corte auditado, comparar de
@@ -421,3 +708,37 @@ continúa separada de la autorización efectiva del cierre. Los permisos y gates
 server-side permanecen intactos. Este ajuste no modifica fuentes, fórmulas,
 objetivos, cierres, snapshots, tablas ni datos productivos y no requiere
 migración ni configuración nueva.
+La conciliacion historica de julio sigue siendo valida como evidencia del
+contrato financiero anterior; no certifica la nueva clasificacion VN/VO ni la
+sustitucion de Cristina. Una prueba sintetica con `contract_verified=true` solo
+comprueba la logica local y no acredita datos Salesforce o productivos.
+
+La operación futura de una sustitución o retorno debe pasar por una acción
+administrativa autorizada que invoque el servicio transaccional con cartera,
+segmento, fecha efectiva, beneficiario, motivo y actor. No existe en esta
+fase un formulario público ni se crea un ReportUser real para Denisse; una
+fecha de retorno no se ejecuta por defecto.
+
+La unidad de `Financieros detalle` queda rotulada explícitamente: los campos
+`Coeficiente incentivo bloque 1/2/3` conservan el decimal crudo de configuración
+(por ejemplo, `0.0125`), mientras la vista muestra ese coeficiente multiplicado
+por 100 como porcentaje. Los ratios se identifican con `%` y el bloque 2 usa
+`Financiado elegible B2` como denominador. La hoja histórica `Financieros` no
+se amplía ni se altera.
+
+## Estabilización de candidatos y atribución temporal — fase 3
+
+Un candidato financiero de diciembre de 2026 o posterior solo es válido si la
+configuración vigente mantiene `contract_verified=true` y el snapshot conserva
+los marcadores VN/VO, contadores de revisión y desglose exigidos. Si el flag se
+desactiva después de preparar el candidato, la pestaña general vacía el
+desglose económico, la auditoría no proyecta filas, la exportación dedicada
+devuelve conflicto y la exportación general representa Financieros como
+pendiente sin importes; la aprobación falla cerrado. Esta revalidación no se
+aplica a un snapshot definitivo histórico.
+
+Las vigencias se consultan una vez por informe y `activeIndex()` devuelve solo
+una atribución cuando la cartera/segmento no tiene solapamientos. Una transición
+debe partir de una fila ancla existente; se mantiene la transacción, el bloqueo
+de filas y la unicidad de fecha. No se ejecutaron migraciones, transiciones ni
+sincronizaciones productivas.

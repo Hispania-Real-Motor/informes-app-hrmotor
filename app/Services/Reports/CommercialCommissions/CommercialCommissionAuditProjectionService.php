@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports\CommercialCommissions;
 
+use App\Models\CommercialCommissionClosure;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -32,13 +33,25 @@ class CommercialCommissionAuditProjectionService
             $dashboard = $snapshot !== null
                 ? $this->snapshotDashboard($snapshot, $scope)
                 : $this->closures->buildLiveDashboard($monthKey, $scope, false);
-            $result['rows'] = $this->finalRows($dashboard, $scope);
-            $result['alerts'] = collect($result['rows'])->pluck('alert')->filter()->unique()->values()->all();
-            $result['global_issues'] = $scope === 'delegations'
-                ? collect($dashboard['delegation_global_issues'] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->unique()->values()->all()
-                : [];
-            if ($includeFinancialApprovalDetail && $scope === 'financials') {
-                $financialApprovalDashboard = $dashboard;
+            $financialAuditBlocked = false;
+            if ($scope === 'financials'
+                && ($statuses[$scope]['status'] ?? null) !== CommercialCommissionClosure::STATUS_DEFINITIVE
+                && $this->closures->financialDashboardIntegrityIssues($dashboard, $monthKey) !== []) {
+                $financialAuditBlocked = true;
+            }
+
+            if ($financialAuditBlocked) {
+                $result['available'] = false;
+                $result['warning'] = 'El bloque financiero no está disponible hasta preparar de nuevo el candidato.';
+            } else {
+                $result['rows'] = $this->finalRows($dashboard, $scope);
+                $result['alerts'] = collect($result['rows'])->pluck('alert')->filter()->unique()->values()->all();
+                $result['global_issues'] = $scope === 'delegations'
+                    ? collect($dashboard['delegation_global_issues'] ?? [])->map(fn (mixed $issue): string => trim((string) $issue))->filter()->unique()->values()->all()
+                    : [];
+                if ($includeFinancialApprovalDetail && $scope === 'financials') {
+                    $financialApprovalDashboard = $dashboard;
+                }
             }
         } catch (Throwable $exception) {
             Log::error('Bloque de auditoria de comisiones no disponible.', [

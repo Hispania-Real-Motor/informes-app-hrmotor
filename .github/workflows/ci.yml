@@ -221,6 +221,7 @@ jobs:
       SESSION_DRIVER: array
       QUEUE_CONNECTION: sync
       MAIL_MAILER: array
+      FINANCIAL_COMMISSION_CI_TEST: "1"
 
     steps:
       - name: Checkout
@@ -277,6 +278,9 @@ jobs:
 
       - name: Store manager roster importer MariaDB tests
         run: php artisan test --filter=StoreManagerTeamRosterEvidenceImportTest
+
+      - name: Financial attribution MariaDB concurrency tests
+        run: php artisan test tests/Integration/FinancialCommissionAttributionMariaDbTest.php
 
   stock-mariadb-10-6:
     name: stock-mariadb-10-6
@@ -475,6 +479,7 @@ jobs:
       SESSION_DRIVER: array
       QUEUE_CONNECTION: sync
       MAIL_MAILER: array
+      FINANCIAL_COMMISSION_CI_TEST: "1"
 
     steps:
       - name: Checkout
@@ -521,3 +526,6 @@ jobs:
 
       - name: October provisional MySQL strict-order test
         run: php artisan test --filter=test_october_endpoints_apply_observed_call_and_contact_center_delegations_only_to_accredited_owners
+
+      - name: Financial attribution MySQL concurrency tests
+        run: php artisan test tests/Integration/FinancialCommissionAttributionMariaDbTest.php

@@ -5,6 +5,7 @@ namespace App\Services\Reports\ReservationsSales\Sync;
 use App\Models\LeadRaw;
 use App\Models\SalesforceLead;
 use App\Models\SalesforceOpportunity;
+use App\Services\Reports\FinancialCommissions\FinancialVehicleClassificationResolver;
 use App\Services\Reports\ReservasVentas\OpportunityPortalNormalizer;
 use App\Services\Salesforce\SalesforceClient;
 use App\Services\Salesforce\SalesforceLeadFieldResolver;
@@ -36,6 +37,7 @@ class SalesforceOpportunitySyncService
         private readonly OpportunityPortalNormalizer $portalNormalizer,
         private readonly SalesforceLeadFieldResolver $leadFieldResolver,
         private readonly SalesforcePhoneNormalizer $phoneNormalizer = new SalesforcePhoneNormalizer,
+        private readonly FinancialVehicleClassificationResolver $financialVehicleClassification = new FinancialVehicleClassificationResolver,
     ) {}
 
     public function sync(CarbonInterface $periodStart, CarbonInterface $periodEnd, bool $modifiedOnly = false): array
@@ -280,6 +282,7 @@ SELECT
     OPO_BUS_Vehiculo_a_tasar__r.PRO_TEX_Matricula__c,
     OPP_BUS_Vehiculo_de_interes__c,
     OPP_BUS_Vehiculo_de_interes__r.Name,
+    OPP_BUS_Vehiculo_de_interes__r.Family,
     OPP_BUS_Vehiculo_de_interes__r.PRO_DIV_Precio_de_venta__c,
     OPP_BUS_Vehiculo_de_interes__r.PRO_DIV_Precio_de_compra__c,
     OPP_BUS_Vehiculo_de_interes__r.Plan_Auto_Plus__c,
@@ -387,6 +390,8 @@ SOQL;
                 'interest_rate' => data_get($record, 'Inter_s_elegido__c'),
                 'financial_zone' => data_get($record, 'zona_financiera__c'),
                 'opportunity_record_type_formula' => data_get($record, 'Tipo_de_registro_oportunidad__c'),
+                'financial_vehicle_segment' => $this->financialVehicleSegment($record),
+                'financial_financing_status' => $this->financialFinancingStatus($record),
                 'financing_paid' => $this->salesforceValue($record, 'Financiaci_n_pagada__c'),
                 'financing_paid_date' => data_get($record, 'Fecha_pagada_financiacion__c'),
                 'financed_amount_ratio' => $this->salesforceValue($record, 'Porcentaje_del_importe_financiado__c'),
@@ -550,6 +555,18 @@ SOQL;
         }
 
         return data_get($record, $key);
+    }
+
+    private function financialVehicleSegment(array $record): ?string
+    {
+        return $this->financialVehicleClassification->segment($record);
+    }
+
+    private function financialFinancingStatus(array $record): ?string
+    {
+        return $this->financialVehicleClassification->financingStatus(
+            $this->salesforceValue($record, 'Importe_financiado__c'),
+        );
     }
 
     private function queryLeads(array $emails, array $phones): array

@@ -141,6 +141,27 @@ class CommercialCommissionDashboardController extends Controller
         }
         if ($closureSnapshot !== null && $closureScope === 'financials') {
             $financialSnapshot = $closureSnapshot['financials'] ?? null;
+            if (is_array($financialSnapshot)
+                && ($commissionClosure['status'] ?? null) !== CommercialCommissionClosure::STATUS_DEFINITIVE) {
+                $snapshotIssues = $closureService->financialDashboardIntegrityIssues($financialSnapshot, $payload['month']);
+                if ($snapshotIssues !== []) {
+                    $existingIssues = is_array($financialSnapshot['issues'] ?? null)
+                        ? $financialSnapshot['issues']
+                        : [];
+                    $financialSnapshot = [
+                        ...$financialSnapshot,
+                        'ready' => false,
+                        'issues' => array_values(array_unique([
+                            ...$existingIssues,
+                            ...$snapshotIssues,
+                        ])),
+                        'summary_rows' => [],
+                        'segment_summary_rows' => [],
+                        'delegation_rows' => [],
+                        'detail_rows' => [],
+                    ];
+                }
+            }
         }
         if ($closureSnapshot !== null && $closureScope === 'call_center') {
             $callCenterSnapshot = $closureSnapshot['call_center'] ?? null;
@@ -722,10 +743,14 @@ class CommercialCommissionDashboardController extends Controller
         SimpleXlsxWorkbookWriter $workbookWriter,
         AreaRestrictedCommissionScope $areaScope,
         CommercialCommissionClosureService $closureService,
+        CommissionMonthResolver $monthResolver,
     ) {
         abort_unless(ReportUserAccess::canViewCommercialCommissions($request), 403);
-        abort_unless(ReportUserAccess::canExportReport($request, 'commercial-commissions'), 403);
-        abort_if(ReportUserAccess::isCommissionAuditor($request), 403);
+        if (ReportUserAccess::isCommissionAuditor($request)) {
+            abort_unless(ReportUserAccess::canExportFinancialCommissions($request), 403);
+        } else {
+            abort_unless(ReportUserAccess::canExportReport($request, 'commercial-commissions'), 403);
+        }
         $role = ReportUserAccess::role($request);
         $isAreaRestricted = ReportUserAccess::isAreaManager($request);
         $areaZoneLabel = ReportUserAccess::areaZoneLabel($request);
@@ -738,7 +763,7 @@ class CommercialCommissionDashboardController extends Controller
             @set_time_limit(120);
 
             $sheets = [];
-            if ($role === ReportUser::ROLE_FINANCIAL) {
+            if (in_array($role, [ReportUser::ROLE_FINANCIAL, ReportUser::ROLE_COMMISSION_AUDITOR], true)) {
                 $financialExport = $closureService->financialExportPayload($request->query('month'));
                 abort_unless($financialExport['ready'], 409, implode(' | ', $financialExport['issues']));
                 $month = $financialExport['month'];
@@ -1454,15 +1479,9 @@ class CommercialCommissionDashboardController extends Controller
     private function financialExportSheets(array $financialExport): array
     {
         if (($financialExport['ready'] ?? false) !== true) {
-            return [[
-                'name' => 'Financieros',
-                'metadata' => [
-                    ['label' => 'Estado', 'value' => 'No disponible · pendiente de certificación'],
-                    ['label' => 'Motivo', 'value' => implode(' | ', $financialExport['issues'] ?? [])],
-                ],
-                'headers' => ['Responsable/Zona financiera', 'Comision final'],
-                'rows' => [['No disponible · pendiente de certificación', 'Sin importe económico']],
-            ]];
+            return [$this->financialUnavailableSheet([
+                'month' => $financialExport['month'] ?? '-',
+            ])];
         }
 
         $payload = is_array($financialExport['payload'] ?? null) ? $financialExport['payload'] : [];
@@ -1473,12 +1492,42 @@ class CommercialCommissionDashboardController extends Controller
             'summary_label',
             'final_commission',
         )];
+
+        $hasSegmentBreakdown = collect($payload['segment_summary_rows'] ?? [])->isNotEmpty();
+        $hasOperationDetail = collect($payload['detail_rows'] ?? [])->isNotEmpty();
+        $vnVoSheet = $this->financialVnVoSheet($financialExport, $payload);
+
+        if ($hasSegmentBreakdown) {
+            $sheets[] = $this->financialBreakdownSheet($payload);
+            if ($hasOperationDetail) {
+                $sheets[] = $this->financialDetailSheet($payload);
+            }
+            if ($vnVoSheet !== null) {
+                $sheets[] = $vnVoSheet;
+            }
+        } else {
+            if ($vnVoSheet !== null) {
+                $sheets[] = $vnVoSheet;
+            }
+            if ($hasOperationDetail) {
+                $sheets[] = $this->financialDetailSheet($payload);
+            }
+        }
+
+        return $sheets;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function financialVnVoSheet(array $financialExport, array $payload): ?array
+    {
         $detailRows = collect($payload['vn_vo_rows'] ?? $payload['detail_rows'] ?? [])
             ->filter(fn (mixed $row): bool => is_array($row))
             ->map(function (array $row): array {
                 $classification = trim((string) ($row['vehicle_classification']
                     ?? $row['vn_vo_classification']
                     ?? $row['vn_vo']
+                    ?? $row['segment_label']
+                    ?? $row['segment']
                     ?? ''));
 
                 return [
@@ -1497,10 +1546,10 @@ class CommercialCommissionDashboardController extends Controller
             ->all();
 
         if ($detailRows === []) {
-            return $sheets;
+            return null;
         }
 
-        $sheets[] = [
+        return [
             'name' => 'Financieros VN VO',
             'metadata' => [
                 ['label' => 'Fuente', 'value' => match ($financialExport['source'] ?? null) {
@@ -1517,8 +1566,147 @@ class CommercialCommissionDashboardController extends Controller
             'rows' => $detailRows,
             'column_formats' => [5 => 'currency', 6 => 'currency', 7 => 'currency', 8 => 'currency'],
         ];
+    }
 
-        return $sheets;
+    /** @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string>>} */
+    private function financialUnavailableSheet(array $payload): array
+    {
+        return [
+            'name' => 'Financieros',
+            'headers' => ['Estado financiero (pendiente de certificación)', 'Periodo', 'Detalle · Sin importe económico'],
+            'rows' => [[
+                'Pendiente de certificación',
+                (string) ($payload['month'] ?? '-'),
+                'No disponible: no se exportan importes ni desglose financiero.',
+            ]],
+        ];
+    }
+
+    /** @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string|float>>} */
+    private function financialBreakdownSheet(array $payload): array
+    {
+        $money = static fn (mixed $value): float => round((float) ($value ?? 0), 2);
+        $percent = static fn (mixed $value): float|string => is_numeric($value) ? round((float) $value, 4) : '-';
+        $rows = [];
+
+        foreach ($payload['segment_summary_rows'] ?? [] as $row) {
+            $rows[] = [
+                (string) ($payload['month'] ?? '-'),
+                'Segmento',
+                (string) ($row['summary_label'] ?? '-'),
+                (string) ($row['original_responsible_label'] ?? '-'),
+                (string) ($row['segment_label'] ?? $row['segment'] ?? '-'),
+                (string) ($row['portfolio_label'] ?? '-'),
+                '-',
+                (string) ($row['commission_mode'] ?? '-'),
+                $percent(((float) ($row['special_responsible_percent'] ?? 0)) * 100),
+                (int) ($row['operations_count'] ?? 0),
+                $money($row['amount_total'] ?? 0),
+                $money($row['amount_financed'] ?? 0),
+                $money($row['profitability_eligible_amount_financed'] ?? 0),
+                $percent($row['financed_percentage'] ?? null),
+                $money($row['financial_commission_total'] ?? 0),
+                $money($row['financial_discount_total'] ?? 0),
+                $money($row['net_commission'] ?? 0),
+                $percent($row['financed_incentive'] ?? null),
+                $money($row['block_1_commission'] ?? 0),
+                $percent($row['profitability_percentage'] ?? null),
+                $percent($row['profitability_incentive'] ?? null),
+                $money($row['block_2_commission'] ?? 0),
+                $money($row['premium_guarantee_total'] ?? 0),
+                $percent($row['guarantee_percentage'] ?? null),
+                $percent($row['guarantee_incentive'] ?? null),
+                $money($row['block_3_commission'] ?? 0),
+                $money($row['final_commission'] ?? 0),
+                'Desglose de segmento; no sumar con Total responsable, delegaciones ni detalle.',
+            ];
+        }
+
+        foreach ($payload['delegation_rows'] ?? [] as $row) {
+            $rows[] = [
+                (string) ($payload['month'] ?? '-'),
+                'Delegación',
+                (string) ($row['summary_label'] ?? '-'),
+                (string) ($row['original_responsible_label'] ?? '-'),
+                (string) ($row['segment_label'] ?? $row['segment'] ?? '-'),
+                (string) ($row['portfolio_label'] ?? '-'),
+                (string) ($row['delegation_name'] ?? '-'),
+                (string) ($row['commission_mode'] ?? '-'),
+                $percent(((float) ($row['special_responsible_percent'] ?? 0)) * 100),
+                (int) ($row['operations_count'] ?? 0),
+                $money($row['amount_total'] ?? 0),
+                $money($row['amount_financed'] ?? 0),
+                $money($row['profitability_eligible_amount_financed'] ?? 0),
+                $percent($row['financed_percentage'] ?? null),
+                $money($row['financial_commission_total'] ?? 0),
+                $money($row['financial_discount_total'] ?? 0),
+                $money($row['net_commission'] ?? 0),
+                $percent($row['financed_incentive'] ?? null),
+                $money($row['block_1_commission'] ?? 0),
+                $percent($row['profitability_percentage'] ?? null),
+                $percent($row['profitability_incentive'] ?? null),
+                $money($row['block_2_commission'] ?? 0),
+                $money($row['premium_guarantee_total'] ?? 0),
+                $percent($row['guarantee_percentage'] ?? null),
+                $percent($row['guarantee_incentive'] ?? null),
+                $money($row['block_3_commission'] ?? 0),
+                $money($row['final_commission'] ?? 0),
+                'Desglose de delegación; no sumar con Total responsable, segmentos ni detalle. IDs: '.implode(', ', $row['opportunity_ids'] ?? []),
+            ];
+        }
+
+        return [
+            'name' => 'Financieros detalle',
+            'headers' => [
+                'Periodo', 'Tipo de fila', 'Responsable efectivo', 'Responsable original', 'Segmento', 'Cartera', 'Delegacion',
+                'Regla/mode', '% regla especial', 'Ops.', 'Imp. total', 'Imp. financiado', 'Financiado elegible B2', '% financiado',
+                'Com. financiera', 'Desc. financiera', 'Com. neta', 'Coeficiente incentivo bloque 1', 'Bloque 1',
+                '% rentabilidad (elegible B2)', 'Coeficiente incentivo bloque 2', 'Bloque 2', 'Garantia', '% garantias',
+                'Coeficiente incentivo bloque 3', 'Bloque 3', 'Comision final',
+                'Opportunity IDs / Observaciones',
+            ],
+            'rows' => $rows,
+        ];
+    }
+
+    /** @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string|float>>} */
+    private function financialDetailSheet(array $payload): array
+    {
+        return [
+            'name' => 'Detalle financieros',
+            'headers' => [
+                'Periodo', 'Responsable efectivo', 'Email responsable', 'Responsable original', 'Segmento', 'Cartera original', 'Delegacion',
+                'Opportunity ID', 'Opportunity', 'Estado clasificación', 'Estado financiación',
+                'Tipo interes', 'Estado bloque 2', 'Imp. total', 'Imp. financiado',
+                'Com. financiera', 'Desc. financiera', 'Garantia', 'Vigencia atribucion',
+            ],
+            'rows' => collect($payload['detail_rows'] ?? [])->map(function (array $row) use ($payload): array {
+                $from = $row['attribution_effective_from'] ?? null;
+                $until = $row['attribution_effective_until'] ?? null;
+
+                return [
+                    (string) ($payload['month'] ?? '-'),
+                    (string) ($row['summary_label'] ?? '-'),
+                    (string) ($row['responsible_email'] ?? '-'),
+                    (string) ($row['original_responsible_label'] ?? '-'),
+                    (string) ($row['segment_label'] ?? $row['segment'] ?? 'Histórico'),
+                    (string) ($row['portfolio_label'] ?? $row['original_responsible_label'] ?? '-'),
+                    (string) ($row['delegation_name'] ?? '-'),
+                    (string) ($row['opportunity_id'] ?? '-'),
+                    (string) ($row['opportunity_name'] ?? '-'),
+                    (bool) ($row['vehicle_classification_review'] ?? false) ? 'Revisión' : 'OK',
+                    (string) ($row['financial_financing_status'] ?? '-'),
+                    (string) (($row['interest_rate'] ?? '') !== '' ? $row['interest_rate'] : '-'),
+                    (string) ($row['profitability_reason'] ?? '-'),
+                    round((float) ($row['amount_total'] ?? 0), 2),
+                    round((float) ($row['amount_financed'] ?? 0), 2),
+                    round((float) ($row['financial_commission'] ?? 0), 2),
+                    round((float) ($row['financial_discount'] ?? 0), 2),
+                    round((float) ($row['premium_guarantee'] ?? 0), 2),
+                    $from === null ? '-' : $from.' → '.($until ?? 'abierta'),
+                ];
+            })->values()->all(),
+        ];
     }
 
     /** @param array<int, array<string, mixed>> $rows */

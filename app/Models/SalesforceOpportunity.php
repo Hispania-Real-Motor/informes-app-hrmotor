@@ -49,6 +49,8 @@ class SalesforceOpportunity extends Model
         'interest_rate',
         'financial_zone',
         'opportunity_record_type_formula',
+        'financial_vehicle_segment',
+        'financial_financing_status',
         'financing_paid',
         'financing_paid_date',
         'financed_amount_ratio',

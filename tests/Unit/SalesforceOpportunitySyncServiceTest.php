@@ -37,7 +37,174 @@ class SalesforceOpportunitySyncServiceTest extends TestCase
         $this->assertStringContainsString('LastModifiedDate < 2026-08-26T00:00:00Z', $soql);
         $this->assertStringContainsString('OPO_FEC_Fecha_de_reserva__c', $soql);
         $this->assertStringContainsString('Fecha_firma_contrato__c', $soql);
+        $this->assertStringContainsString('OPP_BUS_Vehiculo_de_interes__r.Family', $soql);
         $this->assertStringNotContainsString('CloseDate AS cancellation', $soql);
+    }
+
+    public function test_sync_persiste_family_y_estado_de_financiacion_sin_heuristicas_y_es_idempotente(): void
+    {
+        config()->set('commercial_commissions.financial_vehicle_classification.product_family_values.vo', ['VO_PICKLIST_CONTRACT_TEST']);
+        $client = new class extends SalesforceClient
+        {
+            public array $records = [];
+
+            public function __construct() {}
+
+            public function query(string $soql): array
+            {
+                return $this->records;
+            }
+        };
+        $client->records = [
+            [
+                'Id' => '006-family-vn',
+                'Name' => 'VN financiado',
+                'CreatedDate' => '2026-12-01T10:00:00.000+0000',
+                'LastModifiedDate' => '2026-12-01T10:00:00.000+0000',
+                'StageName' => 'Contrato',
+                'RecordType' => ['Name' => 'Venta'],
+                'Importe_financiado__c' => '1000.00',
+                'OPP_BUS_Vehiculo_de_interes__r' => ['Family' => 'Nuevo'],
+                'Account' => [],
+            ],
+            [
+                'Id' => '006-family-vo',
+                'Name' => 'VO configurado',
+                'CreatedDate' => '2026-12-02T10:00:00.000+0000',
+                'LastModifiedDate' => '2026-12-02T10:00:00.000+0000',
+                'StageName' => 'Contrato',
+                'RecordType' => ['Name' => 'Venta'],
+                'Importe_financiado__c' => 0,
+                'OPP_BUS_Vehiculo_de_interes__r' => ['Family' => 'VO_PICKLIST_CONTRACT_TEST'],
+                'Account' => [],
+            ],
+            [
+                'Id' => '006-family-unknown',
+                'Name' => 'Family desconocida',
+                'CreatedDate' => '2026-12-03T10:00:00.000+0000',
+                'LastModifiedDate' => '2026-12-03T10:00:00.000+0000',
+                'StageName' => 'Contrato',
+                'RecordType' => ['Name' => 'Venta'],
+                'Importe_financiado__c' => -10,
+                'OPP_BUS_Vehiculo_de_interes__r' => ['Family' => 'Familia no verificada'],
+                'Account' => [],
+            ],
+            [
+                'Id' => '006-family-null',
+                'Name' => 'Sin Product2',
+                'CreatedDate' => '2026-12-04T10:00:00.000+0000',
+                'LastModifiedDate' => '2026-12-04T10:00:00.000+0000',
+                'StageName' => 'Contrato',
+                'RecordType' => ['Name' => 'Venta'],
+                'Importe_financiado__c' => null,
+                'Account' => [],
+            ],
+        ];
+
+        $service = $this->service($client);
+        $service->syncBySalesforceIds(array_column($client->records, 'Id'));
+
+        $this->assertDatabaseHas('salesforce_opportunities', [
+            'salesforce_id' => '006-family-vn',
+            'financial_vehicle_segment' => 'vn',
+            'financial_financing_status' => 'financed',
+        ]);
+        $this->assertDatabaseHas('salesforce_opportunities', [
+            'salesforce_id' => '006-family-vo',
+            'financial_vehicle_segment' => 'vo',
+            'financial_financing_status' => 'not_financed',
+        ]);
+        $this->assertDatabaseHas('salesforce_opportunities', [
+            'salesforce_id' => '006-family-unknown',
+            'financial_vehicle_segment' => null,
+            'financial_financing_status' => null,
+        ]);
+        $this->assertDatabaseHas('salesforce_opportunities', [
+            'salesforce_id' => '006-family-null',
+            'financial_vehicle_segment' => null,
+            'financial_financing_status' => null,
+        ]);
+
+        $this->assertSame(
+            'Nuevo',
+            data_get(SalesforceOpportunity::query()->where('salesforce_id', '006-family-vn')->firstOrFail()->raw_payload, 'OPP_BUS_Vehiculo_de_interes__r.Family'),
+        );
+
+        $service->syncBySalesforceIds(array_column($client->records, 'Id'));
+        $this->assertDatabaseCount('salesforce_opportunities', 4);
+    }
+
+    public function test_sync_aplica_el_contrato_real_de_family_incluido_vacio_y_deja_pendientes_los_no_verificados(): void
+    {
+        $client = new class extends SalesforceClient
+        {
+            public array $records = [];
+
+            public function __construct() {}
+
+            public function query(string $soql): array
+            {
+                return $this->records;
+            }
+        };
+
+        $families = [
+            ['id' => '006-family-real-vn', 'family' => ' Nuevo ', 'amount' => 1000, 'expected_segment' => 'vn', 'expected_status' => 'financed'],
+            ['id' => '006-family-real-ocasion', 'family' => 'Ocasión', 'amount' => 0, 'expected_segment' => 'vo', 'expected_status' => 'not_financed'],
+            ['id' => '006-family-real-seminuevo', 'family' => 'SEMINUEVO', 'amount' => 2500, 'expected_segment' => 'vo', 'expected_status' => 'financed'],
+            ['id' => '006-family-real-empty', 'family' => null, 'amount' => 0, 'expected_segment' => 'vo', 'expected_status' => 'not_financed'],
+            ['id' => '006-family-real-moto', 'family' => 'Moto', 'amount' => 500, 'expected_segment' => null, 'expected_status' => 'financed'],
+            ['id' => '006-family-real-no-vehicle', 'family' => '__absent__', 'amount' => 500, 'expected_segment' => null, 'expected_status' => 'financed'],
+            ['id' => '006-family-real-incomplete', 'family' => '__missing__', 'amount' => 500, 'expected_segment' => null, 'expected_status' => 'financed'],
+        ];
+
+        $client->records = array_map(function (array $case): array {
+            $record = [
+                'Id' => $case['id'],
+                'Name' => $case['id'],
+                'CreatedDate' => '2026-12-01T10:00:00.000+0000',
+                'LastModifiedDate' => '2026-12-01T10:00:00.000+0000',
+                'StageName' => 'Contrato',
+                'RecordType' => ['Name' => 'Venta'],
+                'Importe_financiado__c' => $case['amount'],
+                'OPP_BUS_Vehiculo_de_interes__c' => '01t-'.$case['id'],
+                'Account' => [],
+            ];
+
+            if ($case['family'] !== '__absent__') {
+                $record['OPP_BUS_Vehiculo_de_interes__r'] = $case['family'] === '__missing__'
+                    ? ['Name' => 'Product2 incompleto']
+                    : ['Name' => 'Product2 '.$case['id'], 'Family' => $case['family']];
+            } else {
+                $record['OPP_BUS_Vehiculo_de_interes__c'] = null;
+            }
+
+            return $record;
+        }, $families);
+
+        $service = $this->service($client);
+        $service->syncBySalesforceIds(array_column($client->records, 'Id'));
+
+        foreach ($families as $case) {
+            $stored = SalesforceOpportunity::query()
+                ->where('salesforce_id', $case['id'])
+                ->firstOrFail();
+
+            $this->assertSame($case['expected_segment'], $stored->financial_vehicle_segment, $case['id']);
+            $this->assertSame($case['expected_status'], $stored->financial_financing_status, $case['id']);
+        }
+
+        $client->records[0]['OPP_BUS_Vehiculo_de_interes__r']['Family'] = 'Seminuevo';
+        $service->syncBySalesforceIds(array_column($client->records, 'Id'));
+        $this->assertDatabaseHas('salesforce_opportunities', [
+            'salesforce_id' => '006-family-real-vn',
+            'financial_vehicle_segment' => 'vo',
+        ]);
+
+        $this->assertSame(
+            null,
+            data_get(SalesforceOpportunity::query()->where('salesforce_id', '006-family-real-empty')->firstOrFail()->raw_payload, 'OPP_BUS_Vehiculo_de_interes__r.Family'),
+        );
     }
 
     public function test_sync_marca_borrado_confirmado_por_query_all_sin_borrar_la_fila(): void

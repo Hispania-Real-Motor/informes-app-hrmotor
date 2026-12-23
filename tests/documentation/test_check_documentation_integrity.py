@@ -592,6 +592,22 @@ class IntegrityTests(unittest.TestCase):
         self.assertIn("image: mariadb:11", workflow)
         self.assertIn("image: mysql:8.4", workflow)
 
+    def test_financial_attribution_concurrency_runs_on_real_mysql_and_mariadb(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        command = "php artisan test tests/Integration/FinancialCommissionAttributionMariaDbTest.php"
+
+        self.assertEqual(2, workflow.count(command))
+        self.assertEqual(2, workflow.count('FINANCIAL_COMMISSION_CI_TEST: "1"'))
+        self.assertIn("Financial attribution MariaDB concurrency tests", workflow)
+        self.assertIn("Financial attribution MySQL concurrency tests", workflow)
+        self.assertIn("image: mariadb:11", workflow)
+        self.assertIn("image: mysql:8.4", workflow)
+
+        integration_test = (ROOT / "tests/Integration/FinancialCommissionAttributionMariaDbTest.php").read_text(encoding="utf-8")
+        self.assertIn("new Process", integration_test)
+        self.assertIn("test_transition_without_an_anchor_fails_closed_without_writing_a_period", integration_test)
+        self.assertIn("test_failed_transition_rolls_back_and_a_retry_preserves_non_overlapping_history", integration_test)
+
     def test_unexpected_git_status_fails_closed(self) -> None:
         errors = self.check([checker.Change("U", checker.DOCS["calls"])], updated())
         self.assertIn("Estado Git", " ".join(errors))

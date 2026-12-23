@@ -1,5 +1,306 @@
 # Handoff para agentes
 
+## PR #200 — integración definitiva del contrato Family y financiación — 2026-12-24
+
+### Estado de la tarea
+
+La rama de trabajo es `codex/phase4-main-integration` en el worktree existente
+`phase3-integration`; la PR #200 sigue abierta y en draft. Se integró la
+clasificación desde la relación ya consultada de Opportunity sin crear otra
+PR, worktree, campo Salesforce, usuario, aprobador o sincronización productiva.
+La rama incorporó `origin/main` en `549469e3` antes de esta corrección.
+
+### Implementación y límites
+
+- `SalesforceOpportunitySyncService` selecciona
+  `OPP_BUS_Vehiculo_de_interes__c`, `OPP_BUS_Vehiculo_de_interes__r.Name` y
+  `OPP_BUS_Vehiculo_de_interes__r.Family` en la SOQL existente y conserva el
+  valor original en `raw_payload`.
+- `FinancialVehicleClassificationResolver` centraliza `Nuevo` → `vn`,
+  `Ocasión`/`Seminuevo` → `vo` y Family nulo/vacío → `vo` solo con relación
+  Product2 recuperada. `Moto`, `Renting`, `Depósito`, desconocido, relación
+  incompleta o sin vehículo queda pendiente; no se usan heurísticas.
+- `Importe_financiado__c` produce `financed`/`not_financed`/pendiente según
+  positivo/cero explícito/nulo-negativo-inválido. `Financiaci_n_pagada__c` no
+  participa.
+- El diagnóstico consume `FinancialCommissionDashboardService::diagnosticRows()`
+  y comparte universo, filtros, atribución temporal y exclusiones con la
+  pantalla; solo añade razones de Family desde `raw_payload`.
+- VN no financiada se excluye antes de exigir campos económicos únicamente con
+  importe financiado numérico igual a cero. Las contradicciones permanecen
+  bloqueadas y no se convierten en cero.
+- La atribución temporal, las fórmulas, los tramos, los permisos, los cierres,
+  los candidatos y los snapshots definitivos no se reinterpretan. El
+  diagnóstico es read-only y no realiza llamadas Salesforce.
+
+### Operación pendiente y certificación
+
+Para un periodo abierto autorizado, el procedimiento es ejecutar el
+sincronizador existente con el rango civil exacto, por ejemplo
+`php artisan salesforce:sync-opportunities --from=2026-12-01 --to=2027-01-01 --debug-soql`,
+revisar el `ReportSyncRun`, ejecutar
+`php artisan reports:diagnose-financial-vehicle-classification --month=2026-12 --json`
+y conciliar por Opportunity ID. No se deben usar `--fresh` ni `--all-history`,
+ni tocar un snapshot definitivo. Para cambios de Family que no actualicen
+`Opportunity.LastModifiedDate` debe repetirse el rango completo sin `--modified`;
+el modo por periodo relee alta/reserva/firma. `--modified` solo cubre cambios
+descubiertos por `LastModifiedDate`.
+
+El flag `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` permanece en
+`false`; no restaura la lógica anterior ni autoriza la sincronización. Antes de
+activarlo se necesita evidencia Salesforce autorizada del valor VO real,
+conciliación económica completa, revisión del primer candidato, aprobación del
+responsable y un rollback de código/configuración compatible. Esta PR no hace
+ninguna de esas acciones en producción.
+
+### Evidencia documental
+
+Se actualizaron los documentos de Comisiones Financieras, Comisiones, matriz,
+decisiones y este handoff. El agente personalizado
+`report_docs_maintainer` no devolvió una revisión utilizable dentro del tiempo
+disponible; se aplicó el procedimiento documental como fallback del agente
+principal y se revisó el diff funcional/documental. No se afirma una
+delegación efectiva.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions
+Docs-Matrix-Reason: la fuente de clasificación y el diagnóstico del informe financiero usan el contrato Product2.Family real, el resolver central y el mismo universo del dashboard, manteniendo el bloqueo hasta la certificación operativa.
+Docs-Matrix-Evidence: ["app/Services/Reports/ReservationsSales/Sync/SalesforceOpportunitySyncService.php", "app/Services/Reports/FinancialCommissions/FinancialVehicleClassificationResolver.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "tests/Unit/FinancialVehicleClassificationResolverTest.php", "tests/Unit/SalesforceOpportunitySyncServiceTest.php"]
+Docs-Outside-Paths: []
+Docs-Outside-Reason: no se modifican rutas ajenas a los informes; el sincronizador compartido se documenta como fuente de Comisiones y se conservan los contratos de los demás consumidores.
+Docs-Outside-Evidence: app/Services/Reports/ReservationsSales/Sync/SalesforceOpportunitySyncService.php
+
+### Pruebas y restricciones
+
+Pruebas focalizadas ejecutadas en el entorno aislado: resolver
+`3/3` (21 assertions), sincronizador `24/24` (180), diagnóstico `2/2` (21),
+dashboard financiero `105/105` (1.012), scopes `31/31` (297), seguridad
+`13/13` (103), cierres `33/33` (265), atribución `9/9` (22), migraciones
+financieras en SQLite efímero `2/2` (16) y Reservas/Ventas compartido
+`85/85` (1.452). Pint, PHP lint de los archivos afectados,
+`git diff --check` y `npm run verify:assets` también pasaron. No se ejecutó
+build Vite porque no cambió ningún input frontend.
+
+La suite completa local histórica terminó con `2.242` tests, `2.213` pasados y
+fallos concentrados en monitores/tareas operativas y correo; no afectan a las
+rutas financieras ni al sincronizador modificado y requieren diagnóstico
+separado de infraestructura/configuración. En esta revisión, el validador
+documental no pudo ejecutarse localmente porque el entorno carece de
+`python`/`py`; `docs-integrity` remoto queda como verificación obligatoria.
+
+No se han ejecutado migraciones productivas, sincronizaciones Salesforce,
+despliegues, regularizaciones reales ni cambios en snapshots definitivos.
+
+## Fase 4 — integración sobre `origin/main` actualizado y cierre de auditoría — 2026-12-21
+
+### Estado de la integración
+
+Se ejecutó `git fetch origin main` antes de integrar y se verificó
+`origin/main` en `ef97e64031cdea99479f06297a129c421f21f007`. La rama final es
+`codex/phase4-main-integration`, creada sobre ese SHA en el worktree existente
+`phase3-integration`. Las ramas `codex/phase3-main-integration` en
+`53b9e70e47399d5ad671cb0fda13ef913e063356` y
+`codex/financial-commissions-denisse` en
+`8716961a62a5730ac79d153073dd97ca9368d5b1` permanecen intactas.
+
+La implementación financiera se integró mediante un merge normal controlado,
+sin cherry-pick ciego ni sobrescritura de archivos completos. El commit local
+de integración es `84a7a4a9` antes de este bloque documental. Se resolvieron
+conflictos en `CommercialCommissionClosureService.php` y en cuatro documentos;
+el servicio conserva tanto la compatibilidad de fórmula y organización de
+`main` como la integridad específica de Financieros VN/VO. No se hizo push,
+merge a `main`, despliegue ni reescritura de historia.
+
+### Alcance funcional conservado
+
+- Desde diciembre de 2026, VN financiada se atribuye a Denisse; VN no financiada
+  no se transforma en VO y los casos contradictorios quedan en revisión.
+- La sustitución de Cristina se limita a su cartera VO; las demás carteras VO
+  conservan su responsable y Cristina permanece como responsable original para
+  auditoría.
+- VN y VO mantienen índices, ratios y tramos independientes. El consolidado es
+  informativo y no recalcula incentivos ni selecciona coeficientes.
+- La sustitución no tiene retorno automático; una transición futura exige una
+  acción administrativa autorizada con fecha efectiva, motivo, actor y cartera.
+- El flag `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` continúa en
+  `false` por defecto. No se inventó API name, no se activó la clasificación y
+  no hubo sincronización Salesforce.
+- Las aprobaciones, exportaciones, auditoría, permisos y candidatos financieros
+  siguen fail-closed. Los snapshots definitivos históricos no se reinterpretan.
+  La política de regularizaciones permanece como decisión pendiente, sin reglas
+  nuevas en esta fase.
+
+### Archivos funcionales y documentales incluidos
+
+Se conservaron los cambios concurrentes de `main` y se añadieron los archivos
+financieros de la fase anterior en estos grupos: dashboard y cierre de
+Comisiones, servicios de atribución y dashboard financiero, modelo y dos
+migraciones de staging/atribuciones, permisos de acceso, configuración,
+partial Blade financiero, pruebas de dashboard/cierre/aprobador/migración/
+atribución, `public/build/manifest.json` y el CSS generado, además de
+`docs/Calculo_comisiones_comerciales.txt`, los cuatro documentos de informe y
+la matriz de trazabilidad. `PROJECT_CONTEXT.md` no se modifica: no cambia la
+arquitectura general ni una convención transversal.
+
+Por el mapeo compartido de `SalesforceOpportunity`, también se documentó el
+aislamiento sin impacto en `docs/informe-campanas.md`,
+`docs/informe-reservas-ventas.md` y `docs/informe-stock.md`: no cambian sus
+fuentes, universos, filtros, cálculos, cierres, snapshots, permisos ni
+exportaciones.
+
+### Base de datos, seguridad y rendimiento
+
+Las únicas migraciones financieras son las ya introducidas por la rama de
+Denisse: columnas de clasificación local e índices en
+`salesforce_opportunities`, y la tabla de vigencias
+`commercial_commission_financial_attributions` con unicidad e índices. Se
+validaron sus `up`/`down` en SQLite efímero mediante 2 tests; no se ejecutaron
+migraciones persistentes ni se tocaron cierres, snapshots o datos productivos.
+
+La lectura carga las vigencias una vez por periodo y resuelve en memoria; las
+transiciones mantienen transacción, bloqueo `lockForUpdate()`, fila ancla y
+unicidad. Las entradas web mantienen autorización server-side, exportación por
+ámbito y ocultación de diagnóstico. No se agregaron llamadas externas ni
+consultas N+1. El benchmark completo de octubre registró
+`validation_ms=8638.21`, `overview_ms=0.86`, `http_ms=124.23`,
+`http_queries=17` y `peak_memory_mb=214.0`.
+
+### Auditoría Composer
+
+En el lock final de `ef97e640`:
+
+```text
+composer audit --locked --no-dev --format=json -> advisories: []
+composer audit --locked --no-dev --format=plain -> No security vulnerability advisories found.
+```
+
+El audit histórico de la fase 3 comunicó 28 avisos sobre siete paquetes. Se
+identifican individualmente a continuación contra el lock histórico
+(`53b9e70e`, versiones instaladas antes de la actualización ya presente en
+`main`). Todos eran dependencias transitivas del proyecto (requeridas por
+`laravel/framework`, o por otro componente Symfony); ninguno está en el
+`require` directo de `composer.json`. La ruta de impacto es condicional a que
+la aplicación use esa superficie en producción.
+
+| # | Paquete y versión histórica | Aviso / severidad | Corrección en el lock final | Impacto/ruta potencial |
+| ---: | --- | --- | --- | --- |
+| 1 | `symfony/http-foundation` 8.2.1 | CVE-2026-149628 / GHSA-37r6-p6wq-5762 — HIGH | 8.2.2 | `UriSigner` y parámetros de URI firmados; petición web |
+| 2 | `symfony/http-foundation` 8.2.1 | CVE-2026-151726 / GHSA-h97q-4pp5-xh9v — HIGH | 8.2.2 | `PdoSessionHandler`, opciones TLS y credenciales de sesión |
+| 3 | `symfony/http-foundation` 8.2.1 | CVE-2026-151222 / GHSA-f6gg-v967-vm35 — MEDIUM | 8.2.2 | `HttpCache` y discrepancia de query string |
+| 4 | `symfony/http-foundation` 8.2.1 | CVE-2026-150267 / GHSA-x8q7-mw72-xcc7 — LOW | 8.2.2 | sesiones Sodium y actualización de timestamp |
+| 5 | `symfony/http-foundation` 8.2.1 | CVE-2026-149622 / GHSA-qv5c-256r-43qx — MEDIUM | 8.2.2 | trusted proxies y cabeceras forwarded |
+| 6 | `symfony/http-foundation` 8.2.1 | CVE-2026-149603 / GHSA-6gx6-v73q-47p5 — HIGH | 8.2.2 | `FileBag`/multipart y archivos subidos |
+| 7 | `symfony/http-foundation` 8.2.1 | CVE-2026-149602 / GHSA-m4pr-6pc7-mv3m — MEDIUM | 8.2.2 | `Forwarded` y resolución de IP |
+| 8 | `symfony/http-foundation` 8.2.1 | CVE-2026-149601 / GHSA-x5cx-7px6-whv4 — MEDIUM | 8.2.2 | handlers de sesión y carreras de logout |
+| 9 | `symfony/http-kernel` 8.2.1 | CVE-2026-151743 / GHSA-vj7g-jh3g-vg7m — LOW | 8.2.2 | atributo `Cache` y respuestas privadas en CDN |
+| 10 | `symfony/http-kernel` 8.2.1 | CVE-2026-150097 / GHSA-vcxm-79rx-h3w3 — MEDIUM | 8.2.2 | orden `Cache`/`IsGranted` y control de acceso |
+| 11 | `symfony/http-kernel` 8.2.1 | CVE-2026-149646 / GHSA-4hr6-6q26-j77q — MEDIUM | 8.2.2 | colisiones de `HttpCache` |
+| 12 | `symfony/http-kernel` 8.2.1 | CVE-2026-149636 / GHSA-2563-v3g9-73rj — MEDIUM | 8.2.2 | serializer y agotamiento de memoria |
+| 13 | `symfony/http-kernel` 8.2.1 | CVE-2026-149630 / GHSA-2hvp-j574-xwc3 — MEDIUM | 8.2.2 | `ErrorListener`/`ErrorHandler` y logs de excepciones |
+| 14 | `symfony/http-kernel` 8.2.1 | CVE-2026-149617 / GHSA-f86g-j348-2m4q — HIGH | 8.2.2 | ESI/`HttpCache`, disponibilidad y markup |
+| 15 | `symfony/http-kernel` 8.2.1 | CVE-2026-149618 / GHSA-83g4-qcjw-vqpp — MEDIUM | 8.2.2 | `HttpCache`, respuestas privadas servidas públicamente |
+| 16 | `symfony/http-kernel` 8.2.1 | CVE-2026-149623 / GHSA-5r3j-4v8m-2cj3 — MEDIUM | 8.2.2 | validación condicional de respuestas cacheadas |
+| 17 | `symfony/error-handler` 8.2.1 | CVE-2026-149630 / GHSA-2hvp-j574-xwc3 — MEDIUM | 8.2.2 | mensajes de excepción y logging de producción |
+| 18 | `symfony/routing` 8.2.1 | CVE-2026-149619 / GHSA-6hj3-p7rv-3rqf — MEDIUM | 8.2.2 | `RouteCompiler` y `access_control` |
+| 19 | `symfony/routing` 8.2.1 | CVE-2026-149620 / GHSA-9379-7gwm-r37r — MEDIUM | 8.2.2 | rutas localizadas y `access_control` |
+| 20 | `symfony/routing` 8.2.1 | CVE-2026-149621 / GHSA-xg54-hm27-cc7c — LOW | 8.2.2 | `RedirectController` y host de redirección |
+| 21 | `symfony/mime` 8.2.1 | CVE-2026-149604 / GHSA-ccrv-mvvc-r998 — HIGH | 8.2.2 | parser de cabeceras de email y memoria |
+| 22 | `symfony/mime` 8.2.1 | CVE-2026-149605 / GHSA-4wh3-jg2c-wgp3 — HIGH | 8.2.2 | display names y backtracking de email |
+| 23 | `symfony/mime` 8.2.1 | CVE-2026-149606 / GHSA-6g86-9gc6-82p4 — HIGH | 8.2.2 | whitespace en cabeceras y coste cuadrático |
+| 24 | `symfony/mime` 8.2.1 | CVE-2026-149607 / GHSA-hf6m-5222-9hwj — HIGH | 8.2.2 | direcciones y dominio de envío |
+| 25 | `symfony/mime` 8.2.1 | CVE-2026-149608 / GHSA-x6ch-gcfq-43v6 — LOW | 8.2.2 | firma DKIM y cabeceras del body |
+| 26 | `symfony/mailer` 8.2.1 | CVE-2026-151733 / GHSA-rpwr-p5vx-g652 — LOW | 8.2.2 | S/MIME y exposición de BCC |
+| 27 | `symfony/mailer` 8.2.1 | CVE-2026-149610 / GHSA-2784-qcgm-6hwq — MEDIUM | 8.2.2 | `SmtpTransport` y comandos SMTP |
+| 28 | `guzzlehttp/guzzle` 7.17.5 | GHSA-jxpx-53gf-mvvw — HIGH | 7.19.1 | handler HTTP/proxy en clientes salientes y CLI |
+
+El lock de `main` ya contiene las correcciones compatibles (`symfony/*`
+8.2.2, Guzzle 7.19.1 y PSR-7 2.13.8); esta fase no realizó una actualización
+indiscriminada de dependencias. La auditoría se verificó también en el
+worktree temporal del commit `53b9e70e`; el resultado actual del proveedor de
+advisories ya devuelve cero para ese lock histórico, por lo que la tabla
+conserva la evidencia comunicada en la fecha de la fase 3 sin presentarla como
+un resultado pendiente del lock final.
+
+### Validación ejecutada
+
+- Atribución financiera: 9 tests/22 assertions; migraciones: 2/16.
+- Dashboard financiero: 87/839; cierres mensuales: 33/265; aprobador y
+  exportaciones: 31/297; visibilidad: 13/100; auditoría: 7/56; sincronización
+  Salesforce: 22/157. Todas correctas.
+- Suites de convivencia de `main`: alcance 3/9, exportación 4/8, fórmulas
+  14/98, organización 20/80, readiness 33/100, gobernanza 24/97 y API
+  26/191. Todas correctas.
+- Suite completa oficial: 2.209 tests, 2.180 pasados, 15 fallos, 13 errores,
+  1 omitido, 17 risky, 18.848 assertions y 551.865 ms. Los 15 fallos son
+  `OperationalMonitorSchedulerTest`/`OperationalTaskReviewTest`; los 13
+  errores son esos grupos operacionales, `CampaignPublicationRetryTest` y
+  `SeoExecutiveDailyEmailTest` por transporte SMTP vacío. No hay un fallo o
+  error financiero nuevo y no se relajaron expectativas.
+- Comparativa contra la evidencia de `main` conservada en su handoff (2.185
+  tests, 2.156 correctos, 15 fallos, 13 errores, 17 risky): el conjunto de
+  fallos/errores y sus nombres coincide; los 24 tests adicionales presentes en
+  la integración final pasan. Un checkout temporal de `ef97e640` no completó el
+  `composer dump-autoload` dentro del límite de la sesión, por lo que no se
+  presenta como un benchmark independiente ni se oculta esa limitación.
+- JavaScript: 122/122. `npm ci`, `npm run build` con Vite 8.3.7,
+  `npm run verify:assets`, Composer validate, Pint focalizado, `php -l` y
+  `git diff --check`: correctos.
+- El preflight valida aislamiento, PHP 8.4.28, Node 22.12.0, locks,
+  dependencias y estado Git. Permanece `PREFLIGHT_STATUS=BLOCKED` únicamente
+  porque `setup-worktree.ps1` no llegó a escribir su provenance al quedar
+  detenido por red; no existe `.env` ni se heredaron credenciales.
+
+### Concurrencia, documentación y acciones pendientes
+
+No hay cliente ni servidor MySQL/MariaDB local y Docker no tiene el daemon
+activo. No se sustituyó esa evidencia por SQLite. La prueba dedicada se añadió
+al worktree y la concurrencia de creaciones/transiciones, solapamientos,
+`lockForUpdate()`, rollback y reintento debe certificarse en los jobs CI
+existentes de MariaDB 11 y MySQL 8.4 sobre el SHA final; no se pudo disparar CI
+desde esta sesión porque no se hizo push.
+
+El validador documental requiere Python 3.12 y el entorno solo expone el alias
+de Microsoft Store; queda pendiente el job `docs-integrity` de CI. Se invocó
+`report_docs_maintainer` para revisar únicamente documentación, pero no devolvió
+resultado antes del cierre de la sesión y no modificó archivos. Se aplicó el
+fallback manual: se contrastaron implementación, configuración, sincronizador,
+normalización, pruebas, informes y matriz, sin afirmar delegación efectiva.
+
+No ejecutar migraciones persistentes, activar la clasificación Salesforce,
+crear usuarios/aprobadores reales, sincronizar Salesforce, reabrir cierres ni
+modificar snapshots definitivos. Para despliegue, publicar código, migraciones,
+manifests y assets como una unidad tras los checks CI del SHA final. El
+rollback restaura el commit final anterior como unidad, sin `git reset --hard`
+ni `git clean -fdx`; cualquier migración persistente debe revertirse mediante
+el procedimiento de migraciones aprobado y backup verificado.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: Integración de la atribución temporal VN/VO, cierre fail-closed, permisos financieros, assets versionados y actualización de main.
+Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php", "tests/Integration/FinancialCommissionAttributionMariaDbTest.php", "docs/informe-comisiones-financieras.md"]
+
+## Validación final — cobertura MariaDB/MySQL añadida
+
+La prueba `tests/Integration/FinancialCommissionAttributionMariaDbTest.php` se
+ejecuta explícitamente en los jobs existentes `october-provisional-mariadb`
+(MariaDB 11) y `october-provisional-mysql` (MySQL 8.4). Usa dos procesos PHP,
+cada uno con su propia conexión PDO, y una base efímera `informes_testing`.
+Verifica integridad referencial, seed idempotente, rechazo fail-closed sin fila
+ancla, altas/transiciones concurrentes con fechas diferentes, ausencia de
+solapamientos, rollback, reintento y rechazo de fecha duplicada. La prueba está
+protegida por `FINANCIAL_COMMISSION_CI_TEST=1`, `CI=true` y
+`GITHUB_ACTIONS=true`; no puede dirigirse accidentalmente a producción.
+
+En local se validaron sintaxis, Pint y `git diff --check`; los tests SQLite
+financieros, de dashboard, cierre, permisos/exportación y la suite histórica
+constan como correctos en la sección anterior. El validador de controles exige
+que cualquier ampliación de `ci.yml` se acompañe de la guía y de una regresión
+en `tests/documentation/`; por eso se añadieron ambas referencias para este
+job financiero. La prueba de motor, `docs-integrity` con Python 3.12 y los
+checks completos deben quedar confirmados por GitHub Actions sobre el SHA final.
+
 ## 2026-12-23 — hotfix de compatibilidad con snapshots históricos
 
 ### Resumen de la tarea
@@ -880,6 +1181,132 @@ No requiere migración, build frontend, instalación de dependencias ni
 invalidación de caché específica. El rollback es restaurar el commit anterior
 de la misma PR mediante el procedimiento Git habitual, sin `git reset --hard`,
 sin `git clean -fdx`, sin sincronizaciones y sin tocar snapshots o cierres.
+## 2026-12-16 — fase 3: estabilización, regresiones e integración de Financieros VN/VO
+
+### Estado de integración y alcance
+
+Se creó el worktree aislado `phase3-integration` sobre `origin/main`
+`8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`, con la rama local
+`codex/phase3-main-integration`. El commit financiero original
+`8716961a62a5730ac79d153073dd97ca9368d5b1` se conservó intacto en
+`codex/financial-commissions-denisse` y se incorporó localmente mediante
+cherry-pick como `e0d4745e`, sin push, merge a `main`, despliegue, Salesforce,
+usuarios reales, permisos productivos ni cierres productivos.
+
+El cherry-pick tuvo conflictos únicamente en `docs/ai/DECISIONS.md` y
+`docs/ai/HANDOFF.md`; se conservaron ambos bloques documentales de main y de
+Financieros. `public/build/` quedó integrado y fue regenerado/verificado con
+Node 22; no se ocultaron ni restauraron manualmente manifests o assets.
+
+### Hallazgos P1–P6 del anexo
+
+| Hallazgo | Diagnóstico y corrección | Evidencia focal |
+| --- | --- | --- |
+| P1 — `activeIndex()` | Corregida la llamada con aridad incompleta: la clave se separa en `portfolio_key` y `segment` antes de llamar a `resolve()`. Se cubren activos VN/VO, fecha anterior, fin exclusivo, transición y solapamiento fail-closed. | `FinancialCommissionAttributionServiceTest`: 9 tests, 22 assertions. |
+| P2 — rentabilidad consolidada | Añadido `profitability_eligible_amount_financed`; el indicador consolidado usa solo el importe financiado elegible para bloque 2, queda etiquetado como informativo y no recalcula incentivos. Se cubre interés excluido. | `CommercialCommissionDashboardTest`: 73 tests, 643 assertions. |
+| P3 — candidato obsoleto | `financialDashboardIntegrityIssues()` consulta el `contract_verified` vigente. Si se desactiva tras preparar un candidato, aprobación/exportación/auditoría/pestaña general fallan cerrado; los snapshots definitivos históricos se conservan. | `CommissionScopeApproverTest`: 31 tests, 297 assertions; cierres 25/25 y auditoría 7/7. |
+| P4 — origen y cartera | Los agregadores conservan cartera, etiqueta, responsable original/efectivo, zona y delegación. VN es transversal; mezclas explícitas muestran `Varias carteras`/`Varias zonas`, sin seleccionar la primera fila. | Dashboard y prueba de agregación mixta; HTML valida `VN financiada (transversal)`. |
+| P5 — XLSX | `Financieros` mantiene su formato histórico. `Financieros detalle` identifica tipo de fila, responsables, cartera, regla, financiado elegible B2, coeficientes decimales y observaciones de no suma; `Detalle financieros` conserva origen/efectivo y vigencia. | ZIP XLSX real inspeccionado en `CommissionScopeApproverTest`. |
+| P6 — concurrencia/integridad | La transición ya usa transacción, `lockForUpdate()` y unicidad. Se corrige la debilidad de cartera sin fila ancla: falla cerrado y preserva el origen al crear una transición. La suite local usa SQLite aislado; queda pendiente repetir concurrencia con MariaDB/MySQL equivalente antes de producción. | Migración 2/2; unidad de atribución 9/9. |
+
+### Seguridad, rendimiento y base de datos
+
+No se añadieron migraciones en esta fase: las dos migraciones aditivas ya
+formaban parte del commit financiero incorporado y solo se probaron en la base
+efímera del worktree. No se ejecutó ninguna migración persistente ni rollback
+productivo. No hay consultas remotas nuevas; `activeIndex()` y el dashboard
+mantienen una carga por periodo y resolución en memoria. El bloqueo P3 evita
+publicar una proyección cuyo contrato vigente ya no está habilitado.
+
+El preflight del baseline terminó correctamente. En integración, las
+dependencias `vendor` y `node_modules` se copiaron desde ese baseline con
+`composer.lock`/`package-lock.json` idénticos porque `setup-worktree.ps1` quedó
+bloqueado por Composer esperando red; la reejecución offline se canceló sin
+modificar código. El preflight de integración pasó aislamiento, herramientas,
+dependencias y Laravel, pero terminó `PREFLIGHT_STATUS=BLOCKED` por la evidencia
+de provenance ausente. Las pruebas siguientes se ejecutaron con los wrappers
+oficiales, que reconfiguran el proceso aislado en cada ejecución; esta
+limitación no se presenta como un `READY` ficticio.
+
+### Validación focal y assets
+
+- `CommissionVisibilitySecurityTest`: 13/13, 99 assertions.
+- `FinancialCommissionAttributionMigrationTest`: 2/2, 16 assertions.
+- `SalesforceOpportunitySyncServiceTest`: 22/22, 157 assertions; no se activó
+  Salesforce ni se hicieron llamadas externas.
+- `npm run build`: correcto con Vite 8.3.4/Node 22.12.0.
+- `node --test tests/js/compiled-assets.test.mjs`: 9/9.
+- `npm run verify:assets`: correcto; manifests, fuentes y referencias están
+  sincronizados.
+- Pint y `php -l` sobre los PHP afectados: correctos; `git diff --check`:
+  correcto.
+
+La suite base sobre `9baecc08e882291d06971c45fd8e8d090c0366fd` obtuvo 2.078
+tests: 2.011 correctos, 17 fallos, 49 errores, 1 omitido y 22 risky. La suite
+de `origin/main` obtuvo 2.097 tests: 2.068 correctos, 15 fallos, 13 errores, 1
+omitido y 17 risky. Ambas mantienen los fallos transversales de scheduler/
+operaciones y el error `SeoExecutiveDailyEmailTest` con `Unsupported mail
+transport []`; no se envió correo real ni se cambió el transporte fuera del
+alcance financiero. El benchmark de main registró
+`validation_ms=23603.39`, `overview_ms=0.76`, `http_ms=797.64`,
+`http_queries=17`, `peak_memory_mb=208.0`.
+
+La suite integrada después del cherry-pick y de las correcciones P1–P6 obtuvo
+2.121 tests: 2.092 correctos, 15 fallos, 13 errores, 1 omitido y 17 risky;
+18151 assertions y 367962 ms. Los 28 resultados no exitosos son exactamente
+los mismos que en `origin/main`: los 15 fallos pertenecen a
+`OperationalMonitorSchedulerTest` (10 casos, incluidos tres datasets)
+y `OperationalTaskReviewTest` (5 casos), por fallos de configuración o
+persistencia del scheduler operacional; los 13 errores son
+`CampaignPublicationRetryTest::test_real_operational_reservation_serializes_two_attribution_requests`,
+`OperationalMonitorSchedulerTest::test_scheduler_really_reports_a_technical_monitor_failure`,
+`OperationalMonitorSchedulerTest::test_scheduler_mode_does_not_expand_the_catalog_or_override_busy_monitor`,
+los tres datasets de `test_historical_failure_requires_real_recovery_and_preserves_history`,
+seis escenarios de `OperationalTaskReviewTest` bloqueados por
+`Tarea no habilitada para el scheduler` (`test_failed_first_attempt_is_an_incident_even_before_initial_deadline`,
+`test_release_requires_confirmation_closed_reason_and_an_orphan_candidate`,
+`test_release_does_not_remove_reservation_when_audit_cannot_be_persisted`,
+`test_recovery_of_one_task_does_not_increment_other_stale_alerts`,
+`test_initial_margin_never_resolves_a_preexisting_alert_without_real_evidence`,
+`test_queued_retry_does_not_hide_an_unresolved_failure_with_a_recent_old_success`), además de
+`SeoExecutiveDailyEmailTest::test_mailable_has_stable_subject_html_text_dashboard_link_and_escaped_content`
+por `Unsupported mail transport []`. Los 17 risky coinciden con main y el
+reporter oficial solo expone el contador, no el nombre de cada caso; se
+clasifican como deuda transversal preexistente, sin casos financieros en la
+lista de fallos o errores. El benchmark integrado registró
+`validation_ms=3841.23`, `overview_ms=0.22`, `http_ms=40.65`,
+`http_queries=17`, `peak_memory_mb=208.0`.
+
+Comparativa reproducible de la misma ejecución: base
+`9baecc08e882291d06971c45fd8e8d090c0366fd` = 2.078/2.011/17/49/1/22;
+main usado como base de integración `8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`
+= 2.097/2.068/15/13/1/17; integración funcional en el commit local final
+de esta fase + P1–P6 = 2.121/2.092/15/13/1/17 (tests/pasados/fallos/errores/
+omitidos/risky). Durante la ejecución la referencia remota local avanzó a
+`cfb39256cc998485cb3773fbfac744e053befd6e`; no se hizo rebase automático para
+no mezclar 36 commits posteriores ni invalidar esta comparación. Una nueva
+integración sobre esa referencia debe tratarse como ejecución distinta.
+
+`composer audit --locked --no-dev --format=plain` terminó con código 1 y
+detectó 28 avisos en 7 paquetes transitorios (Guzzle y componentes Symfony).
+No se actualizó el lockfile en esta fase: es una remediación transversal que
+debe planificarse y probarse por separado antes de producción.
+
+La suite documental local sigue pendiente porque el entorno no expone un
+intérprete Python utilizable. Se invocó `report_docs_maintainer`, pero solo pudo
+inspeccionar la rama financiera original `8716961a` y no modificó archivos de la
+integración; señaló la necesidad de distinguir explícitamente la conciliación
+histórica de julio de la ausencia de sincronización en esta fase. Se aplicó ese
+ajuste y el procedimiento manual de fallback sobre
+`docs/informe-comisiones-financieras.md` y `docs/matriz-trazabilidad-kpi.md`.
+No se modifica `PROJECT_CONTEXT.md`: no cambia la arquitectura general ni una
+convención transversal.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials
+Docs-Matrix-Reason: La fase corrige la trazabilidad temporal, el denominador informativo, la exposición XLSX y el fail-closed de candidatos VN/VO.
+Docs-Matrix-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "tests/Feature/CommissionScopeApproverTest.php"]
 
 ## 2026-12-15 — corrección de identidad de matching y admisión operativa de Campañas
 
@@ -964,6 +1391,304 @@ ausencia de cuenta siguen excluidos.
 ### Archivos documentales modificados
 
 - `docs/informe-campanas.md`
+## 2026-12-16 — segunda fase: auditoría de Financieros VN/VO y atribución temporal
+
+### Estado y alcance
+
+La rama es `codex/financial-commissions-denisse`, basada en
+`9baecc08e882291d06971c45fd8e8d090c0366fd`. `origin/main` apunta a
+`8ed47d3640b74f2e50c7ee2dab0470786bc3a7b9`; la rama local está 18 commits
+por detrás y no se hizo merge ni rebase. La entrega permanece local, sin push,
+merge, despliegue, Salesforce real, usuarios reales, permisos productivos ni
+cierres productivos.
+
+La auditoría corrigió la atribución mensual: las vigencias se cargan una vez
+por periodo y se resuelven por `cv_signed_date` de cada Opportunity con
+intervalo `[effective_from, effective_until)`. VN y VO permanecen
+independientes; una transición futura a mitad de mes no reatribuye operaciones
+anteriores. Se añadió validación de intervalos, bloqueo ante solapamientos,
+transacción con bloqueo de filas y traducción de carreras de unicidad a error
+validable.
+
+Los candidatos financieros de diciembre de 2026 o posterior deben conservar
+los marcadores de clasificación, contrato verificado, desglose segmentado y
+contadores de revisión a cero. Si son obsoletos, la pantalla, la exportación y
+la aprobación fallan cerrado y piden preparar de nuevo. Los snapshots
+definitivos históricos siguen siendo legibles/exportables con su payload
+anterior; un estado reabierto vuelve al cálculo live.
+
+### Archivos y persistencia
+
+- Servicios/modelo/controlador de atribución, dashboard y cierre financiero.
+- Pruebas de dashboard, cierre, scopes/XLSX, migraciones y unidad temporal.
+- Documentación funcional, matriz, decisiones y este handoff.
+- Assets Vite versionados: eliminación del CSS antiguo, nuevo hash CSS y
+  `manifest.json`.
+
+Las migraciones son aditivas: dos columnas locales de staging en
+`salesforce_opportunities` y la tabla
+`commercial_commission_financial_attributions`, con índices, unicidad,
+actores y semillas locales. Las pruebas ejercitan idempotencia y rollback sin
+afectar snapshots, cierres ni tablas históricas. No se ejecutó ninguna
+migración productiva.
+
+El contrato Salesforce/API de VN/VO y financiación sigue pendiente; el
+sincronizador no selecciona ni persiste esos campos y el flag
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` permanece cerrado.
+No se inventan API names, cobertura, nulos ni fecha de retorno. Las
+cancelaciones y regularizaciones no reciben una política nueva y siguen fuera
+del alcance financiero de esta fase.
+
+### Seguridad y rendimiento
+
+Un `commission_auditor` solo puede revisar/exportar el scope financiero si
+es el aprobador activo asignado; no obtiene otros scopes, CSV, preparación,
+aprobación, reapertura, fórmulas, penalizaciones ni diagnósticos internos.
+Denisse no se crea como `ReportUser` y no se modifican permisos productivos.
+La salida XLSX usa la misma fuente snapshot/live que la pantalla y separa
+consolidado, segmentos/delegaciones y detalle de Opportunity.
+
+La carga de atribuciones es una consulta por informe, acotada a vigencias que
+intersectan el periodo solicitado, y la resolución es en memoria; la regresión
+sintética comprueba ausencia de N+1. Las métricas de volumen observadas por la
+suite son locales y no representan un SLO ni una carga productiva.
+
+### Validación
+
+- Preflight: `PREFLIGHT_STATUS=READY`, PHP 8.4.28, Node 22.12.0, sin
+  `.env` ni credenciales heredadas.
+- Focales finales: dashboard 71/71 y 624 assertions; cierres 25/25 y 208;
+  scopes/XLSX 30/30 y 281; atribución 5/5 y 12; migraciones 2/2 y 16;
+  seguridad 13/13 y 99; proyección de auditoría 7/7 y 56; sincronización de
+  Opportunity 22/22 y 157.
+- Suite PHP completa: 2.095 tests, 2.028 pasados, 17 fallos, 49 errores, 1
+  omitido y 22 risky. Los fallos/errores se concentran en
+  CampaignCurrentStatus, OperationalMonitor/OperationalTask y transporte de
+  correo no configurado; no afectan a los módulos financieros focalizados.
+  Requieren diagnóstico separado antes de certificar una suite completa verde.
+- `php vendor/bin/pint`, `php -l` y `git diff --check`: correctos.
+- `composer audit --locked --no-dev`: sin avisos.
+- `npm run build` y `node --test tests/js/compiled-assets.test.mjs`: build
+  correcto y 9/9 tests. Tras crear el commit, `npm run verify:assets` pasó con
+  el CSS y el manifest versionados; el árbol de trabajo quedó limpio.
+- Validador documental no ejecutado: no hay intérprete Python real. La guía
+  exige Python 3.12 (igual que `.github/workflows/docs-integrity.yml`) y los
+  comandos locales `python scripts/check_documentation_integrity.py --base
+  <SHA-base> --head <SHA-HEAD> --pr-body-file <ruta-descripcion>` y
+  `python -m unittest discover -s tests/documentation -p "test_*.py"`. CI usa
+  el cuerpo del evento PR con `--event-json "$GITHUB_EVENT_PATH"`.
+- `report_docs_maintainer` fue invocado con el diff, informes y pestañas
+  afectadas, pero agotó la ventana sin resultado y se cerró. La revisión
+  documental se completó manualmente como fallback; no se afirma delegación
+  documental exitosa.
+
+### Acciones manuales, rollback y pendientes
+
+Antes de habilitar diciembre: obtener y validar el contrato Salesforce/API,
+confirmar valores/nulos/cobertura por Opportunity, poblar staging mediante el
+procedimiento autorizado y revisar el primer candidato con Finanzas. No
+activar el flag, crear usuarios, asignar permisos, sincronizar Salesforce ni
+preparar/cerrar meses desde esta entrega.
+
+El rollback autorizado debe restaurar código, migraciones, manifests y assets
+como unidad compatible. Las migraciones nuevas se pueden revertir solo en una
+base aislada antes de que existan datos dependientes; para producción se
+prefiere rollback de release y conservación de evidencia. Pendientes: Python
+para el validador documental, diagnóstico separado de los 17/49 fallos
+transversales de la suite y decisión de negocio sobre cancelaciones/
+regularizaciones.
+
+## 2026-12-16 — revisión documental de impacto financiero (fallback)
+
+### Alcance y evidencia
+
+Se revisó el diff completo del checkout `codex/financial-commissions-denisse`
+frente a `9baecc08e882291d06971c45fd8e8d090c0366fd` (HEAD coincide con esa
+base), incluidos cambios sin stage, adiciones y migraciones nuevas. El
+contraste cubrió `FinancialCommissionDashboardService`, la atribución temporal,
+el sincronizador Salesforce, el modelo y migraciones locales, el cierre y
+snapshots, autorización/auditoría, Blade/XLSX y los tests relacionados. No se
+consultaron Salesforce, bases de datos ni datos productivos.
+
+La pestaña real afectada es `Comisiones Comerciales → Financieros`; también
+quedan afectados su cierre, auditoría, exportación XLSX y la trazabilidad KPI.
+Las otras pestañas no reciben una regla VN/VO. El cierre financiero sigue
+exigiendo `sales` e `incentives`; `cancellations` y `adjustments` permanecen en
+el scope de Comerciales y las regularizaciones siguen pendientes.
+
+### Documentación ajustada en esta revisión
+
+- `docs/informe-comisiones-financieras.md`: componentes reales del cierre y
+  alcance exacto del rollback local.
+- `docs/Calculo_comisiones_comerciales.txt`: mismo contrato de componentes en
+  la especificación normativa.
+- `docs/matriz-trazabilidad-kpi.md`: cadena de migración/rollback, filtros VN
+  acotados y cierre/candidatos definitivos.
+- `docs/ai/DECISIONS.md`: decisión de no incorporar cancelaciones/ajustes y
+  preservar cierres/snapshots durante el rollback local.
+- `docs/ai/HANDOFF.md`: esta evidencia y limitaciones.
+
+`docs/informe-comisiones.md` y el resto de la documentación funcional del
+diff fueron revisados; ya contenían el contrato general de Financieros, la
+pendencia Salesforce y la preservación de snapshots, por lo que no se
+reescribieron. `docs/decisiones-negocio-pendientes.md` no cambia: no hubo una
+transición de estado y cancelaciones/regularizaciones siguen pendientes.
+
+### Hallazgos y límites que deben conservarse
+
+- `cv_signed_date` es la fecha pivote con intervalo mensual `[inicio, fin)` y
+  la atribución temporal usa también `[effective_from, effective_until)`;
+  una devolución intra-mes se resuelve en su fecha real y no se inventa una
+  fecha productiva de retorno. VN y VO tienen índices de atribución
+  independientes.
+- Desde diciembre, las columnas VN/VO y financiación son staging local: la
+  SOQL y `saveRecord()` no las seleccionan ni persisten desde Salesforce. El
+  contrato externo, sus API names/valores/nulos/cobertura y el flag cerrado
+  siguen pendientes; no se presenta la prueba sintética como evidencia
+  productiva.
+- Un candidato financiero obsoleto de diciembre o posterior falla cerrado en
+  pantalla, aprobación y XLSX; un snapshot definitivo histórico se puede
+  leer/exportar sin reinterpretarlo con la regla nueva.
+- El auditor necesita asignación activa al scope `financials`, solo puede
+  exportar el XLSX financiero y no recibe otros scopes, CSV ni diagnósticos
+  internos. La unidad decimal de los coeficientes del XLSX frente al
+  porcentaje de la UI sigue pendiente de confirmación.
+- La carga de vigencias es una consulta por periodo y resolución en memoria;
+  los tests locales cubren la ausencia de N+1. El rollback local solo retira
+  las columnas/índices nuevos y la tabla de atribuciones; no toca
+  `salesforce_opportunities`, cierres ni snapshots compartidos.
+
+### Validación y fallback
+
+La validación de esta revisión se limita a documentación: estado y diff Git,
+integridad de enlaces/referencias, `git diff --check` y el validador
+documental si puede ejecutarse con una referencia temporal que represente los
+cambios sin commit. No se ejecutan pruebas de aplicación, Pint, migraciones,
+Artisan, sincronizaciones, consultas Salesforce/DB ni builds/assets, porque
+esta intervención solo puede modificar documentación.
+
+La sesión no expone el agente personalizado `report_docs_maintainer`; se
+aplica el procedimiento manual de fallback y no se afirma delegación.
+
+## 2026-12-15 — Comisiones Financieros VN/VO y sustitución temporal de Cristina
+
+### Resumen y archivos
+
+Se implementó la segmentación financiera VN/VO desde `2026-12-01`, con
+clasificación fail-closed y sin inventar el contrato Salesforce pendiente.
+VN financiada se atribuye transversalmente a Denisse Aguirre y VO de Zona
+Cristina se atribuye temporalmente a la misma beneficiaria; Cristina no se
+renombra ni se modifica. Los meses anteriores conservan la resolución
+histórica. VN y VO calculan por separado tramos, ratios, bloques y redondeos y
+después exponen un consolidado que no vuelve a aplicar coeficientes combinados.
+
+Archivos funcionales modificados:
+
+- `app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php`
+- `app/Services/Reports/FinancialCommissions/FinancialCommissionAttributionService.php`
+- `app/Models/CommercialCommissionFinancialAttribution.php`
+- `app/Models/SalesforceOpportunity.php`
+- `app/Support/ReportUserAccess.php`
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `config/commercial_commissions.php`
+- `resources/views/reports/commercial-commissions/partials/financial-tab.blade.php`
+- `database/migrations/2026_12_15_090000_add_financial_vehicle_classification_to_salesforce_opportunities.php`
+- `database/migrations/2026_12_15_091000_create_commercial_commission_financial_attributions.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `tests/Feature/CommissionScopeApproverTest.php`
+- `tests/Unit/FinancialCommissionAttributionServiceTest.php`
+- Artefactos generados de `public/build/`: sustitución de `app-nsHzapZ0.css`
+  por `app-BF55ePsE.css` y actualización de `manifest.json`.
+
+Documentación funcional actualizada en `docs/informe-comisiones-financieras.md`,
+`docs/informe-comisiones.md`, `docs/Calculo_comisiones_comerciales.txt` y
+`docs/matriz-trazabilidad-kpi.md`. La decisión difícil de revertir queda
+registrada en `docs/ai/DECISIONS.md`. `docs/ai/PROJECT_CONTEXT.md` no cambia:
+la ampliación permanece acotada al módulo existente de Financieros y no
+introduce una convención transversal.
+
+Contrato documental de PR: `Docs-Impact: updated` y
+`Docs-Matrix-Impact: updated`.
+
+### Decisiones, base de datos y seguridad
+
+Las nuevas columnas locales `financial_vehicle_segment` y
+`financial_financing_status` son staging auditable. La sincronización vigente
+no las rellena porque no existe todavía un API name/metadata Salesforce
+verificado. `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` queda
+`false` por defecto y el dashboard marca diciembre o posterior como no listo
+para definitivo hasta validar contrato, nulos, valores y cobertura. Una fila
+sin clasificación o con estado contradictorio no se convierte en VO.
+
+`commercial_commission_financial_attributions` conserva cartera, segmento,
+responsable original/efectivo, email efectivo, motivo, actor y vigencia
+semiabierta `[effective_from, effective_until)`. La migración siembra las dos
+atribuciones desde `2026-12-01` hacia `denisse_aguirre`, con un contacto
+efectivo configurado localmente, sin crear ni activar un usuario real. El
+servicio transaccional rechaza inicios duplicados y solapamientos, mantiene VN
+y VO independientes y no ejecuta retornos automáticos.
+
+La autorización del XLSX financiero se limita en servidor: un
+`commission_auditor` necesita asignación activa del aprobador con scope
+`financials`; no se reutiliza una guarda global para conceder otros scopes,
+CSV o acciones administrativas. La exportación usa snapshot candidato/
+definitivo o live reabierto de forma consistente. No se modifican snapshots
+definitivos, identidades históricas ni políticas de cancelación/
+regularización.
+
+### Validación ejecutada
+
+- `scripts/test-preflight.ps1` y `scripts/setup-worktree.ps1 -IncludeFrontend`:
+  `PREFLIGHT_STATUS=READY`, sin `.env` ni credenciales heredadas, PHP 8.4,
+  Node 22.12.0 y dependencias aisladas.
+- `scripts/run-testing-tests.ps1 -Runner artisan -TestFile tests/Feature/CommercialCommissionDashboardTest.php -NoAnsi`:
+  70 tests, 616 assertions, verde; incluye una regresión que demuestra tramos
+  distintos para VN y VO y suma solo los resultados segmentados.
+- `scripts/run-testing-tests.ps1 -Runner artisan -TestFile tests/Feature/CommissionScopeApproverTest.php -NoAnsi`:
+  28 tests, 268 assertions, verde.
+- `scripts/run-testing-tests.ps1 -Runner artisan -TestFile tests/Feature/CommissionVisibilitySecurityTest.php -NoAnsi`:
+  13 tests, 99 assertions, verde.
+- `scripts/run-testing-tests.ps1 -Runner artisan -TestFile tests/Unit/FinancialCommissionAttributionServiceTest.php -NoAnsi`:
+  2 tests, 5 assertions, verde después del último campo de email.
+- Suites previas del cambio: cierres 24/202, auditoría 7/56 y sincronización
+  Salesforce 22/157, todas verdes.
+- Pint sobre los PHP afectados y `php -l` sobre código, migraciones y tests:
+  correcto después del último ajuste de email.
+- `git diff --check`: correcto después del último ajuste de email.
+- `composer audit --locked --no-dev`: sin avisos de seguridad.
+- `scripts/run-testing-command.ps1 -Command php -ArgumentsJson '["artisan",
+  "about", "--no-ansi"]'`: entorno Laravel de testing aislado correcto.
+- `npm run build`: correcto con Node 22.12.0. `node --test
+  tests/js/compiled-assets.test.mjs`: 9/9, verde. `npm run verify:assets`
+  valida las referencias pero termina con error porque el verificador exige que
+  `public/build/` esté limpio respecto a `HEAD`; el build generado está
+  intencionadamente pendiente de versionarse en esta entrega y no se
+  restauró/eliminó.
+
+### Acciones manuales y riesgos pendientes
+
+No ejecutar todavía migraciones, sincronizaciones, activación de la variable,
+creación/asignación de usuarios ni cierres productivos. Antes de habilitar
+diciembre, Dirección/Finanzas debe aportar los dos informes Salesforce o
+metadata autorizados, confirmar los campos canónicos y validar por
+`Opportunity.Id`; después se puede poblar staging, poner el flag a `true` y
+resincronizar con el procedimiento habitual. Los snapshots definitivos
+históricos se conservan; el rollback debe restaurar código, migraciones,
+manifests y assets como unidad compatible.
+
+El agente `report_docs_maintainer` fue invocado según el protocolo, pero se
+cerró tras varias esperas sin devolver resultado utilizable ni conclusión. La
+revisión de sus cambios documentales visibles y la actualización de la matriz,
+guías y decisiones se realizó mediante fallback manual; no se afirma una
+delegación documental completada. Falta ejecutar el validador documental local
+si el entorno ofrece Python/launcher; CI debe validar el contrato documental
+sobre el SHA final.
+
+Riesgos: el contrato externo VN/VO sigue pendiente, el flag está cerrado y
+ningún dato sintético certifica producción; las cancelaciones/regularizaciones
+no tienen política nueva; el asset CSS recibe un hash distinto en este entorno
+Windows y debe publicarse junto al manifest, sin dejar el asset anterior.
+
 ## 2026-12-15 — rol Contact Center de solo lectura
 
 ### Resumen y archivos
@@ -17422,6 +18147,86 @@ Docs-Outside-Paths: []
 Docs-Outside-Reason: las rutas modificadas pertenecen a Comisiones y su documentación
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
 
+## 2026-12-21 — validación final de la PR de comisiones financieras VN/VO
+
+### Correcciones de cierre
+
+La prueba de concurrencia financiera ahora deriva las fechas esperadas de los
+resultados reales de los dos workers. Si el orden de bloqueo produce el rechazo
+fail-closed de una vigencia futura, el test valida el reintento posterior en vez
+de asumir que ambos workers conservaron sus fechas iniciales. La comprobación
+mantiene la garantía de una sola vigencia abierta y de ausencia de solapamientos.
+
+El build frontend se regeneró después de limpiar las vistas Blade compiladas
+con `php artisan view:clear`, reproduciendo el entorno limpio de CI. Se
+versionó el CSS resultante `app-nsHzapZ0.css` junto con el `manifest.json`; no
+se conservaron artefactos obsoletos.
+
+### Validación local y remota
+
+- `FinancialCommissionAttributionServiceTest`: 9 tests, 22 assertions — correcto.
+- `php -l tests/Integration/FinancialCommissionAttributionMariaDbTest.php` — correcto.
+- Pint sobre el test de integración — correcto.
+- `npm run build` con vistas compiladas limpias — correcto.
+- `npm run verify:assets` — correcto.
+- `git diff --check` — correcto.
+- CI remoto sobre el commit funcional `5ca56baf730f6ad8dfd86d061e303b8a231333ef`:
+  `docs-integrity`, `test`, `october-provisional-mariadb`,
+  `october-provisional-mysql`, `stock-mariadb-10-6` y `stock-mysql-8-0` — todos
+  completados con `success`.
+
+La prueba dedicada de atribución financiera pasó en MariaDB 11 y MySQL 8.4;
+la suite PHP general pasó en CI y los checks de assets, JavaScript, Pint y
+whitespace quedaron verdes. No se ocultó ni se relajó ningún fallo ajeno a la
+feature.
+
+### Entrega y límites
+
+La rama `codex/phase4-main-integration` continúa sobre
+`origin/main`=`ef97e64031cdea99479f06297a129c421f21f007`. La PR #200 permanece
+en draft. No se hizo merge, despliegue, migración persistente, activación del
+flag Salesforce, sincronización externa, creación de usuarios/aprobadores ni
+alteración de cierres o snapshots históricos. El flag
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` permanece en `false`.
+
+El contrato/API real de clasificación Salesforce y la política de
+regularizaciones siguen pendientes de decisión y validación de negocio. La
+activación futura requiere evidencia Salesforce, aprobación autorizada y un
+plan de rollback que restaure código, migraciones, manifests y assets como una
+unidad.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: cierre de la validación remota de concurrencia y de la reproducibilidad de assets para la integración VN/VO.
+Docs-Matrix-Evidence: ["tests/Integration/FinancialCommissionAttributionMariaDbTest.php", "public/build/manifest.json", "docs/guia-mantenimiento-documental.md"]
+
+## 2026-12-21 — corrección final P7 de exportación financiera general
+
+### Resumen de la tarea
+
+Se corrigió la rama general de
+`CommercialCommissionDashboardController::exportCommissionsXlsx()` para que
+Dirección y Administración resuelvan Financieros mediante el mismo
+`financialExportPayload()` que la pantalla, la auditoría y la exportación
+financiera asignada. La resolución prioriza snapshots definitivos y candidatos
+válidos; no recalcula en vivo un periodo financiero definitivo.
+
+Cuando el payload está listo, el libro general conserva `Financieros` y añade
+`Financieros detalle` y `Detalle financieros` con el desglose VN/VO existente.
+Cuando Financieros no es certificable, los demás ámbitos certificables siguen
+exportándose y Financieros aparece como una hoja textual `Pendiente de
+certificación`, sin importes, ceros, desglose ni incidencias técnicas. La
+exportación dedicada de Financiero y del Auditor asignado mantiene el bloqueo
+fail-closed. No se modificaron los permisos ni se concedió acceso financiero a
+ningún perfil adicional.
+
+### Archivos modificados
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `docs/informe-comisiones-financieras.md`
+- `docs/informe-comisiones.md`
 ## 2026-12-23 — revisión documental del cambio actual de Campañas
 
 ### Resumen y archivos modificados
@@ -17448,6 +18253,85 @@ Archivos documentales modificados:
 - `docs/ai/DECISIONS.md`
 - `docs/ai/HANDOFF.md`
 
+`docs/ai/PROJECT_CONTEXT.md` no cambia: P7 reutiliza la arquitectura y las
+convenciones de resolución de snapshots existentes y no introduce un módulo,
+una fuente o una política transversal nueva.
+
+### Decisiones adoptadas
+
+- La rama general usa el resolver central y `financialExportSheets()`; no se
+  mantiene una segunda construcción financiera directa.
+- La hoja textual pendiente es deliberadamente no económica: todos sus valores
+  son texto para que el XLSX no presente importes incompletos como cero,
+  definitivos o aprobados.
+- La exportación parcial solo afecta a la composición del libro general. La
+  integridad financiera, la exportación específica y la aprobación continúan
+  fallando cerrado cuando corresponde.
+- Con
+  `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, diciembre sigue
+  sin restaurar la lógica anterior y no se introducen heurísticas VN/VO. El
+  sincronizador Salesforce y el contrato/API externo no se modifican.
+
+### Cambios de base de datos y configuración
+
+No hay migraciones, cambios de esquema, datos productivos, variables nuevas ni
+activación del flag Salesforce. No se ejecutaron migraciones productivas,
+sincronizaciones, despliegues ni operaciones sobre usuarios o aprobadores.
+
+### Seguridad, integridad y rendimiento
+
+La autorización sigue siendo server-side y las ramas específicas de Financiero
+y Auditor mantienen su aislamiento. La hoja pendiente no serializa los
+mensajes internos del resolver. La generación evita una segunda construcción
+live del dashboard financiero y libera las variables grandes de la rama general
+antes de escribir el libro; no añade consultas N+1 ni llamadas externas.
+
+### Pruebas y verificaciones locales
+
+- `CommercialCommissionDashboardTest` completo: 90 tests, 884 assertions —
+  correcto.
+- Pruebas P7 `general_export`: 3 tests, 45 assertions — correcto; se inspeccionó
+  el contenido OOXML real de los XLSX mediante `ZipArchive`.
+- `CommissionScopeApproverTest`: 31 tests, 297 assertions — correcto.
+- `CommissionVisibilitySecurityTest`: 13 tests, 100 assertions — correcto.
+- `CommercialCommissionAuditProjectionServiceTest`: 7 tests, 56 assertions —
+  correcto.
+- `php -l` sobre el controlador y el test — correcto.
+- Pint sobre los PHP afectados y `git diff --check` — correctos.
+
+Las regresiones cubren snapshot definitivo con importe distinto del live,
+Administración, candidato válido, candidato obsoleto, VN/VO e IDs en hojas
+reales, ausencia de importes engañosos, no duplicidad, continuidad de los
+demás ámbitos en diciembre, flag desactivado y aislamiento de permisos.
+
+### Acciones manuales necesarias, riesgos y pendientes
+
+Tras publicar el SHA nuevo se deben comprobar los seis checks de CI sobre ese
+SHA y mantener la PR #200 en draft. No hacer merge ni desplegar. La certificación
+productiva de diciembre queda pendiente del contrato Salesforce real y de la
+activación autorizada del flag; el flag desactivado no recupera la lógica
+anterior. La política de regularizaciones tampoco se modifica.
+
+El agente personalizado `report_docs_maintainer` no devolvió una revisión en
+esta sesión; se aplicó el procedimiento documental como fallback del agente
+principal, contrastando controlador, servicio, configuración, tests, hojas XLSX
+y `docs/matriz-trazabilidad-kpi.md`. No se afirma una delegación efectiva.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: financials, commissions
+Docs-Matrix-Reason: la exportación general cambia su fuente financiera y su disponibilidad parcial; se documentan prioridad de snapshots, desglose VN/VO y el fallback sin importes.
+Docs-Matrix-Evidence: ["app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "tests/Feature/CommercialCommissionDashboardTest.php", "docs/informe-comisiones-financieras.md"]
+
+### Validación remota del SHA publicado
+
+El commit funcional `63c6add5aeaa04489d4840af78a1118841f0124b` fue validado por
+los seis checks de CI, todos con conclusión `success` y apuntando al mismo
+`head_sha`: `test`, `october-provisional-mysql`, `stock-mysql-8-0`,
+`october-provisional-mariadb`, `stock-mariadb-10-6` y `docs-integrity`.
+Esta anotación se añade antes de la actualización documental final; el SHA que
+la contiene debe volver a pasar los mismos seis checks antes de cerrar la
+entrega.
 `docs/ai/DECISIONS.md` recoge la decisión técnica de mantener Consolidado como
 ámbito visual inicial, resolver el período implícito al último día completo y
 aceptar `current` como token explícito sin certificar disponibilidad.
