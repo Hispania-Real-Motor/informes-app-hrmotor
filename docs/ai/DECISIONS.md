@@ -1,5 +1,21 @@
 # Decisiones técnicas
 
+## 2026-12-23 — campos opcionales en la presentación de snapshots históricos
+
+Los campos añadidos al dashboard no pueden asumirse presentes en snapshots
+anteriores. Para `appraiser_speed.exit_operation_type`, la vista usa
+coalescencia nula y muestra `—` si la clave falta o vale `null`; solo un valor
+explícito puede aparecer como `Venta` o `Cambio`. Esta decisión evita tanto el
+error HTTP 500 como una clasificación histórica inventada.
+
+La frontera de evidencia no se mueve: el dashboard live conserva su resolución
+actual, los snapshots candidatos/definitivos/extraordinarios siguen siendo la
+fuente autorizada de su período y el exportador conserva sus columnas e
+importes. No se añade una consulta Salesforce, no se reconstruye un snapshot y
+no se relajan permisos o comprobaciones de integridad. La prueba de regresión
+lee el HTML y el OOXML generado, incluyendo la fila vacía de nueve columnas,
+para demostrar que la corrección no cambia la economía publicada.
+
 ## 2026-12-24 — desglose de penalizaciones comerciales solo de presentación
 
 La visibilidad económica se resuelve en la capa de presentación a partir de
