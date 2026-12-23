@@ -1208,7 +1208,7 @@ test('campaign layout retains natural scroll and places rankings after detail', 
     assert.match(css, /#campaignDataSourceGroup\[hidden\][\s\S]*?display: none/);
     assert.match(css, /max-width: 1100px[\s\S]*?platform-comparison-grid[\s\S]*?repeat\(2/);
     assert.match(css, /\.campaigns-report \.campaign-filter-actions[\s\S]*?justify-content: flex-end;/);
-    assert.match(css, /\.campaign-filter-actions\s*\{\r?\n    grid-column: span 2;/);
+    assert.match(css, /\.campaign-filter-actions\s*\{\r?\n    grid-column: 5 \/ -1;/);
     assert.match(css, /\.campaign-filter-actions \.filter-reset[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;/);
     assert.match(css, /@media \(max-width: 650px\)[\s\S]*?\.campaign-filter-actions\s*\{[\s\S]*?align-items: flex-end;[\s\S]*?justify-self: end;[\s\S]*?width: 100%;/);
     assert.match(css, /\.campaigns-report \.priority-grid \{\r?\n    align-items: stretch;\r?\n    gap: 14px;\r?\n    row-gap: 14px;\r?\n\}/);

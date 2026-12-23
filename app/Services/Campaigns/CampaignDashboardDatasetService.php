@@ -47,6 +47,11 @@ class CampaignDashboardDatasetService
         try {
             $payload = $this->payload($request, $includeDiagnostics, true);
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return $operational['summary'];
+            }
+
             return $this->platformOnlySummary($request);
         }
         $summary = $payload['summary'];
@@ -76,6 +81,11 @@ class CampaignDashboardDatasetService
         try {
             $payload = $this->payload($request, false, false);
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return ['ok' => true, 'items' => $operational['campaigns'], 'total' => count($operational['campaigns'])];
+            }
+
             $summary = $this->platformOnlySummary($request);
 
             return [
@@ -102,6 +112,11 @@ class CampaignDashboardDatasetService
         try {
             $rankings = $this->payload($request, false, false)['rankings'];
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return ['ok' => true, 'rankings' => $operational['rankings']];
+            }
+
             $summary = $this->platformOnlySummary($request);
 
             return [
@@ -536,7 +551,7 @@ class CampaignDashboardDatasetService
     /** The same dashboard presentation over a pinned provisional month. */
     private function operationalPayload(Request $request): array
     {
-        abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
+        abort_unless(ReportUserAccess::canViewCampaigns($request), 403);
         $filters = $this->filters($request);
         $month = substr($filters['start_date'], 0, 7);
         abort_unless($filters['start_date'] === $month.'-01'
@@ -721,6 +736,37 @@ class CampaignDashboardDatasetService
 
             return $this->operationalBlockedPayload($request, 'No puede acreditarse la vigencia de la atribución operativa.');
         }
+    }
+
+    /**
+     * Prefer the certified global source. Only an exact enabled month can
+     * fall back to the active monthly projection, so an arbitrary date range
+     * can never widen the operational scope or select a different source.
+     */
+    private function automaticOperationalPayload(Request $request): ?array
+    {
+        if (! ReportUserAccess::canViewCampaigns($request) || ! $this->isOperationalMonthRequest($request)) {
+            return null;
+        }
+
+        $operationalRequest = Request::createFrom($request);
+        $operationalRequest->query->set('source', 'operational');
+
+        return $this->operationalPayload($operationalRequest);
+    }
+
+    private function isOperationalMonthRequest(Request $request): bool
+    {
+        $filters = $this->filters($request);
+        $month = substr($filters['start_date'], 0, 7);
+        $period = MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS);
+
+        if ($period === null || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month)
+            || $filters['start_date'] !== $period['start']) {
+            return false;
+        }
+
+        return $filters['end_date'] === '' || str_starts_with($filters['end_date'], $month.'-');
     }
 
     private function operationalBlockedPayload(Request $request, string $reason): array

@@ -174,12 +174,18 @@ diciembre. Ninguna de estas formas de allowlist demuestra disponibilidad.
    ```
 
    La activación revalida las fuentes bajo bloqueo y transacción; un fallo
-   conserva el puntero anterior. No existe autoactivación por habilitar el mes.
-9. Validar como Administración/Dirección la interfaz de Campañas y sus endpoints
-   JSON existentes de resumen, detalle, rankings/comparativa y exportación:
+   conserva el puntero anterior. Habilitar el mes por allowlist no activa nada
+   por sí solo. La automatización diaria puede activar únicamente si se habilita
+   además su flag específico y la política de calidad lo permite; ese flag está
+   desactivado por defecto.
+9. Validar con un rol admitido por `ReportUserAccess::canViewCampaigns` la
+   interfaz de Campañas y sus endpoints JSON existentes de resumen, detalle,
+   rankings/comparativa y exportación:
    periodo, run/cutoff, plataformas, disponibilidad parcial, `no-store, private`
-   y ausencia de ceros comerciales inventados. Si se habilitó Leads/Intereses,
-   validar también su vista y endpoints JSON con el control de acceso vigente.
+   y ausencia de ceros comerciales inventados. Validar la auditoría de
+   atribución operativa y su CSV únicamente con Administración/Dirección; un
+   lector funcional debe recibir `403`. Si se habilitó Leads/Intereses, validar
+   también su vista y endpoints JSON con el control de acceso vigente.
 10. Documentar la reversión retirando el mes de las allowlists, ejecutar de nuevo
     `php artisan config:cache` y seleccionar la fuente oficial cuando proceda.
     Conservar runs, filas, punteros y snapshots para auditoría; no borrar datos,
@@ -195,6 +201,48 @@ fotografía histórica al cutoff.
 Para un mes cerrado, sincronizaciones posteriores de Meta/Google no cambian
 la huella del cierre vigente; una modificación del contenido de su snapshot
 económico sí la cambia, incluso sin alterar el número de filas.
+
+### Fallback automático, acceso funcional y cadena diaria — 2026-12-23
+
+La lectura ordinaria de `summary`, detalle y rankings intenta primero la fuente
+oficial. Si el lector oficial no puede abrir la generación certificada de
+Interests (`InterestDatasetUnavailable`), el backend solo cambia
+automáticamente a la atribución mensual activa cuando la petición empieza en el
+primer día de un mes `YYYY-MM` habilitado y su fecha final está vacía o dentro
+del mismo mes. El servicio fija `source=operational` internamente; un rango
+arbitrario no puede ensanchar el universo ni seleccionar otro mes.
+
+Esta ruta abre la proyección mensual local mediante
+`OperationalInterestSourceReader` y exige su run/proyección activa, contrato UTM
+v2, evidencia económica y relaciones vigentes. No depende de la generación
+oficial F2/F5 ni la certifica: F2/F5 siguen siendo el pipeline oficial y la
+atribución mensual continúa marcada como provisional. Si el run activo o sus
+huellas no pueden acreditarse, la lectura devuelve el payload seguro de
+métricas de plataforma y un aviso; no convierte la ausencia de Interests en
+cero.
+
+El gate de lectura es `ReportUserAccess::canViewCampaigns`. Administración y
+Dirección conservan acceso y Marketing es el rol funcional demostrado por la
+regresión para leer KPI provisionales. La lectura no concede acciones de
+clasificación ni preparación de cierres. La auditoría de atribución operativa y
+su exportación CSV tienen un gate adicional en servidor: con
+`source=operational` solo Administración o Dirección; un lector funcional
+recibe `403`. La auditoría KPI individual permanece separada y cerrada para la
+fuente provisional.
+
+La cadena de scheduler usa la tarea
+`campaigns-sync-daily-operational` a las `20 9 * * *` de `Europe/Madrid`, con
+ventana de 300 minutos y gracia de 120. Cuando
+`CAMPAIGN_OPERATIONAL_DAILY_AUTOMATION_ENABLED` está habilitada, reclama y
+ejecuta en este orden: `campaigns-sync-meta`, `campaigns-sync-google`,
+`salesforce-sync-interest-operational-current`,
+`salesforce-sync-opportunities`, `salesforce-sync-opportunity-interest-direct`
+y `campaigns-sync-current-status`; después construye la atribución provisional.
+Una dependencia fallida detiene la cadena antes de construirla. La tarea no
+incluye `salesforce-sync-interest-reporting`, no tiene ejecución manual y no
+publica por sí sola. La autoactivación requiere
+`CAMPAIGN_OPERATIONAL_DAILY_AUTO_ACTIVATE_ENABLED=true`, permanece desactivada
+por defecto y sigue sujeta a la política de cobertura.
 
 ### Diagnóstico local, periodo implícito y presentación — 2026-12-23
 
@@ -223,7 +271,7 @@ activación.
 El selector de plataformas usa los logos locales de `/brand/` y conserva un
 fallback textual accesible. Al desplegar frontend se deben publicar de forma
 conjunta el código, `public/build/manifest.json` y los artefactos que el
-manifest referencia (`app-BF55ePsE.css`, `leads-dashboard-BsIaPu8R.css` y
+manifest referencia (`app-nsHzapZ0.css`, `leads-dashboard-vjO-6WId.css` y
 `campaigns-dashboard-6WHmzUcm.js` en este diff), comprobando que cada archivo
 exista. No ejecutar sincronizaciones ni consultas productivas como parte de
 esta comprobación.

@@ -120,7 +120,10 @@ class CampaignOperationalAttributionTest extends TestCase
         $this->assertNull($meta['opportunities']);
         $this->assertNull($meta['result_count']);
         $this->getJson('/informes/campanas/data/summary?start_date=2026-10-01&end_date=2026-10-31')
-            ->assertOk()->assertJsonMissingPath('operational_evidence');
+            ->assertOk()
+            ->assertJsonPath('availability.mode', 'operational_provisional')
+            ->assertJsonPath('kpis.interests_salesforce', 2)
+            ->assertJsonPath('operational_evidence.interest_run_id', $summary['operational_evidence']['interest_run_id']);
         DB::table('report_sync_runs')->insert([
             'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
             'period_start_at' => '2026-11-01 00:00:00', 'period_end_at' => '2026-12-01 00:00:00',
@@ -440,6 +443,41 @@ class CampaignOperationalAttributionTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('ok', true);
+    }
+
+    public function test_marketing_reader_can_read_active_monthly_kpis_without_operational_write_privileges(): void
+    {
+        $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $this->buildAndActivate(2026, 10);
+        $marketing = $this->reportUser(ReportUser::ROLE_MARKETING);
+
+        $this->withSession($this->sessionFor($marketing))
+            ->getJson('/informes/campanas/data/summary?start_date=2026-10-01&end_date=2026-10-31&campaign_status=')
+            ->assertOk()
+            ->assertJsonPath('availability.mode', 'operational_provisional')
+            ->assertJsonPath('kpis.interests_salesforce', 2)
+            ->assertJsonMissingPath('operational_evidence.interest_run_id')
+            ->assertJsonPath('operational_evidence.provisional', true);
+
+        $this->withSession($this->sessionFor($marketing))
+            ->postJson('/informes/campanas/classifications', [
+                'platform' => 'meta', 'campaign_id' => 'campaign-1',
+                'classification' => 'real', 'reason' => 'No debe poder escribir una clasificación.',
+            ])->assertForbidden();
+
+        $this->withSession($this->sessionFor($marketing))
+            ->postJson('/informes/campanas/investment-closure/review', [
+                'month' => '2026-10-01', 'reason' => 'No debe poder preparar un cierre.',
+            ])->assertForbidden();
+
+        $this->withSession($this->sessionFor($marketing))
+            ->getJson('/informes/campanas/data/attribution-audit?source=operational&start_date=2026-10-01&end_date=2026-10-31')
+            ->assertForbidden();
+
+        $this->withSession($this->sessionFor($marketing))
+            ->get('/informes/campanas/export/attributions.csv?source=operational&start_date=2026-10-01&end_date=2026-10-31')
+            ->assertForbidden();
     }
 
     public function test_campaign_flags_are_independent_and_disabled_by_default(): void

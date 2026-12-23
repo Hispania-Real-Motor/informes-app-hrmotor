@@ -1,5 +1,30 @@
 # Decisiones técnicas
 
+## 2026-12-23 — fallback mensual acotado y separación lectura/auditoría en Campañas
+
+La lectura de Campañas conserva la fuente oficial como primera opción. Solo
+cuando esa fuente no puede abrirse y la petición coincide exactamente con el
+primer día de un mes habilitado, el backend puede probar la proyección mensual
+activa de atribución; una fecha final vacía o del mismo mes no permite ampliar
+el universo. Esta precedencia evita que un rango arbitrario seleccione una
+fuente provisional distinta. La proyección mensual es independiente de F2/F5 y
+no los certifica: exige sus propios puntero, contrato UTM v2, evidencia
+económica y fingerprint de relaciones.
+
+El permiso para leer el dashboard se centraliza en
+`ReportUserAccess::canViewCampaigns()`, por lo que un rol funcional admitido
+como Marketing puede leer KPI provisionales sin recibir permisos de escritura.
+La auditoría de atribución operativa se mantiene deliberadamente más
+restrictiva: sus endpoints JSON y CSV con `source=operational` requieren
+Administración o Dirección. Así se separa el consumo funcional del dataset de
+la exposición de evidencia agregada para auditoría; no se abren la auditoría
+KPI individual ni su CSV.
+
+La tarea diaria reclama seis dependencias en orden y solo prepara la atribución;
+la activación sigue siendo una decisión separada, con autoactivación apagada por
+defecto. La alineación de **Limpiar filtros** (`grid-column: 5 / -1`) es
+presentacional y no comparte efectos con el contrato de datos.
+
 ## 2026-12-23 — default visual y allowlist móvil de Campañas
 
 La interfaz de Campañas inicia en `consolidated` y **Limpiar filtros** vuelve a

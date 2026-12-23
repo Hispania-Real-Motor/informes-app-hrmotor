@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Services\Reports\MonthlyOperationalPeriod;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -59,5 +61,20 @@ class MonthlyOperationalPeriodCommandTest extends TestCase
             'month' => '2027-01', '--confirm' => true,
         ])->expectsOutput('An enabled YYYY-MM operational month and --confirm are required.')
             ->assertFailed();
+    }
+
+    public function test_current_token_resolves_december_and_january_without_reusing_the_previous_month(): void
+    {
+        config()->set('campaign_operational.enabled_months', ['current']);
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-23 10:00:00', 'Europe/Madrid'));
+        $this->assertSame(['2026-12'], MonthlyOperationalPeriod::enabledMonths(MonthlyOperationalPeriod::CAMPAIGNS));
+
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-01-03 10:00:00', 'Europe/Madrid'));
+        $this->assertSame(['2027-01'], MonthlyOperationalPeriod::enabledMonths(MonthlyOperationalPeriod::CAMPAIGNS));
+        $this->assertTrue(MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, '2027-01'));
+        $this->assertFalse(MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, '2026-12'));
+
+        CarbonImmutable::setTestNow();
     }
 }

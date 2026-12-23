@@ -16916,3 +16916,93 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: campaigns
 Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "resources/js/reports/campaigns-dashboard.js", "app/Services/Reports/MonthlyOperationalPeriod.php"]
+
+## 2026-12-23 — fallback mensual, permisos y scheduler de Campañas
+
+### Resumen y archivos documentales modificados
+
+Se revisó de nuevo el diff completo actual de Campañas después de detectar
+cambios concurrentes adicionales en el JS de presentación, su regresión y los
+artefactos/manifest de CSS. Esos cambios ajenos no se revirtieron ni se editaron.
+La trazabilidad actual documenta el fallback automático de fuente oficial a la
+atribución mensual activa, su independencia de F2/F5, el gate de lectura para
+Marketing, el bloqueo de auditoría operativa para lectores, la cadena de seis
+tareas del scheduler y la alineación CSS de **Limpiar filtros**.
+
+Los únicos documentos modificados por este fallback son:
+
+- `docs/informe-campanas.md`
+- `docs/operaciones-produccion.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+No se modificaron `docs/decisiones-negocio-pendientes.md`,
+`docs/ai/PROJECT_CONTEXT.md` ni ningún archivo de aplicación, test,
+configuración o asset.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La fuente oficial sigue teniendo precedencia. El fallback mensual solo se
+  prueba para el primer día de un mes habilitado y una fecha final vacía o del
+  mismo mes; si la proyección no puede acreditarse, se conserva el payload
+  seguro de plataforma y no se fabrica un cero.
+- La proyección mensual local exige run/proyección activa, UTM v2, evidencia
+  económica y fingerprint de relaciones. No depende de F2/F5 ni los certifica;
+  no se documenta como generación oficial.
+- `canViewCampaigns()` permite la lectura funcional demostrada de Marketing,
+  pero no sus escrituras. La auditoría de atribución operativa JSON/CSV exige
+  Administración o Dirección y devuelve `403` a lectores funcionales.
+- La automatización diaria encadena Meta, Google, Interests operacional,
+  Opportunities, relación directa Opportunity–Interest y estado actual; solo
+  después prepara el run. La activación queda separada y su autoactivación está
+  desactivada por defecto.
+- No hay cambios de base de datos, migraciones, variables de entorno,
+  sincronizaciones ni consultas a Salesforce o bases productivas ejecutadas por
+  esta revisión. No se incluyen secretos, PII ni datos productivos.
+- El cambio CSS de `grid-column: 5 / -1` es exclusivamente presentacional.
+
+### Pruebas y verificaciones
+
+- Se comprobó rama, estado del worktree, diff completo, adiciones/eliminaciones
+  y el diff documental. El worktree conserva cambios ajenos en controladores,
+  servicio, tests, CSS, JS, manifest y assets; no se revirtieron.
+- `git diff --check` terminó correctamente.
+- Se intentó ejecutar `python --version` y
+  `python scripts/check_documentation_integrity.py --help`; Windows solo
+  expone el alias de Microsoft Store y el validador documental local no pudo
+  ejecutarse. No se afirma resultado de `check_documentation_integrity.py`.
+- Las regresiones focalizadas pasaron: `CampaignDailyOperationalAutomationTest`
+  5/5 (21 aserciones), `CampaignOperationalAttributionTest` 19/19 (195),
+  `CampaignDashboardTest` 94/94 (929), `MonthlyOperationalPeriodCommandTest`
+  6/6 (14), `OperationalTasksTest` 47/47 (797) y JavaScript 125/125.
+- Pint pasó sobre los PHP afectados. `php artisan view:clear`, `npm run build`
+  con Vite 8.3.7 y la auditoría de assets fueron ejecutados; el validador de
+  assets requiere que el nuevo artefacto esté ya registrado en Git y se
+  repetirá después del commit.
+- `composer audit` y `npm audit --audit-level=high` terminaron sin
+  vulnerabilidades.
+- La suite PHP completa terminó con 2.190 tests: 2.161 pasados, 15 fallos,
+  13 errores y 1 omitido. Los fallos pertenecen a los tests preexistentes de
+  `OperationalMonitorSchedulerTest`, `OperationalTaskReviewTest`,
+  `CampaignPublicationRetryTest` y `SeoExecutiveDailyEmailTest`, por la
+  allowlist de scheduler/configuración de correo; no se modificaron para
+  maquillar el resultado.
+
+### Acciones manuales y riesgos pendientes
+
+Antes de integrar, ejecutar el validador documental en un entorno con Python,
+usando la base/HEAD y el cuerpo de PR que contenga `Docs-Impact: updated`,
+`Docs-Matrix-Impact: updated`, `Docs-Scope: campaigns` y evidencias de las rutas
+funcionales. Revisar también en CI la coherencia del manifest y del asset CSS
+concurrente; esta revisión documental no certifica el build ni la cobertura
+productiva.
+
+El agente personalizado `report_docs_maintainer` fue invocado para la revisión
+documental y sus cambios fueron revisados; el agente confirmó que el validador
+documental no es ejecutable en este Windows por falta de Python utilizable.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Http/Controllers/Reports/Campaigns/CampaignDashboardDataController.php", "app/Services/Campaigns/CampaignDailyOperationalAutomation.php", "resources/css/reports/leads-dashboard.css", "tests/Feature/CampaignOperationalAttributionTest.php", "tests/Feature/CampaignDailyOperationalAutomationTest.php"]
