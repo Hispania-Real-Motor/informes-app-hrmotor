@@ -20,6 +20,8 @@ final class MonthlyOperationalPeriod
 
     private const MINIMUM_MONTH = '2026-10';
 
+    private const CURRENT_MONTH_TOKEN = 'current';
+
     /** @var array<string, array{months:string, legacy_flags:string}> */
     private const DOMAINS = [
         self::LEADS => [
@@ -174,7 +176,10 @@ final class MonthlyOperationalPeriod
         $raw = is_array($raw) ? $raw : [$raw];
         $months = [];
         foreach ($raw as $candidate) {
-            $period = self::forMonth($candidate);
+            $candidate = is_string($candidate) ? trim($candidate) : $candidate;
+            $period = $candidate === self::CURRENT_MONTH_TOKEN
+                ? self::forMonth(CarbonImmutable::now('Europe/Madrid')->format('Y-m'))
+                : self::forMonth($candidate);
             if ($period !== null) {
                 $months[] = $period['month_key'];
             }

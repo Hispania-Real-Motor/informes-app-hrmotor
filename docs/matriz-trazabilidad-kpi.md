@@ -25,6 +25,31 @@ fórmulas, fuentes Salesforce, cierres ni permisos.
 | Financieros no certificable | `financialUnavailableSheet()` produce una única hoja textual `Financieros` con estado pendiente cuando el payload no está listo. `test_general_export_keeps_other_scopes_when_december_financials_are_not_certifiable` comprueba el libro real. | Dirección/Administración conserva los demás ámbitos certificables. La hoja financiera no contiene celdas numéricas, ceros ni importes parciales y no expone incidencias internas. La exportación financiera dedicada sigue fail-closed con conflicto. |
 | Flag y autorización | `financialExportPayload()` conserva las guardas del servicio financiero y `canExportReport()`/la rama dedicada no cambian. | `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` no restaura la lógica anterior ni crea heurísticas. No se concede acceso a Comerciales, Delegaciones, Área Manager, Financiero o Auditor fuera de sus permisos vigentes. |
 | Candidatos y regresiones | `test_general_export_uses_a_valid_financial_candidate_and_replaces_a_stale_candidate_with_pending_sheet` cubre candidato válido y obsoleto; `CommissionScopeApproverTest` y `CommissionVisibilitySecurityTest` cubren alcance. | La evidencia local es sintética y no certifica el contrato Salesforce productivo. No hay migraciones ni sincronización Salesforce en esta corrección. |
+## Revisión actual de Campañas: presentación, periodo y diagnóstico — 2026-12-23
+
+La evidencia se limita al diff local de Campañas y sus pruebas. No se añaden KPI
+ni se certifican datos de Salesforce, Meta, Google o producción; estas filas
+trazan los contratos de presentación, disponibilidad, acceso y auditoría que
+afectan a los KPI existentes.
+
+| Contrato afectado | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Ámbito inicial y columna Negocio | `resources/views/reports/campaigns/index.blade.php` inicializa el selector en `consolidated`; `resources/js/reports/campaigns-dashboard.js::applyInitialCampaignPeriod()` conserva un `business_scope` explícito, `currentFilters()` envía Consolidado por defecto y `columnDefinitions` presenta `business_scope` como **Negocio**. `tests/js/campaign-presentation.test.mjs` cubre el deep link y el render del detalle. | Es un cambio de presentación y selección inicial. El backend sigue normalizando una petición sin `business_scope` a `hr_motor`; la interfaz no asigna negocios por nombre y no cambia KPI, fórmula, identidad económica, CSV o permisos. |
+| Periodo implícito y día completo | `CampaignDashboardDatasetService::period()` usa como fallback el día anterior en `Europe/Madrid`; `currentMonthPeriod()`/`lastCompleteDay()` y el reset del frontend usan el mismo límite. `CampaignDashboardTest::test_omitted_dashboard_dates_end_on_the_last_complete_madrid_day` y los casos de `campaign-presentation.test.mjs` fijan el contrato. | El alcance acreditado es fechas omitidas, **Mes actual** y reset. El día uno no solicita resumen. Una `end_date` explícita no se documenta como recortada porque este diff no cambia esa rama; queda pendiente una decisión/prueba si se requiere ese comportamiento. |
+| Selector de plataformas y filas | `platforms` proviene de las opciones filtradas del backend; el frontend renderiza un control accesible con logos locales para las opciones recibidas y mantiene las referencias locales de Google Ads, Meta Ads y ChatGPT en las superficies que las presentan. Conserva fallback textual y añade clases de fila por plataforma. | Solo cambia presentación. ChatGPT no se incorpora como opción si el catálogo no lo devuelve. No se incorporan plataformas no respaldadas ni llamadas de proveedor; el catálogo, las métricas y sus nulos siguen siendo los del payload existente. |
+| Diagnóstico de sync y atribución | `CampaignDashboardDatasetService::campaignSyncOperations()` añade el task key `salesforce-sync-interest-operational-current` y, si existe `campaign_operational_runs`, lee el último run local completado con mes, cutoff, cobertura de Opportunities e incidencias. `renderDiagnostics()` lo muestra junto a Meta/Google y conserva la guardia de evidencia útil. | La lectura es local, read-only y sujeta al permiso existente. La fecha de run, el estado del último intento o un contador positivo no certifican Salesforce, la cobertura productiva ni un KPI oficial; no autorizan sync, build o activación. |
+| Allowlist mensual compartida | `MonthlyOperationalPeriod::configuredMonths()` reconoce el token explícito `current` y lo resuelve al mes natural de `Europe/Madrid` para los dominios `campaigns` y `leads`; `MonthlyOperationalPeriodTest::test_explicit_current_token_tracks_the_madrid_month_without_month_specific_configuration` cubre ambos. | `current` elimina la necesidad de una bandera mensual específica, pero solo habilita una selección. Se mantienen `YYYY-MM`, aliases históricos y la validación independiente de run, puntero y cobertura. |
+| Fallback oficial → atribución mensual activa | `CampaignDashboardDatasetService::{summary,campaignRows,rankings,exportRows}` intenta primero `payload()`; al capturar `InterestDatasetUnavailable`, `automaticOperationalPayload()` solo acepta el primer día de un mes habilitado y una fecha final vacía o del mismo mes, clona la petición y fija `source=operational`. `operationalPayload()` abre `OperationalInterestSourceReader` sobre el run/proyección mensual activa. `CampaignOperationalAttributionTest::test_admin_sees_provisional_interest_counts_with_unknown_opportunities_and_version_invalidation` cubre el KPI/fallback implícito y `test_automatic_monthly_fallback_keeps_detail_rankings_and_export_on_the_same_source` cubre detalle, rankings y CSV. | La ruta mensual es provisional: exige run activo/completado, UTM v2, evidencia económica y relaciones vigentes. Es independiente de la generación oficial F2/F5 y no la certifica. Si la proyección no puede acreditarse, resumen/detalle/rankings conservan el payload seguro de plataforma con aviso; la exportación ordinaria no degrada silenciosamente a esa cobertura y mantiene el error de fuente no disponible. No se fabrica cero de Interests y los rangos arbitrarios no seleccionan otra fuente. |
+| Gate de lectura funcional | `CampaignDashboardController` y `CampaignDashboardDataController` usan `ReportUserAccess::canViewCampaigns()`; `canViewReport()` conserva Administración/Dirección y admite el rol explícito Marketing para `campaigns`. `CampaignOperationalAttributionTest::test_marketing_reader_can_read_active_monthly_kpis_without_operational_write_privileges` verifica summary, KPI y evidencia pública mínima. | La lectura de KPI provisionales no concede clasificación ni preparación de cierres: la regresión obtiene `403` en ambas escrituras. No se amplían otros roles por conjetura; el resto sigue el mapeo vigente de `canViewReport()`. |
+| Bloqueo de auditoría operativa | `CampaignDashboardDataController::{attributionAudit,exportAttributionsCsv}` conserva `canAuditReport()` y añade `403` cuando `source=operational` y el actor no es Administración/Dirección. La misma regresión verifica `403` en JSON y CSV. | Un lector funcional puede leer el dashboard, pero no la auditoría de atribución operativa ni su exportación. La auditoría KPI individual y su CSV siguen cerrados para la fuente provisional; el CSV ordinario de campañas es un contrato distinto. |
+| Orquestación diaria operacional | `CampaignDailyOperationalAutomation::SOURCE_TASKS` y `run()` → `OperationalTaskService::claim/execute()` encadenan `campaigns-sync-meta`, `campaigns-sync-google`, `salesforce-sync-interest-operational-current`, `salesforce-sync-opportunities`, `salesforce-sync-opportunity-interest-direct` y `campaigns-sync-current-status`; después llaman a `CampaignOperationalAttributionBuilder::build()`. `CampaignDailyOperationalAutomationTest::test_scheduler_runs_sources_in_order_prepares_attribution_and_keeps_activation_separate` verifica orden, seis runs exitosos, `prepared_pending_approval` y puntero aún nulo; `test_scheduler_auto_activates_a_complete_attribution_and_dashboard_reads_each_business_scope` verifica la activación opt-in con cobertura completa y el aislamiento de los tres negocios. `CampaignOperationalAttributionTest::test_scheduler_failure_preserves_the_last_active_attribution_version` verifica que una dependencia fallida no sustituye el puntero activo. | `campaigns-sync-daily-operational` está en `OperationalTaskCatalog` a las `20 9 * * *` de `Europe/Madrid`, ventana 300/gracia 120, deshabilitada por defecto y sin ejecución manual. Una dependencia fallida detiene el build y conserva el run activo anterior; no se incluye `salesforce-sync-interest-reporting`. La autoactivación requiere el flag separado, cobertura de Opportunities completa y la política de calidad; permanece desactivada por defecto. |
+| Alineación de Limpiar filtros | `resources/css/reports/leads-dashboard.css::.campaigns-filter-bar` define seis columnas y `.campaign-filter-actions` usa `grid-column: 5 / -1`; las reglas de tablet/móvil conservan sus overrides. | Ajuste visual de las columnas 5–6 y alineación a la derecha; no cambia el universo, filtros backend, KPI, exportaciones ni auditorías. |
+
+La matriz no modifica las fichas de fórmula, fuente, universo o cálculo de los
+KPI existentes. Los nuevos contratos de UI y diagnóstico deben seguir
+apuntando a las pestañas reales de Campañas y conservar la separación entre
+regla vigente, historial y pendiente.
+
 ## Compatibilidad retroactiva de snapshots de Comisiones — 2026-12-23
 
 Estas entradas documentan una corrección de lectura sobre evidencia congelada;
@@ -212,14 +237,18 @@ reinterpreta la matriz económica ni los snapshots aprobados.
 ### Campañas: atribución operativa provisional por mes habilitado
 
 Esta ficha corresponde exclusivamente a `source=operational`, lectura autorizada
-para Administración o Dirección y clasificación permitida a ambos roles, y
+por `ReportUserAccess::canViewCampaigns` (incluido el rol funcional Marketing
+según la regresión actual) y clasificación permitida a los roles autorizados, y
 mes habilitado en `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o, solo para los aliases
 históricos, mediante `CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED` y
 `CAMPAIGN_OPERATIONAL_NOVEMBER_2026_ENABLED` (todos `false` por defecto).
 La resolución canónica mínima es `YYYY-MM` desde `2026-10`; no se reconoce una
 variable mensual específica de diciembre. La allowlist no sustituye al run
 `completed`, al puntero activo ni a la evidencia económica/relacional.
-Los flags provisionales de Interests no habilitan esta fuente.
+Los flags provisionales de Interests no habilitan esta fuente. La auditoría de
+atribución operativa y su CSV mantienen, sin embargo, el gate adicional de
+Administración/Dirección; la lectura del dashboard no implica acceso de
+auditoría.
 El builder deja el run `prepared`; solo
 `campaigns:activate-operational-attribution` puede mover el puntero tras
 revalidar las fuentes. La fuente externa es `Interes__c` con
@@ -1037,14 +1066,17 @@ en [generaciones F2/F5](salesforce-interest-generations.md).
 `campaigns-sync-daily-operational` (`20 9 * * *`, `Europe/Madrid`, ventana de
 300 minutos y gracia de 120) está deshabilitada por
 `CAMPAIGN_OPERATIONAL_DAILY_AUTOMATION_ENABLED=false` y no admite ejecución
-manual. Cuando se habilita y todas las dependencias están presentes en
-`OPERATIONS_SCHEDULED_TASK_KEYS`, `CampaignDailyOperationalAutomation::run()`
-encadena Meta, Google, Interests operacional, Opportunities, la relación directa
-Opportunity–Interest y el estado actual; después invoca
-`CampaignOperationalAttributionBuilder::build()` para el mes actual. Una
-dependencia con salida distinta de cero detiene la cadena antes de preparar la
-atribución. La tarea excluye `salesforce-sync-interest-reporting`, no publica ni
-activa la preparación y no cambia los KPI, lectores, exportaciones, auditorías,
+manual. Cuando se habilita, `CampaignDailyOperationalAutomation::run()` reclama
+y ejecuta en orden `campaigns-sync-meta`, `campaigns-sync-google`,
+`salesforce-sync-interest-operational-current`,
+`salesforce-sync-opportunities`, `salesforce-sync-opportunity-interest-direct` y
+`campaigns-sync-current-status`; después invoca
+`CampaignOperationalAttributionBuilder::build()` para el mes actual. No depende
+de `salesforce-sync-interest-reporting`. Una dependencia con salida distinta de
+cero detiene la cadena antes de preparar la atribución. El resultado queda
+`prepared_pending_approval` y el puntero mensual sigue sin moverse; solo un flag
+separado de autoactivación puede cambiar ese estado y está desactivado por
+defecto. La tarea no cambia KPI, lectores, exportaciones, auditorías,
 universos, filtros, fórmulas, nulos o redondeos oficiales de Campañas. Esta evidencia
 corresponde a `app/Services/Campaigns/CampaignDailyOperationalAutomation.php`,
 `app/Services/Operations/OperationalTaskCatalog.php`,

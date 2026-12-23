@@ -1,5 +1,129 @@
 # Informe de Campañas
 
+## Revisión de presentación, periodo y diagnóstico — 2026-12-23
+
+Esta revisión contrasta el diff actual de Campañas con el servicio backend, la
+vista Blade, el frontend, la configuración compartida y sus regresiones. No
+añade KPI ni cambia las fórmulas, fuentes, universos, deduplicación o cierres;
+actualiza el fallback de disponibilidad, el gate de lectura/auditoría, la
+orquestación operacional y el contrato de presentación.
+
+Esta entrada supersede únicamente las reglas anteriores de estado inicial y
+límite de fecha de las secciones fechadas 2026-12-02 y 2026-12-03; el resto de
+su historia, incluidos los límites de disponibilidad y auditoría, permanece
+vigente según cada sección.
+
+- El estado inicial de la interfaz es **Consolidado** (`consolidated`). La
+  selección explícita `business_scope` de una URL se conserva; sin ese
+  parámetro, la vista fija Consolidado y el frontend lo envía en la petición.
+  Esta regla visual no elimina el fallback fail-closed del backend:
+  `CampaignDashboardDatasetService::filters()` sigue normalizando una petición
+  que no contenga el parámetro a `hr_motor`. **Limpiar filtros** también vuelve
+  a Consolidado. La diferencia entre ambos comportamientos queda intencionada
+  y debe conservarse al integrar otros consumidores del servicio.
+- La tabla de **Detalle de campañas** incorpora la columna visible **Negocio**.
+  Su etiqueta procede de `business_scope_label` cuando está disponible y, en
+  otro caso, de la traducción local de `business_scope`; no crea un indicador
+  nuevo ni reinterpreta la identidad económica. Las filas conservan además una
+  clase visual por plataforma.
+- El selector de **Plataforma** es un control visual accesible con opciones
+  respaldadas por el catálogo recibido. Los logos locales de Google Ads, Meta
+  Ads y ChatGPT se mantienen para las superficies que los presentan, sin
+  convertir ChatGPT en una opción si el catálogo no lo devuelve. El `select`
+  nativo permanece como estado interno y el fallback textual se conserva si un
+  logo no carga. No se consultan proveedores desde la interfaz ni se amplía el
+  catálogo por conjetura.
+- El periodo implícito del backend, el preset **Mes actual** y el reset de la
+  interfaz terminan en el último día civil completo de `Europe/Madrid`, no en
+  el día corriente. La prueba PHP fija `2026-12-15` y obtiene `2026-12-14`; la
+  prueba JavaScript verifica el mismo límite. Si se abre el día uno, el
+  frontend no solicita el resumen y muestra que todavía no existe un día
+  completo disponible. Esta evidencia cubre las fechas omitidas y el preset
+  automático. El diff no recorta una `end_date` escrita explícitamente por el
+  usuario; queda pendiente decidir y probar si esa entrada también debe
+  limitarse a ayer antes de documentarla como regla global.
+- El diagnóstico autorizado y de lectura local añade la tarea
+  `salesforce-sync-interest-operational-current` junto con su último éxito y
+  último intento. Cuando existe `campaign_operational_runs`, también expone el
+  último run completado de atribución, su mes, identificador, cutoff, cobertura
+  de Opportunities e incidencias. La interfaz muestra estos datos junto a
+  Meta y Google. La evidencia no certifica por sí sola la cobertura productiva,
+  no realiza llamadas a proveedores y no sustituye los controles de readiness.
+- `MonthlyOperationalPeriod` acepta el token explícito `current` en la
+  allowlist de Campañas y de Leads/Intereses. El token resuelve al mes natural
+  actual de `Europe/Madrid` en el momento de leer la configuración y no crea
+  una bandera mensual específica. La allowlist solo habilita la selección: no
+  demuestra que exista un run, un puntero activo ni cobertura válida.
+
+## Fallback automático, lectura funcional y orquestación diaria — 2026-12-23
+
+Esta entrada supersede únicamente las afirmaciones anteriores que limitaban la
+lectura de Campañas a Administración/Dirección o que describían la recuperación
+implícita como una elección exclusiva del controlador. La documentación
+histórica de la atribución operativa se conserva, pero la regla vigente es la
+siguiente:
+
+- `summary`, `campaigns` y `rankings` intentan primero la fuente oficial
+  (`CampaignDashboardDatasetService::payload()`). Si esa fuente lanza
+  `InterestDatasetUnavailable`, el servicio solo intenta automáticamente la
+  atribución mensual activa cuando la petición corresponde exactamente al
+  comienzo de un mes `YYYY-MM` habilitado por `MonthlyOperationalPeriod` y su
+  `end_date` está vacío o permanece dentro de ese mismo mes. El servicio fuerza
+  internamente `source=operational`; no acepta un rango arbitrario para ampliar
+  el alcance ni elegir otra fuente.
+- La lectura mensual no usa la generación oficial F2/F5: abre el run/proyección
+  mensual local mediante `OperationalInterestSourceReader`, exige el contrato
+  UTM v2, puntero activo, evidencia económica y fingerprint de relaciones
+  vigente. Esta fuente sigue siendo provisional y no certifica F2, F5 ni la
+  generación oficial. Si la lectura operativa no puede acreditarse, se conserva
+  el payload seguro de métricas de plataforma con aviso; no se fabrica un cero
+  de Interests.
+- El gate de lectura de la vista, summary, detalle y rankings es
+  `ReportUserAccess::canViewCampaigns()`. Conserva Administración y Dirección y
+  admite explícitamente el rol funcional Marketing para Campañas. La prueba
+  demuestra lectura de KPI provisionales, pero no concede escritura: la
+  clasificación y la preparación de cierre siguen respondiendo `403`.
+- La auditoría de atribución operativa y su CSV mantienen un gate adicional:
+  aunque el lector tenga acceso al informe, `source=operational` solo se admite
+  para Administración o Dirección. La auditoría KPI individual continúa
+  separada y no se abre para esta fuente. El CSV ordinario de campañas es un
+  contrato distinto, pero `CampaignDashboardDatasetService::exportRows()` aplica
+  el mismo fallback mensual que el resumen, el detalle y los rankings: solo
+  devuelve la proyección cuando el payload queda en
+  `operational_provisional`; si la proyección no puede acreditarse, no sustituye
+  los datos faltantes por métricas de plataforma ni por ceros y mantiene el
+  error de fuente no disponible.
+- La automatización diaria es una tarea de scheduler independiente, no una
+  lectura HTTP. Con `campaigns-sync-daily-operational` habilitada, la cadena
+  reclama y ejecuta, en orden, Meta, Google, Interests operacional,
+  Opportunities, snapshot directo Opportunity–Interest y estado actual; solo
+  después prepara el run de atribución. Una dependencia fallida detiene la
+  preparación y conserva el run activo anterior. `daily_automation_enabled` y
+  `daily_automation_auto_activate_enabled` permanecen desactivados por defecto;
+  la preparación no activa el puntero salvo que la segunda bandera se habilite
+  explícitamente, la cobertura de Opportunities sea completa y la política de
+  calidad se cumpla. Con esa activación opt-in, el run preparado pasa a ser el
+  activo y el dashboard conserva el aislamiento por `business_scope`. La tarea
+  excluye `salesforce-sync-interest-reporting`.
+- En escritorio, `.campaigns-filter-bar` tiene seis columnas y
+  `.campaign-filter-actions` ocupa ahora `grid-column: 5 / -1`: **Limpiar
+  filtros** queda alineado a la derecha en las columnas 5–6. Las reglas de
+  tablet y móvil siguen ocupando el ancho previsto y este ajuste no cambia
+  filtros de backend, KPI ni exportaciones.
+
+Los artefactos generados de esta revisión deben viajar con el mismo release.
+El manifest actual apunta a `assets/app-nsHzapZ0.css`,
+`assets/leads-dashboard-vjO-6WId.css` y
+`assets/campaigns-dashboard-6WHmzUcm.js`; los hashes anteriores descritos en
+la sección histórica de alineación de artefactos no son los activos de este
+diff. La compilación local con Vite 8.3.7 y la comprobación de coherencia se
+ejecutan como parte de la validación del cambio.
+
+No se requieren migraciones, backfills, sincronizaciones, consultas a
+Salesforce o bases de datos productivas ni acciones de producción para la
+documentación. La matriz añade la trazabilidad de estos contratos de
+presentación y diagnóstico sin inventar nuevos KPI.
+
 ## Corrección integral de cobertura multinegocio y revisiones económicas — 2026-12-16
 
 La lectura del ámbito es fail-closed en backend: si `business_scope` falta, se
@@ -194,7 +318,8 @@ endpoints.
   `best_ctr` y `best_cpc`. Las fichas adicionales siguen disponibles desde su
   control y las que no tienen datos válidos se omiten sin inventar ceros.
 - **Limpiar filtros** conserva el ancho natural y la alineación responsive: el
-  bloque ocupa tres columnas del grid de seis en escritorio, el rango completo
+  bloque ocupa las columnas 5–6 del grid de seis en escritorio mediante
+   `grid-column: 5 / -1`, el rango completo
   en tablet con contenido a la derecha y el comportamiento de contenedor en
   móvil. La rejilla de KPI comparte `14px` de separación horizontal y vertical
   con Rankings; los títulos de las fichas no reservan una altura mínima
@@ -202,10 +327,10 @@ endpoints.
 
 No se requieren migraciones, backfills, nuevas variables de entorno,
 sincronizaciones ni acciones sobre producción. La matriz de trazabilidad no
-cambia en sus fichas KPI: no se modifica ninguna fuente, KPI, universo, filtro
-de backend, fórmula o contrato de auditoría. Sí se añade en la matriz la
-trazabilidad del contrato de selección inicial de periodo/origen corregido en
-esta revisión.
+cambia las definiciones de fuente, KPI, universo, filtro de backend o fórmula;
+sí registra el nuevo fallback de disponibilidad, los gates de lectura/auditoría,
+la orquestación diaria y la alineación de presentación. El contrato de
+auditoría operativa se restringe expresamente para lectores funcionales.
 
 ## Refinamiento UX/UI de detalle, comparativa, columnas y rankings (2026-12-03)
 
@@ -399,12 +524,14 @@ coinciden.
 En la interfaz, el selector construye meses canónicos habilitados y mantiene
 los dos aliases históricos para URLs anteriores. La fuente operativa continúa
 siendo un control interno: `/informes/campanas` y sus respuestas de resumen,
-detalle, rankings y comparativa revalidan en servidor el permiso de informe,
-el rol Administración/Dirección, el mes completo y el run activo. El CSV de
-campañas usa el mismo run; la auditoría de atribución operativa solo expone
-agregados, mientras la auditoría KPI individual y su CSV siguen cerrados para
-esta fuente. Las respuestas provisionales son privadas y no cacheables. La
-atribución oficial, sus fórmulas y sus KPI no cambian.
+detalle, rankings y comparativa revalidan en servidor `canViewCampaigns`, el
+mes completo y el run activo. El CSV de campañas usa el mismo run. La auditoría
+de atribución operativa solo expone agregados y añade un gate: sus respuestas
+JSON y CSV con `source=operational` quedan reservadas a Administración o
+Dirección, aunque un rol funcional pueda leer el dashboard. La auditoría KPI
+individual y su CSV siguen cerrados para esta fuente. Las respuestas
+provisionales son privadas y no cacheables. La atribución oficial, sus fórmulas
+y sus KPI no cambian.
 
 El diff funcional no añade migraciones, datos productivos ni sincronizaciones
 ejecutadas. La inclusión de `2026-12` en la allowlist, por sí sola, no es
@@ -412,7 +539,11 @@ evidencia de que el mes pueda publicarse.
 
 ## Historial de la habilitación inicial: octubre y noviembre de 2026
 
-El informe original admite una **lectura explícita o inicial** de origen comercial
+Esta sección conserva el contrato de la primera implementación. La limitación de
+lectura a Administración/Dirección y la recuperación implícita descritas aquí
+quedan supersedidas por la entrada vigente de fallback, lectura funcional y
+orquestación diaria anterior; se conservan como historia para explicar el
+cambio. El informe original admite una **lectura explícita o inicial** de origen comercial
 «Operativo provisional» para administradores y Dirección, condicionada al mes
 presente en `CAMPAIGN_OPERATIONAL_ENABLED_MONTHS` o a los flags heredados
 `CAMPAIGN_OPERATIONAL_OCTOBER_2026_ENABLED`/

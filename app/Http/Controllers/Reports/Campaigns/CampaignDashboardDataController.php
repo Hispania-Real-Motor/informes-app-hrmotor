@@ -49,6 +49,8 @@ class CampaignDashboardDataController extends Controller
     public function attributionAudit(Request $request): JsonResponse
     {
         abort_unless(ReportUserAccess::canAuditReport($request, 'campaigns'), 403);
+        abort_if($request->query('source') === 'operational'
+            && ! (ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request)), 403);
 
         $items = $this->dataset->attributionAuditRows($request);
 
@@ -271,6 +273,8 @@ class CampaignDashboardDataController extends Controller
     public function exportAttributionsCsv(Request $request): StreamedResponse
     {
         abort_unless(ReportUserAccess::canAuditReport($request, 'campaigns'), 403);
+        abort_if($request->query('source') === 'operational'
+            && ! (ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request)), 403);
         if ($request->query('source') === 'operational') {
             $rows = $this->dataset->attributionAuditRows($request);
 

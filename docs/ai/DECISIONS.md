@@ -24,6 +24,47 @@ usa el comando existente con rango exacto y es reejecutable por
 `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` continúa en `false` y
 mantiene el comportamiento fail-closed; activarlo requiere conciliación real,
 aprobación y revisión del primer candidato.
+## 2026-12-23 — fallback mensual acotado y separación lectura/auditoría en Campañas
+
+La lectura de Campañas conserva la fuente oficial como primera opción. Solo
+cuando esa fuente no puede abrirse y la petición coincide exactamente con el
+primer día de un mes habilitado, el backend puede probar la proyección mensual
+activa de atribución; una fecha final vacía o del mismo mes no permite ampliar
+el universo. Esta precedencia evita que un rango arbitrario seleccione una
+fuente provisional distinta. La proyección mensual es independiente de F2/F5 y
+no los certifica: exige sus propios puntero, contrato UTM v2, evidencia
+económica y fingerprint de relaciones.
+
+El permiso para leer el dashboard se centraliza en
+`ReportUserAccess::canViewCampaigns()`, por lo que un rol funcional admitido
+como Marketing puede leer KPI provisionales sin recibir permisos de escritura.
+La auditoría de atribución operativa se mantiene deliberadamente más
+restrictiva: sus endpoints JSON y CSV con `source=operational` requieren
+Administración o Dirección. Así se separa el consumo funcional del dataset de
+la exposición de evidencia agregada para auditoría; no se abren la auditoría
+KPI individual ni su CSV.
+
+La tarea diaria reclama seis dependencias en orden y solo prepara la atribución;
+la activación sigue siendo una decisión separada, con autoactivación apagada por
+defecto. La alineación de **Limpiar filtros** (`grid-column: 5 / -1`) es
+presentacional y no comparte efectos con el contrato de datos.
+
+## 2026-12-23 — default visual y allowlist móvil de Campañas
+
+La interfaz de Campañas inicia en `consolidated` y **Limpiar filtros** vuelve a
+ese ámbito; un `business_scope` explícito de la URL conserva prioridad. Esta
+decisión visual no cambia el contrato fail-closed del backend: una petición que
+omite el parámetro sigue normalizándose a `hr_motor`.
+
+El periodo implícito termina en el último día completo de `Europe/Madrid` y el
+primer día del mes no solicita un resumen sin observación completa. Para evitar
+flags mensuales nuevos, `MonthlyOperationalPeriod` acepta el token explícito
+`current`, que resuelve el mes natural de Madrid al leer la allowlist. El token
+solo habilita selección; no certifica un run, cobertura, atribución ni KPI.
+
+Los diagnósticos de sync y atribución añadidos al dashboard son lecturas locales
+agregadas y sujetas al permiso existente. No autorizan sincronizaciones, no
+exponen PII y no cambian fórmulas, snapshots, cierres ni permisos.
 
 ## 2026-12-23 — campos opcionales en la presentación de snapshots históricos
 
