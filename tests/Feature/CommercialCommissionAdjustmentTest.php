@@ -8,6 +8,8 @@ use App\Models\CommercialCommissionSnapshot;
 use App\Models\ReportUser;
 use App\Models\SalesforceOpportunity;
 use App\Models\SalesforceUser;
+use App\Services\Reports\CommercialCommissions\CommercialCommissionDashboardService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -305,6 +307,88 @@ class CommercialCommissionAdjustmentTest extends TestCase
         $this->assertDatabaseCount('commercial_commission_adjustments', 0);
     }
 
+    public function test_adjustment_reconciles_a_legacy_snapshot_when_the_first_exit_is_a_change(): void
+    {
+        SalesforceOpportunity::query()
+            ->where('salesforce_id', 'OP-EXIT-001')
+            ->update(['record_type_name' => 'Cambio']);
+
+        $legacyDetail = $this->legacyAppraiserSpeedDetail();
+        $this->assertNull($legacyDetail['sale_opportunity_id']);
+        $this->assertNull($legacyDetail['sale_date']);
+        $this->assertSame(0.0, $legacyDetail['commission_amount']);
+
+        $snapshot = CommercialCommissionSnapshot::query()->firstOrFail();
+        $snapshot->update([
+            'payload' => [
+                'commercials' => [
+                    'month' => '2026-10',
+                    'summary_rows' => [[
+                        'commercial_id' => '005-test-beneficiary',
+                        'details' => ['appraiser_speed' => [$legacyDetail]],
+                    ]],
+                ],
+            ],
+        ]);
+
+        $data = $this->validAdjustmentData();
+        $currentEvidence = app(CommercialCommissionDashboardService::class)
+            ->appraiserSpeedAdjustmentEvidence($data);
+        $this->assertSame('Cambio', data_get($currentEvidence, 'exit.record_type'));
+        $this->assertSame(20.0, (float) data_get($currentEvidence, 'expected_amount'));
+
+        $this->post(route('reports.commercial-commissions.adjustments.store'), $data)
+            ->assertRedirect()
+            ->assertSessionHas('status', fn (mixed $message): bool => is_string($message) && str_contains($message, 'pendiente registrado'));
+
+        $adjustment = CommercialCommissionAdjustment::query()->firstOrFail();
+        $this->assertSame(20.0, (float) $adjustment->amount);
+        $this->assertSame('snapshot_purchase_detail_plus_current_change_evidence', data_get($adjustment->source_context, 'original_amount_reconciliation.reconciliation_mode'));
+        $this->assertSame('definitive_snapshot_purchase_detail_and_local_first_change', data_get($adjustment->source_context, 'original_amount_reconciliation.evidence_type'));
+        $this->assertSame(0.0, (float) data_get($adjustment->source_context, 'original_amount'));
+        $this->assertSame('Cambio', data_get($adjustment->source_context, 'original_amount_reconciliation.current_exit_evidence.exit_operation_type'));
+        $this->assertSame(20.0, (float) data_get($adjustment->source_context, 'original_amount_reconciliation.current_exit_evidence.expected_amount'));
+        $this->assertNull(data_get($adjustment->source_context, 'original_amount_reconciliation.detail.sale_opportunity_id'));
+
+        $snapshot->refresh();
+        $this->assertNull(data_get($snapshot->payload, 'commercials.summary_rows.0.details.appraiser_speed.0.sale_opportunity_id'));
+        $this->assertNull(data_get($snapshot->payload, 'commercials.summary_rows.0.details.appraiser_speed.0.sale_date'));
+        $this->assertSame(0.0, (float) data_get($snapshot->payload, 'commercials.summary_rows.0.details.appraiser_speed.0.commission_amount'));
+
+        $this->post(route('reports.commercial-commissions.adjustments.store'), $data)
+            ->assertRedirect()
+            ->assertSessionHas('status', fn (mixed $message): bool => is_string($message) && str_contains($message, 'no se ha creado un duplicado'));
+
+        $this->assertDatabaseCount('commercial_commission_adjustments', 1);
+    }
+
+    public function test_adjustment_blocks_a_legacy_detail_with_incomplete_exit_evidence(): void
+    {
+        SalesforceOpportunity::query()
+            ->where('salesforce_id', 'OP-EXIT-001')
+            ->update(['record_type_name' => 'Cambio']);
+
+        $legacyDetail = $this->legacyAppraiserSpeedDetail();
+        $legacyDetail['sale_opportunity_id'] = 'OP-EXIT-001';
+
+        CommercialCommissionSnapshot::query()->firstOrFail()->update([
+            'payload' => [
+                'commercials' => [
+                    'month' => '2026-10',
+                    'summary_rows' => [[
+                        'commercial_id' => '005-test-beneficiary',
+                        'details' => ['appraiser_speed' => [$legacyDetail]],
+                    ]],
+                ],
+            ],
+        ]);
+
+        $this->post(route('reports.commercial-commissions.adjustments.store'), $this->validAdjustmentData())
+            ->assertSessionHasErrors('original_amount');
+
+        $this->assertDatabaseCount('commercial_commission_adjustments', 0);
+    }
+
     public function test_adjustment_rejects_an_aggregate_snapshot_without_operation_level_detail(): void
     {
         $snapshot = CommercialCommissionSnapshot::query()->firstOrFail();
@@ -371,6 +455,62 @@ class CommercialCommissionAdjustmentTest extends TestCase
             'authorization_reference' => 'AUDIT-TEST-001',
             'responsible_actor' => 'Auditoría de prueba',
             'reason' => 'Diferencia validada contra snapshot y evidencia de operaciones firmadas.',
+        ];
+    }
+
+    /**
+     * Reproduce the historical appraiser-speed projector that produced the
+     * October snapshot before Cambio exits were included. It queries the
+     * actual test opportunities and intentionally filters exits to Venta, so
+     * the fixture is generated from the legacy rule rather than hand-written.
+     *
+     * @return array<string, mixed>
+     */
+    private function legacyAppraiserSpeedDetail(): array
+    {
+        $purchase = SalesforceOpportunity::query()
+            ->where('salesforce_id', 'OP-PURCHASE-001')
+            ->firstOrFail();
+        $purchaseDate = CarbonImmutable::parse($purchase->cv_signed_date)->startOfDay();
+        $purchasePlate = (string) ($purchase->appraised_vehicle_plate ?: $purchase->vehicle_plate ?: '');
+        $purchaseVehicleId = (string) ($purchase->appraised_vehicle_id ?: $purchase->vehicle_interest_id ?: '');
+
+        $sale = SalesforceOpportunity::query()
+            ->where('cv_signed', true)
+            ->whereRaw("LOWER(COALESCE(stage_name, '')) <> ?", ['cerrada perdida'])
+            ->get()
+            ->filter(fn (SalesforceOpportunity $candidate): bool => strtolower(trim((string) $candidate->record_type_name)) === 'venta')
+            ->filter(function (SalesforceOpportunity $candidate) use ($purchase, $purchaseDate, $purchasePlate, $purchaseVehicleId): bool {
+                if (! $candidate->cv_signed_date
+                    || (string) $candidate->salesforce_id === (string) $purchase->salesforce_id
+                    || CarbonImmutable::parse($candidate->cv_signed_date)->startOfDay()->lessThanOrEqualTo($purchaseDate)) {
+                    return false;
+                }
+
+                $candidatePlate = strtoupper(preg_replace('/[^A-Za-z0-9]+/', '', (string) $candidate->vehicle_plate) ?? '');
+
+                return ($purchaseVehicleId !== '' && $purchaseVehicleId === (string) $candidate->vehicle_interest_id)
+                    || ($purchasePlate !== '' && $purchasePlate === $candidatePlate);
+            })
+            ->sortBy(fn (SalesforceOpportunity $candidate): string => CarbonImmutable::parse($candidate->cv_signed_date)->startOfDay()->toDateString())
+            ->first();
+
+        $saleDate = $sale?->cv_signed_date ? CarbonImmutable::parse($sale->cv_signed_date)->startOfDay() : null;
+        $days = $saleDate ? $purchaseDate->diffInDays($saleDate) : null;
+        $band = $days === null ? 'No vendida' : ($days < 30 ? '<30' : ($days <= 60 ? '30-60' : '>60'));
+
+        return [
+            'owner_id' => (string) $purchase->owner_id,
+            'vehicle_plate' => $purchasePlate,
+            'purchase_opportunity_id' => (string) $purchase->salesforce_id,
+            'purchase_opportunity_name' => (string) $purchase->name,
+            'purchase_date' => $purchaseDate->toDateString(),
+            'sale_opportunity_id' => $sale?->salesforce_id,
+            'sale_opportunity_name' => $sale?->name,
+            'sale_date' => $saleDate?->toDateString(),
+            'days_to_sale' => $days,
+            'incentive_band' => $band,
+            'commission_amount' => $band === '<30' ? 20.0 : ($band === '30-60' ? 10.0 : 0.0),
         ];
     }
 }

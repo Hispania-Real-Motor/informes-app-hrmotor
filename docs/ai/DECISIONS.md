@@ -1,5 +1,24 @@
 # Decisiones técnicas
 
+## 2026-12-24 — desglose de penalizaciones comerciales solo de presentación
+
+La visibilidad económica se resuelve en la capa de presentación a partir de
+los campos ya existentes del dashboard o snapshot. `discount_penalty_amount`
+es el importe nominal anterior al tramo de entregas; su impacto visible se
+deriva como `discount_penalty_amount * delivery_bracket_percent / 100`.
+`total_penalties` mantiene su contrato vigente —garantías, reseñas y
+financiación posteriores al tramo— y no vuelve a incluir el descuento. El
+`Impacto pen. total` mostrado es la suma informativa de ambos conceptos y
+nunca alimenta `final_commission`.
+
+La misma semántica se usa en pantalla, detalle y XLSX. Las columnas de
+descuentos y garantías son visibles por defecto; reseñas, financiación y
+cancelación financiera siguen visibles y el selector/ordenación numérica
+continúan activos. Si falta un importe o el porcentaje del tramo, se muestra
+`Pendiente` en vez de convertir una ausencia histórica en cero. No se
+recalcula ni modifica un snapshot y no se consulta Salesforce durante la
+lectura.
+
 ## 2026-12-23 — cierre mixto y regularización reconciliada por operación
 
 La autorización histórica de Delegaciones se resuelve por fila física. El

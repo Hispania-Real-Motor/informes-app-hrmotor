@@ -47,6 +47,114 @@ class CommercialCommissionDashboardTest extends TestCase
         ]);
     }
 
+    public function test_commercial_penalty_sheet_exposes_nominal_and_bracket_adjusted_impact_without_recalculating_commission(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'commercialCommissionSheet');
+        $method->setAccessible(true);
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), 'Comerciales', 'Comercial', [
+            [
+                'commercial_name' => 'José Luis Mejías',
+                'final_commission' => 836.42,
+                'discount_penalty_amount' => 201.75,
+                'delivery_bracket_percent' => 100,
+                'guarantee_penalty' => 46.83,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 46.83,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 93.66,
+            ],
+            [
+                'commercial_name' => 'Tramo inferior',
+                'final_commission' => 100.00,
+                'discount_penalty_amount' => 201.75,
+                'delivery_bracket_percent' => 80,
+                'guarantee_penalty' => 10.00,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 0.0,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 10.00,
+            ],
+            [
+                'commercial_name' => 'Sin penalizaciones',
+                'final_commission' => 50.00,
+                'discount_penalty_amount' => 0.0,
+                'delivery_bracket_percent' => 80,
+                'guarantee_penalty' => 0.0,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 0.0,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 0.0,
+            ],
+            [
+                'commercial_name' => 'Datos incompletos',
+                'final_commission' => null,
+                'discount_penalty_amount' => null,
+                'delivery_bracket_percent' => null,
+                'guarantee_penalty' => null,
+                'reviews_penalty' => null,
+                'financing_penalty' => null,
+                'financing_cancellation_penalty_amount' => null,
+                'total_penalties' => null,
+            ],
+        ]);
+
+        $this->assertSame([
+            'Comercial', 'Comision final', 'Pen. descuentos', 'Impacto descuento (tramo)',
+            'Pen. garantías', 'Pen. reseñas', 'Pen. financiación', 'Pen. cancelación fin.',
+            'Pen. posteriores', 'Impacto pen. total',
+        ], $sheet['headers']);
+        $this->assertSame([836.42, 201.75, 201.75, 46.83, 0.0, 46.83, 0.0, 93.66, 295.41], array_slice($sheet['rows'][0], 1));
+        $this->assertSame(161.4, $sheet['rows'][1][3]);
+        $this->assertSame(171.4, $sheet['rows'][1][9]);
+        $this->assertSame(0.0, $sheet['rows'][2][9]);
+        $this->assertSame(
+            ['Datos incompletos', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente'],
+            $sheet['rows'][3],
+        );
+    }
+
+    public function test_commercial_penalties_are_visible_in_screen_and_real_xlsx_from_the_same_definitive_snapshot(): void
+    {
+        $this->seedCommercialPenaltySnapshot();
+        $session = $this->authenticatedSession(ReportUser::ROLE_ADMIN);
+
+        $page = $this->withSession($session)
+            ->get('/informes/comisiones-comerciales?month=2026-11');
+
+        $page->assertOk()
+            ->assertSee('José Luis Mejías')
+            ->assertSee('Pen. descuentos')
+            ->assertSee('Pen. garantías')
+            ->assertSee('Pen. reseñas')
+            ->assertSee('Pen. financiación')
+            ->assertSee('201,75')
+            ->assertSee('46,83')
+            ->assertSee('93,66')
+            ->assertSee('295,41')
+            ->assertSee('836,42')
+            ->assertSee('data-column="discount_penalty_amount">Pen. descuentos', false)
+            ->assertSee('data-column="guarantee_penalty">Pen. garantías', false)
+            ->assertSee('data-column="penalty_impact_total">Impacto pen. total', false);
+
+        $response = $this->withSession($session)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-11');
+
+        $response->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Pen. descuentos', $sheet);
+        $this->assertStringContainsString('Pen. garantías', $sheet);
+        $this->assertStringContainsString('<v>836.42</v>', $sheet);
+        $this->assertStringContainsString('<v>201.75</v>', $sheet);
+        $this->assertStringContainsString('<v>46.83</v>', $sheet);
+        $this->assertStringContainsString('<v>93.66</v>', $sheet);
+        $this->assertStringContainsString('<v>295.41</v>', $sheet);
+    }
+
     public function test_store_manager_export_reserves_definitive_label_for_approved_snapshots(): void
     {
         $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'storeManagerCommissionSheet');
@@ -630,7 +738,17 @@ class CommercialCommissionDashboardTest extends TestCase
                     'month_label' => 'septiembre 2026',
                     'issues' => [],
                     'warnings' => ['SNAPSHOT_CONTACT_CENTER'],
-                    'diagnostics' => [],
+                    'diagnostics' => [
+                        'opportunities_total' => 11,
+                        'reviews_count' => 0,
+                        'sales_count' => 11,
+                        'purchases_count' => 0,
+                        'operations_count' => 11,
+                        'shared_sales_count' => 0,
+                        'stock_150_count' => 1,
+                        'commercials_count' => 1,
+                        'sale_management_filter_applied' => true,
+                    ],
                     'summary_rows' => [],
                     'responsible_contact_center' => null,
                     'global_incidents' => [],
@@ -4791,6 +4909,161 @@ class CommercialCommissionDashboardTest extends TestCase
             'report_user_role' => $user->role,
             'report_user_email' => $user->email,
         ];
+    }
+
+    private function seedCommercialPenaltySnapshot(): void
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => [
+                'sales' => true,
+                'purchases' => true,
+                'cancellations' => true,
+                'reviews' => true,
+                'adjustments' => true,
+            ],
+            'issues' => [],
+            'data_cutoff_at' => now(),
+            'formula_version' => 'penalty-presentation-test',
+            'snapshot_version' => 1,
+        ]);
+
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-11',
+            'version' => 1,
+            'formula_version' => 'penalty-presentation-test',
+            'data_cutoff_at' => now(),
+            'created_at' => now(),
+            'payload' => [
+                'commercials' => [
+                    'ready' => true,
+                    'month' => '2026-11',
+                    'month_label' => 'noviembre 2026',
+                    'issues' => [],
+                    'warnings' => [],
+                    'diagnostics' => [
+                        'opportunities_total' => 11,
+                        'reviews_count' => 0,
+                        'sales_count' => 11,
+                        'purchases_count' => 0,
+                        'operations_count' => 11,
+                        'shared_sales_count' => 0,
+                        'stock_150_count' => 1,
+                        'commercials_count' => 1,
+                        'sale_management_filter_applied' => true,
+                    ],
+                    'summary_rows' => [[
+                        'commercial_id' => '005Qx00000Je77vIAB',
+                        'commercial_name' => 'José Luis Mejías',
+                        'commission_mode' => 'Comercial',
+                        'deliveries_count' => 11,
+                        'operations_count' => 11,
+                        'sales_count' => 11,
+                        'sales_amount' => 660.0,
+                        'appraisals_count' => 0,
+                        'appraisals_amount' => 0.0,
+                        'changes_count' => 0,
+                        'changes_amount' => 0.0,
+                        'purchases_amount' => 0.0,
+                        'shared_amount' => 0.0,
+                        'discount_total' => 4035.0,
+                        'discount_penalty_amount' => 201.75,
+                        'stock_150_amount' => 10.0,
+                        'bonus_15_amount' => 0.0,
+                        'prima_total' => 468.25,
+                        'delivery_bracket_label' => '100%',
+                        'delivery_bracket_percent' => 100.0,
+                        'prima_adjusted' => 468.25,
+                        'guarantee_total' => 0.0,
+                        'guarantee_penalty' => 46.83,
+                        'reviews_count' => 0,
+                        'reviews_percentage' => 0.0,
+                        'reviews_penalty' => 0.0,
+                        'financed_amount' => 0.0,
+                        'total_vehicle_amount' => 100000.0,
+                        'financing_percentage' => 0.0,
+                        'financing_penalty' => 46.83,
+                        'financing_cancellation_penalty_amount' => 0.0,
+                        'total_penalties' => 93.66,
+                        'prima_after_penalties' => 374.59,
+                        'financing_product_amount' => 461.83,
+                        'guarantee_product_amount' => 0.0,
+                        'final_commission' => 836.42,
+                        'details' => [
+                            'deliveries' => [],
+                            'purchases' => [],
+                            'shared' => [],
+                            'stock_150' => [],
+                            'reviews' => [],
+                            'financing_cancellations' => [],
+                        ],
+                    ]],
+                    'delegation_rows' => [],
+                ],
+            ],
+        ]);
+
+        $contactCenterClosure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'snapshot_version' => 1,
+            'formula_version' => 'penalty-presentation-contact-center-test',
+            'data_cutoff_at' => now(),
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $contactCenterClosure->id,
+            'month' => '2026-11',
+            'version' => 1,
+            'formula_version' => 'penalty-presentation-contact-center-test',
+            'data_cutoff_at' => now(),
+            'created_at' => now(),
+            'payload' => [
+                'formula_settings' => ['company_delivery_target' => 1000],
+                'contact_center' => [
+                    'ready' => true,
+                    'plan' => 'roster_evidence',
+                    'summary_rows' => [[
+                        'agent_name' => 'Agente Contact Center de prueba',
+                        'salesforce_user_id' => '005-CC-PENALTY',
+                        'salesforce_created_date' => '2026-01-01',
+                        'conversion_threshold' => 7,
+                        'appointment_count' => 0,
+                        'reservation_count' => 0,
+                        'conversion_percent' => 0.0,
+                        'conversion_passed' => false,
+                        'delivery_count' => 0,
+                        'deliveries_1_9' => 0,
+                        'deliveries_10_20' => 0,
+                        'deliveries_21_plus' => 0,
+                        'delivery_incentive' => 0.0,
+                        'company_delivery_target' => 1000,
+                        'company_deliveries' => 0,
+                        'company_compliance_percent' => 0.0,
+                        'company_bonus' => 0.0,
+                        'certifiable' => true,
+                        'observations' => 'Fixture de exportación',
+                        'final_total' => 0.0,
+                    ]],
+                    'responsible_contact_center' => [
+                        'responsible_name' => 'Responsable Contact Center de prueba',
+                        'month' => '2026-11',
+                        'company_delivery_target' => 1000,
+                        'actual_deliveries' => 0,
+                        'compliance_percent' => 0.0,
+                        'bracket' => '< 100 %',
+                        'additional_deliveries' => 0,
+                        'base_amount' => 0.0,
+                        'additional_amount' => 0.0,
+                        'certifiable' => true,
+                        'final_total' => 0.0,
+                    ],
+                ],
+            ],
+        ]);
     }
 
     private function bindDashboardForTechnicalNoticeVisibilityTest(): void

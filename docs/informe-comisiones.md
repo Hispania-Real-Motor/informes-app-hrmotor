@@ -42,6 +42,25 @@ snapshot/candidato y `Financieros VN VO` añade el desglose de Opportunity. La
 clasificación VN/VO requiere un valor explícito de Salesforce; no se infiere
 por tipo Venta/Cambio, matrícula o nombre.
 
+### Visibilidad de penalizaciones comerciales
+
+La pantalla de Comerciales y su exportación XLSX exponen el mismo desglose:
+`Pen. descuentos` (importe nominal anterior al tramo), `Pen. garantías`, `Pen.
+reseñas`, `Pen. financiación`, `Pen. cancelación fin.`, `Pen. posteriores` y
+`Impacto pen. total`. `Pen. posteriores` es exactamente el campo
+`total_penalties`; no incluye otra vez `discount_penalty_amount`.
+
+El impacto informativo se concilia como `discount_penalty_amount *
+delivery_bracket_percent / 100 + total_penalties`. Para el caso de noviembre
+de 2026 de José Luis Mejías se muestran 201,75 EUR de descuento nominal,
+46,83 EUR de garantías, 46,83 EUR de financiación, 93,66 EUR posteriores,
+295,41 EUR de impacto acumulado al 100 % y 836,42 EUR de comisión final. Un
+tramo inferior reduce el impacto del descuento, no el importe nominal ni la
+comisión calculada. Si falta un valor necesario, la interfaz/XLSX muestra
+`Pendiente`, sin presentar una ausencia como cero. No se recalculan snapshots ni
+se consulta Salesforce; las columnas nuevas son visibles por defecto, con
+selector y ordenación numérica conservados.
+
 La rapidez de Tasadores identifica un Cambio por el vehículo entrante
 (`appraised_vehicle_id`/`appraised_vehicle_plate`) cuando es compra y por el
 vehículo saliente (`vehicle_interest_id`/`vehicle_plate`) cuando es salida.

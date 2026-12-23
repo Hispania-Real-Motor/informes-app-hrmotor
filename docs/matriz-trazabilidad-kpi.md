@@ -1,5 +1,17 @@
 # Matriz de trazabilidad de KPIs
 
+## Comisiones: penalizaciones visibles y regularización reconciliada — 2026-12-24
+
+Estas filas describen la presentación vigente y no certifican datos
+productivos. El importe de la comisión sigue procediendo del payload/snapshot
+autorizado; el impacto de penalizaciones añadido aquí es informativo.
+
+| KPI/contrato | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Desglose de penalizaciones comerciales | `CommercialCommissionDashboardController::commercialCommissionSheet()` y `resources/views/reports/commercial-commissions/index.blade.php` leen `discount_penalty_amount`, `delivery_bracket_percent`, `guarantee_penalty`, `reviews_penalty`, `financing_penalty`, `financing_cancellation_penalty_amount` y `total_penalties`; `resources/js/reports/commercial-commissions-dashboard.js` conserva selector y ordenación. | `Pen. descuentos` es nominal antes del tramo; `Pen. posteriores` conserva exactamente `total_penalties`; garantías, reseñas, financiación y cancelación no se duplican. Las columnas nuevas son visibles por defecto. El impacto informativo es descuento × tramo + `total_penalties`; nunca cambia `final_commission`. |
+| Impacto acumulado y ausencia de evidencia | Las tarjetas, filas de detalle y XLSX derivan el impacto con `delivery_bracket_percent`; `CommercialCommissionDashboardTest::test_commercial_penalties_are_visible_in_screen_and_real_xlsx_from_the_same_definitive_snapshot` inspecciona el HTML y `xl/worksheets/sheet1.xml`. | 100 % produce 295,41 EUR en el fixture de José Luis Mejías; un tramo inferior reduce solo el impacto del descuento. Importe/tramo incompleto se muestra como `Pendiente`, no cero. No hay recalculo de snapshots ni consulta Salesforce. |
+| Regularización histórica de appraiser-speed | `CommercialCommissionAdjustmentService::register()` pasa la evidencia local a `CommercialCommissionClosureService::reconcileAppraiserSpeedOriginal()`, que contrasta el detalle único del snapshot definitivo y la primera salida `Cambio`; `CommercialCommissionAdjustmentTest` cubre 20 - 0 e identidad incompleta. | Un snapshot legado que omitió el primer Cambio se puede reconciliar solo con evidencia local exacta y no reescribe el snapshot. Un agregado sin detalle, salida parcial o duplicidad bloquea el registro; Jesús Herrera requiere el procedimiento read-only y no ejecuta pagos. |
+
 ## Corrección integral de Campañas: cobertura, presentación y revisiones — 2026-12-16
 
 Base contrastada: `origin/main` (`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y

@@ -1,5 +1,99 @@
 # Handoff para agentes
 
+## 2026-12-24 — PR #201: visibilidad completa de penalizaciones comerciales
+
+### Resumen de la tarea
+
+La tabla, el detalle individual, las tarjetas de resumen y el XLSX de
+`Comerciales` exponen ahora el desglose de penalizaciones sin cambiar ningún
+importe calculado: `Pen. descuentos` (nominal), `Pen. garantías`, `Pen.
+reseñas`, `Pen. financiación`, `Pen. cancelación fin.`, `Pen. posteriores`
+(`total_penalties`) e `Impacto pen. total`. El impacto informativo es
+`discount_penalty_amount * delivery_bracket_percent / 100 + total_penalties`;
+no se suma de nuevo al cálculo de `final_commission` y no cambia el significado
+del campo existente.
+
+El caso de José Luis Mejías queda conciliable visualmente con 201,75 EUR de
+descuento nominal, 46,83 EUR de garantías, 46,83 EUR de financiación, 93,66
+EUR de penalizaciones posteriores, 295,41 EUR de impacto acumulado al 100 % y
+836,42 EUR de comisión final. Un tramo inferior al 100 % reduce solo el
+impacto informativo del descuento. Si falta el importe o el tramo necesarios,
+la interfaz y el XLSX muestran `Pendiente`, nunca un cero inventado.
+
+### Archivos modificados
+
+- `app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php`
+- `resources/views/reports/commercial-commissions/index.blade.php`
+- `resources/js/reports/commercial-commissions-dashboard.js`
+- `tests/Feature/CommercialCommissionDashboardTest.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php`
+- `app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php`
+- `tests/Feature/CommercialCommissionAdjustmentTest.php`
+- Assets versionados de `public/build/` y `public/build/manifest.json`
+- Documentación de informes, trazabilidad, operaciones y `docs/ai/`
+
+### Decisiones, seguridad y rendimiento
+
+- La presentación reutiliza los campos del snapshot/dashboard; no recalcula ni
+  modifica snapshots, cierres, fórmulas, permisos o estados económicos.
+- La exportación conserva las dos primeras columnas históricas de `Comerciales`
+  y añade el desglose. La ordenación numérica usa `data-sort-value` y el
+  selector mantiene la elección local del usuario; las columnas nuevas son
+  visibles por defecto.
+- No se añadieron consultas a Salesforce, llamadas frontend ni relaciones
+  nuevas. La pantalla y el XLSX consumen el mismo payload autorizado y no se
+  introduce N+1. Los perfiles no autorizados siguen sin acceder al informe o
+  a la exportación.
+- La reconciliación histórica de `appraiser_speed` permanece fail-closed y
+  read-only sobre snapshots/evidencia local. Para Jesús Herrera, el caso
+  verificado sigue siendo `20 - 0 = 20 EUR`; no se registró ninguna
+  regularización real.
+
+### Cambios de base de datos y despliegue
+
+No hay migraciones ni cambios de configuración. No se ejecutaron migraciones,
+sincronizaciones Salesforce, pagos, regularizaciones productivas ni despliegue.
+Como el JavaScript del informe cambió, se ejecutó el build con Node 22.12.0 y
+se conservaron los hashes/manifest generados en `public/build/`; producción
+debe recibir código, manifests y assets como una unidad.
+
+### Pruebas y documentación
+
+- `CommercialCommissionDashboardTest.php`: 89 tests, 870 assertions, correcto;
+  incluye pantalla y XML real del XLSX para el caso de José, tramo inferior,
+  ausencia de penalizaciones, snapshots, permisos y selector.
+- `CommercialCommissionAdjustmentTest.php`: 12 tests, 73 assertions, correcto.
+- `ExceptionalDelegationsClosureTest.php`: 26 tests, 215 assertions, correcto.
+- `CommissionMonthClosureTest.php`: 32 tests, 259 assertions, correcto.
+- `php -l`, Pint sobre los PHP afectados y `git diff --check`: correctos.
+- `npm run build`: correcto. `npm run verify:assets` se ejecutará de nuevo
+  después del commit, porque su contrato comprueba que `public/build/` ya
+  coincida con `HEAD`.
+
+El agente `report_docs_maintainer` fue invocado según la guía, pero no pudo
+crear procesos (`CreateProcessWithLogonW failed: 32`) y no modificó archivos.
+La actualización documental se realizó como fallback del agente principal y
+se revisó contra el diff real. El validador documental local no está
+disponible por la ausencia de un intérprete Python utilizable; queda como
+control obligatorio de `docs-integrity` remoto.
+
+### Pendientes y límites
+
+No se obtuvieron capturas de la interfaz porque el host UI no pudo crear el
+proceso de automatización. No se adjunta una imagen fabricada. La revisión
+técnica independiente debe usar el SHA publicado y verificar los seis checks;
+la PR debe permanecer abierta y en draft.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: commissions/adjustments/exports/ui
+Docs-Financial-Impact: unchanged
+Docs-Financial-Reason: la mejora solo presenta campos comerciales existentes y no altera VN/VO, snapshots ni fórmulas financieras
+Docs-Financial-Evidence: ["resources/views/reports/commercial-commissions/index.blade.php", "tests/Feature/CommercialCommissionDashboardTest.php"]
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Reason: el impacto por tramo es una derivación de presentación y no se suma a final_commission
+Docs-Commercial-Formula-Evidence: ["app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "resources/views/reports/commercial-commissions/index.blade.php", "tests/Feature/CommercialCommissionDashboardTest.php"]
+
 ## 2026-12-23 — PR #201: cierre mixto y conciliación por operación
 
 ### Resumen de la tarea

@@ -22,6 +22,12 @@ externas.
   certificable y genera una hoja `Financieros` marcada `No disponible ·
   pendiente de certificación` sin importes económicos ficticios. Cuando es
   válida, añade `Financieros VN VO` con clasificación explícita de Salesforce.
+- La pantalla, el detalle y el XLSX de `Comerciales` muestran `Pen. descuentos`
+  nominal, `Pen. garantías`, `Pen. reseñas`, `Pen. financiación`, `Pen.
+  cancelación fin.`, `Pen. posteriores` y `Impacto pen. total`. Este último es
+  solo informativo: descuento × tramo + `total_penalties`; no modifica
+  `final_commission` ni suma dos veces el descuento. Importes o tramos
+  incompletos aparecen como `Pendiente`.
 - Un importe económico desconocido permanece pendiente; no se convierte en
   cero. `Venta`, `Cambio`, matrícula o nombre no clasifican VN/VO.
 - Las regularizaciones `appraiser_speed` verifican evidencia server-side,
@@ -39,10 +45,10 @@ anterior, no activa heurísticas y no autoriza una sincronización Salesforce.
 
 Pruebas focalizadas locales ejecutadas con los wrappers del repositorio:
 
-- `CommercialCommissionDashboardTest.php`: 87 tests, 841 assertions.
+- `CommercialCommissionDashboardTest.php`: 89 tests, 870 assertions.
 - `ExceptionalDelegationsClosureTest.php`: 26 tests, 215 assertions.
 - `CommissionMonthClosureTest.php`: 32 tests, 259 assertions.
-- `CommercialCommissionAdjustmentTest.php`: 10 tests, 50 assertions.
+- `CommercialCommissionAdjustmentTest.php`: 12 tests, 73 assertions.
 - `CommercialCommissionSourceReadinessTest.php`: 33 tests, 100 assertions.
 - `CommissionVisibilitySecurityTest.php`: 13 tests, 103 assertions.
 - `CommissionScopeApproverTest.php`: 27 tests, 261 assertions.
@@ -205,10 +211,13 @@ autorizado debe:
    el conflicto de exportación específica Financiero, la tarjeta de cierres y
    la lectura de ajustes.
 
-No cambian inputs de Vite ni `public/build/`; no ejecutar `npm install`, `npm
-ci` o `npm run build` por esta PR. Rollback restaura código y configuración
-como unidad, conserva migraciones, auditoría, regularizaciones y snapshots, y
-no usa `git reset --hard`, `git clean -fdx` ni borrado de datos como rutina.
+El JavaScript del informe sí cambia en esta PR: `public/build/`,
+`manifest.json` y `fonts-manifest.json` deben publicarse junto al código. El
+build local con Node 22.12.0 ya se ejecutó; producción no debe ejecutar
+`npm install`, `npm ci`, `npm run build` ni servidores Vite. Rollback restaura
+código, manifests y assets como unidad, conserva migraciones, auditoría,
+regularizaciones y snapshots, y no usa `git reset --hard`, `git clean -fdx` ni
+borrado de datos como rutina.
 
 ## Interfaz y capturas
 
@@ -228,11 +237,15 @@ aprobadores.
 Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: commissions,delegations,financials,adjustments
-Docs-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "resources/views/reports/commercial-commissions/partials/commission-management.blade.php", "routes/web.php"]
+Docs-Matrix-Reason: Se actualiza la trazabilidad de la presentación de penalizaciones, su impacto ajustado por tramo y la reconciliación histórica por operación.
+Docs-Matrix-Evidence: ["docs/matriz-trazabilidad-kpi.md", "resources/views/reports/commercial-commissions/index.blade.php", "tests/Feature/CommercialCommissionDashboardTest.php", "tests/Feature/CommercialCommissionAdjustmentTest.php"]
+Docs-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionAdjustmentService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "resources/views/reports/commercial-commissions/index.blade.php", "resources/js/reports/commercial-commissions-dashboard.js", "tests/Feature/CommercialCommissionDashboardTest.php", "tests/Feature/CommercialCommissionAdjustmentTest.php", "routes/web.php"]
 Docs-Financial-Impact: updated
+Docs-Financial-Reason: La parte financiera conserva el resolvedor central y los estados pendientes; esta mejora comercial no modifica VN/VO, importes ni snapshots financieros.
 Docs-Financial-Evidence: ["app/Services/Reports/FinancialCommissions/FinancialCommissionDashboardService.php", "app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php", "app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php"]
-Docs-Commercial-Formula-Impact: updated
-Docs-Commercial-Formula-Evidence: ["app/Services/Reports/CommercialCommissions/CommercialCommissionDashboardService.php", "docs/Calculo_comisiones_comerciales.txt"]
+Docs-Commercial-Formula-Impact: unchanged
+Docs-Commercial-Formula-Reason: El impacto de penalizaciones es una derivación de presentación; no cambia ninguna fórmula ni se suma a final_commission.
+Docs-Commercial-Formula-Evidence: ["app/Http/Controllers/Reports/CommercialCommissions/CommercialCommissionDashboardController.php", "resources/views/reports/commercial-commissions/index.blade.php", "docs/Calculo_comisiones_comerciales.txt", "tests/Feature/CommercialCommissionDashboardTest.php"]
 Docs-Outside-Paths: ["app/Support/SimpleXlsxWorkbookWriter.php", "database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]
 Docs-Outside-Reason: El escritor XLSX genérico solo serializa hojas ya calculadas y la migración añade columnas de trazabilidad; ninguna ruta define fuentes, cálculos, filtros ni vistas de los seis informes.
 Docs-Outside-Evidence: ["app/Support/SimpleXlsxWorkbookWriter.php", "database/migrations/2026_12_22_090000_add_adjustment_workflow_tracking.php"]

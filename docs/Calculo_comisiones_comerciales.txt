@@ -9,6 +9,31 @@ una propuesta de negocio. Ante una diferencia con una hoja manual debe
 conciliarse primero el universo de oportunidades, la fecha pivote y el
 responsable atribuido; después se revisan importes y porcentajes.
 
+ADENDA VIGENTE — VISIBILIDAD DE PENALIZACIONES (2026-12-24)
+=============================================================
+
+La fórmula económica no cambia. La tabla, el detalle, las tarjetas y el XLSX
+presentan por separado `discount_penalty_amount` como penalización nominal de
+descuentos anterior al tramo de entregas, `guarantee_penalty`, `reviews_penalty`,
+`financing_penalty` y `financing_cancellation_penalty_amount`. El campo
+`total_penalties` conserva su significado vigente: suma de penalizaciones
+posteriores del bloque de garantías, reseñas y financiación, sin sumar de nuevo
+el descuento.
+
+El indicador informativo `Impacto pen. total` se obtiene como:
+
+    descuento efectivo = discount_penalty_amount * delivery_bracket_percent / 100
+    impacto total = descuento efectivo + total_penalties
+
+Esta derivación no se incorpora a `final_commission` ni modifica un snapshot.
+Con un tramo inferior al 100 %, solo se reduce el impacto visible del
+descuento; no se supone que el importe nominal tenga impacto efectivo del 100 %.
+Si falta el importe o el tramo requerido, se muestra `Pendiente` y no cero.
+Las columnas de descuentos y garantías aparecen visibles por defecto; reseñas,
+financiación y cancelación financiera se mantienen visibles, con selector y
+ordenación numérica operativos. Pantalla y exportación leen el mismo payload
+autorizado y no hacen consultas adicionales a Salesforce.
+
 
 ADENDA VIGENTE — RAPIDEZ DE TASADORES Y REGULARIZACIONES AUDITADAS (2026-12-22)
 =================================================================================

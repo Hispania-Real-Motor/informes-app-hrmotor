@@ -788,12 +788,10 @@ class CommercialCommissionDashboardController extends Controller
                 $commercialDashboard = $areaScope->commercialDashboardByUser($commercialDashboard, $salesforceUserId);
             }
             $month = $commercialDashboard['month'];
-            $sheets[] = $this->commissionSheet(
+            $sheets[] = $this->commercialCommissionSheet(
                 'Comerciales',
                 'Comercial',
                 $commercialDashboard['summary_rows'] ?? [],
-                'commercial_name',
-                'final_commission',
             );
             $delegationRows = $commercialDashboard['delegation_rows'] ?? [];
             $isExceptionalDelegationExport = $exceptionalDelegationSnapshot !== null;
@@ -1382,6 +1380,67 @@ class CommercialCommissionDashboardController extends Controller
                 ->values()
                 ->all(),
         ];
+    }
+
+    /**
+     * Keep the historical first columns and append the penalty breakdown used
+     * by the commercial dashboard. Discount impact is informational only: it
+     * is adjusted by the delivery bracket and is never added to final_commission.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array{name: string, headers: array<int, string>, rows: array<int, array<int, string|float>>}
+     */
+    private function commercialCommissionSheet(string $name, string $entityLabel, array $rows): array
+    {
+        return [
+            'name' => $name,
+            'headers' => [
+                $entityLabel,
+                'Comision final',
+                'Pen. descuentos',
+                'Impacto descuento (tramo)',
+                'Pen. garantías',
+                'Pen. reseñas',
+                'Pen. financiación',
+                'Pen. cancelación fin.',
+                'Pen. posteriores',
+                'Impacto pen. total',
+            ],
+            'rows' => collect($rows)
+                ->map(function (array $row): array {
+                    $discountPenalty = $this->exportEconomicAmount($row, 'discount_penalty_amount');
+                    $deliveryBracket = $row['delivery_bracket_percent'] ?? null;
+                    $discountImpact = is_numeric($discountPenalty) && is_numeric($deliveryBracket)
+                        ? round((float) $discountPenalty * ((float) $deliveryBracket / 100), 2)
+                        : 'Pendiente';
+                    $postPenalties = $this->exportEconomicAmount($row, 'total_penalties');
+                    $totalImpact = is_numeric($discountImpact) && is_numeric($postPenalties)
+                        ? round((float) $discountImpact + (float) $postPenalties, 2)
+                        : 'Pendiente';
+
+                    return [
+                        (string) ($row['commercial_name'] ?? '-'),
+                        $this->exportEconomicAmount($row, 'final_commission'),
+                        $discountPenalty,
+                        $discountImpact,
+                        $this->exportEconomicAmount($row, 'guarantee_penalty'),
+                        $this->exportEconomicAmount($row, 'reviews_penalty'),
+                        $this->exportEconomicAmount($row, 'financing_penalty'),
+                        $this->exportEconomicAmount($row, 'financing_cancellation_penalty_amount'),
+                        $postPenalties,
+                        $totalImpact,
+                    ];
+                })
+                ->values()
+                ->all(),
+        ];
+    }
+
+    private function exportEconomicAmount(array $row, string $key): float|string
+    {
+        return is_numeric($row[$key] ?? null)
+            ? round((float) $row[$key], 2)
+            : 'Pendiente';
     }
 
     /**

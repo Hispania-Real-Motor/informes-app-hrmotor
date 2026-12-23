@@ -563,7 +563,7 @@ class CommercialCommissionClosureService
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    public function reconcileAppraiserSpeedOriginal(array $data): array
+    public function reconcileAppraiserSpeedOriginal(array $data, ?array $currentEvidence = null): array
     {
         $month = trim((string) ($data['original_month'] ?? ''));
         $beneficiaryId = $this->canonicalAdjustmentSalesforceId($data['beneficiary_salesforce_id'] ?? '');
@@ -634,46 +634,101 @@ class CommercialCommissionClosureService
             ->flatMap(fn (array $row): Collection => collect(data_get($row, 'details.appraiser_speed', []))
                 ->filter(fn (mixed $detail): bool => is_array($detail)))
             ->values();
-        $matches = $details->filter(function (array $detail) use ($month, $beneficiaryId, $purchaseId, $exitId, $plate): bool {
-            if ($this->canonicalAdjustmentSalesforceId($detail['owner_id'] ?? '') !== $beneficiaryId
-                || $this->canonicalAdjustmentSalesforceId($detail['purchase_opportunity_id'] ?? '') !== $purchaseId
-                || $this->canonicalAdjustmentSalesforceId($detail['sale_opportunity_id'] ?? '') !== $exitId
-                || $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? '') !== $plate
-                || ! is_numeric($detail['commission_amount'] ?? null)
-                || blank($detail['purchase_date'] ?? null)
-                || blank($detail['sale_date'] ?? null)) {
-                return false;
-            }
-
-            try {
-                return CarbonImmutable::parse((string) $detail['purchase_date'])->format('Y-m') === $month;
-            } catch (\Throwable) {
-                return false;
-            }
-        })->values();
-
-        if ($snapshot === null || $matches->count() !== 1) {
+        if ($snapshot === null) {
             throw ValidationException::withMessages([
                 'original_amount' => 'No existe un snapshot definitivo con un detalle único por operación para el importe original. No se acepta un importe arbitrario; aporte evidencia externa autorizada si el snapshot solo conserva agregados.',
             ]);
         }
 
-        $detail = $matches->first();
+        $operationDetails = $details
+            ->filter(fn (array $detail): bool => $this->snapshotAppraiserSpeedDetailMatchesPurchase(
+                $detail,
+                $month,
+                $beneficiaryId,
+                $purchaseId,
+                $plate,
+            ))
+            ->values();
+
+        if ($operationDetails->count() !== 1) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'No existe un snapshot definitivo con un detalle único por operación para el importe original. No se acepta un importe arbitrario; aporte evidencia externa autorizada si el snapshot solo conserva agregados.',
+            ]);
+        }
+
+        $detail = $operationDetails->first();
+        $hasRecognizedExit = $this->canonicalAdjustmentSalesforceId($detail['sale_opportunity_id'] ?? '') !== ''
+            && filled($detail['sale_date'] ?? null);
+
+        if ($hasRecognizedExit) {
+            if ($this->canonicalAdjustmentSalesforceId($detail['sale_opportunity_id'] ?? '') !== $exitId) {
+                throw ValidationException::withMessages([
+                    'original_amount' => 'El snapshot definitivo reconoce otra salida para la operación; no se puede sustituir por el Cambio indicado.',
+                ]);
+            }
+
+            return [
+                'source' => 'commercial_snapshot',
+                'closure_status' => $closure->status,
+                'snapshot_version' => (int) $snapshot->version,
+                'reconciliation_mode' => 'snapshot_operation_detail',
+                'evidence_type' => 'definitive_snapshot_operation_detail',
+                'limitations' => [],
+                'original_amount' => round((float) $detail['commission_amount'], 2),
+                'detail' => $this->snapshotAppraiserSpeedDetailEvidence($detail),
+            ];
+        }
+
+        if (filled($detail['sale_opportunity_id'] ?? null) || filled($detail['sale_date'] ?? null)) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'El detalle histórico tiene una salida incompleta o inconsistente. No se puede conciliar el Cambio sin evidencia íntegra.',
+            ]);
+        }
+
+        $currentEvidence ??= $this->commercials->appraiserSpeedAdjustmentEvidence($data);
+        if (! $this->historicalChangeEvidenceIsValid(
+            $currentEvidence,
+            $month,
+            $beneficiaryId,
+            $purchaseId,
+            $exitId,
+            $plate,
+        )) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'El snapshot omite la salida y la evidencia local actual no acredita inequívocamente el primer Cambio válido. No se acepta un importe arbitrario.',
+            ]);
+        }
+
+        $sameExitDetails = $details->filter(fn (array $candidate): bool => $this->canonicalAdjustmentSalesforceId($candidate['sale_opportunity_id'] ?? '') === $exitId
+        );
+        if ($sameExitDetails->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'original_amount' => 'El Cambio ya aparece reconocido en otra operación del snapshot histórico; se bloquea para evitar una doble contabilización.',
+            ]);
+        }
 
         return [
             'source' => 'commercial_snapshot',
             'closure_status' => $closure->status,
             'snapshot_version' => (int) $snapshot->version,
+            'reconciliation_mode' => 'snapshot_purchase_detail_plus_current_change_evidence',
+            'evidence_type' => 'definitive_snapshot_purchase_detail_and_local_first_change',
+            'limitations' => [
+                'El snapshot histórico no conserva la salida Cambio porque fue generado con la regla anterior que solo reconocía Ventas.',
+                'El importe original procede exclusivamente del detalle numérico del snapshot; la evidencia local actual acredita la salida y el importe correcto, pero no reescribe el snapshot.',
+            ],
             'original_amount' => round((float) $detail['commission_amount'], 2),
-            'detail' => [
-                'owner_id' => (string) ($detail['owner_id'] ?? ''),
-                'purchase_opportunity_id' => (string) ($detail['purchase_opportunity_id'] ?? ''),
-                'sale_opportunity_id' => (string) ($detail['sale_opportunity_id'] ?? ''),
-                'vehicle_plate' => $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? ''),
-                'purchase_date' => (string) ($detail['purchase_date'] ?? ''),
-                'sale_date' => (string) ($detail['sale_date'] ?? ''),
-                'days_to_sale' => $detail['days_to_sale'] ?? null,
-                'commission_amount' => round((float) $detail['commission_amount'], 2),
+            'detail' => $this->snapshotAppraiserSpeedDetailEvidence($detail),
+            'current_exit_evidence' => [
+                'source' => $currentEvidence['source'] ?? null,
+                'rule_version' => $currentEvidence['rule_version'] ?? null,
+                'purchase_opportunity_id' => data_get($currentEvidence, 'purchase.salesforce_id'),
+                'exit_opportunity_id' => data_get($currentEvidence, 'exit.salesforce_id'),
+                'exit_operation_type' => data_get($currentEvidence, 'exit.record_type'),
+                'purchase_date' => data_get($currentEvidence, 'purchase.signed_date'),
+                'exit_date' => data_get($currentEvidence, 'exit.signed_date'),
+                'days_to_exit' => $currentEvidence['days_to_sale'] ?? null,
+                'expected_amount' => $currentEvidence['expected_amount'] ?? null,
             ],
         ];
     }
@@ -2716,6 +2771,79 @@ class CommercialCommissionClosureService
     private function normalizeAdjustmentPlate(mixed $value): string
     {
         return strtoupper(preg_replace('/[^A-Za-z0-9]+/', '', (string) $value) ?? '');
+    }
+
+    private function normalizeAdjustmentRecordType(mixed $value): string
+    {
+        return Str::of((string) $value)->lower()->ascii()->trim()->toString();
+    }
+
+    private function snapshotAppraiserSpeedDetailMatchesPurchase(
+        array $detail,
+        string $month,
+        string $beneficiaryId,
+        string $purchaseId,
+        string $plate,
+    ): bool {
+        if ($this->canonicalAdjustmentSalesforceId($detail['owner_id'] ?? '') !== $beneficiaryId
+            || $this->canonicalAdjustmentSalesforceId($detail['purchase_opportunity_id'] ?? '') !== $purchaseId
+            || $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? '') !== $plate
+            || ! is_numeric($detail['commission_amount'] ?? null)
+            || blank($detail['purchase_date'] ?? null)) {
+            return false;
+        }
+
+        try {
+            return CarbonImmutable::parse((string) $detail['purchase_date'])->format('Y-m') === $month;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function snapshotAppraiserSpeedDetailEvidence(array $detail): array
+    {
+        return [
+            'owner_id' => (string) ($detail['owner_id'] ?? ''),
+            'purchase_opportunity_id' => (string) ($detail['purchase_opportunity_id'] ?? ''),
+            'sale_opportunity_id' => $detail['sale_opportunity_id'] ?? null,
+            'vehicle_plate' => $this->normalizeAdjustmentPlate($detail['vehicle_plate'] ?? ''),
+            'purchase_date' => (string) ($detail['purchase_date'] ?? ''),
+            'sale_date' => $detail['sale_date'] ?? null,
+            'days_to_sale' => $detail['days_to_sale'] ?? null,
+            'commission_amount' => round((float) $detail['commission_amount'], 2),
+        ];
+    }
+
+    private function historicalChangeEvidenceIsValid(
+        array $evidence,
+        string $month,
+        string $beneficiaryId,
+        string $purchaseId,
+        string $exitId,
+        string $plate,
+    ): bool {
+        if (($evidence['source'] ?? null) !== 'local_salesforce_opportunities'
+            || $this->canonicalAdjustmentSalesforceId(data_get($evidence, 'beneficiary.salesforce_id')) !== $beneficiaryId
+            || $this->canonicalAdjustmentSalesforceId(data_get($evidence, 'purchase.salesforce_id')) !== $purchaseId
+            || $this->canonicalAdjustmentSalesforceId(data_get($evidence, 'exit.salesforce_id')) !== $exitId
+            || $this->normalizeAdjustmentPlate($evidence['vehicle_plate'] ?? '') !== $plate
+            || $this->normalizeAdjustmentRecordType(data_get($evidence, 'exit.record_type')) !== 'cambio'
+            || ! is_numeric($evidence['days_to_sale'] ?? null)
+            || ! is_numeric($evidence['expected_amount'] ?? null)) {
+            return false;
+        }
+
+        try {
+            $purchaseDate = CarbonImmutable::parse((string) data_get($evidence, 'purchase.signed_date'))->startOfDay();
+            $exitDate = CarbonImmutable::parse((string) data_get($evidence, 'exit.signed_date'))->startOfDay();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $purchaseDate->format('Y-m') === $month
+            && $exitDate->greaterThan($purchaseDate)
+            && abs($purchaseDate->diffInDays($exitDate) - (float) $evidence['days_to_sale']) < 0.001;
     }
 
     private function assertExceptionalDelegationsMonth(string $month): void

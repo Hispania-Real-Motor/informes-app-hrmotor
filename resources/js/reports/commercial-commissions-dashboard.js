@@ -19,18 +19,20 @@ const commissionSummaryColumnDefinitions = [
     { key: 'appraiser_financing_commission', label: 'Financiacion tasador 3%' },
     { key: 'appraiser_speed_amount', label: 'Incentivo rapidez tasador' },
     { key: 'shared_amount', label: 'Compartidas', alwaysVisible: true },
-    { key: 'discount_penalty_amount', label: 'Descuento 5%' },
+    { key: 'discount_penalty_amount', label: 'Pen. descuentos', defaultVisible: true },
+    { key: 'guarantee_penalty', label: 'Pen. garantías', defaultVisible: true },
     { key: 'stock_150_amount', label: 'Stock +150' },
     { key: 'bonus_15_amount', label: 'Bonus +15' },
     { key: 'prima_total', label: 'Prima total' },
     { key: 'delivery_bracket', label: 'Tramo' },
     { key: 'prima_adjusted', label: 'Prima ajustada', alwaysVisible: true },
-    { key: 'reviews_penalty', label: 'Pen. resenas', alwaysVisible: true },
+    { key: 'reviews_penalty', label: 'Pen. reseñas', alwaysVisible: true },
     { key: 'reviews_percentage', label: '% resenas' },
-    { key: 'financing_penalty', label: 'Pen. financiacion', alwaysVisible: true },
-    { key: 'financing_cancellation_penalty_amount', label: 'Pen. cancelacion fin.', alwaysVisible: true },
+    { key: 'financing_penalty', label: 'Pen. financiación', alwaysVisible: true },
+    { key: 'financing_cancellation_penalty_amount', label: 'Pen. cancelación fin.', alwaysVisible: true },
     { key: 'financing_percentage', label: '% financiacion' },
-    { key: 'total_penalties', label: 'Penalizaciones', alwaysVisible: true },
+    { key: 'total_penalties', label: 'Pen. posteriores', alwaysVisible: true },
+    { key: 'penalty_impact_total', label: 'Impacto pen. total', defaultVisible: true },
     { key: 'financing_product_amount', label: 'Prod. financiacion' },
     { key: 'guarantee_product_amount', label: 'Prod. garantias' },
 ];
@@ -897,13 +899,17 @@ function applyCommissionSummaryColumnVisibility() {
 
 function loadVisibleColumns(storageKey, definitions) {
     const defaults = definitions
-        .filter((column) => column.alwaysVisible)
+        .filter((column) => column.alwaysVisible || column.defaultVisible)
         .map((column) => column.key);
 
     try {
         const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
 
         if (!Array.isArray(stored)) {
+            return defaults;
+        }
+
+        if (stored.length === 0) {
             return defaults;
         }
 

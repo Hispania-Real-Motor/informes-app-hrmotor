@@ -69,7 +69,7 @@ class CommercialCommissionAdjustmentService
             ]);
         }
 
-        $originalAmountReconciliation = $this->closures->reconcileAppraiserSpeedOriginal($data);
+        $originalAmountReconciliation = $this->closures->reconcileAppraiserSpeedOriginal($data, $evidence);
         $reconciledOriginalAmount = round((float) $originalAmountReconciliation['original_amount'], 2);
         $submittedOriginalAmount = round((float) $data['original_amount'], 2);
         if (abs($submittedOriginalAmount - $reconciledOriginalAmount) > 0.009) {

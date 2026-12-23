@@ -11,9 +11,28 @@ compatibilidad MySQL/MariaDB. No ejecutar sincronizaciones Salesforce,
 regularizaciones reales, pagos, reaperturas ni modificaciones de snapshots como
 parte del release.
 
+### Actualización de penalizaciones comerciales — 2026-12-24
+
+Esta corrección no añade migraciones ni cambia fórmulas, snapshots, permisos o
+cierres. Sí modifica la vista, el JavaScript y la hoja `Comerciales` del XLSX:
+el descuento se presenta como importe nominal y como impacto ajustado por
+`delivery_bracket_percent`; `total_penalties` sigue siendo el bloque posterior
+de garantías, reseñas y financiación. Código, `manifest.json`,
+`fonts-manifest.json` y todos los assets referenciados de `public/build/` deben
+publicarse juntos. El build se genera en desarrollo/CI con Node 22.12.0; no se
+ejecuta npm, Vite ni sincronización en producción.
+
+Antes de una ventana autorizada, comprobar que el SHA publicado coincide con
+la rama aprobada, que `public/build/` está limpio y que
+`npm run verify:assets`/el control equivalente no detecta referencias faltantes
+o archivos sin referencia. Hacer smoke tests read-only de pantalla, selector,
+ordenación, exportación XLSX y permisos; no registrar ajustes reales ni
+modificar snapshots. Si falta un importe o el tramo de entregas, `Pendiente`
+es el estado esperado; no corregirlo con ceros manuales.
+
 ### Requisitos adicionales de esta corrección
 
-Esta fase no añade migraciones ni cambia assets. Antes de registrar una
+Esta fase no añade migraciones. Antes de registrar una
 regularización individual, Administración debe comprobar en lectura el
 snapshot definitivo de Comerciales y localizar un detalle único por
 beneficiario, compra, salida, matrícula y mes. Para el caso de Jesús Herrera,
@@ -38,10 +57,11 @@ anteriores y sus exportaciones históricas sí deben seguir leyendo su payload.
 
 Antes de publicar, comprobar que el commit, `composer.lock`, PHP 8.3+ para
 Pint/dependencias de desarrollo, manifests y `public/build/` corresponden al
-release. Este cambio solo modifica PHP, configuración, rutas, migraciones y
-Blade; no cambian inputs de Vite y no requiere `npm install`, `npm run build`
-ni regeneración de assets. Sí requiere regenerar caché de rutas y vistas si el
-entorno las utiliza, además de la caché de configuración por el nuevo flag.
+release. El JavaScript y la vista de este informe cambian; el build debe
+generarse en desarrollo/CI con Node 22.12.0 y sus assets deben viajar con el
+código. No ejecutar `npm install`, `npm ci` ni `npm run build` en producción.
+Sí requiere regenerar caché de rutas y vistas si el entorno las utiliza,
+además de la caché de configuración por el nuevo flag.
 
 Secuencia autorizada mínima:
 
