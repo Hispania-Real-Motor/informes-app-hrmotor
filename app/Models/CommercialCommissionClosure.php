@@ -82,4 +82,9 @@ class CommercialCommissionClosure extends Model
     {
         return $this->belongsTo(ReportUser::class, 'reopened_by');
     }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(CommercialCommissionClosureEvent::class, 'closure_id');
+    }
 }

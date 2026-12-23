@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 use ZipArchive;
@@ -44,6 +45,114 @@ class CommercialCommissionDashboardTest extends TestCase
                 'average_rating' => null,
             ], 200),
         ]);
+    }
+
+    public function test_commercial_penalty_sheet_exposes_nominal_and_bracket_adjusted_impact_without_recalculating_commission(): void
+    {
+        $method = new \ReflectionMethod(CommercialCommissionDashboardController::class, 'commercialCommissionSheet');
+        $method->setAccessible(true);
+
+        $sheet = $method->invoke(app(CommercialCommissionDashboardController::class), 'Comerciales', 'Comercial', [
+            [
+                'commercial_name' => 'José Luis Mejías',
+                'final_commission' => 836.42,
+                'discount_penalty_amount' => 201.75,
+                'delivery_bracket_percent' => 100,
+                'guarantee_penalty' => 46.83,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 46.83,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 93.66,
+            ],
+            [
+                'commercial_name' => 'Tramo inferior',
+                'final_commission' => 100.00,
+                'discount_penalty_amount' => 201.75,
+                'delivery_bracket_percent' => 80,
+                'guarantee_penalty' => 10.00,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 0.0,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 10.00,
+            ],
+            [
+                'commercial_name' => 'Sin penalizaciones',
+                'final_commission' => 50.00,
+                'discount_penalty_amount' => 0.0,
+                'delivery_bracket_percent' => 80,
+                'guarantee_penalty' => 0.0,
+                'reviews_penalty' => 0.0,
+                'financing_penalty' => 0.0,
+                'financing_cancellation_penalty_amount' => 0.0,
+                'total_penalties' => 0.0,
+            ],
+            [
+                'commercial_name' => 'Datos incompletos',
+                'final_commission' => null,
+                'discount_penalty_amount' => null,
+                'delivery_bracket_percent' => null,
+                'guarantee_penalty' => null,
+                'reviews_penalty' => null,
+                'financing_penalty' => null,
+                'financing_cancellation_penalty_amount' => null,
+                'total_penalties' => null,
+            ],
+        ]);
+
+        $this->assertSame([
+            'Comercial', 'Comision final', 'Pen. descuentos', 'Impacto descuento (tramo)',
+            'Pen. garantías', 'Pen. reseñas', 'Pen. financiación', 'Pen. cancelación fin.',
+            'Pen. posteriores', 'Impacto pen. total',
+        ], $sheet['headers']);
+        $this->assertSame([836.42, 201.75, 201.75, 46.83, 0.0, 46.83, 0.0, 93.66, 295.41], array_slice($sheet['rows'][0], 1));
+        $this->assertSame(161.4, $sheet['rows'][1][3]);
+        $this->assertSame(171.4, $sheet['rows'][1][9]);
+        $this->assertSame(0.0, $sheet['rows'][2][9]);
+        $this->assertSame(
+            ['Datos incompletos', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente', 'Pendiente'],
+            $sheet['rows'][3],
+        );
+    }
+
+    public function test_commercial_penalties_are_visible_in_screen_and_real_xlsx_from_the_same_definitive_snapshot(): void
+    {
+        $this->seedCommercialPenaltySnapshot();
+        $session = $this->authenticatedSession(ReportUser::ROLE_ADMIN);
+
+        $page = $this->withSession($session)
+            ->get('/informes/comisiones-comerciales?month=2026-11');
+
+        $page->assertOk()
+            ->assertSee('José Luis Mejías')
+            ->assertSee('Pen. descuentos')
+            ->assertSee('Pen. garantías')
+            ->assertSee('Pen. reseñas')
+            ->assertSee('Pen. financiación')
+            ->assertSee('201,75')
+            ->assertSee('46,83')
+            ->assertSee('93,66')
+            ->assertSee('295,41')
+            ->assertSee('836,42')
+            ->assertSee('data-column="discount_penalty_amount">Pen. descuentos', false)
+            ->assertSee('data-column="guarantee_penalty">Pen. garantías', false)
+            ->assertSee('data-column="penalty_impact_total">Impacto pen. total', false);
+
+        $response = $this->withSession($session)
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-11');
+
+        $response->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Pen. descuentos', $sheet);
+        $this->assertStringContainsString('Pen. garantías', $sheet);
+        $this->assertStringContainsString('<v>836.42</v>', $sheet);
+        $this->assertStringContainsString('<v>201.75</v>', $sheet);
+        $this->assertStringContainsString('<v>46.83</v>', $sheet);
+        $this->assertStringContainsString('<v>93.66</v>', $sheet);
+        $this->assertStringContainsString('<v>295.41</v>', $sheet);
     }
 
     public function test_store_manager_export_reserves_definitive_label_for_approved_snapshots(): void
@@ -421,7 +530,7 @@ class CommercialCommissionDashboardTest extends TestCase
             ]);
         }
 
-        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
         $dashboard->shouldReceive('build')->never();
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
 
@@ -478,11 +587,11 @@ class CommercialCommissionDashboardTest extends TestCase
             'report_user_email' => $viewer->email,
         ];
 
-        $commercials = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $commercials = Mockery::mock(CommercialCommissionDashboardService::class);
         $commercials->shouldNotReceive('build');
         $this->app->instance(CommercialCommissionDashboardService::class, $commercials);
 
-        $contactCenter = \Mockery::mock(ContactCenterCommissionDashboardService::class);
+        $contactCenter = Mockery::mock(ContactCenterCommissionDashboardService::class);
         $contactCenter->shouldReceive('build')
             ->once()
             ->with('2026-05', true)
@@ -605,15 +714,15 @@ class CommercialCommissionDashboardTest extends TestCase
             'report_user_email' => $viewer->email,
         ];
 
-        $commercials = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $commercials = Mockery::mock(CommercialCommissionDashboardService::class);
         $commercials->shouldNotReceive('build');
         $this->app->instance(CommercialCommissionDashboardService::class, $commercials);
 
-        $contactCenter = \Mockery::mock(ContactCenterCommissionDashboardService::class);
+        $contactCenter = Mockery::mock(ContactCenterCommissionDashboardService::class);
         $contactCenter->shouldNotReceive('build');
         $this->app->instance(ContactCenterCommissionDashboardService::class, $contactCenter);
 
-        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')
             ->once()
             ->withArgs(fn (mixed $month): bool => $month instanceof CarbonImmutable)
@@ -629,7 +738,17 @@ class CommercialCommissionDashboardTest extends TestCase
                     'month_label' => 'septiembre 2026',
                     'issues' => [],
                     'warnings' => ['SNAPSHOT_CONTACT_CENTER'],
-                    'diagnostics' => [],
+                    'diagnostics' => [
+                        'opportunities_total' => 11,
+                        'reviews_count' => 0,
+                        'sales_count' => 11,
+                        'purchases_count' => 0,
+                        'operations_count' => 11,
+                        'shared_sales_count' => 0,
+                        'stock_150_count' => 1,
+                        'commercials_count' => 1,
+                        'sale_management_filter_applied' => true,
+                    ],
                     'summary_rows' => [],
                     'responsible_contact_center' => null,
                     'global_incidents' => [],
@@ -767,6 +886,7 @@ class CommercialCommissionDashboardTest extends TestCase
                 ],
             ],
             'store_manager_economic_team_status_label' => 'Equipo económico con miembros',
+            'store_manager_economic_team_status' => 'populated',
             'store_manager_issues' => [],
             'total_commission' => 350.0,
         ], [
@@ -786,6 +906,7 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'remote_error',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'store_manager_operational_total' => 410.0,
             'store_manager_partial_total' => null,
@@ -808,6 +929,7 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'remote_error',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'store_manager_partial_total' => -150.0,
             'store_manager_partial_estimate_total' => 0.0,
@@ -829,15 +951,16 @@ class CommercialCommissionDashboardTest extends TestCase
             'reviews_technical_status' => 'not_mapped',
             'team_components' => [],
             'store_manager_economic_team_status_label' => 'Equipo económico pendiente',
+            'store_manager_economic_team_status' => 'empty_pending',
             'store_manager_issues' => [],
             'total_commission' => null,
         ]];
 
-        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
         $dashboard->shouldReceive('build')->withAnyArgs()->andReturn($payload);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
 
-        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn([]);
         $closure->shouldReceive('managementOverview')->withAnyArgs()->andReturn([]);
         $closure->shouldReceive('exceptionalDelegationsOverview')->withAnyArgs()->andReturn(null);
@@ -854,7 +977,7 @@ class CommercialCommissionDashboardTest extends TestCase
             ->assertDontSee('Diagnostico de datos base')
             ->assertDontSee('El informe no esta listo para calculo final.')
             ->assertDontSee('Pendiente EUR');
-        $response->assertSee('Incidencias de preparación (4)');
+        $response->assertSee('Incidencias de preparación (7)');
         $response->assertSee('Málaga Santa Bárbara: Reseñas: not_mapped');
         $html = $response->getContent();
         preg_match('/<table[^>]+id="commissionDelegationTable".*?<\/table>/s', $html, $matches);
@@ -1139,6 +1262,46 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEqualsWithDelta(0.0030, $zone['guarantee_incentive'], 0.0001);
         $this->assertEqualsWithDelta(15.0, $zone['block_3_commission'], 0.01);
         $this->assertEqualsWithDelta(251.25, $zone['final_commission'], 0.01);
+    }
+
+    public function test_dashboard_financieros_no_presenta_importes_incompletos_como_cero(): void
+    {
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'FIN-INCOMPLETE-001',
+            'name' => 'Financiera incompleta',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'opportunity_record_type_formula' => 'Venta',
+            'owner_delegation' => 'Bilbao',
+            'financial_zone' => 'Zona Cristina',
+            'opo_for_importe_total' => 10000,
+            'importe_financiado' => 5000,
+            'financial_commission' => null,
+            'financial_discount' => 90,
+            'garantia_total' => 400,
+            'interest_rate' => '6,99%',
+            'cv_signed_date' => '2026-07-10',
+        ]);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-07');
+
+        $this->assertFalse($payload['ready']);
+        $this->assertEmpty($payload['summary_rows']);
+        $this->assertEmpty($payload['detail_rows']);
+        $this->assertSame(1, $payload['diagnostics']['incomplete_economic_operations_count']);
+        $this->assertStringContainsString('No se presentan como cero', $payload['issues'][0]);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07')
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $financialSheet = (string) $zip->getFromName('xl/worksheets/sheet6.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('No disponible', $financialSheet);
+        $this->assertStringContainsString('Sin importe económico', $financialSheet);
+        $this->assertStringNotContainsString('FIN-INCOMPLETE-001', $financialSheet);
     }
 
     public function test_dashboard_financieros_bloquea_zona_desconocida_con_importes_economicos(): void
@@ -1428,6 +1591,181 @@ class CommercialCommissionDashboardTest extends TestCase
             '<v>'.number_format((float) $row['final_commission'], 2, '.', '').'</v>',
             $sheet
         );
+    }
+
+    public function test_financial_export_prefers_definitive_snapshot_and_writes_the_explicit_vn_vo_detail_sheet(): void
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-07',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'snapshot_version' => 1,
+            'formula_version' => 'financial-snapshot-test',
+            'data_cutoff_at' => now(),
+            'component_statuses' => ['sales' => true, 'incentives' => true],
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-07',
+            'version' => 1,
+            'formula_version' => 'financial-snapshot-test',
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'financials' => [
+                    'ready' => true,
+                    'month' => '2026-07',
+                    'summary_rows' => [[
+                        'summary_label' => 'Cristina snapshot',
+                        'final_commission' => 777.77,
+                    ]],
+                    'detail_rows' => [[
+                        'opportunity_id' => 'FIN-SNAPSHOT-001',
+                        'operation_type' => 'Venta',
+                        'vehicle_classification' => 'VO',
+                        'summary_label' => 'Cristina snapshot',
+                        'delegation_name' => 'Bilbao',
+                        'amount_total' => 10000.0,
+                        'amount_financed' => 5000.0,
+                        'financial_commission' => 900.0,
+                        'financial_discount' => 90.0,
+                    ]],
+                ],
+            ],
+            'source_state' => ['synthetic' => true],
+            'created_at' => now(),
+        ]);
+
+        $financialDashboard = Mockery::mock(FinancialCommissionDashboardService::class);
+        $financialDashboard->shouldNotReceive('build');
+        $this->app->instance(FinancialCommissionDashboardService::class, $financialDashboard);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_FINANCIAL))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07')
+            ->assertOk();
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $summary = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $detail = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Financieros VN VO', $workbook);
+        $this->assertStringContainsString('<v>777.77</v>', $summary);
+        $this->assertStringNotContainsString('<v>111.11</v>', $summary);
+        $this->assertStringContainsString('VO', $detail);
+        $this->assertStringContainsString('FIN-SNAPSHOT-001', $detail);
+    }
+
+    public function test_financial_candidate_is_used_only_when_all_sources_are_valid_and_obsolete_candidate_does_not_fallback_to_live(): void
+    {
+        foreach ([
+            ['2026-08', ['sales' => true, 'incentives' => true], 444.44, 200],
+            ['2026-09', ['sales' => false, 'incentives' => true], 555.55, 409],
+        ] as [$month, $components, $amount, $expectedStatus]) {
+            $closure = CommercialCommissionClosure::query()->create([
+                'month' => $month,
+                'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+                'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+                'snapshot_version' => 1,
+                'formula_version' => 'financial-candidate-test',
+                'data_cutoff_at' => now(),
+                'component_statuses' => $components,
+            ]);
+            CommercialCommissionSnapshot::query()->create([
+                'closure_id' => $closure->id,
+                'month' => $month,
+                'version' => 1,
+                'formula_version' => 'financial-candidate-test',
+                'data_cutoff_at' => now(),
+                'payload' => [
+                    'financials' => [
+                        'ready' => true,
+                        'month' => $month,
+                        'summary_rows' => [['summary_label' => 'Candidato', 'final_commission' => $amount]],
+                    ],
+                ],
+                'source_state' => ['synthetic' => true],
+                'created_at' => now(),
+            ]);
+        }
+
+        $financialDashboard = Mockery::mock(FinancialCommissionDashboardService::class);
+        $financialDashboard->shouldNotReceive('build');
+        $this->app->instance(FinancialCommissionDashboardService::class, $financialDashboard);
+
+        $valid = $this->withSession($this->authenticatedSession(ReportUser::ROLE_FINANCIAL))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-08')
+            ->assertOk();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($valid->baseResponse->getFile()->getPathname()) === true);
+        $validSheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('<v>444.44</v>', $validSheet);
+
+        $this->withSession($this->authenticatedSession(ReportUser::ROLE_FINANCIAL))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-09')
+            ->assertStatus(409);
+    }
+
+    public function test_general_export_keeps_other_scopes_when_financials_are_not_certifiable(): void
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-07',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_FINANCIALS,
+            'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,
+            'snapshot_version' => 1,
+            'formula_version' => 'obsolete-financial-candidate',
+            'data_cutoff_at' => now(),
+            'component_statuses' => ['sales' => false, 'incentives' => true],
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-07',
+            'version' => 1,
+            'formula_version' => 'obsolete-financial-candidate',
+            'data_cutoff_at' => now(),
+            'payload' => [
+                'financials' => [
+                    'ready' => true,
+                    'summary_rows' => [['summary_label' => 'Obsoleto', 'final_commission' => 999.99]],
+                ],
+            ],
+            'source_state' => ['synthetic' => true],
+            'created_at' => now(),
+        ]);
+
+        $financialDashboard = Mockery::mock(FinancialCommissionDashboardService::class);
+        $financialDashboard->shouldNotReceive('build');
+        $this->app->instance(FinancialCommissionDashboardService::class, $financialDashboard);
+
+        $response = $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN))
+            ->get('/informes/comisiones-comerciales/export/comisiones.xlsx?month=2026-07')
+            ->assertOk();
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()) === true);
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $financialSheet = (string) $zip->getFromName('xl/worksheets/sheet6.xml');
+        $zip->close();
+
+        $this->assertStringContainsString('Comerciales', $workbook);
+        $this->assertStringContainsString('Financieros', $workbook);
+        $this->assertStringContainsString('No disponible', $financialSheet);
+        $this->assertStringContainsString('pendiente de certificación', $financialSheet);
+        $this->assertStringNotContainsString('999.99', $financialSheet);
+    }
+
+    public function test_december_financial_classification_flag_false_does_not_restore_the_previous_logic(): void
+    {
+        config()->set('salesforce.financial_vehicle_classification_verified', false);
+
+        $payload = app(FinancialCommissionDashboardService::class)->build('2026-12');
+
+        $this->assertFalse($payload['ready']);
+        $this->assertEmpty($payload['summary_rows']);
+        $this->assertStringContainsString('Contrato Salesforce VN/VO no verificado', $payload['issues'][0]);
+        $this->assertStringContainsString('no restaura la lógica anterior', $payload['issues'][0]);
     }
 
     public function test_export_contact_center_definitive_uses_snapshot_and_separates_responsible_sheet(): void
@@ -4160,6 +4498,309 @@ class CommercialCommissionDashboardTest extends TestCase
         $this->assertEquals(830.0, $row['final_commission']);
     }
 
+    public function test_tasador_rapidez_considera_cambio_por_el_vehiculo_entrante_y_expone_su_tipo(): void
+    {
+        config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');
+        SalesforceUser::create([
+            'salesforce_id' => '005-SPEED-CHANGE',
+            'name' => 'Tasador Cambio',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'commission_appraiser' => true,
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-PURCHASE',
+            'name' => 'Compra Cambio rapidez',
+            'owner_id' => '005-SPEED-CHANGE',
+            'owner_name' => 'Tasador Cambio',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-05',
+            'gestion_de_venta' => false,
+            'vehicle_interest_id' => '01t-OUTGOING-CHANGE',
+            'vehicle_plate' => 'CAMB-3374',
+            'appraised_vehicle_id' => '01t-INCOMING-CHANGE',
+            'appraised_vehicle_plate' => 'ENTRA-3374',
+        ]);
+
+        // The incoming vehicle is the only valid identity for the speed cycle.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-INCOMING-EXIT',
+            'name' => 'Salida vehículo entrante',
+            'owner_id' => '005-OTHER-SPEED',
+            'owner_name' => 'Otro propietario',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-10',
+            'vehicle_interest_id' => '01t-INCOMING-CHANGE',
+            'vehicle_plate' => 'ENTRA-3374',
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CHANGE-EXIT',
+            'name' => 'Cambio de salida posterior',
+            'owner_id' => '005-OTHER-SPEED',
+            'owner_name' => 'Otro propietario',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-28',
+            'vehicle_interest_id' => '01t-OUTGOING-CHANGE',
+            'vehicle_plate' => 'CAMB-3374',
+        ]);
+
+        $row = collect(app(CommercialCommissionDashboardService::class)->build('2026-09')['summary_rows'])
+            ->firstWhere('commercial_id', '005-SPEED-CHANGE');
+        $detail = $row['details']['appraiser_speed'][0] ?? null;
+
+        $this->assertNotNull($row);
+        $this->assertNotNull($detail);
+        $this->assertSame('SPEED-CHANGE-INCOMING-EXIT', $detail['sale_opportunity_id']);
+        $this->assertSame('Cambio', $detail['exit_operation_type']);
+        $this->assertSame('01t-INCOMING-CHANGE', $detail['vehicle_id']);
+        $this->assertSame('ENTRA-3374', $detail['vehicle_plate']);
+        $this->assertEquals(5, $detail['days_to_sale']);
+        $this->assertEquals(20.0, $detail['commission_amount']);
+        $this->assertEquals(20.0, $row['appraiser_speed_amount']);
+    }
+
+    public function test_tasador_rapidez_distingue_cambio_entrante_salida_original_identidad_ausente_y_contradictoria(): void
+    {
+        config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');
+        SalesforceUser::create([
+            'salesforce_id' => '005-SPEED-IDENTITY',
+            'name' => 'Tasador Identidad',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'commission_appraiser' => true,
+        ]);
+
+        $changeWithIncoming = [
+            'salesforce_id' => 'SPEED-INCOMING-SALE-PURCHASE',
+            'name' => 'Cambio con vehículo entrante',
+            'owner_id' => '005-SPEED-IDENTITY',
+            'owner_name' => 'Tasador Identidad',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-01',
+            'gestion_de_venta' => false,
+            'vehicle_interest_id' => '01t-ORIGINAL-VEHICLE',
+            'vehicle_plate' => 'ORIG-001',
+            'appraised_vehicle_id' => '01t-INCOMING-VEHICLE',
+            'appraised_vehicle_plate' => 'ENTR-001',
+        ];
+        SalesforceOpportunity::create($changeWithIncoming);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-INCOMING-SALE-EXIT',
+            'name' => 'Venta del vehículo entrante',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-11',
+            'vehicle_interest_id' => '01t-INCOMING-VEHICLE',
+            'vehicle_plate' => 'ENTR-001',
+        ]);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-INCOMING-SALE-ORIGINAL-EXIT',
+            'name' => 'Venta del vehículo saliente original',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-05',
+            'vehicle_interest_id' => '01t-ORIGINAL-VEHICLE',
+            'vehicle_plate' => 'ORIG-001',
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-MISSING-INCOMING-PURCHASE',
+            'name' => 'Cambio sin identidad entrante',
+            'owner_id' => '005-SPEED-IDENTITY',
+            'owner_name' => 'Tasador Identidad',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Cambio',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-02',
+            'gestion_de_venta' => false,
+            'vehicle_interest_id' => '01t-MISSING-OUTGOING',
+            'vehicle_plate' => 'MISS-001',
+        ]);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-MISSING-INCOMING-EXIT',
+            'name' => 'Salida del vehículo saliente sin entrada conocida',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-12',
+            'vehicle_interest_id' => '01t-MISSING-OUTGOING',
+            'vehicle_plate' => 'MISS-001',
+        ]);
+
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CONTRADICTORY-PURCHASE',
+            'name' => 'Tasación con salida contradictoria',
+            'owner_id' => '005-SPEED-IDENTITY',
+            'owner_name' => 'Tasador Identidad',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Tasacion',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-03',
+            'gestion_de_venta' => false,
+            'vehicle_interest_id' => '01t-CONTRADICTORY',
+            'vehicle_plate' => 'CONT-001',
+        ]);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-CONTRADICTORY-EXIT',
+            'name' => 'Salida con identidad contradictoria',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-10-13',
+            'vehicle_interest_id' => '01t-CONTRADICTORY',
+            'vehicle_plate' => 'OTHER-001',
+        ]);
+
+        $row = collect(app(CommercialCommissionDashboardService::class)->build('2026-10')['summary_rows'])
+            ->firstWhere('commercial_id', '005-SPEED-IDENTITY');
+        $details = collect($row['details']['appraiser_speed']);
+
+        $this->assertNotNull($row);
+        $incoming = $details->firstWhere('purchase_opportunity_id', 'SPEED-INCOMING-SALE-PURCHASE');
+        $missing = $details->firstWhere('purchase_opportunity_id', 'SPEED-MISSING-INCOMING-PURCHASE');
+        $contradictory = $details->firstWhere('purchase_opportunity_id', 'SPEED-CONTRADICTORY-PURCHASE');
+        $this->assertSame('SPEED-INCOMING-SALE-EXIT', $incoming['sale_opportunity_id']);
+        $this->assertSame('01t-INCOMING-VEHICLE', $incoming['vehicle_id']);
+        $this->assertSame('ENTR-001', $incoming['vehicle_plate']);
+        $this->assertNull($missing['sale_opportunity_id']);
+        $this->assertSame('missing_incoming_identity', $missing['vehicle_identity_status']);
+        $this->assertNull($contradictory['sale_opportunity_id']);
+        $this->assertSame('CONT-001', $contradictory['vehicle_plate']);
+    }
+
+    public function test_tasador_rapidez_respeta_limites_y_no_duplica_una_salida(): void
+    {
+        config()->set('commercial_commissions.sale_management_field', 'gestion_de_venta');
+        SalesforceUser::create([
+            'salesforce_id' => '005-SPEED-BOUNDARIES',
+            'name' => 'Tasador Límites',
+            'profile_name' => 'Standard User',
+            'is_active' => true,
+            'commission_appraiser' => true,
+        ]);
+
+        $purchases = [
+            ['id' => 'SPEED-29-PURCHASE', 'plate' => 'SPEED-29', 'exit' => 'SPEED-29-EXIT', 'exit_date' => '2026-10-04', 'exit_type' => 'Venta'],
+            ['id' => 'SPEED-30-PURCHASE', 'plate' => 'SPEED-30', 'exit' => 'SPEED-30-EXIT', 'exit_date' => '2026-10-05', 'exit_type' => 'Cambio'],
+            ['id' => 'SPEED-60-PURCHASE', 'plate' => 'SPEED-60', 'exit' => 'SPEED-60-EXIT', 'exit_date' => '2026-11-04', 'exit_type' => 'Venta'],
+            ['id' => 'SPEED-61-PURCHASE', 'plate' => 'SPEED-61', 'exit' => 'SPEED-61-EXIT', 'exit_date' => '2026-11-05', 'exit_type' => 'Cambio'],
+        ];
+
+        foreach ($purchases as $purchase) {
+            $purchaseData = [
+                'salesforce_id' => $purchase['id'],
+                'name' => $purchase['id'],
+                'owner_id' => '005-SPEED-BOUNDARIES',
+                'owner_name' => 'Tasador Límites',
+                'owner_is_active' => true,
+                'stage_name' => 'Contrato',
+                'record_type_name' => $purchase['exit_type'] === 'Cambio' ? 'Cambio' : 'Tasacion',
+                'cv_signed' => true,
+                'cv_signed_date' => '2026-09-05',
+                'gestion_de_venta' => false,
+                'vehicle_plate' => $purchase['plate'],
+            ];
+            if ($purchase['exit_type'] === 'Cambio') {
+                $purchaseData['vehicle_interest_id'] = '01t-OUTGOING-'.$purchase['plate'];
+                $purchaseData['vehicle_plate'] = 'OUT-'.$purchase['plate'];
+                $purchaseData['appraised_vehicle_id'] = '01t-INCOMING-'.$purchase['plate'];
+                $purchaseData['appraised_vehicle_plate'] = $purchase['plate'];
+            }
+            SalesforceOpportunity::create($purchaseData);
+
+            SalesforceOpportunity::create([
+                'salesforce_id' => $purchase['exit'],
+                'name' => $purchase['exit'],
+                'owner_id' => '005-OTHER-SPEED',
+                'owner_name' => 'Otro propietario',
+                'owner_is_active' => true,
+                'stage_name' => 'Contrato',
+                'record_type_name' => $purchase['exit_type'],
+                'cv_signed' => true,
+                'cv_signed_date' => $purchase['exit_date'],
+                'vehicle_plate' => $purchase['plate'],
+            ]);
+        }
+
+        // A lost and a confirmed-deleted exit never replace a valid one.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-29-LOST',
+            'name' => 'Salida perdida',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Cerrada perdida',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-20',
+            'vehicle_plate' => 'SPEED-29',
+        ]);
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-30-DELETED',
+            'name' => 'Salida eliminada',
+            'owner_id' => '005-OTHER-SPEED',
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Venta',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-20',
+            'vehicle_plate' => 'SPEED-30',
+            'is_deleted' => true,
+            'deletion_detection_source' => SalesforceOpportunity::DELETION_SOURCE_QUERY_ALL,
+        ]);
+
+        // Same physical exit, duplicated purchase row: only one incentive.
+        SalesforceOpportunity::create([
+            'salesforce_id' => 'SPEED-29-DUPLICATE-PURCHASE',
+            'name' => 'Compra duplicada',
+            'owner_id' => '005-SPEED-BOUNDARIES',
+            'owner_name' => 'Tasador Límites',
+            'owner_is_active' => true,
+            'stage_name' => 'Contrato',
+            'record_type_name' => 'Tasacion',
+            'cv_signed' => true,
+            'cv_signed_date' => '2026-09-06',
+            'gestion_de_venta' => false,
+            'vehicle_plate' => 'SPEED-29',
+        ]);
+
+        $row = collect(app(CommercialCommissionDashboardService::class)->build('2026-09')['summary_rows'])
+            ->firstWhere('commercial_id', '005-SPEED-BOUNDARIES');
+        $details = collect($row['details']['appraiser_speed']);
+
+        $this->assertNotNull($row);
+        $this->assertSame(5, $details->count());
+        $this->assertSame(1, $details->where('sale_opportunity_id', 'SPEED-29-EXIT')->count());
+        $this->assertEquals(29, $details->firstWhere('purchase_opportunity_id', 'SPEED-29-PURCHASE')['days_to_sale']);
+        $this->assertEquals(30, $details->firstWhere('purchase_opportunity_id', 'SPEED-30-PURCHASE')['days_to_sale']);
+        $this->assertEquals(60, $details->firstWhere('purchase_opportunity_id', 'SPEED-60-PURCHASE')['days_to_sale']);
+        $this->assertEquals(61, $details->firstWhere('purchase_opportunity_id', 'SPEED-61-PURCHASE')['days_to_sale']);
+        $this->assertSame('<30', $details->firstWhere('purchase_opportunity_id', 'SPEED-29-PURCHASE')['incentive_band']);
+        $this->assertSame('30-60', $details->firstWhere('purchase_opportunity_id', 'SPEED-30-PURCHASE')['incentive_band']);
+        $this->assertSame('30-60', $details->firstWhere('purchase_opportunity_id', 'SPEED-60-PURCHASE')['incentive_band']);
+        $this->assertSame('>60', $details->firstWhere('purchase_opportunity_id', 'SPEED-61-PURCHASE')['incentive_band']);
+        $this->assertEquals(40.0, $row['appraiser_speed_amount']);
+    }
+
     public function test_tasador_desglosa_ocho_tasaciones_y_dos_cambios_sin_duplicar_la_comision(): void
     {
         $row = $this->buildAppraiserPurchaseBreakdown(8, 2, 'APPRAISER-SPLIT');
@@ -4270,6 +4911,161 @@ class CommercialCommissionDashboardTest extends TestCase
         ];
     }
 
+    private function seedCommercialPenaltySnapshot(): void
+    {
+        $closure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_COMMERCIALS,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'component_statuses' => [
+                'sales' => true,
+                'purchases' => true,
+                'cancellations' => true,
+                'reviews' => true,
+                'adjustments' => true,
+            ],
+            'issues' => [],
+            'data_cutoff_at' => now(),
+            'formula_version' => 'penalty-presentation-test',
+            'snapshot_version' => 1,
+        ]);
+
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $closure->id,
+            'month' => '2026-11',
+            'version' => 1,
+            'formula_version' => 'penalty-presentation-test',
+            'data_cutoff_at' => now(),
+            'created_at' => now(),
+            'payload' => [
+                'commercials' => [
+                    'ready' => true,
+                    'month' => '2026-11',
+                    'month_label' => 'noviembre 2026',
+                    'issues' => [],
+                    'warnings' => [],
+                    'diagnostics' => [
+                        'opportunities_total' => 11,
+                        'reviews_count' => 0,
+                        'sales_count' => 11,
+                        'purchases_count' => 0,
+                        'operations_count' => 11,
+                        'shared_sales_count' => 0,
+                        'stock_150_count' => 1,
+                        'commercials_count' => 1,
+                        'sale_management_filter_applied' => true,
+                    ],
+                    'summary_rows' => [[
+                        'commercial_id' => '005Qx00000Je77vIAB',
+                        'commercial_name' => 'José Luis Mejías',
+                        'commission_mode' => 'Comercial',
+                        'deliveries_count' => 11,
+                        'operations_count' => 11,
+                        'sales_count' => 11,
+                        'sales_amount' => 660.0,
+                        'appraisals_count' => 0,
+                        'appraisals_amount' => 0.0,
+                        'changes_count' => 0,
+                        'changes_amount' => 0.0,
+                        'purchases_amount' => 0.0,
+                        'shared_amount' => 0.0,
+                        'discount_total' => 4035.0,
+                        'discount_penalty_amount' => 201.75,
+                        'stock_150_amount' => 10.0,
+                        'bonus_15_amount' => 0.0,
+                        'prima_total' => 468.25,
+                        'delivery_bracket_label' => '100%',
+                        'delivery_bracket_percent' => 100.0,
+                        'prima_adjusted' => 468.25,
+                        'guarantee_total' => 0.0,
+                        'guarantee_penalty' => 46.83,
+                        'reviews_count' => 0,
+                        'reviews_percentage' => 0.0,
+                        'reviews_penalty' => 0.0,
+                        'financed_amount' => 0.0,
+                        'total_vehicle_amount' => 100000.0,
+                        'financing_percentage' => 0.0,
+                        'financing_penalty' => 46.83,
+                        'financing_cancellation_penalty_amount' => 0.0,
+                        'total_penalties' => 93.66,
+                        'prima_after_penalties' => 374.59,
+                        'financing_product_amount' => 461.83,
+                        'guarantee_product_amount' => 0.0,
+                        'final_commission' => 836.42,
+                        'details' => [
+                            'deliveries' => [],
+                            'purchases' => [],
+                            'shared' => [],
+                            'stock_150' => [],
+                            'reviews' => [],
+                            'financing_cancellations' => [],
+                        ],
+                    ]],
+                    'delegation_rows' => [],
+                ],
+            ],
+        ]);
+
+        $contactCenterClosure = CommercialCommissionClosure::query()->create([
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_CONTACT_CENTER,
+            'status' => CommercialCommissionClosure::STATUS_DEFINITIVE,
+            'snapshot_version' => 1,
+            'formula_version' => 'penalty-presentation-contact-center-test',
+            'data_cutoff_at' => now(),
+        ]);
+        CommercialCommissionSnapshot::query()->create([
+            'closure_id' => $contactCenterClosure->id,
+            'month' => '2026-11',
+            'version' => 1,
+            'formula_version' => 'penalty-presentation-contact-center-test',
+            'data_cutoff_at' => now(),
+            'created_at' => now(),
+            'payload' => [
+                'formula_settings' => ['company_delivery_target' => 1000],
+                'contact_center' => [
+                    'ready' => true,
+                    'plan' => 'roster_evidence',
+                    'summary_rows' => [[
+                        'agent_name' => 'Agente Contact Center de prueba',
+                        'salesforce_user_id' => '005-CC-PENALTY',
+                        'salesforce_created_date' => '2026-01-01',
+                        'conversion_threshold' => 7,
+                        'appointment_count' => 0,
+                        'reservation_count' => 0,
+                        'conversion_percent' => 0.0,
+                        'conversion_passed' => false,
+                        'delivery_count' => 0,
+                        'deliveries_1_9' => 0,
+                        'deliveries_10_20' => 0,
+                        'deliveries_21_plus' => 0,
+                        'delivery_incentive' => 0.0,
+                        'company_delivery_target' => 1000,
+                        'company_deliveries' => 0,
+                        'company_compliance_percent' => 0.0,
+                        'company_bonus' => 0.0,
+                        'certifiable' => true,
+                        'observations' => 'Fixture de exportación',
+                        'final_total' => 0.0,
+                    ]],
+                    'responsible_contact_center' => [
+                        'responsible_name' => 'Responsable Contact Center de prueba',
+                        'month' => '2026-11',
+                        'company_delivery_target' => 1000,
+                        'actual_deliveries' => 0,
+                        'compliance_percent' => 0.0,
+                        'bracket' => '< 100 %',
+                        'additional_deliveries' => 0,
+                        'base_amount' => 0.0,
+                        'additional_amount' => 0.0,
+                        'certifiable' => true,
+                        'final_total' => 0.0,
+                    ],
+                ],
+            ],
+        ]);
+    }
+
     private function bindDashboardForTechnicalNoticeVisibilityTest(): void
     {
         $payload = app(CommercialCommissionDashboardService::class)->build(
@@ -4281,11 +5077,11 @@ class CommercialCommissionDashboardTest extends TestCase
         $payload['ready'] = false;
         $payload['delegation_global_issues'] = ['GLOBAL-TECHNICAL-ISSUE'];
 
-        $dashboard = \Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboard = Mockery::mock(CommercialCommissionDashboardService::class);
         $dashboard->shouldReceive('build')->withAnyArgs()->andReturn($payload);
         $this->app->instance(CommercialCommissionDashboardService::class, $dashboard);
 
-        $closure = \Mockery::mock(CommercialCommissionClosureService::class);
+        $closure = Mockery::mock(CommercialCommissionClosureService::class);
         $closure->shouldReceive('availableScopes')->withAnyArgs()->andReturn(['commercials']);
         $closure->shouldReceive('status')->withAnyArgs()->andReturn([
             'status' => CommercialCommissionClosure::STATUS_PENDING_APPROVAL,

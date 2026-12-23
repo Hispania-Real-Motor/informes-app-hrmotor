@@ -1,5 +1,47 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-22 — integridad fail-closed, VN/VO y exportación centralizada
+
+El payload financiero no convierte un campo económico desconocido en `0,00`.
+`opo_for_importe_total`, `importe_financiado`, `financial_commission`,
+`financial_discount` y `garantia_total` deben llegar como valores numéricos;
+si una Opportunity elegible tiene alguno ausente o no interpretable, el
+dashboard queda `ready=false`, conserva el diagnóstico de incompletitud y no
+presenta resumen, detalle económico ni una exportación con importes ficticios.
+Un cero explícitamente materializado por Salesforce sigue siendo un cero
+válido; no equivale a `NULL`.
+
+La exportación XLSX autorizada resuelve Financieros mediante
+`CommercialCommissionClosureService::financialExportPayload()` en este orden:
+
+1. snapshot definitivo íntegro, sin reconstruir datos live;
+2. snapshot candidato pendiente que conserve componentes, readiness e
+   integridad económica válidos;
+3. cálculo live únicamente cuando no existe un candidato/cierre congelado y el
+   periodo sigue provisional o reabierto.
+
+La rama general de Dirección y Administración mantiene las hojas históricas de
+los demás ámbitos aunque Financieros no sea certificable. En ese caso la hoja
+`Financieros` identifica `No disponible · pendiente de certificación` y
+`Sin importe económico`; nunca escribe cero, definitivo o aprobado. La
+exportación específica de Financiero continúa respondiendo `409` hasta que
+exista un payload certificable. El detalle adicional `Financieros VN VO` solo
+usa una clasificación explícita materializada por Salesforce. `Venta`,
+`Cambio`, nombre, matrícula o cualquier otra señal local no clasifican VN/VO.
+
+Desde diciembre de 2026,
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` mantiene el
+contrato fail-closed: Financieros queda pendiente de certificación, la lógica
+anterior no se restaura y no se aplican heurísticas. Este flag no autoriza una
+sincronización Salesforce ni sustituye el contrato real de clasificación.
+
+La paridad se verifica sobre el contenido del ZIP XLSX generado, además de la
+respuesta HTTP: la hoja histórica debe usar el importe del snapshot y, cuando
+hay detalle, la hoja VN/VO debe conservar Opportunity, tipo Salesforce,
+clasificación explícita y bases económicas. Los roles Comerciales,
+Delegaciones, Area Manager, Financiero y Auditor conservan sus gates; la hoja
+financiera no aparece para perfiles que no tenían acceso.
+
 ## 2026-12-18 — readiness live sin sustituir el candidato financiero
 
 Para Financieros, la tarjeta de gestión conserva el importe del snapshot
@@ -113,7 +155,9 @@ hayan exportado.
 | Tipo de interes | `Inter_s_elegido__c` | `interest_rate` |
 
 `financial_commission` se persiste sin sustituirla por beneficio comercial ni
-por una formula derivada. Los nulos economicos se calculan como cero.
+por una formula derivada. Un nulo económico conserva el significado de dato no
+disponible y bloquea la presentación económica hasta completar la evidencia;
+solo un cero explícito es un importe cero válido.
 
 ## Sincronizacion
 

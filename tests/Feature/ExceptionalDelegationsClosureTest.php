@@ -299,6 +299,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
             ->assertOk()
             ->assertSee('Preparar excepcionalmente');
         $this->assertStringContainsString($fingerprint, $adminPage->getContent());
+        $this->assertSame(1, substr_count($adminPage->getContent(), 'id="commission-management-title"'));
+        $this->assertStringNotContainsString('exceptional-delegations-title', $adminPage->getContent());
 
         $this->actingAsReportUser($admin)
             ->post('/informes/comisiones-comerciales/closure/prepare-exceptional-delegations', [
@@ -335,6 +337,11 @@ class ExceptionalDelegationsClosureTest extends TestCase
             $snapshotOperationalRows->pluck('store_manager_operational_issues')->all(),
         );
 
+        $effectiveStatuses = $service->statuses('2026-11');
+        $this->assertSame(CommercialCommissionClosure::STATUS_PENDING_APPROVAL, $effectiveStatuses['delegations']['effective_status']);
+        $this->assertSame('Preparado excepcionalmente', $effectiveStatuses['delegations']['effective_status_label']);
+        $this->assertSame(CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL, $effectiveStatuses['delegations']['effective_closure_scope']);
+
         CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
             'report_user_id' => $director->id,
             'configured_at' => now(),
@@ -342,8 +349,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $this->actingAsReportUser($director)
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
-            ->assertSee('Fotografía extraordinaria congelada', false)
-            ->assertSee('Aprobar extraordinariamente');
+            ->assertSee('Snapshot congelado', false)
+            ->assertSee('Aprobar excepcionalmente');
 
         $this->actingAsReportUser($director)
             ->post('/informes/comisiones-comerciales/closure/approve-exceptional-delegations', [
@@ -365,6 +372,264 @@ class ExceptionalDelegationsClosureTest extends TestCase
             (float) $acceptedTotal,
             (float) data_get(CommercialCommissionSnapshot::query()->latest('id')->firstOrFail()->payload, 'exceptional.accepted_amounts.total'),
         );
+    }
+
+    public function test_december_authorized_operational_flow_preserves_nulls_and_exports_the_frozen_amount(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $director = $this->user(ReportUser::ROLE_DIRECTOR);
+        $dashboard = $this->decemberAuthorizedDashboard();
+        $this->bindRealDecemberDashboard($dashboard);
+
+        $readiness = app(CommercialCommissionSourceReadinessService::class)->inspect(
+            'delegations',
+            '2026-12',
+            $dashboard,
+        );
+        $this->assertFalse($readiness['ready']);
+        $this->assertSame(35, $readiness['local_pending_store_count']);
+        $this->assertSame([], collect($readiness['blocking_details'])->where('type', 'source')->all());
+        $this->assertSame([], $readiness['global_issues']);
+        $this->assertSame(2, count($dashboard['delegation_rows'][16]['store_manager_operational_issues']));
+
+        $service = app(CommercialCommissionClosureService::class);
+        $fingerprint = $service->exceptionalDatasetFingerprint($dashboard);
+
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            ])
+            ->assertSessionHasErrors('sources');
+
+        $this->actingAsReportUser($admin)
+            ->get('/informes/comisiones-comerciales?month=2026-12&tab=delegations')
+            ->assertOk()
+            ->assertSee('Preparar excepcionalmente')
+            ->assertSee('autorizar incidencia histórica', false)
+            ->assertSee($fingerprint);
+
+        $originalDashboard = $dashboard;
+        $dashboard['delegation_rows'][0]['store_manager_operational_total'] = 31.0;
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'authorization_reason' => 'Autorización histórica de diciembre con evidencia operativa completa.',
+                'authorization_reference' => 'DIR-2026-12-INTEGRITY',
+                'dataset_fingerprint' => $fingerprint,
+                'accept_historical_incidents' => '1',
+            ])
+            ->assertSessionHasErrors('dataset');
+        $dashboard = $originalDashboard;
+        $this->assertSame($fingerprint, $service->exceptionalDatasetFingerprint($dashboard));
+
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'authorization_reason' => 'Autorización histórica de diciembre con evidencia operativa completa.',
+                'authorization_reference' => 'DIR-2026-12-INTEGRITY',
+                'dataset_fingerprint' => $fingerprint,
+                'accept_historical_incidents' => '1',
+            ])
+            ->assertSessionDoesntHaveErrors()
+            ->assertRedirect();
+
+        $closure = CommercialCommissionClosure::query()
+            ->where(['month' => '2026-12', 'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS])
+            ->firstOrFail();
+        $snapshot = $closure->snapshots()->where('version', $closure->snapshot_version)->firstOrFail();
+        $rawPayload = $snapshot->payload;
+        $rawRow = collect(data_get($rawPayload, 'delegations.delegation_rows', []))->firstWhere('store_manager_target_key', 'synthetic-provisional-01');
+        $this->assertNull($rawRow['total_commission']);
+        $this->assertSame('pending_source', $rawRow['store_manager_status']);
+        $this->assertSame('pending', $rawRow['store_manager_history_status']);
+        $this->assertSame(700.0, (float) data_get($rawPayload, 'delegations.closure_authorization.accepted_operational_total'));
+        $this->assertSame(35, count(data_get($rawPayload, 'delegations.closure_authorization.accepted_operational_totals', [])));
+
+        CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
+            'report_user_id' => $director->id,
+            'configured_at' => now(),
+        ]);
+        $this->actingAsReportUser($director)
+            ->get('/informes/comisiones-comerciales?month=2026-12&tab=delegations')
+            ->assertOk()
+            ->assertSee('Snapshot congelado', false)
+            ->assertSee('Aprobar');
+
+        $this->actingAsReportUser($director)
+            ->post('/informes/comisiones-comerciales/closure/approve', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            ])
+            ->assertRedirect();
+
+        $closure->refresh();
+        $this->assertSame(CommercialCommissionClosure::STATUS_DEFINITIVE, $closure->status);
+        $displayPayload = app(CommercialCommissionClosureService::class)->definitiveSnapshot(
+            '2026-12',
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+        );
+        $displayRow = collect(data_get($displayPayload, 'delegations.delegation_rows', []))->firstWhere('store_manager_target_key', 'synthetic-provisional-01');
+        $this->assertNull($displayRow['total_commission']);
+        $this->assertSame(20.0, (float) $displayRow['store_manager_display_total']);
+        $this->assertSame('Autorizada históricamente', $displayRow['store_manager_display_status_label']);
+
+        $dashboardMock = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboardMock->shouldNotReceive('build');
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboardMock);
+        $export = $this->actingAsReportUser($director)
+            ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-12')
+            ->assertOk();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($export->baseResponse->getFile()->getPathname()) === true);
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('Autorizada históricamente', $sheet);
+        $this->assertStringContainsString('30', $sheet);
+        $this->assertStringNotContainsString('999', $sheet);
+        $this->assertSame(1, CommercialCommissionSnapshot::query()->count());
+    }
+
+    public function test_december_mixed_flow_authorizes_only_historical_rows_and_preserves_calculated_rows(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $director = $this->user(ReportUser::ROLE_DIRECTOR);
+        $dashboard = $this->mixedDecemberDashboard();
+        $this->bindRealDecemberDashboard($dashboard);
+
+        $readiness = app(CommercialCommissionSourceReadinessService::class)->inspect(
+            'delegations',
+            '2026-12',
+            $dashboard,
+        );
+        $this->assertFalse($readiness['ready']);
+        $this->assertSame(19, $readiness['local_pending_store_count']);
+        $this->assertCount(19, collect($readiness['blocking_details'])->where('type', 'local_store_manager'));
+        $this->assertSame([], collect($readiness['blocking_details'])->where('type', 'source')->all());
+        $this->assertSame([], $readiness['global_issues']);
+
+        $service = app(CommercialCommissionClosureService::class);
+        $fingerprint = $service->exceptionalDatasetFingerprint($dashboard);
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            ])
+            ->assertSessionHasErrors('sources');
+
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'authorization_reason' => 'Autorización histórica únicamente para las filas pendientes de diciembre.',
+                'authorization_reference' => 'DIR-2026-12-MIXED',
+                'dataset_fingerprint' => $fingerprint,
+                'accept_historical_incidents' => '1',
+            ])
+            ->assertSessionDoesntHaveErrors()
+            ->assertRedirect();
+
+        $closure = CommercialCommissionClosure::query()
+            ->where(['month' => '2026-12', 'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS])
+            ->firstOrFail();
+        $snapshot = $closure->snapshots()->where('version', $closure->snapshot_version)->firstOrFail();
+        $rawPayload = $snapshot->payload;
+        $rawRows = collect(data_get($rawPayload, 'delegations.delegation_rows', []));
+        $rawCalculated = $rawRows->firstWhere('store_manager_target_key', 'synthetic-calculated-01');
+        $rawHistorical = $rawRows->firstWhere('store_manager_target_key', 'synthetic-provisional-01');
+
+        $this->assertCount(35, $rawRows);
+        $this->assertSame('calculated', $rawCalculated['store_manager_status']);
+        $this->assertSame(20.0, (float) $rawCalculated['total_commission']);
+        $this->assertNull($rawHistorical['total_commission']);
+        $this->assertSame(19, count(data_get($rawPayload, 'delegations.closure_authorization.historical_store_keys', [])));
+        $this->assertSame(19, count(data_get($rawPayload, 'delegations.closure_authorization.incidents', [])));
+        $acceptedTotals = data_get($rawPayload, 'delegations.closure_authorization.accepted_totals', []);
+        $this->assertSame(35, count($acceptedTotals));
+        $this->assertSame(700.0, (float) data_get($rawPayload, 'delegations.closure_authorization.accepted_total'));
+        $this->assertSame(700.0, (float) array_sum($acceptedTotals));
+        $this->assertSame([], collect(data_get($rawPayload, 'delegations.closure_authorization.incidents', []))
+            ->pluck('store_key')
+            ->intersect($rawRows->take(16)->pluck('store_manager_target_key'))
+            ->all());
+
+        $this->assertDatabaseMissing('commercial_commission_closures', [
+            'month' => '2026-11',
+            'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS_EXCEPTIONAL,
+        ]);
+
+        CommercialCommissionApprover::query()->where('closure_scope', CommercialCommissionClosure::SCOPE_DELEGATIONS)->update([
+            'report_user_id' => $director->id,
+            'configured_at' => now(),
+        ]);
+        $this->actingAsReportUser($director)
+            ->post('/informes/comisiones-comerciales/closure/approve', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+            ])
+            ->assertRedirect();
+
+        $displayPayload = app(CommercialCommissionClosureService::class)->definitiveSnapshot(
+            '2026-12',
+            CommercialCommissionClosure::SCOPE_DELEGATIONS,
+        );
+        $displayCalculated = collect(data_get($displayPayload, 'delegations.delegation_rows', []))
+            ->firstWhere('store_manager_target_key', 'synthetic-calculated-01');
+        $displayHistorical = collect(data_get($displayPayload, 'delegations.delegation_rows', []))
+            ->firstWhere('store_manager_target_key', 'synthetic-provisional-01');
+        $this->assertSame(20.0, (float) $displayCalculated['total_commission']);
+        $this->assertSame('definitive', $displayCalculated['store_manager_display_status_code']);
+        $this->assertNotSame('authorized_historical', $displayCalculated['store_manager_display_status_code']);
+        $this->assertNull($displayHistorical['total_commission']);
+        $this->assertSame(20.0, (float) $displayHistorical['store_manager_display_total']);
+        $this->assertSame('Autorizada históricamente', $displayHistorical['store_manager_display_status_label']);
+
+        $dashboardMock = Mockery::mock(CommercialCommissionDashboardService::class);
+        $dashboardMock->shouldNotReceive('build');
+        $this->app->instance(CommercialCommissionDashboardService::class, $dashboardMock);
+        $export = $this->actingAsReportUser($director)
+            ->get('/informes/comisiones-comerciales/export/delegaciones.xlsx?month=2026-12')
+            ->assertOk();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($export->baseResponse->getFile()->getPathname()) === true);
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('Autorizada históricamente', $sheet);
+        $this->assertStringContainsString('20', $sheet);
+        $this->assertStringNotContainsString('999', $sheet);
+        $this->assertSame(1, CommercialCommissionSnapshot::query()->count());
+    }
+
+    public function test_december_mixed_flow_still_blocks_a_new_economic_incident(): void
+    {
+        CarbonImmutable::setTestNow('2027-01-19 10:00:00');
+        $admin = $this->user(ReportUser::ROLE_ADMIN);
+        $dashboard = $this->mixedDecemberDashboard();
+        $dashboard['delegation_rows'][16]['store_manager_economic_issues'] = ['Financiación pendiente no autorizada.'];
+        $dashboard['delegation_rows'][16]['store_manager_issues'] = [
+            ...$dashboard['delegation_rows'][16]['store_manager_issues'],
+            'Financiación pendiente no autorizada.',
+        ];
+        $this->bindRealDecemberDashboard($dashboard);
+        $service = app(CommercialCommissionClosureService::class);
+
+        $this->actingAsReportUser($admin)
+            ->post('/informes/comisiones-comerciales/closure/prepare', [
+                'month' => '2026-12',
+                'closure_scope' => CommercialCommissionClosure::SCOPE_DELEGATIONS,
+                'authorization_reason' => 'Intento de autorización con una incidencia económica nueva.',
+                'authorization_reference' => 'DIR-2026-12-MIXED-BLOCKED',
+                'dataset_fingerprint' => $service->exceptionalDatasetFingerprint($dashboard),
+                'accept_historical_incidents' => '1',
+            ])
+            ->assertSessionHasErrors('authorization');
+
+        $this->assertDatabaseCount('commercial_commission_closures', 0);
+        $this->assertDatabaseCount('commercial_commission_snapshots', 0);
     }
 
     public function test_global_and_non_historical_economic_incidents_remain_blocking(): void
@@ -616,8 +881,8 @@ class ExceptionalDelegationsClosureTest extends TestCase
         $directorPage = $this->actingAsReportUser($director)
             ->get('/informes/comisiones-comerciales?month=2026-11&tab=delegations')
             ->assertOk()
-            ->assertSee('Fotografía extraordinaria congelada', false)
-            ->assertSee('Aprobar extraordinariamente');
+            ->assertSee('Snapshot congelado', false)
+            ->assertSee('Aprobar excepcionalmente');
 
         $this->actingAsReportUser($director)
             ->post('/informes/comisiones-comerciales/closure/approve-exceptional-delegations', [
@@ -639,7 +904,7 @@ class ExceptionalDelegationsClosureTest extends TestCase
             (float) $acceptedBeforeApproval,
             (float) data_get(CommercialCommissionSnapshot::query()->latest('id')->firstOrFail()->payload, 'exceptional.accepted_amounts.total'),
         );
-        $this->assertStringContainsString('Aprobar extraordinariamente', $directorPage->getContent());
+        $this->assertStringContainsString('Aprobar excepcionalmente', $directorPage->getContent());
     }
 
     public function test_exceptional_preparation_requires_both_explicit_confirmations_and_stays_outside_ordinary_scopes(): void
@@ -989,6 +1254,180 @@ class ExceptionalDelegationsClosureTest extends TestCase
             new CommercialCommissionSourceReadinessService(app(CommercialCommissionFormulaConfigService::class)),
         );
         $this->app->forgetInstance(CommercialCommissionClosureService::class);
+
+        return $dashboard;
+    }
+
+    /** @param array<string, mixed> $dashboard */
+    private function bindRealDecemberDashboard(array &$dashboard): void
+    {
+        $this->seedRealDecemberReadiness($dashboard);
+
+        $commercials = Mockery::mock(CommercialCommissionDashboardService::class);
+        $commercials->shouldReceive('build')
+            ->withAnyArgs()
+            ->andReturnUsing(function () use (&$dashboard): array {
+                return $dashboard;
+            });
+        $this->app->instance(CommercialCommissionDashboardService::class, $commercials);
+        $this->app->instance(
+            CommercialCommissionSourceReadinessService::class,
+            new CommercialCommissionSourceReadinessService(app(CommercialCommissionFormulaConfigService::class)),
+        );
+        $this->app->forgetInstance(StoreManagerCommissionTargetService::class);
+        $this->app->forgetInstance(CommercialCommissionClosureService::class);
+    }
+
+    /** @param array<string, mixed> $dashboard */
+    private function seedRealDecemberReadiness(array $dashboard): void
+    {
+        ReportSyncRun::query()->create([
+            'dataset' => 'salesforce_opportunities',
+            'source' => 'salesforce',
+            'status' => 'completed',
+            'period_start_at' => '2026-12-01 00:00:00',
+            'period_end_at' => '2027-01-01 00:00:00',
+            'started_at' => now()->subMinute(),
+            'completed_at' => now(),
+            'timezone' => config('app.timezone'),
+            'stats' => ['queried' => 35, 'stored' => 35],
+        ]);
+
+        foreach ($dashboard['store_manager_targets'] as $target) {
+            StoreManagerCommissionTarget::query()->create([
+                'month' => '2026-12',
+                'zone' => $target['zone'],
+                'store_key' => $target['store_key'],
+                'store_name' => $target['store_name'],
+                'delivery_target' => $target['target_deliveries'],
+                'purchase_target' => $target['target_purchases'],
+                'source_sha256' => (string) data_get($target, 'target_source.sha256'),
+                'source_label' => (string) data_get($target, 'target_source.label', 'Fixture readiness diciembre'),
+                'source_type' => (string) data_get($target, 'target_source.type', StoreManagerCommissionTargetService::SOURCE_TYPE_IMPORTED),
+                'source_month' => '2026-12',
+            ]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function decemberAuthorizedDashboard(): array
+    {
+        $dashboard = $this->representativeProductionDashboard();
+        $historicalIssue = 'Adscripción histórica del equipo no verificada para el periodo.';
+        $operationalIssue = 'La confirmacion de cierre no acredita retrospectivamente la cobertura completa del mes.';
+        $dashboard['month'] = '2026-12';
+        $dashboard['month_label'] = 'diciembre de 2026';
+        $dashboard['store_manager_targets'] = collect($dashboard['store_manager_targets'])
+            ->map(function (array $target): array {
+                $target['source_month'] = '2026-12';
+                $target['target_deliveries'] = 11;
+                $target['target_purchases'] = 6;
+                $target['target_source']['source_month'] = '2026-12';
+
+                return $target;
+            })
+            ->all();
+        $dashboard['delegation_rows'] = collect($dashboard['delegation_rows'])
+            ->values()
+            ->map(function (array $row, int $index) use ($historicalIssue, $operationalIssue): array {
+                $isOperationalRow = $index >= 16;
+                $isCalculatedRow = ! $isOperationalRow;
+                $issues = $isOperationalRow ? [$historicalIssue, $operationalIssue] : [$historicalIssue];
+
+                return [
+                    ...$row,
+                    'reviews_fetched_at' => now()->toIso8601String(),
+                    'store_manager_status' => 'pending_source',
+                    'store_manager_status_code' => 'pending_historical_accreditation',
+                    'store_manager_local_status_code' => 'pending_historical_accreditation',
+                    'store_manager_operational_status' => $isCalculatedRow ? 'calculated' : 'provisional_closing',
+                    'store_manager_economic_team_status' => 'populated',
+                    'store_manager_history_status' => 'pending',
+                    'team_roster_status' => 'pending',
+                    'store_manager_certification_issues' => $issues,
+                    'store_manager_issues' => $issues,
+                    'store_manager_economic_issues' => [],
+                    'store_manager_membership_issues' => [],
+                    'store_manager_blocking_membership_issues' => [],
+                    'store_manager_uncertainty_issues' => [],
+                    'store_manager_blocking_uncertainty_issues' => [],
+                    'store_manager_identity_issues' => [],
+                    'store_manager_global_issues' => [],
+                    'store_manager_operational_issues' => $isOperationalRow
+                        ? [$operationalIssue, $operationalIssue]
+                        : [],
+                    'store_manager_operational_complete' => true,
+                    'store_manager_operational_total' => 20.0,
+                    'store_manager_salesforce_user_id' => '005DEC'.str_pad((string) ($index + 1), 9, '0', STR_PAD_LEFT),
+                    'store_manager_identity_status' => 'resolved',
+                    'store_manager_plan' => 'october_2026',
+                    'target_deliveries' => 11,
+                    'deliveries_count' => 11,
+                    'individual_deliveries_count' => 11,
+                    'shared_deliveries_count' => 0,
+                    'target_purchases' => 6,
+                    'purchases_count' => 6,
+                    'store_deliveries_incentive' => 110.0,
+                    'store_purchases_incentive' => 60.0,
+                    'store_reviews_adjustment' => -150.0,
+                    'reviews_count' => 0,
+                    'reviews_average_rating' => null,
+                    'reviews_technical_status' => 'available',
+                    'team_components' => [],
+                    'team_subtotals' => [],
+                    'team_member_count' => 0,
+                    'total_commission' => $isCalculatedRow ? 20.0 : null,
+                    'total_bruto' => $isCalculatedRow ? 20.0 : null,
+                    'total_final' => $isCalculatedRow ? 20.0 : null,
+                    'total_commission_local_provisional' => $isCalculatedRow ? 20.0 : null,
+                    'store_manager_partial_total' => 20.0,
+                    'store_manager_partial_estimate_total' => null,
+                ];
+            })
+            ->all();
+        $dashboard['store_manager_target_keys'] = collect($dashboard['delegation_rows'])
+            ->pluck('store_manager_target_key')
+            ->values()
+            ->all();
+        $dashboard['issues'] = [];
+        $dashboard['delegation_global_issues'] = [];
+
+        return $dashboard;
+    }
+
+    /** @return array<string, mixed> */
+    private function mixedDecemberDashboard(): array
+    {
+        $dashboard = $this->decemberAuthorizedDashboard();
+        $dashboard['delegation_rows'] = collect($dashboard['delegation_rows'])
+            ->values()
+            ->map(function (array $row, int $index): array {
+                if ($index >= 16) {
+                    return $row;
+                }
+
+                return [
+                    ...$row,
+                    'store_manager_status' => 'calculated',
+                    'store_manager_status_code' => 'calculated',
+                    'store_manager_local_status' => 'calculated_provisional',
+                    'store_manager_local_status_code' => 'calculated',
+                    'store_manager_operational_status' => 'calculated',
+                    'store_manager_history_status' => 'verified',
+                    'team_roster_status' => 'verified',
+                    'store_manager_certification_issues' => [],
+                    'store_manager_issues' => [],
+                    'store_manager_economic_issues' => [],
+                    'store_manager_membership_issues' => [],
+                    'store_manager_blocking_membership_issues' => [],
+                    'store_manager_uncertainty_issues' => [],
+                    'store_manager_blocking_uncertainty_issues' => [],
+                    'store_manager_operational_issues' => [],
+                    'store_manager_identity_issues' => [],
+                    'store_manager_global_issues' => [],
+                ];
+            })
+            ->all();
 
         return $dashboard;
     }
