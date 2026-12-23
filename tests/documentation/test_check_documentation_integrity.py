@@ -151,6 +151,10 @@ class IntegrityTests(unittest.TestCase):
     def test_campaign_operational_configuration_maps_only_to_campaigns(self) -> None:
         self.assertEqual({"campaigns"}, checker.domains_for("config/campaign_operational.php"))
 
+    def test_campaign_relationship_fingerprint_audit_migration_maps_only_to_campaigns(self) -> None:
+        self.assertEqual({"campaigns"}, checker.domains_for(
+            "database/migrations/2026_12_25_120000_add_relationship_fingerprint_migration_audit.php"))
+
     def test_shared_monthly_operational_contract_maps_to_leads_and_campaigns(self) -> None:
         for path in (
             "app/Services/Reports/MonthlyOperationalPeriod.php",

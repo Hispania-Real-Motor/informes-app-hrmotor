@@ -107,6 +107,7 @@ EXACT = {
     "config/campaign_current_status.php": {"campaigns"},
     "config/campaign_operational.php": {"campaigns"},
     "config/campaigns.php": {"campaigns"},
+    "database/migrations/2026_12_25_120000_add_relationship_fingerprint_migration_audit.php": {"campaigns"},
     "config/monthly_operational.php": {"interests", "campaigns"},
     "config/commercial_commissions.php": {"commissions"},
     "config/stock.php": {"stock"},
