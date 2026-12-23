@@ -9,6 +9,7 @@ use App\Services\Salesforce\InterestGenerationReader;
 use App\Services\Salesforce\SalesforceInterestSyncService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Persistent source lineage for attribution and published campaign snapshots. */
@@ -27,7 +28,10 @@ class CampaignPublicationReadiness
         'opportunities' => ['salesforce_opportunities', 'salesforce'],
     ];
 
-    public function __construct(private readonly CampaignOpenInvestmentWindow $openWindow) {}
+    public function __construct(
+        private readonly CampaignOpenInvestmentWindow $openWindow,
+        private readonly CampaignOperationalRelationshipEvidence $relationshipEvidence,
+    ) {}
 
     /** @return array{ready:bool, reason:?string, retry_task:?string, ids:array<string,int|string>, cutoff:?CarbonImmutable} */
     public function sources(?CarbonInterface $start = null, ?CarbonInterface $end = null): array
@@ -123,6 +127,49 @@ class CampaignPublicationReadiness
             'direct_cutoff_at' => $direct?->source_cutoff_at?->toDateTimeString(),
             'fingerprint' => hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR)),
         ];
+    }
+
+    /** Monthly relationship evidence for the pinned operational Interest run. */
+    public function operationalOpportunityEvidenceForMonth(array $source, string $endDate): array
+    {
+        $direct = DB::table('salesforce_opportunity_interest_direct_runs')->orderByDesc('id')->first(['id', 'updated_at']);
+        $opportunity = DB::table('report_sync_runs')->where('dataset', 'salesforce_opportunities')->where('source', 'salesforce')
+            ->orderByDesc('id')->first(['id', 'updated_at']);
+        $key = 'campaign-operational-relationship-v2:'.hash('sha256', json_encode([
+            'source_run_id' => $source['run_id'], 'end_date' => $endDate,
+            'opportunity_run_id' => $opportunity?->id, 'opportunity_updated_at' => $opportunity?->updated_at,
+            'opportunity_rows_updated_at' => DB::table('salesforce_opportunities')->max('updated_at'),
+            'direct_run_id' => $direct?->id, 'direct_updated_at' => $direct?->updated_at,
+            'direct_rows_updated_at' => DB::table('salesforce_opportunity_interest_directs')->max('updated_at'),
+        ], JSON_THROW_ON_ERROR));
+
+        return Cache::remember($key, now()->addMinutes(5), fn (): array => $this->relationshipEvidence->current($source, $endDate));
+    }
+
+    /**
+     * Validate a run without allowing a newer global snapshot from another
+     * period to invalidate it. Legacy runs are promoted only after their
+     * materialized rows match the current monthly relationship state.
+     */
+    public function operationalRelationshipIsCurrent(object $run, array $source, string $endDate): bool
+    {
+        $current = $this->operationalOpportunityEvidenceForMonth($source, $endDate);
+        if ((int) ($run->relationship_fingerprint_version ?? 1) >= 2) {
+            return hash_equals((string) $run->relationship_fingerprint, (string) $current['fingerprint']);
+        }
+        if (! $current['available'] || ! $this->relationshipEvidence->matchesMaterializedAttributions((int) $run->id, $source, $endDate)) {
+            return false;
+        }
+
+        DB::table('campaign_operational_runs')->where('id', $run->id)->where(function ($query): void {
+            $query->whereNull('relationship_fingerprint_version')->orWhere('relationship_fingerprint_version', '<', 2);
+        })->update([
+            'relationship_fingerprint' => $current['fingerprint'],
+            'relationship_fingerprint_version' => 2,
+            'updated_at' => now(),
+        ]);
+
+        return true;
     }
 
     public function needsAttribution(array $ids): bool

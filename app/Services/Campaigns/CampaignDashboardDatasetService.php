@@ -537,8 +537,12 @@ class CampaignDashboardDatasetService
             $fingerprintInput = [$month, $endDate, $closure, $snapshot, $evidence['snapshot_rows']];
         } else {
             $platformRuns = DB::table('report_sync_runs')->where('dataset', 'campaign_platform_daily_metrics')
-                ->whereIn('source', ['meta', 'google_ads'])->orderByDesc('id')->limit(12)
-                ->get(['id', 'source', 'status', 'source_cutoff_at', 'updated_at'])->all();
+                ->whereIn('source', ['meta', 'google_ads'])
+                ->whereNotNull('period_start_at')->whereNotNull('period_end_at')
+                ->where('period_start_at', '<=', $period['end'])
+                ->where('period_end_at', '>=', $period['start'])
+                ->orderByDesc('id')
+                ->get(['id', 'source', 'status', 'period_start_at', 'period_end_at', 'source_cutoff_at', 'updated_at'])->all();
             $economicRows = array_map(static fn (array $row): array => array_intersect_key($row, array_flip([
                 'platform', 'account_id', 'campaign_id', 'campaign_name', 'spend', 'impressions', 'clicks',
                 'platform_leads', 'platform_conversions',
@@ -590,7 +594,7 @@ class CampaignDashboardDatasetService
             if ($source['run_id'] !== (int) $run->interest_run_id || $source['projection_key'] !== $run->projection_key
                 || $source['utm_contract_version'] !== (int) $run->utm_contract_version
                 || $economic['fingerprint'] !== $run->economic_fingerprint
-                || ! $this->operationalRelationshipCurrent($run)) {
+                || ! app(CampaignPublicationReadiness::class)->operationalRelationshipIsCurrent($run, $source, $endDate)) {
                 return $this->operationalBlockedPayload($request, 'La atribución quedó obsoleta al cambiar una fuente; debe reconstruirse administrativamente.');
             }
             $renderRequest = Request::create('/informes/campanas', 'GET', array_merge($request->query(), [
@@ -736,7 +740,7 @@ class CampaignDashboardDatasetService
             $current = DB::table('campaign_operational_months')->where('month_key', $month)->value('active_run_id');
             if ((int) $current !== (int) $run->id
                 || $this->operationalEconomicContext($month, $endDate, CampaignBusinessScope::CONSOLIDATED)['fingerprint'] !== $run->economic_fingerprint
-                || ! $this->operationalRelationshipCurrent($run)) {
+                || ! app(CampaignPublicationReadiness::class)->operationalRelationshipIsCurrent($run, $source, $endDate)) {
                 return $this->operationalBlockedPayload($request, 'Las fuentes cambiaron durante la lectura.');
             }
 
@@ -792,13 +796,6 @@ class CampaignDashboardDatasetService
         $summary['public_warnings'] = $summary['warnings'];
 
         return ['summary' => $summary, 'campaigns' => $summary['campaigns'], 'rankings' => $summary['rankings']];
-    }
-
-    private function operationalRelationshipCurrent(object $run): bool
-    {
-        $current = app(CampaignPublicationReadiness::class)->operationalOpportunityEvidence($run->interest_observed_at);
-
-        return hash_equals($run->relationship_fingerprint, $current['fingerprint']);
     }
 
     private function withoutOpportunityMetrics(array $row): array

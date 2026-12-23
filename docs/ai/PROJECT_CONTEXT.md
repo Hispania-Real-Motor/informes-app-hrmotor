@@ -1407,3 +1407,20 @@ vigencia de compartidas propias. La vista, la hoja XLSX y
 `commissions:diagnose-store-manager` conservan la distinción entre propietario
 y participante secundario. El informe individual de comerciales y el volumen
 físico de cada tienda no consumen esta regla.
+
+## Campañas: evidencia operativa mensual versionada
+
+`CampaignOperationalAttributionBuilder` conserva runs y filas materializadas
+por mes. La integridad comercial de una lectura activa se valida mediante
+`CampaignOperationalRelationshipEvidence`, que recorre el run mensual de
+Interests por lotes y usa una huella de relaciones independiente de los IDs de
+sincronización globales. `CampaignPublicationReadiness` mantiene la transición
+de runs legacy y el `CampaignDashboardDatasetService` exige la misma evidencia
+antes de construir el payload operativo.
+
+Las huellas económicas abiertas se restringen a runs de plataforma que cubren
+el período solicitado; los cierres siguen utilizando snapshots versionados.
+Las nuevas preparaciones registran `relationship_fingerprint_version=2` y la
+migración correspondiente añade el índice `(run_id,
+inverse_opportunity_salesforce_id)`. La disponibilidad de Opportunities y de
+la relación directa permanece fail-closed.

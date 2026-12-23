@@ -1839,3 +1839,39 @@ sincronización externa desde esta PR.
 `routes/web.php` añade únicamente la ruta protegida de ajustes bajo el prefijo
 de Comisiones. El informe de Campañas no consume esa ruta ni cambia sus
 fuentes, cálculos, permisos, cierres o exportaciones.
+
+## Integridad histórica de la atribución operativa — 2027-01
+
+La atribución operativa mensual conserva ahora una huella de relaciones de
+versión 2 calculada sobre el run fijado de Interests, las relaciones directas
+del snapshot vigente y las Opportunities locales que corresponden a ese
+universo. La huella no incluye el identificador de una ejecución global de
+otro período: una sincronización de diciembre o enero no invalida noviembre si
+las relaciones relevantes y sus campos comerciales no cambiaron. Un cambio
+real de reserva, contrato, importe, eliminación, referencia directa o relación
+bidireccional sí cambia la huella y exige preparar una nueva versión.
+
+La disponibilidad sigue siendo fail-closed: las ejecuciones de Opportunities y
+del snapshot directo deben estar completas y cubrir el cutoff del run de
+Interests. El snapshot directo se limpia por retención en ejecuciones
+posteriores, pero cada ejecución completada conserva la fotografía global
+necesaria para reconstruir la huella mensual; si la última fotografía no está
+completa, el run activo conserva sus filas y la lectura se bloquea, nunca se
+presenta como cobertura completa.
+
+Los runs históricos con la huella anterior se migran de forma compatible solo
+cuando sus filas materializadas coinciden con la evidencia mensual actual;
+entonces se registra `relationship_fingerprint_version=2`. No se reescriben
+atribuciones, snapshots económicos ni cierres. La huella económica de meses
+abiertos solo incorpora ejecuciones de plataforma cuyo período se solapa con
+el mes consultado; los meses cerrados siguen dependiendo únicamente del
+snapshot y sus revisiones aprobadas.
+
+La migración aditiva
+`2026_12_24_120000_add_relationship_fingerprint_version_to_campaign_operational_runs.php`
+añade la versión de huella y el índice `(run_id,
+inverse_opportunity_salesforce_id)` usado por la comprobación mensual. El
+scheduler puede preparar y autoactivar el mes vigente únicamente con todas
+las dependencias y cobertura completa habilitadas; una incidencia conserva el
+puntero del último run activo. Esta validación local no ejecuta sincronizaciones
+ni acredita por sí sola evidencia histórica que no exista en la base local.

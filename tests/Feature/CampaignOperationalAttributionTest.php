@@ -614,6 +614,16 @@ class CampaignOperationalAttributionTest extends TestCase
             ->assertJsonPath('availability.platforms.meta.status', 'available')
             ->assertJsonPath('availability.platforms.google_ads.status', 'blocked')
             ->assertJsonPath('kpis.interests_salesforce', 2);
+
+        DB::table('report_sync_runs')->insert([
+            'dataset' => 'campaign_platform_daily_metrics', 'source' => 'meta', 'status' => 'completed',
+            'period_start_at' => '2026-12-01 00:00:00', 'period_end_at' => '2027-01-01 00:00:00',
+            'source_cutoff_at' => '2026-12-13 00:00:00', 'started_at' => '2026-12-13 00:00:00',
+            'completed_at' => '2026-12-13 00:01:00', 'timezone' => 'Europe/Madrid',
+            'stats' => json_encode(['account_ids' => ['404401023373564'], 'range_start' => '2026-12-01', 'range_end_exclusive' => '2026-12-13']),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->assertTrue(app(CampaignOperationalAttributionBuilder::class)->build(2026, 11)['reused']);
     }
 
     public function test_operational_platform_comparison_uses_filtered_canonical_campaign_rows(): void
@@ -752,6 +762,87 @@ class CampaignOperationalAttributionTest extends TestCase
             ->assertOk()->assertJsonPath('kpis.opportunities', null);
     }
 
+    public function test_new_global_snapshot_for_another_period_keeps_the_historical_run_current(): void
+    {
+        $sourceRun = $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $interestId = sprintf('a01%015d', 1);
+        $opportunityId = sprintf('006%015d', 1);
+        $this->completeOpportunityEvidence($sourceRun, $interestId, $opportunityId, '2026-11-03 00:00:00');
+
+        $active = $this->buildAndActivate(2026, 10);
+        $newOpportunityRun = '2026-12-03 00:00:00';
+        DB::table('report_sync_runs')->insert([
+            'dataset' => 'salesforce_opportunities', 'source' => 'salesforce', 'status' => 'completed',
+            'source_cutoff_at' => $newOpportunityRun, 'started_at' => $newOpportunityRun,
+            'completed_at' => $newOpportunityRun, 'period_start_at' => '2026-12-01 00:00:00',
+            'period_end_at' => '2027-01-01 00:00:00', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $newDirectRun = DB::table('salesforce_opportunity_interest_direct_runs')->insertGetId([
+            'run_identifier' => (string) Str::uuid(), 'reason' => 'Synthetic December snapshot', 'status' => 'completed',
+            'source_cutoff_at' => $newOpportunityRun, 'started_at' => $newOpportunityRun,
+            'completed_at' => $newOpportunityRun, 'stats' => json_encode(['reference_fingerprint' => str_repeat('b', 64)]),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('salesforce_opportunity_interest_directs')->insert([
+            'direct_run_id' => $newDirectRun, 'opportunity_salesforce_id' => $opportunityId,
+            'interest_salesforce_id' => $interestId, 'reference_status' => 'valid',
+            'opportunity_is_deleted' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $rebuilt = app(CampaignOperationalAttributionBuilder::class)->build(2026, 10);
+
+        $this->assertTrue($rebuilt['reused']);
+        $this->assertSame($active['run_id'], $rebuilt['run_id']);
+        $this->assertSame($active['run_id'], (int) DB::table('campaign_operational_months')->value('active_run_id'));
+        $this->assertSame(2, (int) DB::table('campaign_operational_runs')->where('id', $active['run_id'])->value('relationship_fingerprint_version'));
+    }
+
+    public function test_same_month_opportunity_change_requires_a_new_version(): void
+    {
+        $sourceRun = $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $interestId = sprintf('a01%015d', 1);
+        $opportunityId = sprintf('006%015d', 1);
+        $this->completeOpportunityEvidence($sourceRun, $interestId, $opportunityId, '2026-11-03 00:00:00');
+
+        $active = $this->buildAndActivate(2026, 10);
+        DB::table('salesforce_opportunities')->where('salesforce_id', $opportunityId)->update([
+            'reservation' => false, 'reservation_date' => null, 'updated_at' => now(),
+        ]);
+        DB::table('report_sync_runs')->insert([
+            'dataset' => 'salesforce_opportunities', 'source' => 'salesforce', 'status' => 'completed',
+            'source_cutoff_at' => '2026-11-03 00:00:00', 'started_at' => '2026-11-03 00:00:00',
+            'completed_at' => '2026-11-03 00:00:00', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $prepared = app(CampaignOperationalAttributionBuilder::class)->build(2026, 10);
+
+        $this->assertNotSame($active['run_id'], $prepared['run_id']);
+        $this->assertSame('prepared', $prepared['status']);
+        $this->assertSame($active['run_id'], (int) DB::table('campaign_operational_months')->value('active_run_id'));
+        $this->assertSame('completed', DB::table('campaign_operational_runs')->where('id', $active['run_id'])->value('status'));
+    }
+
+    public function test_legacy_global_relationship_fingerprint_is_promoted_only_after_monthly_match(): void
+    {
+        $sourceRun = $this->operationalMonth('2026-10', 2);
+        $this->closedOctober();
+        $this->completeOpportunityEvidence($sourceRun, sprintf('a01%015d', 1), sprintf('006%015d', 1), '2026-11-03 00:00:00');
+        $active = $this->buildAndActivate(2026, 10);
+        DB::table('campaign_operational_runs')->where('id', $active['run_id'])->update([
+            'relationship_fingerprint_version' => 1, 'relationship_fingerprint' => str_repeat('f', 64),
+        ]);
+
+        $admin = $this->reportUser(ReportUser::ROLE_ADMIN);
+        $this->withSession($this->sessionFor($admin))
+            ->getJson('/informes/campanas/data/summary?source=operational&start_date=2026-10-01&end_date=2026-10-31')
+            ->assertOk()->assertJsonPath('availability.mode', 'operational_provisional');
+
+        $this->assertSame(2, (int) DB::table('campaign_operational_runs')->where('id', $active['run_id'])->value('relationship_fingerprint_version'));
+        $this->assertNotSame(str_repeat('f', 64), DB::table('campaign_operational_runs')->where('id', $active['run_id'])->value('relationship_fingerprint'));
+    }
+
     private function buildAndActivate(int $year, int $month): array
     {
         $builder = app(CampaignOperationalAttributionBuilder::class);
@@ -847,6 +938,34 @@ class CampaignOperationalAttributionTest extends TestCase
         DB::table('campaign_investment_closure_snapshots')->insert([
             'closure_id' => $closure, 'version' => 1, 'source_cutoff_at' => '2026-12-01 00:00:00',
             'rule_version' => 'test', 'economic_rows' => json_encode($rows, JSON_THROW_ON_ERROR),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function completeOpportunityEvidence(int $sourceRun, string $interestId, string $opportunityId, string $cutoff): void
+    {
+        DB::table('salesforce_interest_operational_rows')->where('run_id', $sourceRun)
+            ->where('salesforce_id', $interestId)->update(['inverse_opportunity_salesforce_id' => $opportunityId]);
+        $directRun = DB::table('salesforce_opportunity_interest_direct_runs')->insertGetId([
+            'run_identifier' => (string) Str::uuid(), 'reason' => 'Synthetic complete coverage', 'status' => 'completed',
+            'source_cutoff_at' => $cutoff, 'started_at' => $cutoff, 'completed_at' => $cutoff,
+            'stats' => json_encode(['reference_fingerprint' => str_repeat('a', 64)]),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('salesforce_opportunity_interest_directs')->insert([
+            'direct_run_id' => $directRun, 'opportunity_salesforce_id' => $opportunityId,
+            'interest_salesforce_id' => $interestId, 'reference_status' => 'valid',
+            'opportunity_is_deleted' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('salesforce_opportunities')->insert([
+            'salesforce_id' => $opportunityId, 'record_type_name' => 'Venta', 'stage_name' => 'Generar contrato',
+            'reservation' => true, 'reservation_date' => '2026-10-20', 'cv_signed' => true,
+            'cv_signed_date' => '2026-10-25', 'opo_for_importe_total' => 20000,
+            'is_deleted' => false, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('report_sync_runs')->insert([
+            'dataset' => 'salesforce_opportunities', 'source' => 'salesforce', 'status' => 'completed',
+            'source_cutoff_at' => $cutoff, 'started_at' => $cutoff, 'completed_at' => $cutoff,
             'created_at' => now(), 'updated_at' => now(),
         ]);
     }

@@ -3165,3 +3165,26 @@ Los bloqueos económicos, fuentes, duplicidades, desconocidos y conciliación
 global continúan fail-closed. La excepción de Castellón de noviembre no se
 generaliza; un equipo `populated` deja de ser un falso incidente y un estado
 `empty_pending` o desconocido sigue bloqueando.
+
+## 2027-01 — huella mensual para atribución operativa histórica
+
+Se adopta una huella de relaciones de versión 2 calculada por el run mensual
+de Interests y no por los identificadores de las últimas ejecuciones globales.
+La evidencia incluye el estado de referencia directa, la unicidad de la
+relación inversa y los campos locales que determinan Opportunity, reserva,
+venta, compra e importe. Esto evita que una sincronización de otro mes invalide
+un run histórico sin cambiar las comprobaciones fail-closed de cutoff, estado y
+huella válida.
+
+Los runs antiguos no se aceptan por el mero hecho de ignorar su huella previa:
+se comparan sus filas materializadas con la evidencia mensual vigente y solo
+entonces se promueven a versión 2. La migración es aditiva, conserva snapshots,
+atribuciones y cierres, y añade el índice de consulta por run e identificador
+inverso. La limpieza de detalles directos anteriores obliga a depender de la
+última fotografía completa; si no existe, la lectura queda bloqueada.
+
+La huella económica abierta se limita a ejecuciones de plataforma que se
+solapan con el período consultado. Los meses cerrados siguen fijados al
+snapshot económico y a sus revisiones aprobadas. El scheduler solo puede
+autoactivar una preparación completa y cualquier error conserva el puntero
+activo anterior.

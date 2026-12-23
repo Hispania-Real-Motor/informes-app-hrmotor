@@ -48,7 +48,14 @@ final class CampaignDailyOperationalAutomation
                 ->where('task_key', $key)->where('status', 'success')
                 ->where('finished_at', '>=', $dayStart)->exists();
             if ($interest !== null && in_array($key, ['salesforce-sync-opportunities', 'salesforce-sync-opportunity-interest-direct'], true)) {
-                $evidence = app(CampaignPublicationReadiness::class)->operationalOpportunityEvidence($interest['observed_at']);
+                $monthStart = CarbonImmutable::createFromFormat('Y-m-d', $interest['month'].'-01', 'Europe/Madrid');
+                $endDate = min(
+                    $monthStart->endOfMonth()->toDateString(),
+                    CarbonImmutable::parse($interest['effective_cutoff_at'], 'UTC')->setTimezone('Europe/Madrid')->toDateString(),
+                    CarbonImmutable::now('Europe/Madrid')->subDay()->toDateString(),
+                );
+                $evidence = app(CampaignPublicationReadiness::class)
+                    ->operationalOpportunityEvidenceForMonth($interest, $endDate);
                 $completedToday = $evidence['available']
                     && CarbonImmutable::parse($evidence['opportunity_cutoff_at'] ?? '1970-01-01', 'UTC')->greaterThanOrEqualTo(CarbonImmutable::parse($interest['effective_cutoff_at'], 'UTC'))
                     && CarbonImmutable::parse($evidence['direct_cutoff_at'] ?? '1970-01-01', 'UTC')->greaterThanOrEqualTo(CarbonImmutable::parse($interest['effective_cutoff_at'], 'UTC'));
