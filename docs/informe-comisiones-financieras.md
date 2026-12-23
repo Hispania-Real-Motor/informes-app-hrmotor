@@ -1,5 +1,115 @@
 # Guia de revision de comisiones financieras
 
+## 2026-12-24 — sincronización explícita desde Product2.Family y diagnóstico local
+
+La SOQL existente de `SalesforceOpportunitySyncService` incorpora la relación
+ya disponible de la Opportunity, sin una consulta adicional por vehículo:
+
+```sql
+OPP_BUS_Vehiculo_de_interes__r.Family
+```
+
+El valor se conserva en `raw_payload` y se materializa de forma estricta en
+`financial_vehicle_segment`:
+
+| Product2.Family | `financial_vehicle_segment` | Estado |
+|---|---|---|
+| `Nuevo` | `vn` | Valor confirmado por el responsable del proyecto |
+| Valor de ocasión verificado explícitamente en `product_family_values.vo` | `vo` | Pendiente de identificar con evidencia real; la configuración actual está vacía |
+| Nulo, ausente, desconocido o sin relación Product2 | `NULL` | Revisión; no se infiere VN/VO |
+
+No se usan tipo Venta/Cambio, matrícula, nombre, precio, antigüedad, zona ni
+ninguna otra heurística. Hasta que el diagnóstico read-only confirme el valor
+real de ocasión, ningún valor no documentado se acepta como `vo`.
+
+`Importe_financiado__c` se persiste en `importe_financiado` y alimenta
+`financial_financing_status`: importe numérico positivo → `financed`, cero
+explícito → `not_financed`, nulo/negativo/no numérico → `NULL` pendiente. La
+columna `Financiaci_n_pagada__c` no participa en esta decisión.
+
+El diagnóstico administrativo de solo lectura es:
+
+```bash
+php artisan reports:diagnose-financial-vehicle-classification --month=2026-12 --json
+```
+
+Lee únicamente `salesforce_opportunities` y las vigencias locales de
+atribución. Informa valores reales de `Family` ya recibidos, conteos VN/VO y
+pendientes, estados de financiación, importes financiados, comisión,
+descuento, garantía, cartera original, beneficiario efectivo cuando la
+atribución local es resoluble y Opportunity IDs. No consulta Salesforce, no
+escribe datos, no reconstruye snapshots y no ejecuta cierres.
+
+### Procedimiento controlado para diciembre
+
+La ejecución autorizada, todavía no realizada por esta PR, es acotada e
+idempotente:
+
+1. Verificar que el período está abierto y que no existe un snapshot financiero
+   definitivo que deba permanecer inmutable.
+2. Ejecutar el mecanismo existente para el rango civil exacto:
+   `php artisan salesforce:sync-opportunities --from=2026-12-01 --to=2027-01-01 --debug-soql`.
+   `updateOrCreate` por `salesforce_id` hace la escritura reejecutable y
+   `ReportSyncRun` deja la ejecución auditable. No usar `--fresh`,
+   `--all-history` ni una sincronización global.
+3. Para cambios posteriores de Family en períodos abiertos, repetir el rango
+   autorizado con `--modified`; nunca usarlo para reinterpretar un cierre
+   definitivo.
+4. Ejecutar el diagnóstico anterior y conciliar por Opportunity ID antes de
+   cambiar el estado de certificación.
+5. Solo tras confirmar los valores VO reales, nulos, importes y cobertura con
+   una fuente Salesforce autorizada puede el responsable aprobar la activación
+   del flag y desplegar el mismo código/configuración. Esta PR no activa el
+   flag ni ejecuta los pasos 2–5 contra producción.
+
+Mientras `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false`, diciembre
+y posteriores permanecen fail-closed; el flag no restaura la lógica anterior,
+no habilita heurísticas y no autoriza la sincronización. Los snapshots
+definitivos e históricos siguen siendo la evidencia prioritaria y no se
+modifican.
+
+## 2026-12-22 — integridad fail-closed, VN/VO y exportación centralizada
+
+El payload financiero no convierte un campo económico desconocido en `0,00`.
+`opo_for_importe_total`, `importe_financiado`, `financial_commission`,
+`financial_discount` y `garantia_total` deben llegar como valores numéricos;
+si una Opportunity elegible tiene alguno ausente o no interpretable, el
+dashboard queda `ready=false`, conserva el diagnóstico de incompletitud y no
+presenta resumen, detalle económico ni una exportación con importes ficticios.
+Un cero explícitamente materializado por Salesforce sigue siendo un cero
+válido; no equivale a `NULL`.
+
+La exportación XLSX autorizada resuelve Financieros mediante
+`CommercialCommissionClosureService::financialExportPayload()` en este orden:
+
+1. snapshot definitivo íntegro, sin reconstruir datos live;
+2. snapshot candidato pendiente que conserve componentes, readiness e
+   integridad económica válidos;
+3. cálculo live únicamente cuando no existe un candidato/cierre congelado y el
+   periodo sigue provisional o reabierto.
+
+La rama general de Dirección y Administración mantiene las hojas históricas de
+los demás ámbitos aunque Financieros no sea certificable. En ese caso la hoja
+`Financieros` identifica `No disponible · pendiente de certificación` y
+`Sin importe económico`; nunca escribe cero, definitivo o aprobado. La
+exportación específica de Financiero continúa respondiendo `409` hasta que
+exista un payload certificable. El detalle adicional `Financieros VN VO` solo
+usa una clasificación explícita materializada por Salesforce. `Venta`,
+`Cambio`, nombre, matrícula o cualquier otra señal local no clasifican VN/VO.
+
+Desde diciembre de 2026,
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` mantiene el
+contrato fail-closed: Financieros queda pendiente de certificación, la lógica
+anterior no se restaura y no se aplican heurísticas. Este flag no autoriza una
+sincronización Salesforce ni sustituye el contrato real de clasificación.
+
+La paridad se verifica sobre el contenido del ZIP XLSX generado, además de la
+respuesta HTTP: la hoja histórica debe usar el importe del snapshot y, cuando
+hay detalle, la hoja VN/VO debe conservar Opportunity, tipo Salesforce,
+clasificación explícita y bases económicas. Los roles Comerciales,
+Delegaciones, Area Manager, Financiero y Auditor conservan sus gates; la hoja
+financiera no aparece para perfiles que no tenían acceso.
+
 ## 2026-12-18 — readiness live sin sustituir el candidato financiero
 
 Para Financieros, la tarjeta de gestión conserva el importe del snapshot
@@ -64,16 +174,15 @@ La pestaña sigue leyendo exclusivamente la replica local de
 `salesforce_opportunities`; no hace llamadas a Salesforce durante el render ni
 se ha ejecutado una sincronizacion en esta revision.
 
-La clasificacion `VN`/`VO` y el indicador de financiacion que necesita este
-alcance no tienen todavia un contrato Salesforce/API verificado. Las columnas
-locales `financial_vehicle_segment` y `financial_financing_status` son staging
-local y la consulta vigente de `SalesforceOpportunitySyncService` no las
-selecciona ni las mapea en `saveRecord()`. No se atribuye ningun API name
-externo a esas columnas. La configuracion
+El contrato confirmado para clasificación es la relación estándar
+`OPP_BUS_Vehiculo_de_interes__r` → `Product2.Family` (`Family`, picklist), con
+`Nuevo` como valor VN. Los valores VO reales aún no están verificados en el
+repositorio ni en una respuesta Salesforce autorizada; por eso
+`product_family_values.vo` permanece vacío y cualquier otro valor queda
+pendiente. El indicador usa exclusivamente `Importe_financiado__c` con la
+semántica descrita arriba. La configuración
 `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` queda cerrada por
-defecto (`false`); mientras no exista evidencia autorizada de report/metadata
-y su mapeo de sincronizacion, diciembre y los meses posteriores no pueden
-publicarse como definitivos.
+defecto (`false`) hasta completar la conciliación real.
 
 ### Clasificacion y atribucion efectiva
 
@@ -215,11 +324,13 @@ hayan exportado.
 | Descuento financiero | `OPO_DIV_Descuento_financiera__c` | `financial_discount` |
 | Garantia | `Garant_a_Total__c` | `garantia_total` |
 | Tipo de interes | `Inter_s_elegido__c` | `interest_rate` |
-| Clasificacion de vehiculo en staging | Contrato Salesforce/API pendiente; no se afirma un nombre externo | `financial_vehicle_segment` |
-| Estado de financiacion en staging | Contrato Salesforce/API pendiente; no se afirma un nombre externo | `financial_financing_status` |
+| Familia del vehículo | `OPP_BUS_Vehiculo_de_interes__r.Family` | `raw_payload` + `financial_vehicle_segment` |
+| Estado de financiacion | Derivado de `Importe_financiado__c` | `financial_financing_status` |
 
 `financial_commission` se persiste sin sustituirla por beneficio comercial ni
-por una formula derivada. Los nulos economicos se calculan como cero.
+por una formula derivada. Un nulo económico conserva el significado de dato no
+disponible y bloquea la presentación económica hasta completar la evidencia;
+solo un cero explícito es un importe cero válido.
 
 ## Sincronizacion
 
@@ -237,13 +348,13 @@ el sincronizador reintenta una sola vez sin ese campo. Si el segundo intento
 falla, propaga el error. Este fallback no elimina ningun campo financiero ni
 modifica los filtros.
 
-La SOQL actual de `SalesforceOpportunitySyncService` no incluye un campo API
-para VN/VO ni para el estado canonico de financiacion, y `saveRecord()` no
-rellena las dos columnas locales nuevas. `SalesforceSyncOpportunitiesCommand`
-permanece sin cambios. Por tanto, una fila sintetica o una carga local de
-staging no demuestra que Salesforce entregue esos valores; antes de activar
-`contract_verified` se necesita confirmar objeto, API name, semantica de nulos,
-valores permitidos y cobertura con una fuente externa autorizada.
+La SOQL actual ya incluye `OPP_BUS_Vehiculo_de_interes__r.Family` y
+`saveRecord()` rellena ambas columnas locales sin consultas N+1. El comando de
+sincronización existente permanece sin cambios de interfaz y mantiene sus
+rangos, lotes e idempotencia. La implementación local no afirma valores VO que
+no estén documentados: antes de activar `contract_verified` se necesita
+confirmar los valores permitidos, semántica de nulos y cobertura con una fuente
+externa autorizada mediante el diagnóstico read-only.
 
 ## Responsable y delegacion
 

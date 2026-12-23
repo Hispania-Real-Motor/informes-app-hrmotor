@@ -1,5 +1,94 @@
 # Operaciones de producción
 
+## PR #201 — despliegue controlado de integridad de Comisiones (preparación)
+
+Esta sección describe requisitos, no autoriza el despliegue ni operaciones
+productivas desde Codex. La entrega añade la migración aditiva
+`2026_12_22_090000_add_adjustment_workflow_tracking.php` y depende de la
+migración existente de `idempotency_key`; ambas deben aplicarse con una cuenta
+DBA autorizada después de verificar backup, privilegios, FKs, índice único y
+compatibilidad MySQL/MariaDB. No ejecutar sincronizaciones Salesforce,
+regularizaciones reales, pagos, reaperturas ni modificaciones de snapshots como
+parte del release.
+
+### Actualización de penalizaciones comerciales — 2026-12-24
+
+Esta corrección no añade migraciones ni cambia fórmulas, snapshots, permisos o
+cierres. Sí modifica la vista, el JavaScript y la hoja `Comerciales` del XLSX:
+el descuento se presenta como importe nominal y como impacto ajustado por
+`delivery_bracket_percent`; `total_penalties` sigue siendo el bloque posterior
+de garantías, reseñas y financiación. Código, `manifest.json`,
+`fonts-manifest.json` y todos los assets referenciados de `public/build/` deben
+publicarse juntos. El build se genera en desarrollo/CI con Node 22.12.0; no se
+ejecuta npm, Vite ni sincronización en producción.
+
+Antes de una ventana autorizada, comprobar que el SHA publicado coincide con
+la rama aprobada, que `public/build/` está limpio y que
+`npm run verify:assets`/el control equivalente no detecta referencias faltantes
+o archivos sin referencia. Hacer smoke tests read-only de pantalla, selector,
+ordenación, exportación XLSX y permisos; no registrar ajustes reales ni
+modificar snapshots. Si falta un importe o el tramo de entregas, `Pendiente`
+es el estado esperado; no corregirlo con ceros manuales.
+
+### Requisitos adicionales de esta corrección
+
+Esta fase no añade migraciones. Antes de registrar una
+regularización individual, Administración debe comprobar en lectura el
+snapshot definitivo de Comerciales y localizar un detalle único por
+beneficiario, compra, salida, matrícula y mes. Para el caso de Jesús Herrera,
+la evidencia de 05/10/2026 a 28/10/2026 son 23 días y 20 EUR; sin importe
+anterior acreditado, el formulario correcto es `original_amount=0`,
+`correct_amount=20` y `amount=20`. Los 50 EUR de otras operaciones permanecen
+fuera de esa identidad. Si el snapshot solo contiene un agregado, no se debe
+introducir una cifra manual: se conserva el bloqueo y se aporta evidencia
+externa autorizada por el procedimiento empresarial antes de reintentar.
+
+Para un cierre mixto de Delegaciones, verificar primero readiness real, que las
+filas calculadas sigan calculadas, que las incidencias históricas solo afecten
+las filas autorizables y que el mapa aceptado tenga una entrada por tienda sin
+duplicidades. La aprobación y el XLSX deben consumir el snapshot congelado; no
+se debe reconstruir un definitivo ni corregir sus `NULL`.
+
+La comprobación operativa de Financieros mantiene
+`SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED=false` hasta disponer del
+contrato Salesforce VN/VO real. El flag desactivado no recupera la lógica
+anterior ni habilita heurísticas o sincronizaciones; los snapshots definitivos
+anteriores y sus exportaciones históricas sí deben seguir leyendo su payload.
+
+Antes de publicar, comprobar que el commit, `composer.lock`, PHP 8.3+ para
+Pint/dependencias de desarrollo, manifests y `public/build/` corresponden al
+release. El JavaScript y la vista de este informe cambian; el build debe
+generarse en desarrollo/CI con Node 22.12.0 y sus assets deben viajar con el
+código. No ejecutar `npm install`, `npm ci` ni `npm run build` en producción.
+Sí requiere regenerar caché de rutas y vistas si el entorno las utiliza,
+además de la caché de configuración por el nuevo flag.
+
+Secuencia autorizada mínima:
+
+1. Verificar `git rev-parse HEAD`, estado limpio, backups y migraciones
+   pendientes; hacer `php artisan migrate --force` en la ventana aprobada y
+   confirmar las nuevas columnas/índice sin ejecutar datos de negocio.
+2. Ejecutar el procedimiento Composer habitual con el lockfile publicado;
+   después `php artisan optimize:clear` o la secuencia equivalente de cachés de
+   la plataforma, y regenerar las cachés de rutas/vistas/configuración.
+3. Confirmar que `SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED` sigue
+   desactivado salvo certificación documental del contrato real. Desactivado
+   significa Financieros pendiente; no restaura lógica anterior ni activa
+   heurísticas.
+4. Hacer smoke tests read-only: acceso por rol, gestión unificada,
+   exportación general con Financieros no certificable, exportación financiera
+   específica en conflicto, detalle de cierres y lectura de ajustes. No
+   registrar ni autorizar un ajuste real.
+5. Registrar el SHA, resultado de migración, manifests, cachés y checks de CI.
+
+Rollback: restaurar código y configuración del release anterior como unidad,
+sin ejecutar `git reset --hard`, `git clean -fdx` ni `migrate:rollback` como
+procedimiento habitual. Conservar las columnas, el índice, auditoría,
+regularizaciones y snapshots; la aplicación anterior ignora de forma segura
+las columnas nuevas. Si el problema es de caché, invalidar/regenerar solo las
+cachés del release y detener el tráfico según el procedimiento normal. Una
+reversión de esquema requiere un plan DBA separado y no debe borrar evidencia.
+
 ## Roster Store Manager: sincronización desde Salesforce local (preparación)
 
 Esta integración queda preparada para revisión y **no autoriza una ejecución

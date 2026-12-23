@@ -13,6 +13,14 @@ use Illuminate\Support\Str;
 
 class FinancialCommissionDashboardService
 {
+    private const REQUIRED_ECONOMIC_FIELDS = [
+        'opo_for_importe_total' => 'Importe total',
+        'importe_financiado' => 'Importe financiado',
+        'financial_commission' => 'Comisión financiera',
+        'financial_discount' => 'Descuento financiero',
+        'garantia_total' => 'Garantía total',
+    ];
+
     private const OPPORTUNITY_COLUMNS = [
         'salesforce_id', 'name', 'stage_name', 'record_type_name',
         'owner_delegation', 'report_owner_delegation', 'opo_for_importe_total',
@@ -74,7 +82,7 @@ class FinancialCommissionDashboardService
         $periodStart = $selectedMonth->startOfMonth();
         $periodEnd = $periodStart->addMonth();
         $settings = $this->formulaConfig->forMonth($selectedMonth);
-        $issues = $this->blockingIssues();
+        $issues = $this->blockingIssues($selectedMonth);
         $classificationConfig = config('commercial_commissions.financial_vehicle_classification', []);
         $classificationEffectiveFrom = CarbonImmutable::parse(
             (string) data_get($classificationConfig, 'effective_from', self::VEHICLE_SEGMENT_EFFECTIVE_FROM),
@@ -122,6 +130,37 @@ class FinancialCommissionDashboardService
                 $attributionIndex,
             ))
             ->values();
+        $incompleteEconomicRows = $mapped
+            ->filter(fn (array $row): bool => ($row['financial_data_complete'] ?? false) !== true)
+            ->values();
+        if ($incompleteEconomicRows->isNotEmpty()) {
+            $missingFields = $incompleteEconomicRows
+                ->flatMap(fn (array $row): array => $row['financial_data_issues'] ?? [])
+                ->unique()
+                ->values()
+                ->implode(', ');
+
+            return [
+                ...$this->emptyPayload(
+                    $selectedMonth->format('Y-m'),
+                    $selectedMonth->translatedFormat('F Y'),
+                    [sprintf(
+                        'El dataset financiero contiene %d operaciones con importes económicos incompletos (%s). No se presentan como cero ni se exportan hasta completar la evidencia.',
+                        $incompleteEconomicRows->count(),
+                        $missingFields !== '' ? $missingFields : 'campos no informados',
+                    )],
+                ),
+                'diagnostics' => [
+                    'universe_operations_count' => $mapped->count(),
+                    'incomplete_economic_operations_count' => $incompleteEconomicRows->count(),
+                    'incomplete_economic_fields' => $incompleteEconomicRows
+                        ->flatMap(fn (array $row): array => $row['financial_data_issues'] ?? [])
+                        ->unique()
+                        ->values()
+                        ->all(),
+                ],
+            ];
+        }
         $included = $mapped->whereNotNull('responsible_key')->values();
         $unknownZoneRows = $mapped->where('unknown_financial_zone', true)->values();
         $unknownZoneRowsWithEconomicImpact = $unknownZoneRows
@@ -239,6 +278,10 @@ class FinancialCommissionDashboardService
         $normalizedInterestRate = $this->normalizeInterestRate($interestRate);
         $excludedInterestRate = $normalizedInterestRate !== ''
             && in_array($normalizedInterestRate, $excludedInterestRates, true);
+        $financialDataIssues = collect(self::REQUIRED_ECONOMIC_FIELDS)
+            ->filter(fn (string $label, string $column): bool => ! is_numeric($opportunity->{$column}))
+            ->values()
+            ->all();
 
         $row = [
             'responsible_key' => $responsible['key'] ?? null,
@@ -253,11 +296,15 @@ class FinancialCommissionDashboardService
             'delegation_key' => $this->delegationKey($delegationName),
             'opportunity_id' => (string) $opportunity->salesforce_id,
             'opportunity_name' => (string) $opportunity->name,
-            'amount_total' => round((float) ($opportunity->opo_for_importe_total ?? 0), 2),
-            'amount_financed' => round((float) ($opportunity->importe_financiado ?? 0), 2),
-            'financial_commission' => round((float) ($opportunity->financial_commission ?? 0), 2),
-            'financial_discount' => round((float) ($opportunity->financial_discount ?? 0), 2),
-            'premium_guarantee' => round((float) ($opportunity->garantia_total ?? 0), 2),
+            'operation_type' => trim((string) ($opportunity->opportunity_record_type_formula ?: $opportunity->record_type_name)) ?: 'No informado',
+            'vehicle_classification' => null,
+            'amount_total' => $this->nullableMoney($opportunity->opo_for_importe_total),
+            'amount_financed' => $this->nullableMoney($opportunity->importe_financiado),
+            'financial_commission' => $this->nullableMoney($opportunity->financial_commission),
+            'financial_discount' => $this->nullableMoney($opportunity->financial_discount),
+            'premium_guarantee' => $this->nullableMoney($opportunity->garantia_total),
+            'financial_data_complete' => $financialDataIssues === [],
+            'financial_data_issues' => $financialDataIssues,
             'interest_rate' => $interestRate,
             'profitability_eligible' => $normalizedInterestRate !== '' && ! $excludedInterestRate,
             'missing_interest_rate' => $interestRate === '',
@@ -290,6 +337,7 @@ class FinancialCommissionDashboardService
         $operationDate = $this->operationDate($opportunity);
         $row['segment'] = $segment;
         $row['segment_label'] = $this->segmentLabel($segment);
+        $row['vehicle_classification'] = $segment;
 
         if ($segment === null) {
             $row['vehicle_classification_review'] = true;
@@ -735,6 +783,11 @@ class FinancialCommissionDashboardService
             || (float) ($row['financial_discount'] ?? 0) !== 0.0;
     }
 
+    private function nullableMoney(mixed $value): ?float
+    {
+        return is_numeric($value) ? round((float) $value, 2) : null;
+    }
+
     private function specialResponsibleRules(array $settings): array
     {
         return collect($settings['special_responsible_net_commission_percentages'] ?? [])
@@ -797,8 +850,15 @@ class FinancialCommissionDashboardService
         return Str::of($value)->replace(',', '.')->replace('%', '')->trim()->toString();
     }
 
-    private function blockingIssues(): array
+    private function blockingIssues(CarbonImmutable $month): array
     {
+        if ($month->greaterThanOrEqualTo(CarbonImmutable::parse('2026-12-01'))
+            && config('commercial_commissions.financial_vehicle_classification.contract_verified') !== true) {
+            return [
+                'Contrato Salesforce VN/VO no verificado para Financieros desde diciembre de 2026. Falta el contrato de clasificación VN/VO. La exportación queda pendiente de certificación; el flag desactivado no restaura la lógica anterior ni habilita heurísticas.',
+            ];
+        }
+
         if (! Schema::hasTable('salesforce_opportunities')) {
             return ['La tabla local salesforce_opportunities no existe todavia.'];
         }

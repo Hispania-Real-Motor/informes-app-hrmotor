@@ -53,7 +53,38 @@
     $callCenterDefaultAgentKey = $callCenterSummaryRows->first()['agent_key'] ?? null;
     $totalFinalCommission = (float) $summaryRows->sum('final_commission');
     $totalPrimaAdjusted = (float) $summaryRows->sum('prima_adjusted');
-    $totalPenalties = (float) $summaryRows->sum('total_penalties');
+    $totalPenalties = $summaryRows->every(
+        fn (array $row): bool => is_numeric($row['total_penalties'] ?? null)
+    )
+        ? round((float) $summaryRows->sum(fn (array $row): float => (float) $row['total_penalties']), 2)
+        : null;
+    $effectiveDiscountPenalty = static function (array $row): ?float {
+        if (! is_numeric($row['discount_penalty_amount'] ?? null)
+            || ! is_numeric($row['delivery_bracket_percent'] ?? null)) {
+            return null;
+        }
+
+        return round(
+            (float) $row['discount_penalty_amount'] * ((float) $row['delivery_bracket_percent'] / 100),
+            2,
+        );
+    };
+    $penaltyImpactTotal = static function (array $row) use ($effectiveDiscountPenalty): ?float {
+        $discountImpact = $effectiveDiscountPenalty($row);
+        if ($discountImpact === null || ! is_numeric($row['total_penalties'] ?? null)) {
+            return null;
+        }
+
+        return round($discountImpact + (float) $row['total_penalties'], 2);
+    };
+    $totalDiscountPenaltyAmount = $summaryRows->every(
+        fn (array $row): bool => is_numeric($row['discount_penalty_amount'] ?? null)
+    )
+        ? round((float) $summaryRows->sum(fn (array $row): float => (float) $row['discount_penalty_amount']), 2)
+        : null;
+    $totalPenaltyImpact = $summaryRows->every(fn (array $row): bool => $penaltyImpactTotal($row) !== null)
+        ? round((float) $summaryRows->sum(fn (array $row): float => (float) $penaltyImpactTotal($row)), 2)
+        : null;
     $totalDeliveries = (int) $summaryRows->sum('deliveries_count');
     $totalDelegationDeliveries = (int) $delegationRows->sum('deliveries_count');
     $totalDelegationPrimaFinal = (float) $delegationRows->sum('prima_final');
@@ -112,7 +143,10 @@
         'Comerciales' => 'Numero de usuarios visibles en resumen. Solo perfiles Salesforce Compra/Venta y Comerciales Partner Community con actividad real del mes.',
         'Comision final' => 'Formula: max(prima ajustada - penalizaciones, 0) + producto financiacion + producto garantias.',
         'Prima ajustada' => 'Formula: prima total x tramo de entregas.',
-        'Penalizaciones' => 'Suma de penalizacion por garantias, penalizacion por resenas y penalizacion por financiacion.',
+        'Pen. descuentos' => 'Importe nominal de descuento aplicado antes del tramo de entregas. Su impacto efectivo es este importe multiplicado por el porcentaje del tramo.',
+        'Pen. garantías' => 'Penalizacion por garantias aplicada despues del tramo.',
+        'Pen. posteriores' => 'Campo total_penalties: suma de garantias, resenas y financiacion, sin volver a sumar el descuento.',
+        'Impacto pen. total' => 'Impacto informativo acumulado: descuento ajustado por tramo mas total_penalties.',
         'Entregas' => 'Conteo de oportunidades de tipo Venta y Cambio del mes. Cada entrega no compartida suma '.number_format((float) ($formulaSettings['sales']['solo_delivery_amount'] ?? 60), 2, ',', '.').' EUR.',
         'Compras liquidadas' => 'Hasta mayo de 2026 son compras historicas liquidadas cuando se vende el vehiculo. Desde junio de 2026: comercial cobra Tasacion 60 EUR y Cambio 85 EUR en el mes; tasador cobra Tasacion + Cambio por tramo mensual.',
         'Compartidas' => 'La entrega compartida reparte '.number_format((float) ($formulaSettings['sales']['shared_owner_delivery_amount'] ?? 30), 2, ',', '.').' EUR para owner y '.number_format((float) ($formulaSettings['sales']['shared_secondary_delivery_amount'] ?? 30), 2, ',', '.').' EUR para el comercial compartido.',
@@ -157,8 +191,9 @@
                 (($row['store_manager_local_status_code'] ?? 'calculated') !== 'calculated'
                     ? 'Estado local: '.($row['store_manager_local_status_label'] ?? $row['store_manager_local_status_code'])
                     : null),
-                (($row['store_manager_economic_team_status'] ?? 'complete') !== 'complete'
-                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'])
+                (($row['store_manager_economic_team_status'] ?? 'unknown') === 'empty_pending'
+                    || ! in_array((string) ($row['store_manager_economic_team_status'] ?? 'unknown'), ['populated', 'empty_justified', 'complete'], true)
+                    ? 'Equipo económico: '.($row['store_manager_economic_team_status_label'] ?? $row['store_manager_economic_team_status'] ?? 'estado no reconocido')
                     : null),
                 (($row['reviews_exception_applied'] ?? false) !== true
                     && ($row['reviews_technical_status'] ?? 'available') !== 'available'
@@ -405,8 +440,16 @@
                                 <strong>{{ number_format($totalPrimaAdjusted, 2, ',', '.') }} EUR</strong>
                             </article>
                             <article class="card campaign-context-card">
-                                <span class="kpi-tooltip" data-kpi-tooltip="{{ $tooltip('Penalizaciones') }}">Penalizaciones</span>
-                                <strong class="commission-penalty-text">{{ number_format($totalPenalties, 2, ',', '.') }} EUR</strong>
+                                <span class="kpi-tooltip" data-kpi-tooltip="{{ $tooltip('Pen. descuentos') }}">Pen. descuentos</span>
+                                <strong class="commission-penalty-text">{{ $totalDiscountPenaltyAmount === null ? 'Pendiente' : number_format($totalDiscountPenaltyAmount, 2, ',', '.').' EUR' }}</strong>
+                            </article>
+                            <article class="card campaign-context-card">
+                                <span class="kpi-tooltip" data-kpi-tooltip="{{ $tooltip('Pen. posteriores') }}">Pen. posteriores</span>
+                                <strong class="commission-penalty-text">{{ $totalPenalties === null ? 'Pendiente' : number_format($totalPenalties, 2, ',', '.').' EUR' }}</strong>
+                            </article>
+                            <article class="card campaign-context-card">
+                                <span class="kpi-tooltip" data-kpi-tooltip="{{ $tooltip('Impacto pen. total') }}">Impacto pen. total</span>
+                                <strong class="commission-penalty-text">{{ $totalPenaltyImpact === null ? 'Pendiente' : number_format($totalPenaltyImpact, 2, ',', '.').' EUR' }}</strong>
                             </article>
                         </section>
 
@@ -437,11 +480,13 @@
                             </article>
                             <article class="card platform-comparison-card">
                                 <div class="platform-comparison-head">
-                                    <strong>Productos y ajustes</strong>
-                                    <span>Impacto final despues de penalizaciones.</span>
+                                    <strong>Penalizaciones y productos</strong>
+                                    <span>El descuento se muestra nominal y ajustado por tramo; total_penalties conserva solo las penalizaciones posteriores.</span>
                                 </div>
                                 <div class="platform-comparison-metrics">
-                                    <div class="platform-metric-item"><span>Penalizaciones</span><strong class="commission-penalty-text">{{ number_format($totalPenalties, 2, ',', '.') }} EUR</strong></div>
+                                    <div class="platform-metric-item"><span>Pen. descuentos</span><strong class="commission-penalty-text">{{ $totalDiscountPenaltyAmount === null ? 'Pendiente' : number_format($totalDiscountPenaltyAmount, 2, ',', '.').' EUR' }}</strong></div>
+                                    <div class="platform-metric-item"><span>Pen. posteriores</span><strong class="commission-penalty-text">{{ $totalPenalties === null ? 'Pendiente' : number_format($totalPenalties, 2, ',', '.').' EUR' }}</strong></div>
+                                    <div class="platform-metric-item"><span>Impacto pen. total</span><strong class="commission-penalty-text">{{ $totalPenaltyImpact === null ? 'Pendiente' : number_format($totalPenaltyImpact, 2, ',', '.').' EUR' }}</strong></div>
                                     <div class="platform-metric-item"><span>Prima neta</span><strong>{{ number_format($summaryRows->sum('prima_after_penalties'), 2, ',', '.') }} EUR</strong></div>
                                     <div class="platform-metric-item"><span>Prod. financiacion</span><strong>{{ number_format($summaryRows->sum('financing_product_amount'), 2, ',', '.') }} EUR</strong></div>
                                     <div class="platform-metric-item"><span>Prod. garantias</span><strong>{{ number_format($summaryRows->sum('guarantee_product_amount'), 2, ',', '.') }} EUR</strong></div>
@@ -495,24 +540,29 @@
                                     <th class="num is-hidden" data-sortable="true" data-column="appraiser_financing_commission">Financiacion tasador 3%</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="appraiser_speed_amount">Incentivo rapidez tasador</th>
                                     <th class="num" data-sortable="true" data-column="shared_amount">Compartidas</th>
-                                    <th class="num is-hidden" data-sortable="true" data-column="discount_penalty_amount">Descuento 5%</th>
+                                    <th class="num" data-sortable="true" data-column="discount_penalty_amount">Pen. descuentos</th>
+                                    <th class="num" data-sortable="true" data-column="guarantee_penalty">Pen. garantías</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="stock_150_amount">{{ $stockLabel }}</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="bonus_15_amount">{{ $bonusLabel }}</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="prima_total">Prima total</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="delivery_bracket">Tramo</th>
                                     <th class="num" data-sortable="true" data-column="prima_adjusted">Prima ajustada</th>
-                                    <th class="num" data-sortable="true" data-column="reviews_penalty">Pen. resenas</th>
+                                    <th class="num" data-sortable="true" data-column="reviews_penalty">Pen. reseñas</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="reviews_percentage">% resenas</th>
-                                    <th class="num" data-sortable="true" data-column="financing_penalty">Pen. financiacion</th>
-                                    <th class="num" data-sortable="true" data-column="financing_cancellation_penalty_amount">Pen. cancelacion fin.</th>
+                                    <th class="num" data-sortable="true" data-column="financing_penalty">Pen. financiación</th>
+                                    <th class="num" data-sortable="true" data-column="financing_cancellation_penalty_amount">Pen. cancelación fin.</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="financing_percentage">% financiacion</th>
-                                    <th class="num" data-sortable="true" data-column="total_penalties">Penalizaciones</th>
+                                    <th class="num" data-sortable="true" data-column="total_penalties">Pen. posteriores</th>
+                                    <th class="num" data-sortable="true" data-column="penalty_impact_total">Impacto pen. total</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="financing_product_amount">Prod. financiacion</th>
                                     <th class="num is-hidden" data-sortable="true" data-column="guarantee_product_amount">Prod. garantias</th>
                                     </tr>
                                     </thead>
                                     <tbody data-sort-body="commission-summary">
                                     @foreach ($summaryRows as $row)
+                                        @php
+                                            $rowPenaltyImpactTotal = $penaltyImpactTotal($row);
+                                        @endphp
                                         <tr data-commercial-summary-row data-commercial-summary-search="{{ \Illuminate\Support\Str::lower(\Illuminate\Support\Str::ascii($row['commercial_name'].' '.$row['commercial_id'])) }}">
                                             <td data-column="commercial_name">{{ $row['commercial_name'] }}</td>
                                             <td data-column="commission_mode">{{ $row['commission_mode'] ?? 'Comercial' }}</td>
@@ -530,7 +580,8 @@
                                         <td class="num is-hidden" data-column="appraiser_financing_commission" data-sort-value="{{ $row['appraiser_financing_commission'] ?? 0 }}">{{ number_format($row['appraiser_financing_commission'] ?? 0, 2, ',', '.') }}</td>
                                         <td class="num is-hidden" data-column="appraiser_speed_amount" data-sort-value="{{ $row['appraiser_speed_amount'] ?? 0 }}">{{ number_format($row['appraiser_speed_amount'] ?? 0, 2, ',', '.') }}</td>
                                         <td class="num" data-column="shared_amount" data-sort-value="{{ $row['shared_amount'] }}">{{ number_format($row['shared_amount'], 2, ',', '.') }}</td>
-                                            <td class="num is-hidden" data-column="discount_penalty_amount" data-sort-value="{{ $row['discount_penalty_amount'] }}">{{ number_format($row['discount_penalty_amount'], 2, ',', '.') }}</td>
+                                            <td class="num commission-penalty-text" data-column="discount_penalty_amount" data-sort-value="{{ $row['discount_penalty_amount'] ?? '' }}">{{ is_numeric($row['discount_penalty_amount'] ?? null) ? number_format((float) $row['discount_penalty_amount'], 2, ',', '.') : 'Pendiente' }}</td>
+                                            <td class="num commission-penalty-text" data-column="guarantee_penalty" data-sort-value="{{ $row['guarantee_penalty'] ?? '' }}">{{ is_numeric($row['guarantee_penalty'] ?? null) ? number_format((float) $row['guarantee_penalty'], 2, ',', '.') : 'Pendiente' }}</td>
                                         <td class="num is-hidden" data-column="stock_150_amount" data-sort-value="{{ $row['stock_150_amount'] }}">{{ number_format($row['stock_150_amount'], 2, ',', '.') }}</td>
                                         <td class="num is-hidden" data-column="bonus_15_amount" data-sort-value="{{ $row['bonus_15_amount'] }}">{{ number_format($row['bonus_15_amount'], 2, ',', '.') }}</td>
                                         <td class="num is-hidden" data-column="prima_total" data-sort-value="{{ $row['prima_total'] }}">{{ number_format($row['prima_total'], 2, ',', '.') }}</td>
@@ -541,7 +592,8 @@
                                         <td class="num commission-penalty-text" data-column="financing_penalty" data-sort-value="{{ $row['financing_penalty'] }}">{{ number_format($row['financing_penalty'], 2, ',', '.') }}</td>
                                         <td class="num commission-penalty-text" data-column="financing_cancellation_penalty_amount" data-sort-value="{{ $row['financing_cancellation_penalty_amount'] ?? 0 }}">{{ number_format($row['financing_cancellation_penalty_amount'] ?? 0, 2, ',', '.') }}</td>
                                         <td class="num is-hidden" data-column="financing_percentage" data-sort-value="{{ $row['financing_percentage'] }}">{{ number_format($row['financing_percentage'], 2, ',', '.') }}%</td>
-                                        <td class="num commission-penalty-text" data-column="total_penalties" data-sort-value="{{ $row['total_penalties'] }}">{{ number_format($row['total_penalties'], 2, ',', '.') }}</td>
+                                            <td class="num commission-penalty-text" data-column="total_penalties" data-sort-value="{{ $row['total_penalties'] ?? '' }}">{{ is_numeric($row['total_penalties'] ?? null) ? number_format((float) $row['total_penalties'], 2, ',', '.') : 'Pendiente' }}</td>
+                                            <td class="num commission-penalty-text" data-column="penalty_impact_total" data-sort-value="{{ $rowPenaltyImpactTotal ?? '' }}">{{ $rowPenaltyImpactTotal === null ? 'Pendiente' : number_format($rowPenaltyImpactTotal, 2, ',', '.') }}</td>
                                         <td class="num is-hidden" data-column="financing_product_amount" data-sort-value="{{ $row['financing_product_amount'] }}">{{ number_format($row['financing_product_amount'], 2, ',', '.') }}</td>
                                             <td class="num is-hidden" data-column="guarantee_product_amount" data-sort-value="{{ $row['guarantee_product_amount'] }}">{{ number_format($row['guarantee_product_amount'], 2, ',', '.') }}</td>
                                         </tr>
@@ -671,7 +723,10 @@
                                          $executivePartialArithmetic = is_numeric($row['store_manager_partial_total'] ?? null)
                                              ? (float) $row['store_manager_partial_total']
                                              : null;
-                                         if (is_numeric($row['total_commission'] ?? null)) {
+                                         if (is_numeric($row['store_manager_authorized_operational_total'] ?? null)) {
+                                             $executiveTotalValue = (float) $row['store_manager_authorized_operational_total'];
+                                             $executiveTotalStatus = 'Autorizada históricamente · pendiente de aprobación';
+                                         } elseif (is_numeric($row['total_commission'] ?? null)) {
                                              $executiveTotalValue = (float) $row['total_commission'];
                                              $executiveTotalStatus = $hasDefinitiveStoreManagerSnapshot
                                                  ? 'Definitivo'
@@ -1003,6 +1058,8 @@
                                         $appraiserSalesDetails = $row['details']['appraiser_sales'] ?? [];
                                         $appraiserFinancingDetails = $row['details']['appraiser_financing'] ?? [];
                                         $appraiserSpeedDetails = $row['details']['appraiser_speed'] ?? [];
+                                        $detailDiscountPenaltyImpact = $effectiveDiscountPenalty($row);
+                                        $detailPenaltyImpactTotal = $penaltyImpactTotal($row);
                                     @endphp
                                     <article
                                         class="commission-commercial-panel{{ $row['commercial_id'] === $defaultCommercialId ? ' is-active' : ' is-hidden' }}"
@@ -1026,12 +1083,33 @@
                                                     <strong>{{ number_format($row['prima_adjusted'], 2, ',', '.') }} EUR</strong>
                                                 </article>
                                                 <article class="card campaign-context-card">
-                                                    <span>Penalizaciones</span>
-                                                    <strong class="commission-penalty-text">{{ number_format($row['total_penalties'], 2, ',', '.') }} EUR</strong>
+                                                    <span>Pen. descuentos</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['discount_penalty_amount'] ?? null) ? number_format((float) $row['discount_penalty_amount'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                    <small>Impacto por tramo: {{ $detailDiscountPenaltyImpact === null ? 'Pendiente' : number_format($detailDiscountPenaltyImpact, 2, ',', '.').' EUR' }}</small>
                                                 </article>
                                                 <article class="card campaign-context-card">
-                                                    <span>Pen. cancelacion fin.</span>
-                                                    <strong class="commission-penalty-text">{{ number_format($row['financing_cancellation_penalty_amount'] ?? 0, 2, ',', '.') }} EUR</strong>
+                                                    <span>Pen. garantías</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['guarantee_penalty'] ?? null) ? number_format((float) $row['guarantee_penalty'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                </article>
+                                                <article class="card campaign-context-card">
+                                                    <span>Pen. reseñas</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['reviews_penalty'] ?? null) ? number_format((float) $row['reviews_penalty'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                </article>
+                                                <article class="card campaign-context-card">
+                                                    <span>Pen. financiación</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['financing_penalty'] ?? null) ? number_format((float) $row['financing_penalty'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                </article>
+                                                <article class="card campaign-context-card">
+                                                    <span>Pen. cancelación fin.</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['financing_cancellation_penalty_amount'] ?? null) ? number_format((float) $row['financing_cancellation_penalty_amount'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                </article>
+                                                <article class="card campaign-context-card">
+                                                    <span>Pen. posteriores</span>
+                                                    <strong class="commission-penalty-text">{{ is_numeric($row['total_penalties'] ?? null) ? number_format((float) $row['total_penalties'], 2, ',', '.').' EUR' : 'Pendiente' }}</strong>
+                                                </article>
+                                                <article class="card campaign-context-card">
+                                                    <span>Impacto pen. total</span>
+                                                    <strong class="commission-penalty-text">{{ $detailPenaltyImpactTotal === null ? 'Pendiente' : number_format($detailPenaltyImpactTotal, 2, ',', '.').' EUR' }}</strong>
                                                 </article>
                                                 <article class="card campaign-context-card">
                                                     <span>Prod. financiacion</span>
@@ -1135,12 +1213,12 @@
 
                                                 <div class="table-shell is-hidden" data-commercial-detail-tab-panel="appraiser-speed">
                                                     <table data-sortable-table="appraiser-speed-{{ $row['commercial_id'] }}">
-                                                        <thead><tr><th colspan="8">Incentivo rapidez de venta</th></tr><tr><th data-sortable="true">Matricula</th><th data-sortable="true">Compra</th><th data-sortable="true">Fecha compra</th><th data-sortable="true">Venta posterior</th><th data-sortable="true">Fecha venta</th><th class="num" data-sortable="true">Dias</th><th data-sortable="true">Tramo</th><th class="num" data-sortable="true">Incentivo</th></tr></thead>
+                                                        <thead><tr><th colspan="9">Incentivo rapidez de salida</th></tr><tr><th data-sortable="true">Matricula</th><th data-sortable="true">Compra</th><th data-sortable="true">Fecha compra</th><th data-sortable="true">Salida</th><th data-sortable="true">Tipo salida</th><th data-sortable="true">Fecha salida</th><th class="num" data-sortable="true">Dias</th><th data-sortable="true">Tramo</th><th class="num" data-sortable="true">Incentivo</th></tr></thead>
                                                         <tbody data-sort-body="appraiser-speed-{{ $row['commercial_id'] }}">
                                                         @forelse ($appraiserSpeedDetails as $detail)
-                                                            <tr><td>{{ $detail['vehicle_plate'] ?: '-' }}</td><td>{{ $detail['purchase_opportunity_name'] }}</td><td>{{ $detail['purchase_date'] }}</td><td>{{ $detail['sale_opportunity_name'] ?: '-' }}</td><td>{{ $detail['sale_date'] ?: '-' }}</td><td class="num">{{ $detail['days_to_sale'] ?? '-' }}</td><td>{{ $detail['incentive_band'] }}</td><td class="num">{{ number_format($detail['commission_amount'], 2, ',', '.') }}</td></tr>
+                                                            <tr><td>{{ $detail['vehicle_plate'] ?: '-' }}</td><td>{{ $detail['purchase_opportunity_name'] }}</td><td>{{ $detail['purchase_date'] }}</td><td>{{ $detail['sale_opportunity_name'] ?: '-' }}</td><td>{{ ($detail['exit_operation_type'] ?? null) ?: '-' }}</td><td>{{ $detail['sale_date'] ?: '-' }}</td><td class="num">{{ $detail['days_to_sale'] ?? '-' }}</td><td>{{ $detail['incentive_band'] }}</td><td class="num">{{ number_format($detail['commission_amount'], 2, ',', '.') }}</td></tr>
                                                         @empty
-                                                            <tr><td colspan="8">Sin compras para auditar rapidez.</td></tr>
+                                                            <tr><td colspan="9">Sin compras para auditar rapidez.</td></tr>
                                                         @endforelse
                                                         </tbody>
                                                     </table>

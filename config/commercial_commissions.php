@@ -33,5 +33,12 @@ return [
         'contract_verified' => (bool) env('SALESFORCE_FINANCIAL_VEHICLE_CLASSIFICATION_VERIFIED', false),
         'allowed_segments' => ['vn', 'vo'],
         'allowed_financing_statuses' => ['financed', 'not_financed'],
+        // Only the Salesforce value confirmed by the project owner is accepted
+        // here. VO remains intentionally empty until the read-only diagnostic
+        // verifies the real Product2.Family picklist value(s).
+        'product_family_values' => [
+            'vn' => ['Nuevo'],
+            'vo' => [],
+        ],
     ],
 ];

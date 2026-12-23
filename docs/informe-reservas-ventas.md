@@ -1331,3 +1331,8 @@ La integración de comisiones financieras añade campos de staging local a
 universo, los filtros, cálculos, cierres, snapshots, permisos ni exportaciones
 de Reservas/Ventas; el flag Salesforce permanece cerrado y no se ejecuta una
 sincronización externa desde esta PR.
+#### Impacto transversal de la gestión de comisiones — 2026-12-21
+
+`routes/web.php` añade únicamente la ruta protegida de ajustes bajo el prefijo
+de Comisiones. Reservas/Ventas no consume esa ruta ni cambia su atribución,
+disponibilidad, permisos, cierres o exportaciones.

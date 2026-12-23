@@ -280,6 +280,7 @@ SELECT
     OPO_BUS_Vehiculo_a_tasar__r.PRO_TEX_Matricula__c,
     OPP_BUS_Vehiculo_de_interes__c,
     OPP_BUS_Vehiculo_de_interes__r.Name,
+    OPP_BUS_Vehiculo_de_interes__r.Family,
     OPP_BUS_Vehiculo_de_interes__r.PRO_DIV_Precio_de_venta__c,
     OPP_BUS_Vehiculo_de_interes__r.PRO_DIV_Precio_de_compra__c,
     OPP_BUS_Vehiculo_de_interes__r.Plan_Auto_Plus__c,
@@ -387,6 +388,8 @@ SOQL;
                 'interest_rate' => data_get($record, 'Inter_s_elegido__c'),
                 'financial_zone' => data_get($record, 'zona_financiera__c'),
                 'opportunity_record_type_formula' => data_get($record, 'Tipo_de_registro_oportunidad__c'),
+                'financial_vehicle_segment' => $this->financialVehicleSegment($record),
+                'financial_financing_status' => $this->financialFinancingStatus($record),
                 'financing_paid' => $this->salesforceValue($record, 'Financiaci_n_pagada__c'),
                 'financing_paid_date' => data_get($record, 'Fecha_pagada_financiacion__c'),
                 'financed_amount_ratio' => $this->salesforceValue($record, 'Porcentaje_del_importe_financiado__c'),
@@ -550,6 +553,44 @@ SOQL;
         }
 
         return data_get($record, $key);
+    }
+
+    private function financialVehicleSegment(array $record): ?string
+    {
+        $family = data_get($record, 'OPP_BUS_Vehiculo_de_interes__r.Family');
+        if (! is_string($family) || trim($family) === '') {
+            return null;
+        }
+
+        $normalizedFamily = Str::of($family)->lower()->trim()->toString();
+        $configuredValues = config('commercial_commissions.financial_vehicle_classification.product_family_values', []);
+
+        foreach (['vn', 'vo'] as $segment) {
+            $values = collect(data_get($configuredValues, $segment, []))
+                ->filter(fn (mixed $value): bool => is_string($value) && trim($value) !== '')
+                ->map(fn (string $value): string => Str::of($value)->lower()->trim()->toString())
+                ->all();
+
+            if (in_array($normalizedFamily, $values, true)) {
+                return $segment;
+            }
+        }
+
+        return null;
+    }
+
+    private function financialFinancingStatus(array $record): ?string
+    {
+        $amount = $this->salesforceValue($record, 'Importe_financiado__c');
+        if (! is_numeric($amount)) {
+            return null;
+        }
+
+        $amount = (float) $amount;
+
+        return $amount > 0
+            ? 'financed'
+            : ($amount === 0.0 ? 'not_financed' : null);
     }
 
     private function queryLeads(array $emails, array $phones): array
