@@ -16831,12 +16831,14 @@ Archivos documentales modificados:
 - `docs/reglas-negocio-leads.md`
 - `docs/operaciones-produccion.md`
 - `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
 - `docs/ai/HANDOFF.md`
 
-`docs/ai/DECISIONS.md` no cambia: el diff no adopta una decisión arquitectónica
-nueva o difícil de revertir. `docs/decisiones-negocio-pendientes.md` tampoco
-cambia porque no se resuelve ningún umbral, clasificación o decisión de
-negocio pendiente.
+`docs/ai/DECISIONS.md` recoge la decisión técnica de mantener Consolidado como
+ámbito visual inicial, resolver el período implícito al último día completo y
+aceptar `current` como token explícito sin certificar disponibilidad.
+`docs/decisiones-negocio-pendientes.md` no cambia porque no se resuelve ningún
+umbral, clasificación o decisión de negocio pendiente.
 
 ### Decisiones, base de datos, seguridad y rendimiento
 
