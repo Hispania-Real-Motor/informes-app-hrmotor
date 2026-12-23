@@ -21,7 +21,7 @@ class CampaignDashboardController extends Controller
         }
 
         $enabledMonths = MonthlyOperationalPeriod::enabledMonths(MonthlyOperationalPeriod::CAMPAIGNS);
-        $canViewOperational = (ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request))
+        $canViewOperational = ReportUserAccess::canViewCampaigns($request)
             && $enabledMonths !== [];
         $response = response()->view('reports.campaigns.index', [
             'reportUserRole' => ReportUserAccess::role($request),

@@ -17421,3 +17421,208 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: []
 Docs-Outside-Reason: las rutas modificadas pertenecen a Comisiones y su documentación
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-23 — revisión documental del cambio actual de Campañas
+
+### Resumen y archivos modificados
+
+Se contrastó el diff de trabajo completo de Campañas, incluidas las
+modificaciones de backend/frontend, pruebas y artefactos de `public/build`,
+contra la guía de mantenimiento y los documentos funcionales existentes. El
+cambio documentado fija **Consolidado** como estado inicial visual, termina el
+periodo implícito en el último día civil completo de `Europe/Madrid`, incorpora
+un selector de plataformas con logos locales, muestra **Negocio** en el detalle
+y amplía el diagnóstico local con el sync operacional de Interests y el último
+run de atribución disponible.
+
+También queda documentado el token explícito `current` de
+`MonthlyOperationalPeriod`: resuelve el mes natural de Madrid para las
+allowlists de Campañas y Leads/Intereses, pero no acredita disponibilidad.
+
+Archivos documentales modificados:
+
+- `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
+- `docs/operaciones-produccion.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+`docs/ai/DECISIONS.md` recoge la decisión técnica de mantener Consolidado como
+ámbito visual inicial, resolver el período implícito al último día completo y
+aceptar `current` como token explícito sin certificar disponibilidad.
+`docs/decisiones-negocio-pendientes.md` no cambia porque no se resuelve ningún
+umbral, clasificación o decisión de negocio pendiente.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- Se distingue deliberadamente el default visual Consolidado del fallback
+  backend a `hr_motor` cuando falta el parámetro; la selección explícita de URL
+  conserva autoridad.
+- Se documenta como vigente el recorte de fechas omitidas, **Mes actual** y
+  reset al último día completo. Se deja pendiente confirmar si una `end_date`
+  explícita debe recortarse también, porque el diff no aporta esa evidencia.
+- No hay cambios de base de datos ni migraciones en esta revisión documental.
+  El diagnóstico descrito solo lee tablas locales si existen; no se ejecutaron
+  sincronizaciones, Salesforce, consultas de base de datos productivas ni
+  acciones de despliegue.
+- Se conserva la autorización existente del diagnóstico y se excluyen secretos,
+  PII, tokens, payloads y datos de producción de la documentación.
+- El selector usa assets locales y el build versionado; no introduce llamadas
+  remotas desde la interfaz. Las consultas de diagnóstico añadidas en el diff
+  son lecturas acotadas y no cambian el contrato económico.
+
+### Pruebas y verificaciones
+
+- Se revisó `git status`, la rama, el diff completo y las adiciones/eliminaciones
+  de `public/build` antes de editar.
+- Se contrastaron `docs/guia-mantenimiento-documental.md`, el documento
+  funcional, el runbook operativo, la matriz, las decisiones y el handoff.
+- Las regresiones focalizadas ejecutadas después de la revisión fueron:
+  `CampaignDashboardTest.php` (94 tests, 929 assertions),
+  `MonthlyOperationalPeriodTest.php` (3 tests, 13 assertions),
+  `CampaignDailyOperationalAutomationTest.php` (4 tests, 7 assertions),
+  `OperationalTasksTest.php` (47 tests, 797 assertions),
+  `CampaignOperationalAttributionTest.php` (18 tests, 184 assertions) y la
+  suite JavaScript (125 tests); todas pasaron.
+- `npm run build` pasó y generó los artefactos versionados; `npm audit` no
+  encontró vulnerabilidades. `composer audit` pasó tras actualizar únicamente
+  `laravel/pint` a 1.33.0 y `league/commonmark` a 2.11.1. Pint y
+  `git diff --check` pasan.
+- La suite PHP completa alcanzó 2.187 tests, con 2.158 correctos, 15 fallos y
+  13 errores preexistentes concentrados en suites operacionales que no
+  autorizan sus tareas en el fixture (`OPERATIONS_SCHEDULED_TASK_KEYS` vacío)
+  y un error independiente de transporte de correo. No se modificaron esas
+  suites ajenas por la instrucción de detenerse ante fallos no causados por
+  este cambio.
+- Se ejecutó `git diff --check` después de la edición.
+- Se intentó ejecutar el validador documental con `origin/main` y `HEAD`, pero
+  Windows solo expone el alias de Microsoft Store para `python.exe` y no hay un
+  intérprete local disponible. El resultado queda bloqueado hasta disponer de
+  Python y debe quedar cubierto por CI.
+- La primera ejecución del job `test` del nuevo SHA falló únicamente en
+  `npm run verify:assets`: el build de CI, después de `php artisan view:clear`,
+  generó `app-nsHzapZ0.css` mientras el commit conservaba
+  `app-BF55ePsE.css`. Se reprodujo el orden exacto del workflow, se sustituyó
+  el artefacto generado obsoleto y el verificador local quedó preparado para el
+  nuevo commit; no se modificaron fuentes ni lógica funcional.
+
+### Acciones manuales y riesgos pendientes
+
+No desplegar, sincronizar ni consultar Salesforce/producción por esta tarea.
+Antes de una PR, regenerar/validar el build solo en desarrollo o CI y publicar
+manifest y assets como unidad. Revisar la fecha final explícita si el negocio
+requiere una garantía estricta de «hasta ayer» para cualquier entrada del
+usuario.
+
+Se invocó al agente `report_docs_maintainer`; modificó únicamente la
+documentación indicada y se revisó su diff. El validador documental no pudo
+ejecutarse localmente porque Windows solo expone el alias de Microsoft Store
+para `python.exe`; debe ejecutarse en CI o en un entorno con Python.
+
+Después de la primera ejecución de `docs-integrity`, se añadió a
+`docs/reglas-negocio-leads.md` la semántica del token explícito `current` y del
+último día civil completo para el período implícito de Intereses. Es un ajuste
+documental requerido por el mapa del validador; no cambia código, permisos,
+fuentes ni cálculos.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "resources/js/reports/campaigns-dashboard.js", "app/Services/Reports/MonthlyOperationalPeriod.php"]
+
+## 2026-12-23 — fallback mensual, permisos y scheduler de Campañas
+
+### Resumen y archivos documentales modificados
+
+Se revisó de nuevo el diff completo actual de Campañas después de detectar
+cambios concurrentes adicionales en el JS de presentación, su regresión y los
+artefactos/manifest de CSS. Esos cambios ajenos no se revirtieron ni se editaron.
+La trazabilidad actual documenta el fallback automático de fuente oficial a la
+atribución mensual activa, su independencia de F2/F5, el gate de lectura para
+Marketing, el bloqueo de auditoría operativa para lectores, la cadena de seis
+tareas del scheduler y la alineación CSS de **Limpiar filtros**. La revisión de
+las regresiones nuevas añade que el CSV ordinario conserva el mismo run que el
+detalle/ranking cuando el fallback queda acreditado, que la autoactivación solo
+opera con cobertura completa y flag explícito, y que un fallo no reemplaza el
+run activo anterior.
+
+Los únicos documentos modificados por este fallback son:
+
+- `docs/informe-campanas.md`
+- `docs/operaciones-produccion.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/DECISIONS.md`
+- `docs/ai/HANDOFF.md`
+
+No se modificaron `docs/decisiones-negocio-pendientes.md`,
+`docs/ai/PROJECT_CONTEXT.md` ni ningún archivo de aplicación, test,
+configuración o asset.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La fuente oficial sigue teniendo precedencia. El fallback mensual solo se
+  prueba para el primer día de un mes habilitado y una fecha final vacía o del
+  mismo mes; si la proyección no puede acreditarse, se conserva el payload
+  seguro de plataforma y no se fabrica un cero.
+- La proyección mensual local exige run/proyección activa, UTM v2, evidencia
+  económica y fingerprint de relaciones. No depende de F2/F5 ni los certifica;
+  no se documenta como generación oficial.
+- `canViewCampaigns()` permite la lectura funcional demostrada de Marketing,
+  pero no sus escrituras. La auditoría de atribución operativa JSON/CSV exige
+  Administración o Dirección y devuelve `403` a lectores funcionales.
+- La automatización diaria encadena Meta, Google, Interests operacional,
+  Opportunities, relación directa Opportunity–Interest y estado actual; solo
+  después prepara el run. La activación queda separada y su autoactivación está
+  desactivada por defecto; la regresión opt-in demuestra que un run completo sí
+  puede activarse, mientras que una dependencia fallida conserva el puntero
+  activo anterior.
+- No hay cambios de base de datos, migraciones, variables de entorno,
+  sincronizaciones ni consultas a Salesforce o bases productivas ejecutadas por
+  esta revisión. No se incluyen secretos, PII ni datos productivos.
+- El cambio CSS de `grid-column: 5 / -1` es exclusivamente presentacional.
+
+### Pruebas y verificaciones
+
+- Se comprobó rama, estado del worktree, diff completo, adiciones/eliminaciones
+  y el diff documental. El worktree conserva cambios ajenos en controladores,
+  servicio, tests, CSS, JS, manifest y assets; no se revirtieron.
+- `git diff --check` terminó correctamente.
+- Se intentó ejecutar `python --version` y
+  `python scripts/check_documentation_integrity.py --help`; Windows solo
+  expone el alias de Microsoft Store y el validador documental local no pudo
+  ejecutarse. No se afirma resultado de `check_documentation_integrity.py`.
+- En la validación de cierre, `CampaignOperationalAttributionTest` pasó 21/21
+  (209 aserciones), `CampaignDailyOperationalAutomationTest` 6/6 (35),
+  `CampaignDashboardTest` 94/94 (929), `MonthlyOperationalPeriodCommandTest`
+  6/6 (14), `OperationalTasksTest` 47/47 (797) y JavaScript 125/125. Pint
+  pasó sobre los PHP afectados, `npm run build` terminó con Vite 8.3.7,
+  `composer audit` no detectó avisos y `npm audit --audit-level=moderate`
+  devolvió 0 vulnerabilidades.
+- Pint pasó sobre los PHP afectados. `php artisan view:clear` seguido de
+  `npm run build` con Vite 8.3.7 regeneró el artefacto canónico de `app.css`;
+  el validador de assets se repitió después de registrar ese resultado.
+- La suite PHP completa terminó con 2.221 tests: 2.192 correctos, 15 fallos,
+  13 errores, 1 omitido y 17 risky. Los fallos quedaron acotados a las suites
+  preexistentes de monitor/revisión operacional, una reserva operacional y el
+  mailer SEO por allowlist/entorno; no afectan a las suites de Campañas
+  focalizadas y no se modificaron para maquillar el resultado.
+
+### Acciones manuales y riesgos pendientes
+
+Antes de integrar, ejecutar el validador documental en un entorno con Python,
+usando la base/HEAD y el cuerpo de PR que contenga `Docs-Impact: updated`,
+`Docs-Matrix-Impact: updated`, `Docs-Scope: campaigns` y evidencias de las rutas
+funcionales. Revisar también en CI la coherencia del manifest y del asset CSS
+concurrente; esta revisión documental no certifica el build ni la cobertura
+productiva.
+
+El agente personalizado `report_docs_maintainer` fue invocado y terminó; solo
+modificó la documentación de Campañas indicada arriba. Confirmó que el
+validador documental no puede ejecutarse localmente por falta de Python
+utilizable; `docs-integrity` debe verificarse en CI sobre el SHA publicado.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Http/Controllers/Reports/Campaigns/CampaignDashboardDataController.php", "app/Services/Campaigns/CampaignDailyOperationalAutomation.php", "resources/css/reports/leads-dashboard.css", "tests/Feature/CampaignOperationalAttributionTest.php", "tests/Feature/CampaignDailyOperationalAutomationTest.php"]

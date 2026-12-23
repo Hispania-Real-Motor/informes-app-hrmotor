@@ -44,6 +44,24 @@ class CampaignDashboardTest extends TestCase
         $this->withSession($this->authenticatedSession(ReportUser::ROLE_ADMIN));
     }
 
+    public function test_omitted_dashboard_dates_end_on_the_last_complete_madrid_day(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-15 12:00:00', 'Europe/Madrid'));
+
+        try {
+            $method = (new \ReflectionClass(CampaignDashboardDatasetService::class))->getMethod('period');
+            $period = $method->invoke(app(CampaignDashboardDatasetService::class), [
+                'start_date' => '',
+                'end_date' => '',
+            ]);
+
+            $this->assertSame('2026-11-14', $period['start']);
+            $this->assertSame('2026-12-14', $period['end']);
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
+    }
+
     public function test_dashboard_campanas_muestra_menu_y_endpoints(): void
     {
         $this->get('/informes/campanas')

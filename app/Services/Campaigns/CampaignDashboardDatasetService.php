@@ -47,6 +47,11 @@ class CampaignDashboardDatasetService
         try {
             $payload = $this->payload($request, $includeDiagnostics, true);
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return $operational['summary'];
+            }
+
             return $this->platformOnlySummary($request);
         }
         $summary = $payload['summary'];
@@ -76,6 +81,11 @@ class CampaignDashboardDatasetService
         try {
             $payload = $this->payload($request, false, false);
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return ['ok' => true, 'items' => $operational['campaigns'], 'total' => count($operational['campaigns'])];
+            }
+
             $summary = $this->platformOnlySummary($request);
 
             return [
@@ -102,6 +112,11 @@ class CampaignDashboardDatasetService
         try {
             $rankings = $this->payload($request, false, false)['rankings'];
         } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null) {
+                return ['ok' => true, 'rankings' => $operational['rankings']];
+            }
+
             $summary = $this->platformOnlySummary($request);
 
             return [
@@ -178,11 +193,23 @@ class CampaignDashboardDatasetService
             return $this->operationalPayload($request)['campaigns'];
         }
 
+        try {
+            $campaigns = $this->payload($request, false, false)['campaigns'];
+        } catch (InterestDatasetUnavailable) {
+            $operational = $this->automaticOperationalPayload($request);
+            if ($operational !== null
+                && (($operational['summary']['availability']['mode'] ?? null) === 'operational_provisional')) {
+                return $operational['campaigns'];
+            }
+
+            throw new InterestDatasetUnavailable('No existe una fuente de Interests disponible para la exportación.');
+        }
+
         return array_map(function (array $row): array {
             unset($row['current_status']);
 
             return $row;
-        }, $this->campaignEntityRows($this->payload($request, false, false)['campaigns']));
+        }, $this->campaignEntityRows($campaigns));
     }
 
     public function attributionAuditRows(Request $request): array
@@ -536,7 +563,7 @@ class CampaignDashboardDatasetService
     /** The same dashboard presentation over a pinned provisional month. */
     private function operationalPayload(Request $request): array
     {
-        abort_unless(ReportUserAccess::isAdmin($request) || ReportUserAccess::isDirector($request), 403);
+        abort_unless(ReportUserAccess::canViewCampaigns($request), 403);
         $filters = $this->filters($request);
         $month = substr($filters['start_date'], 0, 7);
         abort_unless($filters['start_date'] === $month.'-01'
@@ -721,6 +748,37 @@ class CampaignDashboardDatasetService
 
             return $this->operationalBlockedPayload($request, 'No puede acreditarse la vigencia de la atribución operativa.');
         }
+    }
+
+    /**
+     * Prefer the certified global source. Only an exact enabled month can
+     * fall back to the active monthly projection, so an arbitrary date range
+     * can never widen the operational scope or select a different source.
+     */
+    private function automaticOperationalPayload(Request $request): ?array
+    {
+        if (! ReportUserAccess::canViewCampaigns($request) || ! $this->isOperationalMonthRequest($request)) {
+            return null;
+        }
+
+        $operationalRequest = Request::createFrom($request);
+        $operationalRequest->query->set('source', 'operational');
+
+        return $this->operationalPayload($operationalRequest);
+    }
+
+    private function isOperationalMonthRequest(Request $request): bool
+    {
+        $filters = $this->filters($request);
+        $month = substr($filters['start_date'], 0, 7);
+        $period = MonthlyOperationalPeriod::forMonth($month, MonthlyOperationalPeriod::CAMPAIGNS);
+
+        if ($period === null || ! MonthlyOperationalPeriod::isEnabled(MonthlyOperationalPeriod::CAMPAIGNS, $month)
+            || $filters['start_date'] !== $period['start']) {
+            return false;
+        }
+
+        return $filters['end_date'] === '' || str_starts_with($filters['end_date'], $month.'-');
     }
 
     private function operationalBlockedPayload(Request $request, string $reason): array
@@ -4391,7 +4449,11 @@ class CampaignDashboardDatasetService
     /** Last verified operational runs for diagnostics; no provider calls or per-campaign reads. */
     private function campaignSyncOperations(): array
     {
-        $tasks = ['meta' => 'campaigns-sync-meta', 'google' => 'campaigns-sync-google'];
+        $tasks = [
+            'meta' => 'campaigns-sync-meta',
+            'google' => 'campaigns-sync-google',
+            'interest' => 'salesforce-sync-interest-operational-current',
+        ];
         $states = DB::table('operational_task_states as state')
             ->leftJoin('operational_task_runs as success', 'success.id', '=', 'state.last_success_id')
             ->leftJoin('operational_task_runs as latest', 'latest.id', '=', 'state.last_run_id')
@@ -4411,6 +4473,36 @@ class CampaignDashboardDatasetService
                 'last_attempt_status' => $state?->latest_task === $task
                     && in_array($state?->latest_status, ['success', 'failed', 'queued', 'running', 'skipped', 'unknown'], true)
                         ? $state->latest_status : null,
+            ];
+        }
+
+        $interestState = $states->get($tasks['interest']);
+        $interestVerified = $interestState?->success_task === $tasks['interest']
+            && $interestState?->success_status === 'success'
+            && (int) $interestState?->success_exit_code === 0
+            && $interestState?->success_finished_at !== null;
+        $result['interest_sync_operation'] = [
+            'verified_at' => $interestVerified ? CarbonImmutable::parse($interestState->success_finished_at, 'UTC')->toIso8601String() : null,
+            'last_attempt_status' => $interestState?->latest_task === $tasks['interest']
+                && in_array($interestState?->latest_status, ['success', 'failed', 'queued', 'running', 'skipped', 'unknown'], true)
+                    ? $interestState->latest_status : null,
+        ];
+        $result['last_interest_monthly_sync'] = $result['interest_sync_operation']['verified_at'];
+
+        if (Schema::hasTable('campaign_operational_runs')) {
+            $run = DB::table('campaign_operational_runs')
+                ->where('status', 'completed')
+                ->orderByDesc('completed_at')
+                ->orderByDesc('id')
+                ->first(['id', 'month_key', 'completed_at', 'interest_cutoff_at', 'opportunity_coverage_complete', 'incidents_count']);
+            $result['last_attribution_build'] = $run?->completed_at !== null
+                ? CarbonImmutable::parse($run->completed_at, 'UTC')->toIso8601String() : null;
+            $result['attribution_month'] = $run?->month_key;
+            $result['attribution_run_id'] = $run?->id !== null ? (int) $run->id : null;
+            $result['attribution_cutoff_at'] = $run?->interest_cutoff_at;
+            $result['attribution_coverage'] = $run === null ? null : [
+                'opportunity_complete' => (bool) $run->opportunity_coverage_complete,
+                'incidents' => (int) $run->incidents_count,
             ];
         }
 
@@ -5071,7 +5163,7 @@ class CampaignDashboardDatasetService
 
     private function period(array $filters): array
     {
-        $end = $this->parseDate($filters['end_date'], CarbonImmutable::now(self::REPORT_TIMEZONE))->endOfDay();
+        $end = $this->parseDate($filters['end_date'], CarbonImmutable::now(self::REPORT_TIMEZONE)->subDay())->endOfDay();
         $start = $this->parseDate($filters['start_date'], $end->subDays(30))->startOfDay();
 
         if ($start->greaterThan($end)) {
