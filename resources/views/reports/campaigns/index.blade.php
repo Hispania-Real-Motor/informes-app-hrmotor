@@ -20,6 +20,13 @@
     </x-slot:head>
 <div class="wrap">
     <section class="filters card campaigns-filter-bar">
+        @php
+            $requestedBusinessScope = request()->query('business_scope');
+            $validBusinessScopes = collect($campaignBusinessScopes ?? [])->pluck('value')->all();
+            $initialBusinessScope = in_array($requestedBusinessScope, $validBusinessScopes, true)
+                ? $requestedBusinessScope
+                : 'consolidated';
+        @endphp
         @if ($reportUserCanViewOperationalCampaigns ?? false)
             <input type="hidden" id="campaignDataSource" value="official">
         @endif
@@ -27,7 +34,7 @@
             <label for="businessScope">Ámbito de negocio</label>
             <select id="businessScope">
                 @foreach (($campaignBusinessScopes ?? []) as $businessScope)
-                    <option value="{{ $businessScope['value'] }}">{{ $businessScope['label'] }}</option>
+                    <option value="{{ $businessScope['value'] }}" @selected($businessScope['value'] === $initialBusinessScope)>{{ $businessScope['label'] }}</option>
                 @endforeach
             </select>
         </div>
@@ -45,7 +52,13 @@
         </div>
         <div class="filter-group">
             <label for="platform">Plataforma</label>
-            <select id="platform"><option value="">Todas</option></select>
+            <div class="campaign-platform-select" id="platformSelectRoot">
+                <button type="button" class="campaign-platform-trigger" id="platformSelectButton" aria-haspopup="listbox" aria-expanded="false" aria-controls="platformSelectOptions" aria-label="Plataforma: Todas">
+                    <span>Todas</span>
+                </button>
+                <div class="campaign-platform-options" id="platformSelectOptions" role="listbox" aria-label="Plataforma" hidden></div>
+                <select id="platform" class="campaign-platform-native" tabindex="-1" aria-hidden="true"><option value="">Todas</option></select>
+            </div>
         </div>
         <div class="filter-group">
             <label for="campaignType">Tipo de campaña</label>

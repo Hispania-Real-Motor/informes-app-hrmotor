@@ -1537,11 +1537,11 @@ th.num {
 }
 
 .campaign-search {
-    grid-column: span 2;
+    grid-column: span 1;
 }
 
 .campaign-filter-actions {
-    grid-column: span 3;
+    grid-column: span 2;
     justify-self: end;
     justify-content: flex-end;
     gap: 10px;
@@ -1551,6 +1551,79 @@ th.num {
     flex: 0 0 auto;
     width: auto;
     min-height: 41px;
+}
+
+.campaigns-report .campaign-platform-select {
+    position: relative;
+}
+
+.campaigns-report .campaign-platform-trigger {
+    align-items: center;
+    background: #fff;
+    border: 1px solid rgba(31, 41, 68, .18);
+    border-radius: 18px;
+    color: #1f2944;
+    cursor: pointer;
+    display: flex;
+    gap: 8px;
+    justify-content: flex-start;
+    min-height: 41px;
+    padding: 8px 12px;
+    text-align: left;
+    width: 100%;
+}
+
+.campaigns-report .campaign-platform-trigger:focus-visible,
+.campaigns-report .campaign-platform-options [role="option"]:focus-visible {
+    outline: 3px solid rgba(24, 119, 185, .35);
+    outline-offset: 2px;
+}
+
+.campaigns-report .campaign-platform-trigger img,
+.campaigns-report .campaign-platform-options img {
+    height: 22px;
+    max-width: 90px;
+    object-fit: contain;
+    width: auto;
+}
+
+.campaigns-report .campaign-platform-options {
+    background: #fff;
+    border: 1px solid rgba(31, 41, 68, .16);
+    border-radius: 14px;
+    box-shadow: 0 14px 30px rgba(31, 41, 68, .16);
+    left: 0;
+    max-height: 220px;
+    min-width: 100%;
+    overflow-y: auto;
+    padding: 6px;
+    position: absolute;
+    top: calc(100% + 6px);
+    z-index: 20;
+}
+
+.campaigns-report .campaign-platform-options [role="option"] {
+    align-items: center;
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 8px;
+}
+
+.campaigns-report .campaign-platform-options [role="option"]:hover,
+.campaigns-report .campaign-platform-options [role="option"][aria-selected="true"] {
+    background: rgba(24, 119, 185, .08);
+}
+
+.campaigns-report .campaign-platform-native {
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+    position: absolute;
+    width: 1px;
 }
 
 .campaign-drawer {
@@ -3496,6 +3569,30 @@ th.num {
 
 .campaigns-report .campaign-table-card table tbody td {
     color: #1f2944;
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--google > td {
+    background: rgba(183, 124, 19, .07);
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--meta > td {
+    background: rgba(24, 119, 185, .07);
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--chatgpt > td {
+    background: rgba(16, 163, 127, .07);
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--google:hover > td {
+    background: rgba(183, 124, 19, .12);
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--meta:hover > td {
+    background: rgba(24, 119, 185, .12);
+}
+
+.campaigns-report .campaign-table-card table tbody tr.campaign-row--chatgpt:hover > td {
+    background: rgba(16, 163, 127, .12);
 }
 
 .campaigns-report .campaign-line-chart {

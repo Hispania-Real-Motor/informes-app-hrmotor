@@ -1,5 +1,22 @@
 # Decisiones técnicas
 
+## 2026-12-23 — default visual y allowlist móvil de Campañas
+
+La interfaz de Campañas inicia en `consolidated` y **Limpiar filtros** vuelve a
+ese ámbito; un `business_scope` explícito de la URL conserva prioridad. Esta
+decisión visual no cambia el contrato fail-closed del backend: una petición que
+omite el parámetro sigue normalizándose a `hr_motor`.
+
+El periodo implícito termina en el último día completo de `Europe/Madrid` y el
+primer día del mes no solicita un resumen sin observación completa. Para evitar
+flags mensuales nuevos, `MonthlyOperationalPeriod` acepta el token explícito
+`current`, que resuelve el mes natural de Madrid al leer la allowlist. El token
+solo habilita selección; no certifica un run, cobertura, atribución ni KPI.
+
+Los diagnósticos de sync y atribución añadidos al dashboard son lecturas locales
+agregadas y sujetas al permiso existente. No autorizan sincronizaciones, no
+exponen PII y no cambian fórmulas, snapshots, cierres ni permisos.
+
 ## 2026-12-16 — revisión aditiva de cierres y cobertura operacional por cuenta
 
 Los meses económicos cerrados no se reabren para corregir una cuenta o una

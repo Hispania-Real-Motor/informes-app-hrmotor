@@ -16807,3 +16807,97 @@ Docs-Commercial-Formula-Impact-Evidence: app/Services/Reports/CommercialCommissi
 Docs-Outside-Paths: []
 Docs-Outside-Reason: las rutas modificadas pertenecen a Comisiones y su documentación
 Docs-Outside-Evidence: app/Services/Reports/CommercialCommissions/CommercialCommissionClosureService.php
+
+## 2026-12-23 — revisión documental del cambio actual de Campañas
+
+### Resumen y archivos modificados
+
+Se contrastó el diff de trabajo completo de Campañas, incluidas las
+modificaciones de backend/frontend, pruebas y artefactos de `public/build`,
+contra la guía de mantenimiento y los documentos funcionales existentes. El
+cambio documentado fija **Consolidado** como estado inicial visual, termina el
+periodo implícito en el último día civil completo de `Europe/Madrid`, incorpora
+un selector de plataformas con logos locales, muestra **Negocio** en el detalle
+y amplía el diagnóstico local con el sync operacional de Interests y el último
+run de atribución disponible.
+
+También queda documentado el token explícito `current` de
+`MonthlyOperationalPeriod`: resuelve el mes natural de Madrid para las
+allowlists de Campañas y Leads/Intereses, pero no acredita disponibilidad.
+
+Archivos documentales modificados:
+
+- `docs/informe-campanas.md`
+- `docs/operaciones-produccion.md`
+- `docs/matriz-trazabilidad-kpi.md`
+- `docs/ai/HANDOFF.md`
+
+`docs/ai/DECISIONS.md` no cambia: el diff no adopta una decisión arquitectónica
+nueva o difícil de revertir. `docs/decisiones-negocio-pendientes.md` tampoco
+cambia porque no se resuelve ningún umbral, clasificación o decisión de
+negocio pendiente.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- Se distingue deliberadamente el default visual Consolidado del fallback
+  backend a `hr_motor` cuando falta el parámetro; la selección explícita de URL
+  conserva autoridad.
+- Se documenta como vigente el recorte de fechas omitidas, **Mes actual** y
+  reset al último día completo. Se deja pendiente confirmar si una `end_date`
+  explícita debe recortarse también, porque el diff no aporta esa evidencia.
+- No hay cambios de base de datos ni migraciones en esta revisión documental.
+  El diagnóstico descrito solo lee tablas locales si existen; no se ejecutaron
+  sincronizaciones, Salesforce, consultas de base de datos productivas ni
+  acciones de despliegue.
+- Se conserva la autorización existente del diagnóstico y se excluyen secretos,
+  PII, tokens, payloads y datos de producción de la documentación.
+- El selector usa assets locales y el build versionado; no introduce llamadas
+  remotas desde la interfaz. Las consultas de diagnóstico añadidas en el diff
+  son lecturas acotadas y no cambian el contrato económico.
+
+### Pruebas y verificaciones
+
+- Se revisó `git status`, la rama, el diff completo y las adiciones/eliminaciones
+  de `public/build` antes de editar.
+- Se contrastaron `docs/guia-mantenimiento-documental.md`, el documento
+  funcional, el runbook operativo, la matriz, las decisiones y el handoff.
+- Las regresiones focalizadas ejecutadas después de la revisión fueron:
+  `CampaignDashboardTest.php` (94 tests, 929 assertions),
+  `MonthlyOperationalPeriodTest.php` (3 tests, 13 assertions),
+  `CampaignDailyOperationalAutomationTest.php` (4 tests, 7 assertions),
+  `OperationalTasksTest.php` (47 tests, 797 assertions),
+  `CampaignOperationalAttributionTest.php` (18 tests, 184 assertions) y la
+  suite JavaScript (125 tests); todas pasaron.
+- `npm run build` pasó y generó los artefactos versionados; `npm audit` no
+  encontró vulnerabilidades. `composer audit` pasó tras actualizar únicamente
+  `laravel/pint` a 1.33.0 y `league/commonmark` a 2.11.1. Pint y
+  `git diff --check` pasan.
+- La suite PHP completa alcanzó 2.187 tests, con 2.158 correctos, 15 fallos y
+  13 errores preexistentes concentrados en suites operacionales que no
+  autorizan sus tareas en el fixture (`OPERATIONS_SCHEDULED_TASK_KEYS` vacío)
+  y un error independiente de transporte de correo. No se modificaron esas
+  suites ajenas por la instrucción de detenerse ante fallos no causados por
+  este cambio.
+- Se ejecutó `git diff --check` después de la edición.
+- Se intentó ejecutar el validador documental con `origin/main` y `HEAD`, pero
+  Windows solo expone el alias de Microsoft Store para `python.exe` y no hay un
+  intérprete local disponible. El resultado queda bloqueado hasta disponer de
+  Python y debe quedar cubierto por CI.
+
+### Acciones manuales y riesgos pendientes
+
+No desplegar, sincronizar ni consultar Salesforce/producción por esta tarea.
+Antes de una PR, regenerar/validar el build solo en desarrollo o CI y publicar
+manifest y assets como unidad. Revisar la fecha final explícita si el negocio
+requiere una garantía estricta de «hasta ayer» para cualquier entrada del
+usuario.
+
+Se invocó al agente `report_docs_maintainer`; modificó únicamente la
+documentación indicada y se revisó su diff. El validador documental no pudo
+ejecutarse localmente porque Windows solo expone el alias de Microsoft Store
+para `python.exe`; debe ejecutarse en CI o en un entorno con Python.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "resources/js/reports/campaigns-dashboard.js", "app/Services/Reports/MonthlyOperationalPeriod.php"]

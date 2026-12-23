@@ -22,7 +22,12 @@ const legacyCampaignPreferenceKeys = [
 const campaignPointIcon = '/brand/campaign-point.svg';
 const campaignPeriodMinDate = '2026-01-01';
 const campaignPeriodMaxDate = '2099-12-31';
-const platformColumns = new Set(['campaign', 'platform', 'current_status', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'account_id', 'campaign_id', 'campaign_start_date', 'last_spend_date']);
+const platformVisuals = {
+    google_ads: { label: 'Google Ads', logo: '/brand/google-ads-logo.png', className: 'google' },
+    meta: { label: 'Meta Ads', logo: '/brand/meta-logo.webp', className: 'meta' },
+    chatgpt: { label: 'ChatGPT', logo: '/brand/chatgpt-logo.png', className: 'chatgpt' },
+};
+const platformColumns = new Set(['campaign', 'business_scope', 'current_status', 'spend', 'impressions', 'clicks', 'ctr', 'cpc', 'account_id', 'campaign_id', 'campaign_start_date', 'last_spend_date']);
 const interestColumns = new Set(['leads_salesforce', 'cost_per_lead']);
 const officialOnlyColumns = new Set(['source_acquired', 'medium_acquired', 'acquired_id', 'content_acquired']);
 const mandatoryColumnKeys = ['cost_per_lead', 'cost_per_opportunity'];
@@ -43,7 +48,7 @@ let dailyChartType = 'lines';
 let currentCharts = {};
 let currentRankings = {};
 let currentContext = 'all';
-let currentBusinessScope = 'hr_motor';
+let currentBusinessScope = 'consolidated';
 let campaignNameSelections = [];
 let monthlySelectedMonths = [];
 let monthlyVisibleMetrics = [];
@@ -151,7 +156,7 @@ const hiddenRankingKeys = new Set([
 
 const columnDefinitions = [
     { key: 'campaign', label: 'Campaña', visible: true, formatter: (_value, row) => campaignLabel(row) },
-    { key: 'platform', label: 'Plataforma', visible: true, formatter: formatPlatform },
+    { key: 'business_scope', label: 'Negocio', visible: true, formatter: (_value, row) => row.business_scope_label || formatBusinessScope(row.business_scope) },
     { key: 'spend', label: 'Inversión', visible: true, numeric: true, formatter: formatMoney },
     { key: 'impressions', label: 'Impresiones', visible: true, numeric: true, formatter: formatNumber },
     { key: 'clicks', label: 'Clicks', visible: true, numeric: true, formatter: formatNumber },
@@ -206,6 +211,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyCampaignDateBounds();
     setDefaultDates();
     applyInitialCampaignPeriod();
+    bindPlatformSelector();
+    populatePlatformSelect([]);
     bindFilters();
     bindResetFilters();
     bindSorting();
@@ -253,7 +260,7 @@ function bindResetFilters() {
         const periodPreset = document.getElementById('periodPreset');
         const campaignDataSource = document.getElementById('campaignDataSource');
         const businessScope = document.getElementById('businessScope');
-        const selectedBusinessScope = businessScope?.value || currentBusinessScope || 'hr_motor';
+        const selectedBusinessScope = 'consolidated';
 
         [
             'campaignType',
@@ -324,7 +331,7 @@ function bindFilters() {
         document.getElementById(id)?.addEventListener('change', reloadAllData);
     });
     document.getElementById('businessScope')?.addEventListener('change', async (event) => {
-        currentBusinessScope = event.target.value || 'hr_motor';
+        currentBusinessScope = event.target.value || 'consolidated';
         ['platform', 'campaignType', 'leadType', 'campaignStatus', 'campaignSearch'].forEach((id) => {
             const element = document.getElementById(id);
             if (element) element.value = id === 'campaignType' ? 'all' : '';
@@ -688,6 +695,13 @@ async function reloadAllData() {
     const requestId = latestReloadRequestId;
     summaryLoadingController?.abort();
     summaryLoadingController = new AbortController();
+
+    if (document.getElementById('periodPreset')?.value === 'current_month' && !currentMonthPeriod().hasCompleteDay) {
+        setLoadingState(false);
+        renderNoCompleteCurrentMonth();
+        return;
+    }
+
     setLoadingState(true);
 
     try {
@@ -798,7 +812,7 @@ function renderSummary(data) {
     renderPeriodGuidance(data?.availability?.period_advice || null);
     renderWarnings(data.warnings || [], data.availability || {});
     currentContext = data.selected_context || currentContext;
-    currentBusinessScope = data.business_scope || document.getElementById('businessScope')?.value || 'hr_motor';
+    currentBusinessScope = data.business_scope || document.getElementById('businessScope')?.value || 'consolidated';
     if (document.getElementById('businessScope')) {
         document.getElementById('businessScope').value = currentBusinessScope;
     }
@@ -877,11 +891,16 @@ function normalizePeriodAdviceMonths(advice) {
         .map((month) => month.slice(0, 7)))];
 }
 
-function currentMonthPeriod() {
-    const today = reportTodayDate();
+function currentMonthPeriod(referenceDate = reportTodayDate()) {
+    const today = new Date(referenceDate);
     const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    return { start: clampCampaignDate(start), end: clampCampaignDate(end) };
+    const end = lastCompleteDay(today);
+
+    if (end < start) {
+        return { start: clampCampaignDate(start), end: clampCampaignDate(start), hasCompleteDay: false };
+    }
+
+    return { start: clampCampaignDate(start), end: clampCampaignDate(end), hasCompleteDay: true };
 }
 
 function applyCampaignAvailability(availability = {}, periodMode = null) {
@@ -1856,12 +1875,9 @@ function platformComparisonCardHtml(row, maxSpend, maxLeads, maxOpportunities, m
 }
 
 function platformComparisonLogoHtml(platform) {
-    const brands = {
-        google_ads: ['/brand/google-ads-logo.png', 'Google Ads'],
-        meta: ['/brand/meta-logo.webp', 'Meta Ads'],
-        chatgpt: ['/brand/chatgpt-logo.png', 'ChatGPT'],
-    };
-    const [path, label] = brands[platform] || ['', formatPlatform(platform)];
+    const visual = platformVisuals[platform];
+    const path = visual?.logo || '';
+    const label = visual?.label || formatPlatform(platform);
     const isGoogle = platform === 'google_ads';
     const brandClass = isGoogle ? ' platform-comparison-brand--google' : '';
     const logoDimensions = isGoogle ? '' : ' width="126" height="34"';
@@ -2108,7 +2124,7 @@ function platformOnlyKpiCards(kpis) {
 function renderFilterOptions(filters, rows = []) {
     const filtersKey = JSON.stringify({
         business_scopes: filters.business_scopes || [],
-        selected_business_scope: filters.selected_business_scope || 'hr_motor',
+        selected_business_scope: filters.selected_business_scope || 'consolidated',
         campaign_types: filters.campaign_types || [],
         lead_types: filters.lead_types || [],
         platforms: filters.platforms || [],
@@ -2177,6 +2193,124 @@ function populatePlatformSelect(options) {
     });
 
     select.value = [...select.options].some((option) => option.value === current) ? current : '';
+    renderPlatformSelectorOptions(filtered);
+    syncPlatformSelectorVisual();
+}
+
+function bindPlatformSelector() {
+    const root = document.getElementById('platformSelectRoot');
+    const select = document.getElementById('platform');
+    if (!root || !select || root.dataset.bound === 'true') {
+        return;
+    }
+
+    root.dataset.bound = 'true';
+    const close = (restoreFocus = false) => {
+        const button = document.getElementById('platformSelectButton');
+        const options = document.getElementById('platformSelectOptions');
+        if (options) options.hidden = true;
+        button?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) button?.focus();
+    };
+    const open = () => {
+        const button = document.getElementById('platformSelectButton');
+        const options = document.getElementById('platformSelectOptions');
+        if (!options) return;
+        options.hidden = false;
+        button?.setAttribute('aria-expanded', 'true');
+        options.querySelector('[role="option"]')?.focus();
+    };
+
+    root.addEventListener('click', (event) => {
+        const option = event.target.closest?.('[role="option"]');
+        if (option) {
+            select.value = option.dataset.value || '';
+            syncPlatformSelectorVisual();
+            close(true);
+            const changeEvent = typeof Event === 'function'
+                ? new Event('change', { bubbles: true })
+                : { type: 'change', bubbles: true };
+            select.dispatchEvent?.(changeEvent);
+            return;
+        }
+
+        if (event.target.closest?.('#platformSelectButton')) {
+            const options = document.getElementById('platformSelectOptions');
+            if (options?.hidden) open(); else close();
+        }
+    });
+
+    root.addEventListener('keydown', (event) => {
+        const option = event.target.closest?.('[role="option"]');
+        const button = event.target.closest?.('#platformSelectButton');
+        if (button && ['Enter', ' ', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            open();
+            return;
+        }
+        if (button && event.key === 'Escape') {
+            event.preventDefault();
+            close();
+            return;
+        }
+        if (!option) return;
+        const siblings = [...(document.getElementById('platformSelectOptions')?.querySelectorAll('[role="option"]') || [])];
+        const index = siblings.indexOf(option);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            siblings[(index + (event.key === 'ArrowDown' ? 1 : siblings.length - 1)) % siblings.length]?.focus();
+        } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            option.click();
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            close(true);
+        }
+    });
+
+    document.addEventListener('click', (event) => {
+        if (!root.contains?.(event.target)) close();
+    });
+    select.addEventListener('change', syncPlatformSelectorVisual);
+}
+
+function renderPlatformSelectorOptions(options) {
+    const root = document.getElementById('platformSelectOptions');
+    if (!root) return;
+
+    const items = [{ value: '', label: 'Todas' }, ...(options || []).map((option) => ({
+        value: typeof option === 'object' ? option.value : option,
+        label: typeof option === 'object' ? option.label : option,
+    }))];
+    root.innerHTML = items.map(({ value, label }) => {
+        const visual = platformVisuals[value];
+        const text = label || visual?.label || formatPlatform(value);
+        const content = visual
+            ? `<img data-brand-logo src="${escapeHtml(visual.logo)}" alt="${escapeHtml(text)}"><span hidden>${escapeHtml(text)}</span>`
+            : `<span>${escapeHtml(text)}</span>`;
+        return `<div role="option" tabindex="-1" data-value="${escapeHtml(value)}" aria-selected="false">${content}</div>`;
+    }).join('');
+    syncPlatformSelectorVisual();
+    bindPlatformLogoFallbacks(root);
+}
+
+function syncPlatformSelectorVisual() {
+    const select = document.getElementById('platform');
+    const button = document.getElementById('platformSelectButton');
+    const options = document.getElementById('platformSelectOptions');
+    if (!select || !button || !options) return;
+
+    const value = select.value || '';
+    const visual = platformVisuals[value];
+    const label = select.options?.[select.selectedIndex]?.textContent?.trim() || visual?.label || 'Todas';
+    button.innerHTML = visual
+        ? `<img data-brand-logo src="${escapeHtml(visual.logo)}" alt="${escapeHtml(label)}"><span hidden>${escapeHtml(label)}</span>`
+        : `<span>${escapeHtml(label)}</span>`;
+    button.setAttribute('aria-label', `Plataforma: ${label}`);
+    options.querySelectorAll('[role="option"]').forEach((option) => {
+        option.setAttribute('aria-selected', option.dataset.value === value ? 'true' : 'false');
+    });
+    bindPlatformLogoFallbacks(button);
 }
 
 function populateSelect(id, options, emptyLabel) {
@@ -2298,7 +2432,7 @@ function currentFilters() {
 
     setParam(params, 'start_date', document.getElementById('startDate')?.value);
     setParam(params, 'end_date', document.getElementById('endDate')?.value);
-    setParam(params, 'business_scope', document.getElementById('businessScope')?.value || 'hr_motor');
+    setParam(params, 'business_scope', document.getElementById('businessScope')?.value || 'consolidated');
     setParam(params, 'platform', document.getElementById('platform')?.value);
     setParam(params, 'context', currentContext);
     setParam(params, 'lead_type', document.getElementById('leadType')?.value);
@@ -2610,6 +2744,7 @@ function columnAllowedInCurrentView(key) {
 }
 
 function columnAllowedByAvailability(key) {
+    if (key === 'business_scope') return true;
     if (currentBusinessScope !== 'hr_motor' && new Set([
         'opportunities', 'reservations', 'sales', 'sale_amount', 'purchases',
         'cost_per_opportunity', 'cost_per_reservation', 'cost_per_sale', 'cost_per_purchase',
@@ -2701,9 +2836,13 @@ function populatePeriodPreset() {
 function applyInitialCampaignPeriod() {
     const query = new URLSearchParams(window.location.search);
     const businessScope = document.getElementById('businessScope');
-    if (businessScope && ['hr_motor', 'hr_new_cars', 'hr_renting', 'consolidated'].includes(query.get('business_scope'))) {
-        businessScope.value = query.get('business_scope');
+    const requestedScope = query.get('business_scope');
+    if (businessScope && ['hr_motor', 'hr_new_cars', 'hr_renting', 'consolidated'].includes(requestedScope)) {
+        businessScope.value = requestedScope;
         currentBusinessScope = businessScope.value;
+    } else if (businessScope) {
+        businessScope.value = 'consolidated';
+        currentBusinessScope = 'consolidated';
     }
     const period = query.get('period');
     const periodMonth = campaignMonthKeyForIdentifier(period);
@@ -2973,6 +3112,24 @@ function renderLoadFailure(error) {
     showStatusMessage(loadErrorMessage(error), 'error');
 }
 
+function renderNoCompleteCurrentMonth() {
+    campaignRows = [];
+    currentRankings = {};
+    currentDiagnostics = {};
+    currentDiagnosticsKey = '';
+    currentCharts = {};
+    applyCampaignAvailability({}, null);
+    applyAvailabilityControls();
+    renderWarnings([]);
+    renderKpisState('Aún no existe un día completo del mes actual.');
+    renderCharts({});
+    renderPlatformComparison([], 'El mes actual todavía no tiene un día completo disponible.');
+    renderDiagnostics({});
+    renderRankings({}, 'El mes actual todavía no tiene un día completo disponible.');
+    renderCampaignTables([], 'El mes actual todavía no tiene un día completo disponible.');
+    showStatusMessage('El mes actual todavía no tiene un día completo disponible. Selecciona un periodo cerrado o personalizado.', 'empty');
+}
+
 function showStatusMessage(message, type = 'empty') {
     const empty = document.getElementById('emptyMessage');
     if (!empty) {
@@ -3005,8 +3162,8 @@ function loadErrorMessage(error) {
     return message;
 }
 
-function lastCompleteDay() {
-    const date = reportTodayDate();
+function lastCompleteDay(referenceDate = reportTodayDate()) {
+    const date = new Date(referenceDate);
     date.setHours(0, 0, 0, 0);
     date.setDate(date.getDate() - 1);
 
@@ -3210,11 +3367,24 @@ function formatMultiplier(value) {
 }
 
 function formatPlatform(value) {
-    return {
-        google_ads: 'Google Ads',
-        meta: 'Meta Ads',
+    return platformVisuals[value]?.label || {
         salesforce: 'Salesforce',
     }[value] || value || '-';
+}
+
+function formatBusinessScope(value) {
+    return {
+        hr_motor: 'HR Motor',
+        hr_new_cars: 'HR New Cars',
+        hr_renting: 'HR Renting',
+        consolidated: 'Consolidado',
+    }[value] || value || '-';
+}
+
+function campaignRowClass(row) {
+    const className = platformVisuals[row?.platform]?.className;
+
+    return className ? ` campaign-row--${className}` : '';
 }
 
 function formatReviewValue(row) {
@@ -3436,9 +3606,14 @@ function renderDiagnostics(diagnostics) {
 
     const meta = syncOperationPresentation(diagnostics.meta_sync_operation, diagnostics.last_meta_sync);
     const google = syncOperationPresentation(diagnostics.google_sync_operation, diagnostics.last_google_sync);
+    const interest = syncOperationPresentation(diagnostics.interest_sync_operation, diagnostics.last_interest_monthly_sync);
     const entries = [
         ['Meta Ads · última ejecución correcta', meta.value, meta.detail],
         ['Google Ads · última ejecución correcta', google.value, google.detail],
+        ['Interests mensuales · última ejecución correcta', interest.value, interest.detail],
+        ['Atribución operativa', formatDateTime(diagnostics.last_attribution_build), diagnostics.attribution_month
+            ? `Mes ${diagnostics.attribution_month}; cobertura de oportunidades: ${diagnostics.attribution_coverage?.opportunity_complete ? 'completa' : 'parcial'}.`
+            : 'Sin run de atribución completado.'],
         ['Filas Meta', formatNumber(diagnostics.meta_metric_rows)],
         ['Filas Google Ads', formatNumber(diagnostics.google_metric_rows)],
     ];
@@ -3460,9 +3635,9 @@ function hasUsefulDiagnostics(diagnostics = {}) {
     const hasPositiveCount = ['meta_metric_rows', 'google_metric_rows', 'salesforce_leads_with_campaign_period',
         'valid_candidate_leads', 'built_attributions', 'platform_campaigns', 'crossed_campaigns']
         .some((key) => Number.isFinite(Number(diagnostics[key])) && Number(diagnostics[key]) > 0);
-    const hasDate = ['last_meta_sync', 'last_google_sync', 'last_attribution_build']
+    const hasDate = ['last_meta_sync', 'last_google_sync', 'last_interest_monthly_sync', 'last_attribution_build']
         .some((key) => diagnostics[key] !== null && diagnostics[key] !== undefined && diagnostics[key] !== '' && diagnostics[key] !== 0 && diagnostics[key] !== '0');
-    const hasOperationEvidence = ['meta_sync_operation', 'google_sync_operation']
+    const hasOperationEvidence = ['meta_sync_operation', 'google_sync_operation', 'interest_sync_operation']
         .some((key) => ['verified_at', 'last_attempt_status'].some((field) => {
             const value = diagnostics[key]?.[field];
             return value !== null && value !== undefined && value !== '';
@@ -3524,7 +3699,7 @@ function renderCampaignTable(tableType, title, subtitle, rows, emptyMessage = nu
     `).join('');
     const body = sortedRows.length
         ? sortedRows.map((row) => `
-            <tr>
+            <tr class="campaign-row${campaignRowClass(row)}"${row.platform ? ` data-platform="${escapeHtml(row.platform)}"` : ''}>
                 ${columns.map((column) => {
                     const formatter = column.formatter || ((value) => value);
                     const status = column.key === 'current_status' ? currentStatusPresentation(row) : null;

@@ -4391,7 +4391,11 @@ class CampaignDashboardDatasetService
     /** Last verified operational runs for diagnostics; no provider calls or per-campaign reads. */
     private function campaignSyncOperations(): array
     {
-        $tasks = ['meta' => 'campaigns-sync-meta', 'google' => 'campaigns-sync-google'];
+        $tasks = [
+            'meta' => 'campaigns-sync-meta',
+            'google' => 'campaigns-sync-google',
+            'interest' => 'salesforce-sync-interest-operational-current',
+        ];
         $states = DB::table('operational_task_states as state')
             ->leftJoin('operational_task_runs as success', 'success.id', '=', 'state.last_success_id')
             ->leftJoin('operational_task_runs as latest', 'latest.id', '=', 'state.last_run_id')
@@ -4411,6 +4415,36 @@ class CampaignDashboardDatasetService
                 'last_attempt_status' => $state?->latest_task === $task
                     && in_array($state?->latest_status, ['success', 'failed', 'queued', 'running', 'skipped', 'unknown'], true)
                         ? $state->latest_status : null,
+            ];
+        }
+
+        $interestState = $states->get($tasks['interest']);
+        $interestVerified = $interestState?->success_task === $tasks['interest']
+            && $interestState?->success_status === 'success'
+            && (int) $interestState?->success_exit_code === 0
+            && $interestState?->success_finished_at !== null;
+        $result['interest_sync_operation'] = [
+            'verified_at' => $interestVerified ? CarbonImmutable::parse($interestState->success_finished_at, 'UTC')->toIso8601String() : null,
+            'last_attempt_status' => $interestState?->latest_task === $tasks['interest']
+                && in_array($interestState?->latest_status, ['success', 'failed', 'queued', 'running', 'skipped', 'unknown'], true)
+                    ? $interestState->latest_status : null,
+        ];
+        $result['last_interest_monthly_sync'] = $result['interest_sync_operation']['verified_at'];
+
+        if (Schema::hasTable('campaign_operational_runs')) {
+            $run = DB::table('campaign_operational_runs')
+                ->where('status', 'completed')
+                ->orderByDesc('completed_at')
+                ->orderByDesc('id')
+                ->first(['id', 'month_key', 'completed_at', 'interest_cutoff_at', 'opportunity_coverage_complete', 'incidents_count']);
+            $result['last_attribution_build'] = $run?->completed_at !== null
+                ? CarbonImmutable::parse($run->completed_at, 'UTC')->toIso8601String() : null;
+            $result['attribution_month'] = $run?->month_key;
+            $result['attribution_run_id'] = $run?->id !== null ? (int) $run->id : null;
+            $result['attribution_cutoff_at'] = $run?->interest_cutoff_at;
+            $result['attribution_coverage'] = $run === null ? null : [
+                'opportunity_complete' => (bool) $run->opportunity_coverage_complete,
+                'incidents' => (int) $run->incidents_count,
             ];
         }
 
@@ -5071,7 +5105,7 @@ class CampaignDashboardDatasetService
 
     private function period(array $filters): array
     {
-        $end = $this->parseDate($filters['end_date'], CarbonImmutable::now(self::REPORT_TIMEZONE))->endOfDay();
+        $end = $this->parseDate($filters['end_date'], CarbonImmutable::now(self::REPORT_TIMEZONE)->subDay())->endOfDay();
         $start = $this->parseDate($filters['start_date'], $end->subDays(30))->startOfDay();
 
         if ($start->greaterThan($end)) {

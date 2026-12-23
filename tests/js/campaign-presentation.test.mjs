@@ -79,6 +79,10 @@ const createDashboardSandbox = (document) => {
     return isolated;
 };
 
+// Existing presentation fixtures exercise the HR Motor commercial contract;
+// the page-level default is covered separately as Consolidado below.
+vm.runInContext("currentBusinessScope = 'hr_motor';", sandbox);
+
 test('October deep link applies explicit period once and removes it from the page URL', () => {
     const select = { value: 'last_30_days', options: [{ value: 'month_2026_10', dataset: { start: '2026-10-01', end: '2026-10-31' } }] };
     const start = { value: '' };
@@ -177,6 +181,10 @@ test('real detail rendering preserves valid advertising rows, including zero spe
     assert.ok(root.innerHTML.includes(money(0)));
     assert.ok(!root.innerHTML.includes('Export CSV'));
     assert.ok(!root.innerHTML.includes('Auditar atribuciones'));
+    assert.match(root.innerHTML, /data-column="business_scope"/);
+    assert.match(root.innerHTML, /data-column="business_scope"[\s\S]*?Negocio/);
+    assert.doesNotMatch(root.innerHTML, /data-column="platform"/);
+    assert.match(root.innerHTML, /campaign-row--meta/);
     assert.equal(JSON.stringify(sandbox.rows), before);
 });
 
@@ -216,7 +224,7 @@ test('column selector restores columns when availability returns and rejects man
         addEventListener: (type, handler) => { listeners[type] = handler; },
         querySelectorAll: () => [],
     });
-    vm.runInContext("currentContext = 'all'; visibleColumns = ['campaign']; opportunityMetricsAvailable = false; renderColumnsPopover();", isolated);
+    vm.runInContext("currentBusinessScope = 'hr_motor'; currentContext = 'all'; visibleColumns = ['campaign']; opportunityMetricsAvailable = false; renderColumnsPopover();", isolated);
     assert.doesNotMatch(popover.innerHTML, /data-column-toggle=\"opportunities\"/);
 
     vm.runInContext("opportunityMetricsAvailable = true; renderColumnsPopover();", isolated);
@@ -612,6 +620,7 @@ test('Google Ads uses the larger scoped logo while fallback and other logos stay
 });
 
 test('ranking catalog exposes thirteen allowed definitions and blocks hidden ranking events', () => {
+    vm.runInContext("currentBusinessScope = 'hr_motor';", sandbox);
     const expectedExposed = [
         'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
         'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',
@@ -634,6 +643,7 @@ test('ranking catalog exposes thirteen allowed definitions and blocks hidden ran
         addEventListener() {},
         querySelectorAll: () => [],
     });
+    vm.runInContext("currentBusinessScope = 'hr_motor';", isolated);
     vm.runInContext('renderRankingsPopover()', isolated);
     assert.equal((popover.innerHTML.match(/data-ranking-toggle=/g) || []).length, 13);
     for (const key of hidden) assert.doesNotMatch(popover.innerHTML, new RegExp(`data-ranking-toggle="${key}"`));
@@ -826,7 +836,7 @@ test('operational availability unlocks only metrics supported by the current res
         .map((id) => [id, { disabled: false }]));
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => ({ columnsPopover: popover, ...controls })[id] || null });
-    vm.runInContext("currentFilters = () => 'source=operational'; currentContext = 'all'; visibleColumns = ['campaign', 'leads_salesforce', 'opportunities', 'sales'];", isolated);
+    vm.runInContext("currentBusinessScope = 'hr_motor'; currentFilters = () => 'source=operational'; currentContext = 'all'; visibleColumns = ['campaign', 'leads_salesforce', 'opportunities', 'sales'];", isolated);
     const available = { mode: 'operational_provisional', interest_dependent: { status: 'available' },
         attribution: { status: 'available' }, opportunity_dependent: { status: 'available' } };
     isolated.availability = available;
@@ -951,7 +961,7 @@ test('selected rankings are optional and empty rankings are hidden without inven
     const rankings = { innerHTML: '' };
     const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [],
         getElementById: (id) => id === 'rankingsGrid' ? rankings : null });
-    vm.runInContext("visibleRankings = ['best_ctr', 'best_cpc', 'best_cost_per_lead', 'review_tracking']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
+    vm.runInContext("currentBusinessScope = 'hr_motor'; visibleRankings = ['best_ctr', 'best_cpc', 'best_cost_per_lead', 'review_tracking']; opportunityMetricsAvailable = true; interestMetricsAvailable = true; currentContext = 'all';", isolated);
     vm.runInContext(`renderRankings({
         best_ctr: [{campaign_name:'A', ctr:0.2}, {campaign_name:'N', ctr:null}],
         best_cpc: [{campaign_name:'C', cpc:2}],
@@ -986,8 +996,55 @@ test('authorized empty URL defaults to the current natural month without restori
 
     assert.equal(select.value, 'current_month');
     assert.equal(startDate.value, '2026-12-01');
-    assert.equal(endDate.value, '2026-12-31');
+    assert.equal(endDate.value, '2026-12-14');
     assert.equal(sourceSelect.value, 'official');
+});
+
+test('dashboard defaults to Consolidado while an explicit business deep link remains authoritative', () => {
+    const businessScope = { value: 'hr_motor' };
+    const select = { value: 'last_30_days', options: [] };
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => ({ businessScope, periodPreset: select, startDate: { value: '' }, endDate: { value: '' } })[id] || null,
+        querySelectorAll: () => [],
+    });
+    isolated.window.location = { href: 'https://example.test/informes/campanas', search: '' };
+    vm.runInContext('applyInitialCampaignPeriod()', isolated);
+    assert.equal(businessScope.value, 'consolidated');
+    assert.match(vm.runInContext('currentFilters()', isolated), /business_scope=consolidated/);
+
+    isolated.window.location.search = '?business_scope=hr_motor';
+    vm.runInContext('applyInitialCampaignPeriod()', isolated);
+    assert.equal(businessScope.value, 'hr_motor');
+    assert.match(vm.runInContext('currentFilters()', isolated), /business_scope=hr_motor/);
+});
+
+test('current month uses only complete days and day one reports no complete day', () => {
+    const isolated = createDashboardSandbox({ addEventListener() {}, querySelectorAll: () => [], getElementById: () => null });
+    const complete = vm.runInContext("currentMonthPeriod('2026-12-23T12:00:00')", isolated);
+    assert.deepEqual({ start: complete.start, end: complete.end, hasCompleteDay: complete.hasCompleteDay }, {
+        start: '2026-12-01', end: '2026-12-22', hasCompleteDay: true,
+    });
+    const firstDay = vm.runInContext("currentMonthPeriod('2026-12-01T12:00:00')", isolated);
+    assert.equal(firstDay.start, '2026-12-01');
+    assert.equal(firstDay.end, '2026-12-01');
+    assert.equal(firstDay.hasCompleteDay, false);
+});
+
+test('platform selector renders only verified selectable providers with local logos', () => {
+    const options = { innerHTML: '', querySelectorAll: () => [] };
+    const button = { innerHTML: '', setAttribute() {} };
+    const select = { value: '', selectedIndex: 0, options: [{ value: '', textContent: 'Todas' }] };
+    const isolated = createDashboardSandbox({
+        addEventListener() {},
+        getElementById: (id) => ({ platformSelectOptions: options, platformSelectButton: button, platform: select })[id] || null,
+        querySelectorAll: () => [],
+    });
+    vm.runInContext("renderPlatformSelectorOptions([{value:'google_ads',label:'Google Ads'},{value:'meta',label:'Meta Ads'}])", isolated);
+    assert.equal((options.innerHTML.match(/role="option"/g) || []).length, 3);
+    assert.match(options.innerHTML, /\/brand\/google-ads-logo\.png/);
+    assert.match(options.innerHTML, /\/brand\/meta-logo\.webp/);
+    assert.doesNotMatch(options.innerHTML, /ChatGPT/);
 });
 
 test('the current natural month keeps an authorized operational default available', () => {
@@ -1015,7 +1072,7 @@ test('the current natural month keeps an authorized operational default availabl
 
     assert.equal(select.value, 'current_month');
     assert.equal(startDate.value, '2026-12-01');
-    assert.equal(endDate.value, '2026-12-31');
+    assert.equal(endDate.value, '2026-12-14');
     assert.equal(sourceSelect.value, 'operational');
     assert.equal(sourceGroup.hidden, false);
     assert.equal(vm.runInContext("operationalMonthForSelection()", isolated), '2026-12');
@@ -1151,7 +1208,7 @@ test('campaign layout retains natural scroll and places rankings after detail', 
     assert.match(css, /#campaignDataSourceGroup\[hidden\][\s\S]*?display: none/);
     assert.match(css, /max-width: 1100px[\s\S]*?platform-comparison-grid[\s\S]*?repeat\(2/);
     assert.match(css, /\.campaigns-report \.campaign-filter-actions[\s\S]*?justify-content: flex-end;/);
-    assert.match(css, /\.campaign-filter-actions\s*\{\r?\n    grid-column: span 3;/);
+    assert.match(css, /\.campaign-filter-actions\s*\{\r?\n    grid-column: span 2;/);
     assert.match(css, /\.campaign-filter-actions \.filter-reset[\s\S]*?flex: 0 0 auto;[\s\S]*?width: auto;/);
     assert.match(css, /@media \(max-width: 650px\)[\s\S]*?\.campaign-filter-actions\s*\{[\s\S]*?align-items: flex-end;[\s\S]*?justify-self: end;[\s\S]*?width: 100%;/);
     assert.match(css, /\.campaigns-report \.priority-grid \{\r?\n    align-items: stretch;\r?\n    gap: 14px;\r?\n    row-gap: 14px;\r?\n\}/);
@@ -1327,9 +1384,9 @@ test('reset filters restores the current natural month and clears campaign state
 
     assert.equal(elements.periodPreset.value, 'current_month');
     assert.equal(elements.startDate.value, '2026-12-01');
-    assert.equal(elements.endDate.value, '2026-12-31');
+    assert.equal(elements.endDate.value, '2026-12-14');
     assert.equal(elements.campaignDataSource.value, 'operational');
-    assert.equal(elements.businessScope.value, 'hr_new_cars');
+    assert.equal(elements.businessScope.value, 'consolidated');
     assert.equal(elements.campaignStatus.value, '');
     assert.equal(elements.campaignType.value, '');
     assert.equal(elements.leadType.value, '');
@@ -1479,6 +1536,7 @@ test('legacy ranking preferences are ignored and the nine defaults keep their or
         querySelectorAll: () => [],
     });
     isolated.localStorage = { getItem: () => '[]' };
+    vm.runInContext("currentBusinessScope = 'hr_motor';", isolated);
     assert.deepEqual(Array.from(vm.runInContext('loadVisibleRankings()', isolated)), [
         'top_spend', 'top_impressions', 'top_leads_salesforce', 'top_opportunities',
         'top_reservations', 'top_sales', 'top_purchases', 'best_ctr', 'best_cpc',

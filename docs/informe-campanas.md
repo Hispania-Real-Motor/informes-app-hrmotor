@@ -1,5 +1,72 @@
 # Informe de Campañas
 
+## Revisión de presentación, periodo y diagnóstico — 2026-12-23
+
+Esta revisión contrasta el diff actual de Campañas con el servicio backend, la
+vista Blade, el frontend, la configuración compartida y sus regresiones. No
+añade KPI ni cambia las fórmulas, fuentes, universos, deduplicación, cierres,
+exportaciones o permisos; actualiza el contrato de presentación y la evidencia
+operativa local.
+
+Esta entrada supersede únicamente las reglas anteriores de estado inicial y
+límite de fecha de las secciones fechadas 2026-12-02 y 2026-12-03; el resto de
+su historia, incluidos los límites de disponibilidad y auditoría, permanece
+vigente según cada sección.
+
+- El estado inicial de la interfaz es **Consolidado** (`consolidated`). La
+  selección explícita `business_scope` de una URL se conserva; sin ese
+  parámetro, la vista fija Consolidado y el frontend lo envía en la petición.
+  Esta regla visual no elimina el fallback fail-closed del backend:
+  `CampaignDashboardDatasetService::filters()` sigue normalizando una petición
+  que no contenga el parámetro a `hr_motor`. **Limpiar filtros** también vuelve
+  a Consolidado. La diferencia entre ambos comportamientos queda intencionada
+  y debe conservarse al integrar otros consumidores del servicio.
+- La tabla de **Detalle de campañas** incorpora la columna visible **Negocio**.
+  Su etiqueta procede de `business_scope_label` cuando está disponible y, en
+  otro caso, de la traducción local de `business_scope`; no crea un indicador
+  nuevo ni reinterpreta la identidad económica. Las filas conservan además una
+  clase visual por plataforma.
+- El selector de **Plataforma** es un control visual accesible con opciones
+  respaldadas por el catálogo recibido. Los logos locales de Google Ads, Meta
+  Ads y ChatGPT se mantienen para las superficies que los presentan, sin
+  convertir ChatGPT en una opción si el catálogo no lo devuelve. El `select`
+  nativo permanece como estado interno y el fallback textual se conserva si un
+  logo no carga. No se consultan proveedores desde la interfaz ni se amplía el
+  catálogo por conjetura.
+- El periodo implícito del backend, el preset **Mes actual** y el reset de la
+  interfaz terminan en el último día civil completo de `Europe/Madrid`, no en
+  el día corriente. La prueba PHP fija `2026-12-15` y obtiene `2026-12-14`; la
+  prueba JavaScript verifica el mismo límite. Si se abre el día uno, el
+  frontend no solicita el resumen y muestra que todavía no existe un día
+  completo disponible. Esta evidencia cubre las fechas omitidas y el preset
+  automático. El diff no recorta una `end_date` escrita explícitamente por el
+  usuario; queda pendiente decidir y probar si esa entrada también debe
+  limitarse a ayer antes de documentarla como regla global.
+- El diagnóstico autorizado y de lectura local añade la tarea
+  `salesforce-sync-interest-operational-current` junto con su último éxito y
+  último intento. Cuando existe `campaign_operational_runs`, también expone el
+  último run completado de atribución, su mes, identificador, cutoff, cobertura
+  de Opportunities e incidencias. La interfaz muestra estos datos junto a
+  Meta y Google. La evidencia no certifica por sí sola la cobertura productiva,
+  no realiza llamadas a proveedores y no sustituye los controles de readiness.
+- `MonthlyOperationalPeriod` acepta el token explícito `current` en la
+  allowlist de Campañas y de Leads/Intereses. El token resuelve al mes natural
+  actual de `Europe/Madrid` en el momento de leer la configuración y no crea
+  una bandera mensual específica. La allowlist solo habilita la selección: no
+  demuestra que exista un run, un puntero activo ni cobertura válida.
+
+Los artefactos generados de esta revisión deben viajar con el mismo release.
+El manifest actual apunta a `assets/app-BF55ePsE.css`,
+`assets/leads-dashboard-BsIaPu8R.css` y
+`assets/campaigns-dashboard-6WHmzUcm.js`; los hashes anteriores descritos en
+la sección histórica de alineación de artefactos no son los activos de este
+diff. La compilación no fue ejecutada por esta revisión documental.
+
+No se requieren migraciones, backfills, sincronizaciones, consultas a
+Salesforce o bases de datos productivas ni acciones de producción para la
+documentación. La matriz añade la trazabilidad de estos contratos de
+presentación y diagnóstico sin inventar nuevos KPI.
+
 ## Corrección integral de cobertura multinegocio y revisiones económicas — 2026-12-16
 
 La lectura del ámbito es fail-closed en backend: si `business_scope` falta, se

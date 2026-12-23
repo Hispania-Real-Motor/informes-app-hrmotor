@@ -115,8 +115,11 @@ eliminar filas para satisfacer el índice ni usar rollback como desactivación.
 Este procedimiento **no está autorizado para ejecución por el despliegue de
 código**. Preparar el cambio en revisión; no ejecutar Salesforce desde HTTP ni
 modificar cierres o atribuciones oficiales. Los meses nuevos usan el contrato
-canónico `YYYY-MM` desde `2026-10`; los aliases y flags de octubre/noviembre son
-compatibilidad histórica y no se reconoce una variable específica de diciembre.
+canónico `YYYY-MM` desde `2026-10`; la allowlist puede contener además el token
+explícito `current`, que resuelve al mes natural vigente de `Europe/Madrid` al
+leer la configuración. Los aliases y flags de octubre/noviembre son
+compatibilidad histórica y no se reconoce una variable mensual específica de
+diciembre. Ninguna de estas formas de allowlist demuestra disponibilidad.
 
 1. En una ventana aprobada, verificar el despliegue (HEAD), backups,
    migraciones, esquema, permisos y configuración. Si falta la migración aditiva
@@ -192,6 +195,38 @@ fotografía histórica al cutoff.
 Para un mes cerrado, sincronizaciones posteriores de Meta/Google no cambian
 la huella del cierre vigente; una modificación del contenido de su snapshot
 económico sí la cambia, incluso sin alterar el número de filas.
+
+### Diagnóstico local, periodo implícito y presentación — 2026-12-23
+
+La interfaz inicia Campañas en **Consolidado** y conserva un `business_scope`
+explícito de la URL. El servicio backend mantiene el fallback fail-closed a
+`hr_motor` cuando una petición no contiene ese parámetro; no se debe deducir un
+negocio por el nombre de una campaña. La tabla de detalle muestra la columna
+**Negocio** con la etiqueta ya resuelta por el payload o su traducción local.
+
+El rango implícito, **Mes actual** y **Limpiar filtros** terminan en el último
+día civil completo de `Europe/Madrid`. El día uno no debe generar una petición
+de resumen: la interfaz muestra que aún no hay un día completo. La evidencia
+de esta entrega cubre el fallback de fechas omitidas y el preset automático;
+no se debe asumir que una fecha final explícita se recorta sin verificar la
+validación correspondiente.
+
+El diagnóstico que se abre con el permiso existente sigue siendo read-only y
+sin llamadas a proveedores. Además de Meta y Google, presenta el último éxito
+y el último intento de `salesforce-sync-interest-operational-current`. Si está
+disponible la tabla local `campaign_operational_runs`, muestra el último run de
+atribución completado, mes, cutoff, cobertura de Opportunities e incidencias.
+Estos campos son evidencia técnica para investigar un desfase; no certifican
+la fuente externa ni autorizan una sincronización, una reconstrucción o una
+activación.
+
+El selector de plataformas usa los logos locales de `/brand/` y conserva un
+fallback textual accesible. Al desplegar frontend se deben publicar de forma
+conjunta el código, `public/build/manifest.json` y los artefactos que el
+manifest referencia (`app-BF55ePsE.css`, `leads-dashboard-BsIaPu8R.css` y
+`campaigns-dashboard-6WHmzUcm.js` en este diff), comprobando que cada archivo
+exista. No ejecutar sincronizaciones ni consultas productivas como parte de
+esta comprobación.
 
 ## Campañas: revisión económica aditiva de un mes cerrado
 

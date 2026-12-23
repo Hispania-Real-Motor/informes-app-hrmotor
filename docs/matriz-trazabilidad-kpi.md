@@ -1,5 +1,25 @@
 # Matriz de trazabilidad de KPIs
 
+## Revisión actual de Campañas: presentación, periodo y diagnóstico — 2026-12-23
+
+La evidencia se limita al diff local de Campañas, sus pruebas y los artefactos
+versionados. No se añaden KPI ni se certifican datos de Salesforce, Meta,
+Google o producción; estas filas trazan contratos de presentación, disponibilidad
+y auditoría que afectan a los KPI existentes.
+
+| Contrato afectado | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Ámbito inicial y columna Negocio | `resources/views/reports/campaigns/index.blade.php` inicializa el selector en `consolidated`; `resources/js/reports/campaigns-dashboard.js::applyInitialCampaignPeriod()` conserva un `business_scope` explícito, `currentFilters()` envía Consolidado por defecto y `columnDefinitions` presenta `business_scope` como **Negocio**. `tests/js/campaign-presentation.test.mjs` cubre el deep link y el render del detalle. | Es un cambio de presentación y selección inicial. El backend sigue normalizando una petición sin `business_scope` a `hr_motor`; la interfaz no asigna negocios por nombre y no cambia KPI, fórmula, identidad económica, CSV o permisos. |
+| Periodo implícito y día completo | `CampaignDashboardDatasetService::period()` usa como fallback el día anterior en `Europe/Madrid`; `currentMonthPeriod()`/`lastCompleteDay()` y el reset del frontend usan el mismo límite. `CampaignDashboardTest::test_omitted_dashboard_dates_end_on_the_last_complete_madrid_day` y los casos de `campaign-presentation.test.mjs` fijan el contrato. | El alcance acreditado es fechas omitidas, **Mes actual** y reset. El día uno no solicita resumen. Una `end_date` explícita no se documenta como recortada porque este diff no cambia esa rama; queda pendiente una decisión/prueba si se requiere ese comportamiento. |
+| Selector de plataformas y filas | `platforms` proviene de las opciones filtradas del backend; el frontend renderiza un control accesible con logos locales para las opciones recibidas y mantiene las referencias locales de Google Ads, Meta Ads y ChatGPT en las superficies que las presentan. Conserva fallback textual y añade clases de fila por plataforma. | Solo cambia presentación. ChatGPT no se incorpora como opción si el catálogo no lo devuelve. No se incorporan plataformas no respaldadas ni llamadas de proveedor; el catálogo, las métricas y sus nulos siguen siendo los del payload existente. |
+| Diagnóstico de sync y atribución | `CampaignDashboardDatasetService::campaignSyncOperations()` añade el task key `salesforce-sync-interest-operational-current` y, si existe `campaign_operational_runs`, lee el último run local completado con mes, cutoff, cobertura de Opportunities e incidencias. `renderDiagnostics()` lo muestra junto a Meta/Google y conserva la guardia de evidencia útil. | La lectura es local, read-only y sujeta al permiso existente. La fecha de run, el estado del último intento o un contador positivo no certifican Salesforce, la cobertura productiva ni un KPI oficial; no autorizan sync, build o activación. |
+| Allowlist mensual compartida | `MonthlyOperationalPeriod::configuredMonths()` reconoce el token explícito `current` y lo resuelve al mes natural de `Europe/Madrid` para los dominios `campaigns` y `leads`; `MonthlyOperationalPeriodTest::test_explicit_current_token_tracks_the_madrid_month_without_month_specific_configuration` cubre ambos. | `current` elimina la necesidad de una bandera mensual específica, pero solo habilita una selección. Se mantienen `YYYY-MM`, aliases históricos y la validación independiente de run, puntero y cobertura. |
+
+La matriz no modifica las fichas de fórmula, fuente, universo o cálculo de los
+KPI existentes. Los nuevos contratos de UI y diagnóstico deben seguir
+apuntando a las pestañas reales de Campañas y conservar la separación entre
+regla vigente, historial y pendiente.
+
 ## Corrección integral de Campañas: cobertura, presentación y revisiones — 2026-12-16
 
 Base contrastada: `origin/main` (`f18efca9ec033bbf26d27a54f8f9a62042e0aa92`) y
