@@ -17599,10 +17599,9 @@ configuración o asset.
   pasó sobre los PHP afectados, `npm run build` terminó con Vite 8.3.7,
   `composer audit` no detectó avisos y `npm audit --audit-level=moderate`
   devolvió 0 vulnerabilidades.
-- Pint pasó sobre los PHP afectados. `php artisan view:clear`, `npm run build`
-  con Vite 8.3.7 y la auditoría de assets fueron ejecutados; el validador de
-  assets requiere que el nuevo artefacto esté ya registrado en Git y se
-  repetirá después del commit.
+- Pint pasó sobre los PHP afectados. `php artisan view:clear` seguido de
+  `npm run build` con Vite 8.3.7 regeneró el artefacto canónico de `app.css`;
+  el validador de assets se repitió después de registrar ese resultado.
 - La suite PHP completa terminó con 2.221 tests: 2.192 correctos, 15 fallos,
   13 errores, 1 omitido y 17 risky. Los fallos quedaron acotados a las suites
   preexistentes de monitor/revisión operacional, una reserva operacional y el
