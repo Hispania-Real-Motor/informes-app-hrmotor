@@ -1424,3 +1424,22 @@ Las nuevas preparaciones registran `relationship_fingerprint_version=2` y la
 migración correspondiente añade el índice `(run_id,
 inverse_opportunity_salesforce_id)`. La disponibilidad de Opportunities y de
 la relación directa permanece fail-closed.
+
+## Campañas: estabilidad económica abierta y transición de huellas — 2027-01
+
+El contexto económico abierto se identifica por métricas efectivas y cobertura
+auditable de cuenta/mes, no por el ID o timestamp de la última sincronización.
+Las ventanas de plataforma usan intervalos con fin exclusivo. Los meses
+cerrados siguen anclados a snapshots y revisiones aprobadas.
+
+La lectura HTTP trata `relationship_fingerprint_version < 2` como legacy no
+publicable y no escribe en `campaign_operational_runs`. El builder administrativo
+puede ejecutar una transición v1→v2 después de comparar la materialización
+mensual, en una transacción con bloqueo de fila; la marca
+`relationship_fingerprint_migrated_at` mantiene la trazabilidad. La migración es
+aditiva y no modifica snapshots, atribuciones oficiales, permisos ni módulos de
+Comisiones o Contact Center.
+
+La caché de evidencia de relaciones se ancla al run mensual de Interests y a
+su fecha de cobertura; el builder solicita una renovación controlada para
+preparar/activar y el dashboard no recalcula el journal completo en HTTP.

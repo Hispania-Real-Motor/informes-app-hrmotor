@@ -18604,3 +18604,77 @@ Docs-Impact: updated
 Docs-Matrix-Impact: updated
 Docs-Scope: campaigns
 Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignOperationalRelationshipEvidence.php", "app/Services/Campaigns/CampaignOperationalAttributionBuilder.php", "app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignDailyOperationalAutomation.php", "tests/Feature/CampaignOperationalAttributionTest.php"]
+
+## PR #204 — estabilidad económica abierta y transición legacy (2027-01)
+
+### Resumen y archivos modificados
+
+Se estabilizó la huella económica de meses abiertos para que las nuevas
+sincronizaciones Meta/Google con la misma ventana móvil no invaliden un mes
+cuando sus métricas efectivas y su cobertura por cuenta no han cambiado. Se
+mantuvieron las invalidaciones por cambios reales del mes, la cobertura
+parcial, el aislamiento de cuenta y los snapshots de meses cerrados.
+
+Archivos de código y pruebas:
+
+- `app/Services/Campaigns/CampaignDashboardDatasetService.php`
+- `app/Services/Campaigns/CampaignOperationalAttributionBuilder.php`
+- `app/Services/Campaigns/CampaignPublicationReadiness.php`
+- `database/migrations/2026_12_25_120000_add_relationship_fingerprint_migration_audit.php`
+- `tests/Feature/CampaignOperationalAttributionTest.php`
+
+Documentación actualizada: `docs/informe-campanas.md`,
+`docs/operaciones-produccion.md`, `docs/ai/DECISIONS.md`,
+`docs/ai/PROJECT_CONTEXT.md` y `docs/matriz-trazabilidad-kpi.md`.
+
+### Decisiones, base de datos, seguridad y rendimiento
+
+- La huella abierta excluye IDs de runs, timestamps y diagnósticos volátiles;
+  conserva filas económicas canónicas y cobertura efectiva. El solapamiento de
+  plataformas usa intervalos `[inicio, fin)`.
+- La caché de evidencia de relaciones se identifica por el run mensual de
+  Interests y su fecha, no por las últimas ejecuciones globales. El builder
+  invalida esa entrada y recalcula de forma controlada; HTTP valida la versión
+  v2 persistida sin fingerprint masivo en caché fría.
+- HTTP no promueve runs legacy. La transición v1→v2 solo ocurre en el builder
+  administrativo después de comparar filas materializadas; usa transacción,
+  bloqueo de fila, actualización idempotente y `relationship_fingerprint_migrated_at`.
+  La migración es aditiva y no cambia snapshots, atribuciones oficiales,
+  cierres, permisos, Comisiones ni Contact Center.
+- No se ejecutaron migraciones, sincronizaciones, backfills, despliegues ni
+  operaciones productivas. La migración solo se validó dentro del entorno de
+  pruebas aislado.
+- La medición local con 25.547 Interests sintéticos y cargas por lotes registró
+  27.555 ms de build, 451 ms de HTTP, 90 consultas HTTP y 72 MB de memoria pico;
+  la lectura HTTP no consultó `salesforce_interest_operational_rows`.
+
+### Pruebas ejecutadas
+
+- `CampaignOperationalAttributionTest.php`: 27/27, 239 aserciones.
+- `CampaignPublicationReadinessTest.php`: 10/10, 28 aserciones.
+- `CampaignCommandsTest.php`: 25/25, 499 aserciones.
+- `CampaignDailyOperationalAutomationTest.php`: 6/6, 35 aserciones.
+- `CampaignDashboardTest.php`: 94/94, 929 aserciones.
+- `OperationalTasksTest.php`: 47/47, 797 aserciones.
+- Regresión focalizada de volumen: 25.547/25.547 Interests, 1/1 test,
+  5 aserciones.
+- Pint sobre los PHP afectados: correcto; la suite focalizada posterior a Pint
+  volvió a pasar.
+
+### Acciones manuales y riesgos pendientes
+
+El agente `report_docs_maintainer` fue invocado, pero no pudo crear procesos por
+el bloqueo del host (`CreateProcessWithLogonW failed: 32`) y no modificó ningún
+archivo. Se aplicó el fallback manual: se revisó el diff, se actualizaron los
+documentos funcionales, la matriz, las decisiones y este handoff. No se afirma
+una edición delegada.
+
+El validador documental local, la suite JavaScript, Composer/npm audit, build,
+suite PHP completa y CI todavía deben verificarse sobre el commit publicado.
+La evidencia publicitaria histórica ausente requiere una operación autorizada
+del proveedor o snapshot certificado; una revisión manual no la certifica.
+
+Docs-Impact: updated
+Docs-Matrix-Impact: updated
+Docs-Scope: campaigns
+Docs-Matrix-Evidence: ["app/Services/Campaigns/CampaignDashboardDatasetService.php", "app/Services/Campaigns/CampaignPublicationReadiness.php", "app/Services/Campaigns/CampaignOperationalAttributionBuilder.php", "tests/Feature/CampaignOperationalAttributionTest.php"]

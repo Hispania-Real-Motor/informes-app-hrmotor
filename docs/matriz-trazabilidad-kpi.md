@@ -1,5 +1,17 @@
 # Matriz de trazabilidad de KPIs
 
+## Estabilidad económica abierta y transición de atribución — 2027-01
+
+Estas filas documentan la corrección de invalidaciones por sincronizaciones
+repetidas de Meta/Google. No cambian fórmulas, permisos ni snapshots cerrados.
+
+| KPI/contrato | Cadena contrastada | Estado y límites |
+| --- | --- | --- |
+| Huella económica mensual | `CampaignDashboardDatasetService::operationalEconomicContext()` → filas económicas canónicas y `economicAvailabilityFingerprint()` | Excluye IDs de runs, timestamps, fechas de consulta y diagnósticos volátiles; mantiene gasto, métricas y cobertura efectiva por plataforma/cuenta/mes. Un cambio material del mismo mes invalida; una descarga idéntica o un cambio exclusivo de otro mes no. |
+| Disponibilidad por intervalo | `platformSyncEvidence()` → solapamiento `[period_start_at, period_end_at)` → cobertura por cuenta | `period_end_at` es exclusivo. Una cuenta sin filas o sin declaración auditable queda parcial/bloqueada y nunca se representa como inversión cero. Los meses cerrados siguen usando snapshots y revisiones aprobadas. |
+| Transición de fingerprint legacy | `CampaignPublicationReadiness::operationalRelationshipIsCurrent()` → lectura HTTP por versión persistida; `promoteLegacyOperationalRelationship()` y `operationalOpportunityEvidenceForMonth(..., refresh: true)` → builder administrativo transaccional | HTTP no recalcula el journal ni escribe. El builder fuerza evidencia fresca, compara filas materializadas, bloquea el run y persiste v2 junto con `relationship_fingerprint_migrated_at` solo si la evidencia coincide; un fallo conserva el run y el puntero publicado. |
+| Coste de lectura | `CampaignOperationalAttributionTest::test_more_than_two_pages_are_staged_without_journal_reads_in_http` con 25.547 Interests sintéticos | La medición local registró 27.555 ms de build, 451 ms de HTTP, 90 consultas HTTP y 72 MB de memoria pico, sin leer `salesforce_interest_operational_rows` durante HTTP. Es evidencia sintética local, no certificación de producción. |
+
 ## Alimentación explícita de clasificación financiera VN/VO — 2026-12-24
 
 Estas filas describen la cadena de evidencia local incorporada por la PR #200.
@@ -22,7 +34,7 @@ cerrados y no cambian las fórmulas ni los permisos de los informes.
 | KPI/contrato | Cadena contrastada | Estado y límites |
 | --- | --- | --- |
 | Identidad y versión mensual | `CampaignOperationalRelationshipEvidence` lee el run mensual fijado por `OperationalInterestSourceReader`, contrasta Opportunities y referencias directas disponibles y calcula un fingerprint versionado por Interest y relación. `CampaignOperationalAttributionBuilder` persiste `relationship_fingerprint_version=2`; la migración añade el índice de búsqueda inversa sin alterar snapshots anteriores. | El fingerprint no incluye identificadores globales de runs de otros periodos. Un cambio material en el mismo mes exige una nueva versión; una sincronización global de otro periodo no invalida una versión mensual vigente. La evidencia sigue siendo local, sintética y fail-closed cuando falta cobertura. |
-| Readiness, dashboard y exportación | `CampaignPublicationReadiness::operationalRelationshipIsCurrent()` valida el fingerprint mensual y promueve una fila legacy solo después de comparar sus atribuciones materializadas con la evidencia actual. `CampaignDashboardDatasetService` usa ese mismo periodo y restringe el fingerprint económico de meses abiertos a runs cuya ventana se solapa con el periodo solicitado. | Resumen, detalle, rankings y exportaciones conservan la misma versión mensual. Los meses cerrados permanecen basados en snapshots; no se reabren, reescriben ni completan por inferencia. |
+| Readiness, dashboard y exportación | `CampaignPublicationReadiness::operationalRelationshipIsCurrent()` exige una huella v2 persistida en HTTP; el builder compara la evidencia mensual antes de preparar/activar. `CampaignDashboardDatasetService` restringe el fingerprint económico de meses abiertos a runs cuya ventana se solapa con el periodo solicitado. | Resumen, detalle, rankings y exportaciones conservan la misma versión mensual. La lectura HTTP no hace un fingerprint masivo en caché fría. Los meses cerrados permanecen basados en snapshots; no se reabren, reescriben ni completan por inferencia. |
 | Automatización diaria y retención | `CampaignDailyOperationalAutomation` evalúa dependencias con el final del mes calculado y conserva el último run activo si una preparación o validación falla. `docs/operaciones-produccion.md` describe la retención del run, sus detalles y la limitación de recuperar evidencia histórica externa. | El scheduler sigue deshabilitado por defecto y la activación requiere la política de cobertura existente. No se ejecutan sincronizaciones, backfills ni operaciones productivas como parte de esta corrección. |
 
 ## Exportación general financiera P7 — 2026-12-21

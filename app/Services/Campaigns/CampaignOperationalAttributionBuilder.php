@@ -62,17 +62,25 @@ final class CampaignOperationalAttributionBuilder
         if ($economic['closure_status'] !== 'closed' && $economicPlatforms === []) {
             throw new RuntimeException('No existe cobertura económica válida para el período abierto.');
         }
-        $opportunity = $this->opportunityEvidence($source, $endDate);
+        $opportunity = $this->opportunityEvidence($source, $endDate, true);
         $active = DB::table('campaign_operational_months as m')
             ->join('campaign_operational_runs as r', 'r.id', '=', 'm.active_run_id')
             ->where('m.month_key', $monthKey)->first(['r.id', 'r.interest_run_id', 'r.projection_key', 'r.attribution_algorithm_version', 'r.economic_fingerprint',
                 'r.opportunity_sync_run_id', 'r.opportunity_sync_cutoff_at', 'r.direct_relationship_run_id',
-                'r.direct_relationship_cutoff_at', 'r.relationship_fingerprint', 'r.status']);
-        if ($active !== null && $active->status === 'completed'
+                'r.direct_relationship_cutoff_at', 'r.relationship_fingerprint', 'r.relationship_fingerprint_version', 'r.status']);
+        $sameActiveInputs = $active !== null && $active->status === 'completed'
             && (int) $active->interest_run_id === $source['run_id']
             && $active->projection_key === $source['projection_key']
             && $active->attribution_algorithm_version === self::ATTRIBUTION_ALGORITHM_VERSION
-            && $active->economic_fingerprint === $economic['fingerprint']
+            && $active->economic_fingerprint === $economic['fingerprint'];
+        if ($sameActiveInputs && (int) ($active->relationship_fingerprint_version ?? 1) < 2) {
+            $this->readiness->promoteLegacyOperationalRelationship($active, $source, $endDate, $opportunity);
+            $active = DB::table('campaign_operational_runs')->where('id', $active->id)
+                ->first(['id', 'interest_run_id', 'projection_key', 'attribution_algorithm_version',
+                    'economic_fingerprint', 'relationship_fingerprint', 'relationship_fingerprint_version', 'status']);
+        }
+        if ($sameActiveInputs
+            && (int) ($active->relationship_fingerprint_version ?? 1) >= 2
             && $active->relationship_fingerprint === $opportunity['fingerprint']) {
             return ['run_id' => (int) $active->id, 'month' => $monthKey, 'reused' => true];
         }
@@ -273,7 +281,7 @@ final class CampaignOperationalAttributionBuilder
         }
         $source = $this->interests->open($year, $month, true);
         $economic = $this->dashboard->operationalEconomicContext($monthKey, $endDate, CampaignBusinessScope::CONSOLIDATED);
-        $opportunity = $this->opportunityEvidence($source, $endDate);
+        $opportunity = $this->opportunityEvidence($source, $endDate, true);
         if ($candidate->attribution_algorithm_version !== self::ATTRIBUTION_ALGORITHM_VERSION
             || (int) $candidate->interest_run_id !== $source['run_id']
             || $candidate->projection_key !== $source['projection_key']
@@ -369,9 +377,9 @@ final class CampaignOperationalAttributionBuilder
         }
     }
 
-    private function opportunityEvidence(array $source, string $endDate): array
+    private function opportunityEvidence(array $source, string $endDate, bool $refresh = false): array
     {
-        return $this->readiness->operationalOpportunityEvidenceForMonth($source, $endDate);
+        return $this->readiness->operationalOpportunityEvidenceForMonth($source, $endDate, $refresh);
     }
 
     /** @return array{resolved: array<string, object>, unresolved: int} Only exact bidirectional relationships are admitted. */

@@ -536,19 +536,18 @@ class CampaignDashboardDatasetService
                 ->first(['id', 'source_cutoff_at', 'rule_version']);
             $fingerprintInput = [$month, $endDate, $closure, $snapshot, $evidence['snapshot_rows']];
         } else {
-            $platformRuns = DB::table('report_sync_runs')->where('dataset', 'campaign_platform_daily_metrics')
-                ->whereIn('source', ['meta', 'google_ads'])
-                ->whereNotNull('period_start_at')->whereNotNull('period_end_at')
-                ->where('period_start_at', '<=', $period['end'])
-                ->where('period_end_at', '>=', $period['start'])
-                ->orderByDesc('id')
-                ->get(['id', 'source', 'status', 'period_start_at', 'period_end_at', 'source_cutoff_at', 'updated_at'])->all();
             $economicRows = array_map(static fn (array $row): array => array_intersect_key($row, array_flip([
                 'platform', 'account_id', 'campaign_id', 'campaign_name', 'spend', 'impressions', 'clicks',
                 'platform_leads', 'platform_conversions',
             ])), $summary['campaigns']);
             usort($economicRows, static fn (array $a, array $b): int => strcmp(json_encode($a), json_encode($b)));
-            $fingerprintInput = [$month, $endDate, $closure, $platformRuns, $summary['availability'], $economicRows];
+            $fingerprintInput = [
+                $month,
+                $endDate,
+                null,
+                $this->economicAvailabilityFingerprint($summary['availability']),
+                $economicRows,
+            ];
         }
         $fingerprint = hash('sha256', json_encode($fingerprintInput, JSON_THROW_ON_ERROR));
 
@@ -562,6 +561,65 @@ class CampaignDashboardDatasetService
             'fingerprint' => $fingerprint,
             'summary' => $summary,
         ];
+    }
+
+    /**
+     * Keep only effective coverage in the monthly economic fingerprint.
+     * Run IDs, timestamps and diagnostic messages are operational metadata and
+     * must not invalidate an unchanged month.
+     *
+     * @return array<string, mixed>
+     */
+    private function economicAvailabilityFingerprint(array $availability): array
+    {
+        $platforms = [];
+        foreach (($availability['platforms'] ?? []) as $platform => $state) {
+            if (! is_array($state)) {
+                continue;
+            }
+
+            $availableByMonth = [];
+            foreach (($state['available_accounts_by_month'] ?? []) as $month => $accounts) {
+                $availableByMonth[(string) $month] = $this->sortedFingerprintValues($accounts);
+            }
+            ksort($availableByMonth);
+
+            $coverageByMonth = [];
+            foreach (($state['coverage_by_month'] ?? []) as $month => $accounts) {
+                $coverageByMonth[(string) $month] = $this->sortedFingerprintValues($accounts);
+            }
+            ksort($coverageByMonth);
+
+            $platforms[(string) $platform] = [
+                'status' => $state['status'] ?? null,
+                'evidence' => $state['evidence'] ?? null,
+                'closure_months' => $this->sortedFingerprintValues($state['closure_months'] ?? []),
+                'available_accounts' => $this->sortedFingerprintValues($state['available_accounts'] ?? []),
+                'missing_accounts' => $this->sortedFingerprintValues($state['missing_accounts'] ?? []),
+                'available_accounts_by_month' => $availableByMonth,
+                'coverage_by_month' => $coverageByMonth,
+                'filter_rows' => (bool) ($state['filter_rows'] ?? false),
+            ];
+        }
+        ksort($platforms);
+
+        return [
+            'platforms' => $platforms,
+            'period_advice' => $availability['period_advice'] ?? null,
+        ];
+    }
+
+    /** @return list<string> */
+    private function sortedFingerprintValues(mixed $values): array
+    {
+        if (! is_array($values)) {
+            return [];
+        }
+
+        $values = array_values(array_unique(array_map('strval', $values)));
+        sort($values, SORT_STRING);
+
+        return $values;
     }
 
     /** The same dashboard presentation over a pinned provisional month. */
@@ -1697,8 +1755,8 @@ class CampaignDashboardDatasetService
             ->where(function ($query) use ($segments): void {
                 foreach ($segments as $segment) {
                     $query->orWhere(function ($segmentQuery) use ($segment): void {
-                        $segmentQuery->where('period_start_at', '<=', $segment['end_exclusive'])
-                            ->where('period_end_at', '>=', $segment['start']);
+                        $segmentQuery->where('period_start_at', '<', $segment['end_exclusive'])
+                            ->where('period_end_at', '>', $segment['start']);
                     });
                 }
             })

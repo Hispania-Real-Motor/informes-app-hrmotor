@@ -1,5 +1,41 @@
 # Informe de Campañas
 
+## Integridad de huellas económicas y transición de atribución — 2027-01
+
+La huella económica de un mes abierto usa únicamente las métricas efectivas y
+la cobertura auditable del período solicitado. No incorpora IDs de ejecuciones,
+fechas de actualización, horas de sincronización ni mensajes diagnósticos
+globales que puedan cambiar cuando Meta o Google vuelven a descargar la misma
+ventana móvil de 120 días. Un cambio real de importe, campaña o cobertura del
+mismo mes sí cambia la huella; una variación exclusiva de diciembre no invalida
+noviembre. Los meses cerrados continúan leyendo su snapshot y sus revisiones
+aprobadas, sin reabrirse ni reescribirse.
+
+Las ventanas de plataforma se comparan como intervalos `[inicio, fin)`:
+`period_end_at` es exclusivo y no acredita un segmento que comience exactamente
+en ese extremo. La disponibilidad sigue resolviéndose por plataforma y cuenta;
+la ausencia de evidencia se muestra como parcial o bloqueada, nunca como
+inversión cero.
+
+Una petición HTTP nunca promociona un run legacy de relaciones. Los runs v1 se
+leen de forma fail-closed hasta una transición administrativa explícita: el
+HTTP solo comprueba la huella v2 persistida, sin recalcular el journal en caché
+fría; el builder fuerza evidencia fresca y compara las atribuciones materializadas
+con la evidencia mensual,
+bloquea la discrepancia y, si coincide, actualiza de forma idempotente la huella
+v2 y `relationship_fingerprint_migrated_at` dentro de una transacción con
+bloqueo de fila. La migración es aditiva y conserva atribuciones, snapshots y
+cierres. Un fallo de transición no cambia la evidencia publicada.
+
+La regresión de volumen utiliza 25.547 Interests sintéticos, materialización
+por lotes y una lectura HTTP sin consultas a
+`salesforce_interest_operational_rows`. En la ejecución de validación registró
+27.555 ms de build, 451 ms de HTTP, 90 consultas HTTP y 72 MB de memoria pico
+del build; son medidas locales de SQLite y no una certificación productiva.
+La recuperación de evidencia histórica que no exista en la fuente publicitaria
+requiere una operación de proveedor autorizada o un snapshot certificado; una
+revisión manual no convierte datos no verificables en métricas certificadas.
+
 ## Revisión de presentación, periodo y diagnóstico — 2026-12-23
 
 Esta revisión contrasta el diff actual de Campañas con el servicio backend, la

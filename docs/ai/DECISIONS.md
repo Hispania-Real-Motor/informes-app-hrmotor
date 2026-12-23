@@ -3188,3 +3188,40 @@ solapan con el período consultado. Los meses cerrados siguen fijados al
 snapshot económico y a sus revisiones aprobadas. El scheduler solo puede
 autoactivar una preparación completa y cualquier error conserva el puntero
 activo anterior.
+
+## 2027-01 — huella económica estable y transición legacy auditable
+
+La huella económica de un mes abierto debe representar el estado económico
+efectivo, no la identidad de la última descarga del proveedor. Por eso se
+excluyen IDs globales de runs, timestamps de sincronización, fechas de consulta
+y mensajes diagnósticos; se conservan las filas económicas canónicas y la
+cobertura efectiva por plataforma/cuenta/mes. Esta decisión permite que una
+ventana móvil de 120 días de Meta o Google conviva con noviembre y diciembre
+cuando sus valores no cambian, pero mantiene la invalidación ante un cambio
+material del mes.
+
+Los intervalos de cobertura usan fin exclusivo: una ventana `[inicio, fin)`
+solo solapa otra si `inicio < otro_fin` y `fin > otro_inicio`. La frontera de
+fecha de `range_end_exclusive` ya es la fecha siguiente al último día cubierto;
+no se suma otro día al comprobar readiness.
+
+Los runs de relaciones v1 no se promocionan durante una lectura HTTP. La
+transición es una operación del builder administrativo, protegida con
+`lockForUpdate` y transacción, que compara la materialización completa con la
+evidencia mensual antes de guardar la huella v2. La marca
+`relationship_fingerprint_migrated_at` aporta auditoría e idempotencia. Si la
+comparación falla, se mantiene el run legacy y el puntero publicado; no se
+reescribe evidencia histórica. La migración de auditoría es aditiva y su
+rollback conserva el registro histórico de la transición.
+
+La validación de rendimiento se fija en 25.547 Interests sintéticos y comprueba
+que el payload HTTP no recorra el journal operacional en frío. La medición
+local fue 27.555 ms de build, 451 ms de HTTP, 90 consultas HTTP y 72 MB de
+memoria pico; estos valores orientan la revisión, pero no sustituyen la
+validación del runner de CI ni certifican producción.
+
+La caché de evidencia de relaciones se ancla al run mensual de Interests y a su
+fecha de cobertura. El builder la invalida explícitamente antes de preparar o
+activar, mientras que HTTP solo verifica la versión v2 ya persistida. Así una
+ejecución global irrelevante no cambia la clave ni fuerza un recorrido masivo;
+los cambios reales se detectan en la validación administrativa fresca.
