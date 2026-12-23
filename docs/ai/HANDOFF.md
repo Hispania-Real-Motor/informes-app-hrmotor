@@ -16828,6 +16828,7 @@ allowlists de Campañas y Leads/Intereses, pero no acredita disponibilidad.
 Archivos documentales modificados:
 
 - `docs/informe-campanas.md`
+- `docs/reglas-negocio-leads.md`
 - `docs/operaciones-produccion.md`
 - `docs/matriz-trazabilidad-kpi.md`
 - `docs/ai/HANDOFF.md`
@@ -16896,6 +16897,12 @@ Se invocó al agente `report_docs_maintainer`; modificó únicamente la
 documentación indicada y se revisó su diff. El validador documental no pudo
 ejecutarse localmente porque Windows solo expone el alias de Microsoft Store
 para `python.exe`; debe ejecutarse en CI o en un entorno con Python.
+
+Después de la primera ejecución de `docs-integrity`, se añadió a
+`docs/reglas-negocio-leads.md` la semántica del token explícito `current` y del
+último día civil completo para el período implícito de Intereses. Es un ajuste
+documental requerido por el mapa del validador; no cambia código, permisos,
+fuentes ni cálculos.
 
 Docs-Impact: updated
 Docs-Matrix-Impact: updated

@@ -59,6 +59,15 @@ actual. Por tanto, `2026-12` puede aparecer como opción sin que este documento
 afirme disponibilidad de diciembre; si falta evidencia o cambia durante la
 lectura, la solicitud explícita falla cerrada con 503.
 
+La allowlist también admite el token literal `current` para el circuito
+operativo compartido de Campañas e Intereses. En ese caso
+`MonthlyOperationalPeriod` resuelve dinámicamente el mes natural vigente en
+`Europe/Madrid`; no habilita meses futuros, no sustituye la allowlist de
+Intereses ni acredita que exista un run o una proyección válida. La resolución
+se realiza en el proceso que prepara o consulta el período, por lo que un cambio
+de mes requiere volver a evaluar la configuración y no reutilizar una clave
+mensual calculada previamente.
+
 `monthly_operational.aliases` conserva únicamente los identificadores históricos
 `october_2026` → `2026-10` y `november_2026` → `2026-11`. Los flags
 `SALESFORCE_OCTOBER_2026_PROVISIONAL_ENABLED` y
@@ -110,7 +119,12 @@ se conserva en las secciones posteriores para no confundirla con el contrato
 vigente.
 
 El Resumen Ejecutivo presenta los resultados de Intereses, Reservas y Ventas
-como acumulados mensuales hasta el último día cerrado. La inversión de Google
+como acumulados mensuales hasta el último día civil completo observado en
+`Europe/Madrid`. El período implícito no incluye el día en curso: en el primer
+día del mes, cuando todavía no existe un día completo del mes actual, la
+interfaz no solicita una serie vacía ni la presenta como cero; muestra el estado
+de ausencia de período completo. Una fecha solicitada explícitamente conserva
+su contrato propio y no se modifica por esta regla de fallback. La inversión de Google
 Ads y Meta Ads se muestra en un bloque independiente, usando la evidencia
 económica por plataforma; una plataforma sin fuente válida conserva valor nulo
 y se presenta como no disponible. El período actual del informe de Intereses
